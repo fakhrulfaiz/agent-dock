@@ -21,6 +21,7 @@ The order of the core, and what each part means, is in [design/core.md](design/c
 |---|---|---|
 | **Your own program** | M | Any language that speaks the contract, with a JavaScript example. LangGraph.js can run this way |
 | **An agent at an address (A2A)** | M | It runs elsewhere, so there is no code, graph or package list to show |
+| **More coding agents** | S each | Antigravity, GitHub Copilot, Grok, Kimi, Devin, Cursor, Qwen Code, Goose. Each only after a try that it asks before it acts |
 | **OpenAI Agents SDK** | M | Handoffs show as steps |
 
 ### 2. Run in a sandbox
@@ -43,6 +44,7 @@ Today an agent runs as you and can read what you can. That suits your own code, 
 | **MCP servers** | M | Listed in `agent.yaml` and given to the agent as tools, for every kind of agent |
 | **Agentry's tools and apps** | L | An agent opts in to chosen tools. Agentry keeps the sign-ins and asks for approval as usual |
 | **Agents that call each other** | M | One agent uses another as a tool, with a limit on depth and on loops |
+| **Model connections** | L | The service holds a provider's address and key, passes an agent's requests on and counts the tokens. The agent never gets the real key. Off unless the agent asks for it |
 | **Keys on the page** | M | Set a key without a restart. Stored encrypted, never shown again |
 
 ### 4. Files
@@ -57,7 +59,7 @@ Today an agent runs as you and can read what you can. That suits your own code, 
 
 | Item | Size | Notes |
 |---|---|---|
-| **Import from Git** | M | Shows the code and packages, and asks, before anything is installed or run |
+| **Import from Git** | M | A folder can be brought in already. This takes an address, shows the code and packages, and asks, before anything is installed or run |
 | **Templates** | S | Research, support desk, document questions, approval flow |
 | **Undo for edits** | S | The last versions of each file, with a comparison |
 | **Packages view** | M | Each agent's packages, their size, updates, and a clean-up of what no agent uses |

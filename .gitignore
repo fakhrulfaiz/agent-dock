@@ -2,6 +2,7 @@
 __pycache__/
 .pytest_cache/
 /state/
+/docs/research/
 *.sqlite3*
 .env
 
