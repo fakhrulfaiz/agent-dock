@@ -1,0 +1,241 @@
+"""LangGraph adapter: maps messages into a StateGraph and its state back out."""
+
+from __future__ import annotations
+
+import dataclasses
+import importlib
+import json
+import os
+import sys
+import types
+import typing
+
+from langchain_core.callbacks import BaseCallbackHandler
+from langchain_core.messages import AIMessage, AIMessageChunk, HumanMessage
+from langgraph.checkpoint.sqlite.aio import AsyncSqliteSaver
+from langgraph.graph import END, StateGraph
+from langgraph.types import Command
+
+
+class Problem(Exception):
+    """Something the author of the agent has to fix."""
+
+
+def fields_of(schema) -> dict[str, tuple[object, bool]]:
+    """name -> (type, required) for a TypedDict, pydantic model or dataclass."""
+    if schema is None:
+        return {}
+    model_fields = getattr(schema, "model_fields", None)
+    if model_fields is not None:
+        return {n: (f.annotation, f.is_required()) for n, f in model_fields.items()}
+    hints = typing.get_type_hints(schema)
+    if dataclasses.is_dataclass(schema):
+        missing = dataclasses.MISSING
+        return {
+            f.name: (hints[f.name], f.default is missing and f.default_factory is missing)
+            for f in dataclasses.fields(schema)
+        }
+    required = getattr(schema, "__required_keys__", frozenset(hints))
+    return {n: (t, n in required) for n, t in hints.items()}
+
+
+def is_text(annotation) -> bool:
+    if annotation is str:
+        return True
+    if typing.get_origin(annotation) in (typing.Union, types.UnionType):
+        return [a for a in typing.get_args(annotation) if a is not type(None)] == [str]
+    return False
+
+
+def choose_input(fields: dict, named: str | None) -> str:
+    if named:
+        if named not in fields:
+            raise Problem(f"input names '{named}', but the graph's input has no such field")
+        if named != "messages" and not is_text(fields[named][0]):
+            raise Problem(f"input field '{named}' is not a text field")
+        return named
+    if "messages" in fields:
+        return "messages"
+    texts = [n for n, (t, _) in fields.items() if is_text(t)]
+    required = [n for n, (_, needed) in fields.items() if needed]
+    if len(texts) == 1 and (len(fields) == 1 or required == texts):
+        return texts[0]
+    raise Problem(
+        "The graph's input needs 'messages' or one text field, but it has "
+        f"{', '.join(fields) or 'no fields'}. Set input in agent.yaml to the field the message goes in"
+    )
+
+
+def choose_output(fields: dict, named: str | None) -> str:
+    if named:
+        if named not in fields:
+            raise Problem(f"output names '{named}', but the graph's output has no such field")
+        return named
+    if "messages" in fields:
+        return "messages"
+    texts = [n for n, (t, _) in fields.items() if is_text(t)]
+    if len(texts) == 1:
+        return texts[0]
+    raise Problem("Cannot tell which field is the reply. Set output in agent.yaml")
+
+
+def final_nodes(builder: StateGraph) -> set[str]:
+    """Nodes whose model text is certainly the reply: they can only be followed by END."""
+    targets: dict[str, set[str]] = {}
+    for start, end in builder.edges:
+        targets.setdefault(start, set()).add(end)
+    if any(len(ends) > 1 for ends in targets.values()):
+        return set()  # static fan-out: another branch could write the last message
+    joined = {start for starts, _ in builder.waiting_edges for start in starts}
+    return {
+        name
+        for name, node in builder.nodes.items()
+        if targets.get(name) == {END} and name not in builder.branches and not node.ends and name not in joined
+    }
+
+
+def text_of(message) -> str:
+    content = message.content
+    if isinstance(content, str):
+        return content
+    return "".join(
+        block if isinstance(block, str) else block.get("text", "")
+        for block in content
+        if isinstance(block, str) or block.get("type") == "text"
+    )
+
+
+def as_text(value) -> str:
+    if value is None:
+        return ""
+    if isinstance(value, str):
+        return value
+    return json.dumps(value, default=str, ensure_ascii=False)
+
+
+class Usage(BaseCallbackHandler):
+    """Token counts by message id, so a message is never counted twice."""
+
+    run_inline = True
+
+    def __init__(self) -> None:
+        self.seen: dict[str, dict] = {}
+
+    def add(self, message) -> None:
+        usage = getattr(message, "usage_metadata", None)
+        if usage:
+            self.seen[message.id or str(id(message))] = usage
+
+    def on_llm_end(self, response, **kwargs) -> None:
+        for generations in response.generations:
+            for generation in generations:
+                self.add(getattr(generation, "message", None))
+
+    def total(self) -> dict | None:
+        if not self.seen:
+            return None
+        values = self.seen.values()
+        return {
+            "input_tokens": sum(u.get("input_tokens", 0) for u in values),
+            "output_tokens": sum(u.get("output_tokens", 0) for u in values),
+            "cached_tokens": sum((u.get("input_token_details") or {}).get("cache_read", 0) for u in values),
+        }
+
+
+class Adapter:
+    async def load(self, config: dict) -> dict:
+        directory = config["agent_dir"]
+        os.chdir(directory)
+        sys.path.insert(0, directory)
+        module_name, _, attribute = config["entry"].partition(":")
+        builder = getattr(importlib.import_module(module_name), attribute, None)
+        if not isinstance(builder, StateGraph):
+            raise Problem(f"entry '{config['entry']}' must be an uncompiled StateGraph")
+        builder.compile()  # reports a graph with no way in, unknown nodes, and so on
+        inputs = fields_of(builder.input_schema)
+        outputs = fields_of(builder.output_schema)
+        self.input = choose_input(inputs, config.get("input"))
+        self.output = choose_output(outputs, config.get("output"))
+        texts = [n for n, (t, _) in outputs.items() if is_text(t)]
+        self.fallback = texts[0] if len(texts) == 1 else None
+        self.final = final_nodes(builder) if self.output == "messages" else set()
+        self._saver_context = AsyncSqliteSaver.from_conn_string(config["checkpoint"])
+        saver = await self._saver_context.__aenter__()
+        await saver.setup()
+        self.graph = builder.compile(checkpointer=saver)
+        return {"input": self.input, "output": self.output, "inputs": list(inputs), "outputs": list(outputs)}
+
+    async def run(self, request: dict, emit) -> None:
+        usage = Usage()
+        configurable = {"thread_id": request["context"]}
+        if request.get("model"):
+            configurable["model"] = request["model"]
+        config = {"configurable": configurable, "callbacks": [usage]}
+        state = await self.graph.aget_state(config)
+        pending = [i for task in state.tasks for i in task.interrupts]
+        messages = request["messages"]
+        joined = "\n\n".join(m["text"] for m in messages)
+
+        if request.get("resume") and pending:
+            graph_input = Command(resume={pending[0].id: joined})
+        else:
+            if state.next:  # left mid-node by a stop or a failure: drop that work
+                await self.graph.aupdate_state(config, None, as_node=END)
+                state = await self.graph.aget_state(config)
+            history = None if state.values else request.get("history")
+            if self.input == "messages":
+                new = [HumanMessage(content=m["text"], id=m["id"]) for m in messages]
+                if history:
+                    new[0].content = f"Earlier in this conversation:\n{history}\n\nNew message:\n{new[0].content}"
+                graph_input = {"messages": new}
+            else:
+                graph_input = {self.input: joined}
+        before = {m.id for m in state.values.get("messages", [])} if self.output == "messages" else set()
+
+        active: dict[str, str] = {}  # task id -> node
+        streamed, streamed_id = "", None
+        stream = self.graph.astream(graph_input, config, stream_mode=["tasks", "messages"])
+        async for mode, data in stream:
+            if mode == "tasks":
+                if "input" in data:
+                    active[data["id"]] = data["name"]
+                    if not data["name"].startswith("__"):
+                        emit({"type": "step", "node": data["name"]})
+                else:
+                    active.pop(data["id"], None)
+                continue
+            message, meta = data
+            node = meta.get("langgraph_node")
+            if (
+                node in self.final
+                and list(active.values()) == [node]
+                and "|" not in meta.get("langgraph_checkpoint_ns", "")
+                and isinstance(message, (AIMessage, AIMessageChunk))
+                and message.id not in before
+                and streamed_id in (None, message.id)
+                and (text := text_of(message))
+            ):
+                streamed_id = message.id
+                streamed += text
+                emit({"type": "token", "text": text})
+
+        state = await self.graph.aget_state(config)
+        values = state.values
+        if self.output == "messages":
+            new_replies = [m for m in values.get("messages", []) if getattr(m, "type", "") == "ai" and m.id not in before]
+            for message in new_replies:
+                usage.add(message)
+        pending = [i for task in state.tasks for i in task.interrupts]
+        if pending:
+            value = pending[0].value
+            if isinstance(value, dict) and "question" in value:
+                value = value["question"]
+            emit({"type": "interrupt", "question": as_text(value), "usage": usage.total()})
+            return
+        if self.output != "messages":
+            reply = as_text(values.get(self.output))
+        elif new_replies:
+            reply = text_of(new_replies[-1])
+        else:
+            reply = as_text(values.get(self.fallback)) if self.fallback else ""
+        emit({"type": "done", "reply": reply, "streamed": streamed, "usage": usage.total()})

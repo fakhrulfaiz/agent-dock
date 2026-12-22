@@ -1,0 +1,152 @@
+"""One agent's process. Speaks JSON lines with the service on stdin/stdout.
+
+Runs inside the agent's own environment, so it imports only the standard library
+and what the framework adapter needs. Framework code lives in the adapter:
+`load(config) -> info`, `await run(request, emit)`, `await close()`.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import concurrent.futures
+import contextvars
+import importlib
+import json
+import os
+import signal
+import sys
+import threading
+import time
+import traceback
+
+ADAPTERS = {"langgraph": "_dock_langgraph"}
+CANCEL_GRACE = 5.0
+
+current_run: contextvars.ContextVar[set | None] = contextvars.ContextVar("dock_run", default=None)
+
+
+class TrackingExecutor(concurrent.futures.ThreadPoolExecutor):
+    """Remembers which threads each run started: cancelling asyncio does not stop them."""
+
+    def submit(self, fn, /, *args, **kwargs):
+        future = super().submit(fn, *args, **kwargs)
+        futures = current_run.get()
+        if futures is not None:
+            futures.add(future)
+        return future
+
+
+def die() -> None:
+    """Ends this process and everything it started."""
+    try:
+        os.killpg(os.getpid(), signal.SIGKILL)  # we lead our own group
+    except OSError:
+        pass
+    os._exit(1)
+
+
+def main() -> None:
+    # Keep the protocol pipes private: agent code may print() or read stdin.
+    commands = os.fdopen(os.dup(0), "r", encoding="utf-8")
+    replies = os.fdopen(os.dup(1), "w", encoding="utf-8")
+    null = os.open(os.devnull, os.O_RDONLY)
+    os.dup2(null, 0)
+    os.dup2(2, 1)
+    write_lock = threading.Lock()
+
+    def send(message: dict) -> None:
+        with write_lock:
+            replies.write(json.dumps(message) + "\n")
+            replies.flush()
+
+    loop = asyncio.new_event_loop()
+    asyncio.set_event_loop(loop)
+    loop.set_default_executor(TrackingExecutor(max_workers=32))
+    inbox: asyncio.Queue = asyncio.Queue()
+
+    def read() -> None:
+        # A thread, so the parent's death is noticed even while the loop is blocked.
+        for line in commands:
+            loop.call_soon_threadsafe(inbox.put_nowait, json.loads(line))
+        die()
+
+    threading.Thread(target=read, daemon=True).start()
+    loop.run_until_complete(serve(inbox, send))
+
+
+async def serve(inbox: asyncio.Queue, send) -> None:
+    adapter = None
+    runs: dict[str, tuple[asyncio.Task, set]] = {}
+    background: set[asyncio.Task] = set()
+    while True:
+        command = await inbox.get()
+        op = command["op"]
+        if op == "load":
+            try:
+                module = importlib.import_module(ADAPTERS[command["framework"]])
+                adapter = module.Adapter()
+                info = await adapter.load(command)
+                send({"type": "loaded", "ok": True, **info})
+            except Exception as error:
+                traceback.print_exc()
+                send({"type": "loaded", "ok": False, "problem": describe(error, command)})
+        elif op == "run":
+            run_id = command["run"]
+            futures: set = set()
+            context = contextvars.copy_context()
+            context.run(current_run.set, futures)
+            task = asyncio.create_task(run(adapter, command, send), context=context)
+            runs[run_id] = (task, futures)
+            task.add_done_callback(lambda done, key=run_id: done.cancelled() or runs.pop(key, None))
+        elif op == "cancel":
+            waiting = asyncio.create_task(cancel(command["run"], runs, send))
+            background.add(waiting)
+            waiting.add_done_callback(background.discard)
+
+
+async def run(adapter, command: dict, send) -> None:
+    run_id = command["run"]
+
+    def emit(event: dict) -> None:
+        send({"run": run_id, **event})
+
+    try:
+        await adapter.run(command, emit)
+    except asyncio.CancelledError:
+        raise
+    except BaseException as error:  # agent code may raise anything, SystemExit included
+        traceback.print_exc()
+        emit({"type": "error", "message": describe(error, command)})
+
+
+async def cancel(run_id: str, runs: dict, send) -> None:
+    task, futures = runs.get(run_id, (None, set()))
+    clean = True
+    if task is not None:
+        task.cancel()
+        deadline = time.monotonic() + CANCEL_GRACE
+        while time.monotonic() < deadline and not (task.done() and all(f.done() for f in list(futures))):
+            await asyncio.sleep(0.02)
+        clean = task.done() and all(f.done() for f in list(futures))
+        runs.pop(run_id, None)
+    send({"run": run_id, "type": "cancelled", "clean": clean})
+
+
+def describe(error: BaseException, command: dict) -> str:
+    """The first line of an error, without the values of the agent's variables."""
+    name = command.get("name", "The agent")
+    if isinstance(error, KeyError) and error.args:
+        key = error.args[0]
+        if isinstance(key, str) and key.isupper() and "_" in key and key not in os.environ:
+            return f"{name} needs {key}"
+    lines = str(error).strip().splitlines()
+    text = lines[0] if lines else type(error).__name__
+    for variable in command.get("env", []):
+        value = os.environ.get(variable, "")
+        if len(value) >= 6:
+            text = text.replace(value, "***")
+    return text[:500]
+
+
+if __name__ == "__main__":
+    main()
