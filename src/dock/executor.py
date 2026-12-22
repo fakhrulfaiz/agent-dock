@@ -44,6 +44,7 @@ UNFINISHED = "The earlier message was already received and its run did not finis
 MAX_ID = 512
 MAX_STEPS = 500  # kept of one run
 MAX_SHOWN = 4000  # characters of what a tool would get, in a question
+MAX_SHOWN = 20_000  # characters of what went in or out of one step
 MAX_WORK = 1_000_000  # characters kept of what the steps of one run did
 
 
@@ -90,6 +91,8 @@ class Run:
         self.started = time.time()
         self.step: str | None = None
         self.steps: dict[str, dict] = {}  # by the id of the piece of work
+        self.record = False  # whether what goes in and out of them is kept
+        self.kept: dict[str, dict] = {}  # that, by step. Apart from the steps, as those are sent to clients
         self.message = ""
         self.work: Work | None = None
         self.spent: dict | None = None  # what it cost so far, when the agent says so
@@ -104,6 +107,9 @@ class Run:
     def note(self, event: dict) -> dict:
         """Takes in the start or the end of a step; returns it as clients see it."""
         now = time.time()
+        if self.record and len(self.steps) < MAX_STEPS and (kept := {k: event[k] for k in ("got", "gave") if event.get(k)}):
+            kept = {k: text if len(text) <= MAX_SHOWN else f"{text[:MAX_SHOWN]}\n… (the rest was not kept)" for k, text in kept.items()}
+            self.kept[event["id"]] = self.kept.get(event["id"], {}) | kept
         step, work = self.steps.get(event["id"]), {k: event[k] for k in ("work", "about", "parent", "tries") if event.get(k)}
         if event["state"] == "running":
             started = step["started"] if step and step["state"] == "running" else now
@@ -138,8 +144,9 @@ class Run:
                 step |= {"state": state, "seconds": round(time.time() - step["started"], 3)}
         size, kept = 0, []
         for step in self.steps.values():
-            size += len(json.dumps(step.get("work")))
-            kept.append(step if size < MAX_WORK else {k: v for k, v in step.items() if k != "work"})
+            io = self.kept.get(step["id"], {})
+            size += len(json.dumps(step.get("work"))) + sum(map(len, io.values()))
+            kept.append({**step, **io} if size < MAX_WORK else {k: v for k, v in step.items() if k != "work"})
         return kept
 
 
@@ -357,6 +364,7 @@ class DockExecutor(AgentExecutor):
             raise AgentError("This agent no longer exists")
         if agent.problem:
             raise AgentError(agent.problem)
+        run.record = agent.record
         if variable := agent.missing_variable():
             raise AgentError(f"{agent.name} needs {variable}")
         if model is not None and not agent.offers(model):

@@ -10,6 +10,7 @@ from __future__ import annotations
 import asyncio
 import concurrent.futures
 import contextvars
+import dataclasses
 import importlib
 import inspect
 import json
@@ -24,6 +25,7 @@ import dock_tools
 
 PROTOCOL = 1  # of docs/design/contract.md; the service has the same number
 CANCEL_GRACE = 5.0
+MAX_SHOWN = 20_000  # characters of what went in or out of a step; the service has the same number
 HOME_FOLDER = os.getcwd()  # the agent's folder; its code may change the working directory
 
 current_run: contextvars.ContextVar[set | None] = contextvars.ContextVar("dock_run", default=None)
@@ -138,6 +140,10 @@ async def run(adapter, command: dict, send) -> None:
     def emit(event: dict) -> None:
         if tries := event.get("tries"):
             event = {**event, "tries": [hide(text, command)[:300] for text in tries]}
+        if "got" in event or "gave" in event:  # what went in and out of a step leaves only when agent.yaml says so
+            kept = {name: event[name] for name in ("got", "gave") if command.get("record") and event.get(name) is not None}
+            event = {name: value for name, value in event.items() if name not in ("got", "gave")}
+            event |= {name: hide(plain(value), command)[:MAX_SHOWN + 1] for name, value in kept.items()}
         send({"run": run_id, **event})
 
     try:
@@ -172,6 +178,28 @@ def describe(error: BaseException, command: dict) -> str:
             return f"{name} needs {key}"
     lines = str(error).strip().splitlines()
     return hide(lines[0] if lines else type(error).__name__, command)[:500]
+
+
+def plain(value) -> str:
+    """Anything a framework hands from step to step, as text for a person."""
+    if isinstance(value, str):
+        return value
+    try:
+        return json.dumps(value, ensure_ascii=False, indent=2, default=simple)
+    except Exception:  # keys that are no text, something in a circle, or code of the agent that fails
+        return f"({type(value).__name__}, which cannot be shown)"
+
+
+def simple(value):
+    if isinstance(value, (set, frozenset)):
+        return list(value)
+    if hasattr(value, "type") and hasattr(value, "content"):  # a message; the rest of it is of no use here
+        return {"type": value.type, "content": value.content, **({"tool_calls": value.tool_calls} if getattr(value, "tool_calls", None) else {})}
+    if hasattr(value, "model_dump"):
+        return value.model_dump(exclude_none=True)
+    if dataclasses.is_dataclass(value) and not isinstance(value, type):
+        return {field.name: getattr(value, field.name) for field in dataclasses.fields(value)}
+    return str(value)
 
 
 def hide(text: str, command: dict) -> str:

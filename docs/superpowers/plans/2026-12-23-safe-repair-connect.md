@@ -36,7 +36,7 @@ Commit after each numbered part, when its tests pass. Do not push. AGENTS.md hol
 - [x] Try: one message against the agent or its changed copy, with the old reply beside the new
 - [x] Repair and "This is wrong" on a run; the first message of Ask with what happened
 - [x] Saved tests: keep a run, run all, on the page, `dock test`, and for coding agents over MCP
-- [ ] (after the other session's change of the adapters is merged) `record: true`: what went in and out of steps, and deleting it
+- [x] `record: true`: what went in and out of steps, and deleting it
 
 ## 4. Ways in for apps
 - [x] App tokens
@@ -45,4 +45,4 @@ Commit after each numbered part, when its tests pass. Do not push. AGENTS.md hol
 - [x] The result of a run whose connection was lost
 
 ## 5. End
-- [ ] All tests, the page clicked through, docs, backlog (what is not the same everywhere, what was not tried), report to the user
+- [x] All tests, the page clicked through, docs, backlog (what is not the same everywhere, what was not tried), report to the user

@@ -96,6 +96,7 @@ function Settings(loaded: Loaded) {
     runs_in: inside.runs_in ?? "",
     minutes: String(inside.limits.minutes ?? ""),
     tokens: String(inside.limits.tokens ?? ""),
+    record: inside.record ? "yes" : "",
     ...Object.fromEntries(
       extra.map(({ name }) => [
         name,
@@ -161,7 +162,14 @@ function Settings(loaded: Loaded) {
         const wanted: Record<string, unknown> = Object.fromEntries(
           changed
             .filter((k) => !LIMITS.includes(k))
-            .map((k) => [k, LISTS.includes(k) ? listOf(values[k]) : values[k]])
+            .map((k) => [
+              k,
+              LISTS.includes(k)
+                ? listOf(values[k])
+                : k === "record"
+                  ? !!values[k]
+                  : values[k],
+            ])
         )
         if (changed.some((k) => LIMITS.includes(k)))
           wanted.limits = Object.fromEntries(
@@ -338,6 +346,34 @@ function Settings(loaded: Loaded) {
           })}
         </Group>
       )}
+      {kind.code && (
+        <Group title="Runs">
+          <Field
+            label="What goes in and out of each step"
+            note={
+              values.record
+                ? "Shown under Runs, and in a repair. It can hold private things people wrote"
+                : "Only names and times of steps are kept"
+            }
+          >
+            {(id) => (
+              <NativeSelect
+                id={id}
+                className="w-full"
+                value={values.record}
+                disabled={!canEdit}
+                onChange={(e) => set("record", e.target.value)}
+              >
+                <NativeSelectOption value="">Not kept</NativeSelectOption>
+                <NativeSelectOption value="yes">
+                  Kept with the latest 200 runs
+                </NativeSelectOption>
+              </NativeSelect>
+            )}
+          </Field>
+          {canEdit && <Forget id={agent.id} />}
+        </Group>
+      )}
       <Problem>{problem}</Problem>
       {canEdit && (
         <div className="flex gap-2">
@@ -359,6 +395,68 @@ function Settings(loaded: Loaded) {
         </div>
       )}
     </form>
+  )
+}
+
+/** Deletes what was kept of the steps. The runs stay. */
+function Forget({ id }: { id: string }) {
+  const [asked, setAsked] = useState(false)
+  const [said, setSaid] = useState("")
+  const forget = async () => {
+    try {
+      const { runs } = await send<{ runs: number }>(
+        "DELETE",
+        of(id, "/recorded"),
+        {}
+      )
+      setSaid(
+        runs
+          ? `Deleted from ${runs} ${runs === 1 ? "run" : "runs"}`
+          : "Nothing was kept"
+      )
+    } catch (error) {
+      setSaid(messageOf(error))
+    }
+    setAsked(false)
+  }
+  return (
+    <div className="flex flex-wrap items-center gap-2 self-center">
+      {asked ? (
+        <>
+          <Button
+            type="button"
+            size="sm"
+            variant="destructive"
+            onClick={() => void forget()}
+          >
+            Delete it
+          </Button>
+          <Button
+            type="button"
+            size="sm"
+            variant="ghost"
+            onClick={() => setAsked(false)}
+          >
+            Keep it
+          </Button>
+        </>
+      ) : (
+        <Button
+          type="button"
+          size="sm"
+          variant="outline"
+          onClick={() => {
+            setSaid("")
+            setAsked(true)
+          }}
+        >
+          Delete what was kept
+        </Button>
+      )}
+      <span role="status" className="text-xs text-muted-foreground">
+        {said}
+      </span>
+    </div>
   )
 }
 

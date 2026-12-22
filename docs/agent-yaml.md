@@ -23,6 +23,7 @@ env: [DEEPSEEK_API_KEY]
 | `input` | found by itself | The field, or for a crew the placeholder, that receives the message. Not for a Python function |
 | `output` | found by itself | The field shown as the reply. LangGraph only |
 | `takes`, `returns` | text | The fields of the message and of the reply, for apps that send and want JSON. [See below](#json-in-and-out). Not for a coding agent |
+| `record` | `false` | `true` keeps [what goes in and out of each step](#what-goes-in-and-out-of-steps) with the runs. Not for a coding agent |
 | `model` | none | The model used when the caller does not choose one |
 | `models` | none | The models a caller may choose. A [coding agent](coding-agents.md#models) without it offers all its program has |
 | `env` | none | Environment variables the agent may see. `NAME=OTHER` gives it the [key](keys.md#different-keys-for-different-agents) `OTHER` as `NAME` |
@@ -75,6 +76,25 @@ With `input` in `agent.yaml`, LangGraph and CrewAI put the whole JSON there as t
 
 On the page and in a terminal, write the message as JSON: `uv run dock run my-agent '{"amount": 30, "currency": "USD"}'`. A message or a reply that does not fit
 is refused with a sentence that names the field. How apps use it is in [Use an agent from your app](use-from-your-app.md#json-in-and-out).
+
+## What goes in and out of steps
+
+agent-dock keeps the names and times of steps. With `record: true`, or in **Settings** under **Runs**, it also keeps what each step was given and what it returned. That helps to find out
+which step went wrong. It is shown under **Runs**, when you open a step below **What it did**.
+
+| Kind | What is kept |
+|---|---|
+| LangGraph | The state a node was given, and what it returned |
+| CrewAI | The task with the results it builds on, and its output |
+| Google ADK, Pydantic AI | What an agent was told and what it said, and the arguments and answers of tools |
+| Python function | `context.step("Search", query)` and `context.gave(result)` |
+| JavaScript, Go | `run.step("Search", query)` and `run.gave(result)`, `run.Step("Search", query)` and `run.Gave(result)` |
+
+- This can be private: whatever people write to the agent is in it. It is off until you turn it on.
+- It stays in the `state` folder, with the latest 200 runs, up to 20,000 characters for each side of a step. Apps do not get it. The values of the keys in `env` are left out for all kinds
+  but programs in other languages.
+- When you press **Repair**, it is part of the text you see before it is sent to the coding agent.
+- **Delete what was kept** in **Settings** removes it from all runs. Turning it off only stops keeping more.
 
 ## Environment variables
 

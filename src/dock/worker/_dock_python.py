@@ -25,17 +25,21 @@ class Context:
         self.data: dict | None = request.get("data")  # with `takes` in agent.yaml: the message as an object
         self.tools: list[dict] = dock_tools.offered  # of its MCP servers: `name`, `server`, `description` and `schema`
         self._emit = emit
-        self._steps = 0
+        self._steps, self._gave = 0, None
 
-    def step(self, name: str) -> None:
-        """Says what the function does now. The step before it is done."""
+    def step(self, name: str, got=None) -> None:
+        """Says what the function does now. The step before it is done. `got`, what goes into it, is kept only with `record: true` in agent.yaml."""
         name = " ".join(str(name).split())[:200]
         if not name:
             raise ValueError("A step needs a name")
         self._end("done")
-        self._steps += 1
+        self._steps, self._gave = self._steps + 1, None
         step = f"step-{self._steps}"
-        self._emit({"type": "step", "node": name, "id": step, "path": step, "state": "running"})
+        self._emit({"type": "step", "node": name, "id": step, "path": step, "state": "running", "got": got})
+
+    def gave(self, value) -> None:
+        """What came out of the step. Kept only with `record: true` in agent.yaml."""
+        self._gave = value
 
     def use(self, tool: str, **arguments) -> str:
         """Uses a tool of an MCP server and returns its answer as text. In an async function: `await asyncio.to_thread(context.use, …)`."""
@@ -48,7 +52,7 @@ class Context:
 
     def _end(self, state: str) -> None:
         if self._steps:
-            self._emit({"type": "node", "id": f"step-{self._steps}", "state": state})
+            self._emit({"type": "node", "id": f"step-{self._steps}", "state": state, "gave": self._gave})
 
 
 def text(value, returns: bool = False) -> str:

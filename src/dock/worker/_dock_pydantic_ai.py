@@ -195,7 +195,7 @@ class Adapter:
 
         open_: dict[str, str] = {}  # tool call -> step
         count, streamed, whole = 1, "", False
-        emit({"type": "step", "node": name, "id": "agent", "path": name, "state": "running"})
+        emit({"type": "step", "node": name, "id": "agent", "path": name, "state": "running", "got": prompt})
         try:
             async with agent.run_stream_events(prompt, message_history=messages or None, toolsets=self.more or None, **self.pictures, **options) as events:
                 async for event in events:
@@ -208,9 +208,9 @@ class Adapter:
                     elif isinstance(event, FunctionToolCallEvent):
                         count += 1
                         open_[event.part.tool_call_id] = step = f"tool-{count}"
-                        emit({"type": "node", "node": event.part.tool_name, "id": step, "path": f"{name} tools", "state": "running", "parent": "agent"})
+                        emit({"type": "node", "node": event.part.tool_name, "id": step, "path": f"{name} tools", "state": "running", "parent": "agent", "got": event.part.args})
                     elif isinstance(event, FunctionToolResultEvent) and (step := open_.pop(event.part.tool_call_id, None)):
-                        emit({"type": "node", "id": step, "state": "failed" if isinstance(event.part, RetryPromptPart) else "done"})
+                        emit({"type": "node", "id": step, "state": "failed" if isinstance(event.part, RetryPromptPart) else "done", "gave": event.part.content})
                     if piece and not whole:
                         streamed += piece
                         emit({"type": "token", "text": piece})
@@ -233,7 +233,7 @@ class Adapter:
             return
         self.kept.put(request["context"], result.all_messages_json(), [])
         for step in [*open_.values(), "agent"]:
-            emit({"type": "node", "id": step, "state": "done"})
+            emit({"type": "node", "id": step, "state": "done", **({"gave": output} if step == "agent" else {})})
         emit({"type": "done", "reply": as_text(output), "streamed": streamed, "usage": usage})
 
     @staticmethod

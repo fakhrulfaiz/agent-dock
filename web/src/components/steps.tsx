@@ -113,6 +113,13 @@ export const Block = ({ children }: { children: string }) => (
   </pre>
 )
 
+const Kept = (props: { title: string; children: string }) => (
+  <div className="grid gap-1">
+    <span className="text-xs text-muted-foreground">{props.title}</span>
+    <Block>{props.children}</Block>
+  </div>
+)
+
 function StepRow({ step, name }: { step: Step; name: string }) {
   const { work } = step
   // A long one is cut off in the line, so it can be opened.
@@ -152,6 +159,8 @@ function StepRow({ step, name }: { step: Step; name: string }) {
     !work?.output &&
     !work?.changes?.length &&
     !work?.more &&
+    !step.got &&
+    !step.gave &&
     !earlier(step).length
   )
     return <div>{line}</div>
@@ -160,6 +169,8 @@ function StepRow({ step, name }: { step: Step; name: string }) {
       <TraceCollapsibleTrigger>{line}</TraceCollapsibleTrigger>
       <TraceCollapsibleContent className="grid gap-2">
         <Tries step={step} />
+        {step.got && <Kept title="In">{step.got}</Kept>}
+        {step.gave && <Kept title="Out">{step.gave}</Kept>}
         {command && <Block>{work.command!}</Block>}
         <Changes step={step} />
         {work?.output && <Block>{work.output}</Block>}

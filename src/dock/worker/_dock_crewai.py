@@ -108,14 +108,14 @@ def task_started(source, event) -> None:
     if run := Run.current.get():
         run.emit({
             "type": "step", "node": source.agent.role.strip(), "id": str(id(source)), "path": run.path(source),
-            "state": "running",
+            "state": "running", "got": "\n\n".join(text for text in (source.description, event.context) if text),
         })
 
 
 @crewai_event_bus.on(TaskCompletedEvent)
 def task_completed(source, event) -> None:
     if run := Run.current.get():
-        run.emit({"type": "node", "id": str(id(source)), "state": "done"})
+        run.emit({"type": "node", "id": str(id(source)), "state": "done", "gave": event.output.raw})
 
 
 @crewai_event_bus.on(TaskFailedEvent)

@@ -99,6 +99,7 @@ type Run struct {
 	said   strings.Builder
 	step   int
 	open   bool
+	gave   any
 	tokens *usage
 	cost   float64
 	calls  map[string]chan request
@@ -113,19 +114,50 @@ func (r *Run) send(kind string, more fields) {
 
 func (r *Run) end(state string) {
 	if r.open {
-		r.send("node", fields{"id": "step-" + strconv.Itoa(r.step), "state": state})
+		r.send("node", fields{"id": "step-" + strconv.Itoa(r.step), "state": state, "gave": shown(r.gave)})
 	}
-	r.open = false
+	r.open, r.gave = false, nil
+}
+
+// Gave says what came out of the step. It is kept only with `record: true` in agent.yaml.
+func (r *Run) Gave(value any) {
+	r.mutex.Lock()
+	defer r.mutex.Unlock()
+	r.gave = value
+}
+
+// shown is anything as text for a person.
+func shown(value any) any {
+	if value == nil {
+		return nil
+	}
+	text, ok := value.(string)
+	if !ok {
+		made, err := json.MarshalIndent(value, "", "  ")
+		if err != nil {
+			return nil
+		}
+		text = string(made)
+	}
+	if letters := []rune(text); len(letters) > 20001 {
+		text = string(letters[:20001])
+	}
+	return text
 }
 
 // Step shows what the program does now. The step before it is done.
-func (r *Run) Step(name string) {
+// After the name you can give what goes into it, which is kept only with `record: true` in agent.yaml.
+func (r *Run) Step(name string, got ...any) {
 	r.mutex.Lock()
 	defer r.mutex.Unlock()
 	r.end("done")
 	r.step++
 	r.open = true
-	r.send("step", fields{"id": "step-" + strconv.Itoa(r.step), "node": name})
+	step := fields{"id": "step-" + strconv.Itoa(r.step), "node": name}
+	if len(got) > 0 {
+		step["got"] = shown(got[0])
+	}
+	r.send("step", step)
 }
 
 // Say sends the next piece of the reply. What the function returns comes after it.

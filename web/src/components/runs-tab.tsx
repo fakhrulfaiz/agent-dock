@@ -254,7 +254,7 @@ function Run(props: {
     (found?.status === "running" &&
       runs.find((r) => r.task === found.task)?.steps) ||
     (found?.steps ?? [])
-  const told = steps.filter((s) => s.work)
+  const told = steps.filter((s) => s.work || s.got || s.gave)
   const latest = Math.max(0, ...steps.map((s) => s.started + (s.seconds ?? 0)))
   const took = found
     ? Math.max(0.001, (found.ended ?? latest) - found.started)

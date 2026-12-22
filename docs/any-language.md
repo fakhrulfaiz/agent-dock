@@ -63,6 +63,7 @@ func main() {
 | JavaScript | Go | |
 |---|---|---|
 | `run.step("Searching")` | `run.Step("Searching")` | Shows what the program does now. The step before it is done |
+| `run.step("Search", query)`, `run.gave(found)` | `run.Step("Search", query)`, `run.Gave(found)` | The same, with what goes into the step and what came out. Kept only with [`record: true`](agent-yaml.md#what-goes-in-and-out-of-steps) |
 | `run.say("piece")` | `run.Say("piece")` | Sends the next piece of the reply. What the function returns comes after it |
 | `await run.ask("Send it?", ["Yes", "No"])` | `run.Ask("Send it?", "Yes", "No")` | Asks the person and waits for the answer. The choices are buttons, but any text can come back |
 | `run.history` | `run.History` | What was said before: `role` (`user` or `assistant`) and `content` |

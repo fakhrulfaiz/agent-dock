@@ -97,8 +97,9 @@ PYTHON = """
 from act import act
 
 def run(message, context):
-    context.step("Work")
+    context.step("Work", message)
     act(message)
+    context.gave({"said": f"got {message}"})
     return f"got {message}"
 """
 
@@ -111,9 +112,10 @@ def send(**message):
     print(json.dumps(message), flush=True)
 
 def work(run, text):
-    send(type="step", run=run, id="1", node="Work")
+    send(type="step", run=run, id="1", node="Work", got=text)
     try:
         act(text)
+        send(type="node", run=run, id="1", state="done", gave=f"got {text}")
         send(type="done", run=run, reply=f"got {text}")
     except Exception as error:
         send(type="error", run=run, message=str(error))

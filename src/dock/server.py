@@ -21,14 +21,19 @@ from a2a.types import (
     AgentCard,
     AgentInterface,
     AgentSkill,
+    CancelTaskRequest,
+    GetTaskRequest,
     HTTPAuthSecurityScheme,
     Message,
     Part,
     Role,
     SecurityRequirement,
     SecurityScheme,
+    SendMessageRequest,
+    SubscribeToTaskRequest,
     TaskState,
 )
+from google.protobuf.json_format import ParseDict, ParseError
 from sqlalchemy.engine import URL
 from sqlalchemy.ext.asyncio import create_async_engine
 from starlette.applications import Starlette
@@ -122,25 +127,29 @@ def card_for(agent: Agent, url: str) -> AgentCard:
     )
 
 
+# What an app may ask over A2A, and how that is read.
+ASKED = {"SendMessage": SendMessageRequest, "SendStreamingMessage": SendMessageRequest, "GetTask": GetTaskRequest, "CancelTask": CancelTaskRequest,
+         "SubscribeToTask": SubscribeToTaskRequest}
+
+
 async def not_its_own(request: Request, ledger: Ledger, app: str) -> Response | None:
     """Refuses an app that asks for the conversation of somebody else over A2A. Reading the body here keeps it for the handler."""
     try:
         asked = await request.json()
-        method, params = asked["method"], asked["params"]
-        sends = method in ("SendMessage", "SendStreamingMessage")
-        if not sends and method not in ("GetTask", "CancelTask", "SubscribeToTask"):
+        if (kind := ASKED.get(asked["method"])) is None:
             return JSONResponse({"error": "The token of an app cannot do this"}, 403)
-        task = params["message"].get("taskId") if sends else params["id"]
-        conversation = params["message"].get("contextId") if sends else None
-        if task:
+        params = ParseDict(asked["params"], kind())  # as the handler reads it: a field may be spelled in two ways, so never look at the JSON itself
+        sends = kind is SendMessageRequest
+        task, conversation = (params.message.task_id, params.message.context_id) if sends else (params.id, "")
+        if task or not sends:
             of_task = ledger.context_of(task)
             if of_task is None or not ledger.belongs(of_task, app):
                 return JSONResponse({"error": "There is no such task"}, 404)
-        if sends and not task and not (isinstance(conversation, str) and conversation):
+        if sends and not task and not conversation:
             return JSONResponse({"error": "Send a contextId, which names the conversation"}, 422)
         if conversation and not ledger.belongs(conversation, app, begin=True):
             return JSONResponse({"error": "This conversation belongs to somebody else. Use another id"}, 403)
-    except (ValueError, KeyError, TypeError, AttributeError):
+    except (ValueError, KeyError, TypeError, AttributeError, ParseError):
         return JSONResponse({"error": "This is no message of A2A"}, 400)
     return None
 

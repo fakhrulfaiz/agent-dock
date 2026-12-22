@@ -122,6 +122,7 @@ anything else on the server.
   address of the page, not your words. With `DOCK_CONTEXT7=1`, Context7 receives the questions that are asked with it.
 - **Check** beside a key sends that key to its own provider, to ask whether it is accepted. This happens only when you press it.
 - An MCP server gets what the agent passes to its tools. agent-dock connects to it when the agent works or you open its settings.
+- What goes in and out of steps is kept only with [`record: true`](agent-yaml.md#what-goes-in-and-out-of-steps), and stays on this computer unless you send it with **Repair**.
 - When an app asks to be told, its address gets the ids of the message and how it ended, not the text. Only hosts in `DOCK_TELL_HOSTS` are called.
 - Your messages go to the model and the services your agent's code calls.
 - The first run of an agent downloads its packages from PyPI, unless its `pyproject.toml` names another

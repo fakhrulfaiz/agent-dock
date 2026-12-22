@@ -37,7 +37,7 @@ MAX_BODY = 4 * 1024 * 1024
 ON_PAGE = "Changed on the page"
 RECENT = 50  # runs of all agents together
 SETTINGS = {"name": str, "description": str, "model": str, "models": list, "env": list, "input": str, "output": str,
-            "program": str, "folder": str, "account": str, "asks": str, "command": str, "build": str, "connection": str, "runs_in": str, "limits": dict}
+            "program": str, "folder": str, "account": str, "asks": str, "command": str, "build": str, "connection": str, "runs_in": str, "limits": dict, "record": bool}
 HIDDEN = shutil.ignore_patterns(".*", "__pycache__", "node_modules")
 
 
@@ -150,7 +150,7 @@ class Studio:
         about = {
             "entry": agent.entry, "input_setting": agent.input, "output_setting": agent.output, "packages": packages,
             "env": [{"name": name, "key": agent.key_for(name), "set": bool(keys.value(agent.key_for(name)))} for name in agent.env],
-            "connection": {"id": agent.connection.id, "variable": agent.connection.variable, "key": agent.connection.key} if agent.connection else None,
+            "connection": {"id": agent.connection.id, "variable": agent.connection.variable, "key": agent.connection.key} if agent.connection else None, "record": agent.record,
             "missing": [name for name in agent.variables if not keys.value(name)], "runs_in": agent.runs_in,
             "limits": {**agent.limits.for_page(), "usual": limits.usual().for_page(), "used": limits.book.used(agent.id), "checked": None},
         }
@@ -252,6 +252,10 @@ class Studio:
 
         await self.rewrite(agent, f"Back to version {number}", work)
         return {"number": versions.note(self.settings.state_dir, self.agent_of(request))}
+
+    async def forget_recorded(self, request: Request, body: dict) -> dict:
+        """Deletes what went in and out of the steps of all runs of an agent. The runs stay."""
+        return {"runs": (await self.host(self.agent_of(request))).ledger.forget_recorded()}
 
     # ---------- repairing, and tests ----------
 
@@ -644,6 +648,7 @@ class Studio:
             Route(f"{one}/versions", self.reads(self.list_versions)),
             Route(f"{one}/versions/{{number:int}}", self.reads(self.version)),
             Route(f"{one}/versions/{{number:int}}/back", self.writes(self.go_back), methods=["POST"]),
+            Route(f"{one}/recorded", self.writes(self.forget_recorded), methods=["DELETE"]),
             Route(f"{one}/runs", self.reads(self.history)),
             Route(f"{one}/runs/{{run_id}}", self.reads(self.run)),
             Route(f"{one}/conversations/{{context_id:path}}", self.reads(self.conversation)),

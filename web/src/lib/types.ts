@@ -29,6 +29,8 @@ export type Step = {
   about?: string // what tells it from others side by side
   parent?: string // the step it is inside of
   tries?: string[] // why earlier tries failed
+  got?: string // what went in, kept only when agent.yaml says so
+  gave?: string // and what came out
   since?: number // when it started, by the clock of this page
 }
 export type PlanEntry = { text: string; state: string }
@@ -150,6 +152,7 @@ export type Inside = {
   output_setting?: string
   packages: string[] | null
   limits: Limits
+  record: boolean
 }
 /** `null`: nothing is said, so the usual one holds. 0: no limit. */
 type Most = { minutes: number | null; tokens: number | null }

@@ -15,6 +15,7 @@ How apps talk to agents without knowing what is behind them. For people who use 
 - `may` is a list of what is allowed, not of what is forbidden. A new route is closed to apps until it is added.
 - Only the hash is kept. The token is long and random, so a plain SHA-256 is enough.
 - A conversation belongs to the app that began it (`owners` in the ledger). One that began with `DOCK_TOKEN` belongs to nobody, and no app can use it. `DOCK_TOKEN` can use all.
+- What an app asks over A2A is checked after it was read by the parser of the A2A library. That takes `contextId` and `context_id`, so a check of the JSON itself could be led astray.
 - An app is not a person. Telling its people apart is the work of the app, and the documentation says so. Accounts for people would be another product.
 - `studio.py` makes tokens only with editing on. `dock app` does it without, as whoever can run it can read the state folder anyway.
 

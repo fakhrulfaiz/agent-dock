@@ -232,9 +232,11 @@ class Steps(BasePlugin):
         self.emit, self.places = emit, places
         self.open: dict[tuple, tuple[str, str]] = {}  # (kind, name, branch or call) -> (id, path)
         self.count = 0
+        self.heard: dict[str, str] = {}  # by agent: the last words before its first request to a model
+        self.wrote: dict[str, str] = {}  # and the last ones it got back
         self.asked = False  # a person has to answer before it goes on
 
-    def start(self, key: tuple, name: str, path: str, parent: str | None = None) -> None:
+    def start(self, key: tuple, name: str, path: str, parent: str | None = None, **more) -> None:
         self.count += 1
         step = f"step-{self.count}"
         if parent is None and ":" in path:
@@ -242,10 +244,12 @@ class Steps(BasePlugin):
             parent = next((i for i, p in reversed(self.open.values()) if p == above), None)
         self.open[key] = (step, path)
         self.emit({"type": "node" if key[0] == "tool" or ":" in path else "step", "node": name, "id": step, "path": path, "state": "running",
-                   **({"parent": parent} if parent else {})})
+                   **({"parent": parent} if parent else {}), **more})
 
     def end(self, key: tuple, state: str = "done", **more) -> None:
         if key in self.open:
+            if key[0] == "agent":
+                more |= {"got": self.heard.pop(key[1], None), "gave": self.wrote.pop(key[1], None)}
             self.emit({"type": "node", "id": self.open.pop(key)[0], "state": state, **more})
 
     def of_agent(self, name: str) -> str | None:
@@ -265,16 +269,22 @@ class Steps(BasePlugin):
         self.end(("agent", agent.name, callback_context._invocation_context.branch), "waiting" if self.asked else "done")
 
     async def before_model_callback(self, *, callback_context, llm_request):
+        words = [part.text for part in (llm_request.contents[-1].parts or []) if part.text] if llm_request.contents else []
+        self.heard.setdefault(callback_context.agent_name, "\n".join(words))
         show(llm_request)
+
+    async def after_model_callback(self, *, callback_context, llm_response):
+        if not llm_response.partial and llm_response.content and (words := "".join(part.text for part in llm_response.content.parts or [] if part.text and not part.thought)):
+            self.wrote[callback_context.agent_name] = words
 
     async def before_tool_callback(self, *, tool, tool_args, tool_context):
         if (name := tool_context.agent_name) in self.places:
-            self.start(("tool", tool.name, tool_context.function_call_id), tool.name, f"{self.places[name]} tools", self.of_agent(name))
+            self.start(("tool", tool.name, tool_context.function_call_id), tool.name, f"{self.places[name]} tools", self.of_agent(name), got=tool_args)
 
     async def after_tool_callback(self, *, tool, tool_args, tool_context, result):
         waiting = bool(getattr(tool_context.actions, "requested_tool_confirmations", None))
         self.asked = self.asked or waiting
-        self.end(("tool", tool.name, tool_context.function_call_id), "waiting" if waiting else "done")
+        self.end(("tool", tool.name, tool_context.function_call_id), "waiting" if waiting else "done", gave=None if waiting else result)
 
     async def on_tool_error_callback(self, *, tool, tool_args, tool_context, error):
         self.end(("tool", tool.name, tool_context.function_call_id), "failed")
@@ -286,7 +296,7 @@ class Steps(BasePlugin):
         if len(path) < 2 or name not in self.places or self.of_agent(name) or (event.output is None and not event.get_function_calls()):
             return
         self.start(("node", name, None), name, self.places[name])
-        self.end(("node", name, None), "waiting" if event.long_running_tool_ids else "done")
+        self.end(("node", name, None), "waiting" if event.long_running_tool_ids else "done", gave=event.output)
 
 
 class Usage:

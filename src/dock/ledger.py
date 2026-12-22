@@ -143,6 +143,19 @@ class Ledger:
         ).fetchall()
         return [opened(row) for row in reversed(rows)]
 
+    def forget_recorded(self) -> int:
+        """Deletes what went in and out of steps, and says in how many runs there was something."""
+        changed = []
+        for row in self.db.execute("SELECT id, steps FROM runs WHERE steps IS NOT NULL"):
+            steps = json.loads(row["steps"])
+            if any("got" in step or "gave" in step for step in steps):
+                changed.append((json.dumps([{k: v for k, v in step.items() if k not in ("got", "gave")} for step in steps]), row["id"]))
+        with self.db:
+            self.db.execute("BEGIN")
+            self.db.executemany("UPDATE runs SET steps=? WHERE id=?", changed)
+        self.db.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+        return len(changed)
+
     def remember(self, context_id: str, role: str, content: str) -> None:
         """Adds to the conversation of an agent that saves none itself. Kept whole, unlike `runs`."""
         self.db.execute("INSERT INTO said (context, role, content) VALUES (?,?,?)", (context_id, role, content))

@@ -419,6 +419,8 @@ class Worker:
             raise AgentError("The agent's process stopped")
         if self.access is not None:
             self.access.begin()
+        if self.agent.record:
+            request["record"] = True
         queue = self._runs[run_id] = asyncio.Queue()
         self._send({"op": "run", "run": run_id, "name": self.agent.name, "env": self.agent.given, **request})
         return queue

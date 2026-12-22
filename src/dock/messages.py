@@ -61,7 +61,7 @@ def checked(event: dict) -> dict:
         if kind == "step" or event["state"] == "running":
             field(event, "node", str)
             field(event, "path", str)
-        for name in ("about", "parent"):
+        for name in ("about", "parent", "got", "gave"):
             field(event, name, str, True)
         if not all(isinstance(one, str) for one in field(event, "tries", list, True) or []):
             raise BadMessage(f"{kind} needs tries as a list of texts")

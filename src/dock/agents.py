@@ -49,6 +49,7 @@ class Agent:
     limits: limits.Limits = limits.Limits()
     takes: dict | None = None  # JSON Schemas of what goes in and comes out, see dock.forms; None is text
     returns: dict | None = None
+    record: bool = False  # what goes in and out of its steps is kept with its runs
     problem: str | None = None  # agent.yaml itself is wrong
     # Only for a coding agent that changes a copy of another agent (dock.helper), never from agent.yaml.
     packages: Path | None = None  # the folder of the agent whose packages it uses, for a copy (dock.trials)
@@ -152,6 +153,11 @@ def load_agent(agents_dir: Path, agent_id: str) -> Agent | None:
         agent.takes, agent.returns = forms.read(data.get("takes"), "takes"), forms.read(data.get("returns"), "returns")
         if (agent.takes or agent.returns) and not agent.kind.code:
             raise ValueError("A coding agent takes and returns text. Remove takes and returns")
+        if not isinstance(data.get("record"), bool | None):
+            raise ValueError("record in agent.yaml must be true or false")
+        agent.record = bool(data.get("record"))
+        if agent.record and not agent.kind.code:
+            raise ValueError("What a coding agent does is already kept with its steps. Remove record")
         if data.get("connection") is not None and not agent.kind.connects:  # before it asks to install or sign in
             raise ValueError("A coding agent cannot have a connection. It uses its own sign-in, or a key in env")
         agent.kind.check(agent)

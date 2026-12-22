@@ -47,6 +47,7 @@ Things that work for one and not yet for the others. A line goes away when it wo
 | **Pictures and the screen, tried** | A real desktop with OpenCode and a model that sees. What LangChain, CrewAI, Pydantic AI and Google ADK send, with a stand-in for the provider | Claude, Codex and Gemini CLI, also that they do not ask about our tools as well. The frameworks with a real model. Windows | S |
 | **Objects in and out (`takes`, `returns`)** | LangGraph, CrewAI, functions and programs get the fields. Google ADK and Pydantic AI get JSON as text | Their own ways for it (`output_schema`, `output_type`), so that the model has to keep to it. Coding agents: a task with fields. A form for them in **Settings**, and fields instead of JSON in the chat | S each |
 | **Objects in and out, tried** | LangGraph, CrewAI, a function, JavaScript and Go | Google ADK and Pydantic AI with a real model | S |
+| **What goes in and out of steps** | All frameworks. Functions and programs say it themselves | A tool of an MCP server that a function or a program uses is no step yet. A nested graph that is called inside a node. The keys of programs in other languages are not taken out. Deleting it after some days by itself | S each |
 | **What a web page gets over AG-UI** | Reply, steps, questions, tokens | Chosen fields of the state and details of tools (`shows` in `agent.yaml`). Tools and context of the page, which are ignored today. Files. What a coding agent did | M |
 | **AG-UI, tried** | The official client and the sample page | CopilotKit and other ready-made chats | S |
 | **Ways in for apps, on Windows** | Linux | `dock app` and the sample page in PowerShell, on a real computer | S |
@@ -81,7 +82,6 @@ It is there for every kind of agent, see [sandbox.md](sandbox.md). What is left:
 | **Sign in to MCP servers** | M | For servers that want a sign-in through the browser instead of a token |
 | **Agentry's tools and apps** | L | An agent opts in to chosen tools. Agentry keeps the sign-ins and asks for approval as usual |
 | **Agents that call each other** | M | One agent uses another as a tool, or as a node of a graph: choose the agent, the field to send and the field for its reply. With a limit on depth and on loops |
-| **The state after each step** | M | In a run, what each node was given and returned. Off until a person turns it on, as it can hold private things |
 | **Amazon Bedrock with a key** | S | As a connection. Its address differs for each region, and **Check** needs another request than for the others |
 | **More for model connections** | S each | A list of the provider's models, short names such as `fast`, another model when one fails. The base is there, see [model-connections.md](design/model-connections.md) |
 
@@ -106,7 +106,6 @@ It is there for every kind of agent, see [sandbox.md](sandbox.md). What is left:
 
 | Item | Size | Notes |
 |---|---|---|
-| **Look inside a step** | M | What went in and out of each step, off by default because it stores more of what people write |
 | **Continue from an earlier step** | M | LangGraph keeps the state after each step, so a run can branch from one |
 | **Budgets in money** | M | [Limits](limits.md) count tokens per day. A price per model and a limit per month, with a warning at 80% |
 | **Run records** | M | Message, steps, questions and answers, result, time and cost of each run |

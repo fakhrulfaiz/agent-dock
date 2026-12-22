@@ -9,6 +9,8 @@
 //   run.model                the model that was chosen, or null
 //   run.conversation         the same for all messages of one conversation
 //   run.step("Searching")    shows what the program does now; the step before it is done
+//   run.step("Search", got)  the same, with what goes into it; run.gave(value) says what came out.
+//                            Both are kept only with `record: true` in agent.yaml
 //   run.say("piece")         sends the next piece of the reply; what the function returns comes after it
 //   await run.ask("Send it?", ["Yes", "No"])     asks the person and waits; returns the answer as text
 //   await run.use("github_search", { query })    uses a tool of an MCP server; returns its answer as text
@@ -37,6 +39,7 @@ class Run {
   #said = ""
   #step = 0
   #open = false
+  #gave = null
   #tokens = null
   #cost = null
   #answer = null
@@ -55,15 +58,20 @@ class Run {
   }
 
   #end(state) {
-    if (this.#open) this.#send("node", { id: `step-${this.#step}`, state })
+    if (this.#open) this.#send("node", { id: `step-${this.#step}`, state, gave: shown(this.#gave) })
     this.#open = false
+    this.#gave = null
   }
 
-  step(name) {
+  step(name, got) {
     this.#end("done")
     this.#step += 1
     this.#open = true
-    this.#send("step", { id: `step-${this.#step}`, node: String(name) })
+    this.#send("step", { id: `step-${this.#step}`, node: String(name), got: shown(got) })
+  }
+
+  gave(value) {
+    this.#gave = value
   }
 
   say(text) {
@@ -130,6 +138,16 @@ class Run {
       this.#end("failed")
       this.#send("error", { message: String(error?.message || error), where: where(error) })
     }
+  }
+}
+
+/** Anything, as text for a person. */
+function shown(value) {
+  if (value === undefined || value === null) return null
+  try {
+    return (typeof value === "string" ? value : (JSON.stringify(value, null, 2) ?? String(value))).slice(0, 20001)
+  } catch {
+    return String(value)
   }
 }
 

@@ -13,7 +13,7 @@ Unknown fields are ignored. When its input closes, the process ends itself and e
 |---|---|---|
 | `load` | `protocol`, `framework`, `name`, `agent_dir`, `entry`, `input`, `output`, `model`, `env` (names only), `checkpoint` (a file for its saved state), `options` (what only this kind needs), `takes` and `returns` (the names of the fields, for an agent that has them), `tools` (of MCP servers: a list of `name`, `server`, `description` and `schema`), `adapter` (for the Python worker only) | `loaded` |
 | `describe` | none. Only sent to a kind with `picture` or `offers` | `described` |
-| `run` | `run`, `context` (the conversation), `messages` (a list of `id` and `text`), `model`, `resume`, `history`, `earlier`, `data` | the events of the run |
+| `run` | `run`, `context` (the conversation), `messages` (a list of `id` and `text`), `model`, `resume`, `history`, `earlier`, `data`, `record` | the events of the run |
 | `result` | `run`, `id` (of a `call`), `ok`, `text`: what the tool answered, or why it was not used. `pictures`, only when there are some: a list of `id`, `type` (`image/png`, `image/jpeg`, `image/gif` or `image/webp`) and `data` in base64. The text has `[picture <id>]` in the place of each | none |
 | `cancel` | `run`. Only sent to a kind that can stop a run itself; the process of any other kind is ended instead | `cancelled` |
 
@@ -21,6 +21,7 @@ Unknown fields are ignored. When its input closes, the process ends itself and e
 - `history` is what a client says about the conversation before its first message here, as text, or null.
 - `data` is only sent when the agent `takes` an object: the message as one, already checked. `messages` has it as text. Not sent with an answer. For `returns`, the `reply` is JSON as
   text, which the service checks.
+- `record` is true when `agent.yaml` says so. Then a `step` or `node` may have `got` and `gave`, as text. The service ignores them otherwise, and never sends them to a client.
 - `earlier` is only sent to a kind with `history`: a list of `role` (`user` or `assistant`) and `content`, oldest first.
 
 ## Answers

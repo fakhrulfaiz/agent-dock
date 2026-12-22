@@ -129,7 +129,8 @@ async def attempt(agent: Agent, result: Result, place: Path, servers: Servers | 
     except TimeoutError:
         result.end("failed", too_long(agent.name, minutes))
     finally:
-        run.end_steps({"completed": "done", "input_required": "waiting", "failed": "failed"}.get(result.state, "stopped"))
+        ended = run.end_steps({"completed": "done", "input_required": "waiting", "failed": "failed"}.get(result.state, "stopped"))
+        run.steps = {step["id"]: step for step in ended}
         result.seconds = round(time.time() - began, 3)
         await (worker.stop() if result.state == "completed" else worker.kill())
 
@@ -242,11 +243,15 @@ def report(run: dict, before: str, wrong: str | None) -> str:
         text = text if len(text) <= 8000 else f"{text[:8000]}\n… ({len(text) - 8000} more characters)"
         return f"{title}:\n<<<\n{text}\n>>>"
 
+    def io(step: dict) -> list[str]:
+        return [block(f"What {verb} the step {step['name']}", step[name][:3000]) for name, verb in (("got", "went into"), ("gave", "came out of")) if step.get(name)]
+
     where = f" ({run['where']['file']}, line {run['where']['line']})" if run.get("where") else ""
     failed = run["status"] == "failed"
     parts = [
         *([block("Said before in this conversation", before)] if before else []), block("The message", run["message"]),
         block(f"The error{where}" if failed else "The reply", run["output"] or "(nothing)"),
         *(["Its steps:\n" + "\n".join(f"- {s['name']}: {s['state']}" + (f" ({'; '.join(s['tries'])})" if s.get("tries") else "") for s in run["steps"][-60:])] if run["steps"] else []),
+        *[text for step in run["steps"][-12:] for text in io(step)],
     ]
     return TOLD.format(what="failed on a message." if failed else "gave a wrong reply.", wish=f"What is wrong, or what it should do instead: {wrong or ''}\n\n" if not failed else "", parts="\n\n".join(parts))

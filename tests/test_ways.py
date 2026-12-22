@@ -85,6 +85,11 @@ def test_an_app_token_opens_only_talking_to_its_agents(make):
     assert ask("POST", "/agents/sample/ag-ui", json={"threadId": "yours", "runId": "r", "messages": [user("hi")]}) == 403
     a2a = lambda method, params: dock.http.post("/agents/sample/a2a", json=dock.body(method, params), headers=token)
     assert a2a("SendMessage", dock.params("yours", "hi")).status_code == 403 and a2a("ListTasks", {}).status_code == 403
+    both = dock.params("mine", "hi")  # A2A takes either spelling, so two at once must not get past the check
+    for other in ({"context_id": "yours"}, {"task_id": dock.send("sample", "yours", "older")["id"]}):
+        before = len(dock.http.get("/agents/sample/conversations/yours").json()["runs"])
+        assert a2a("SendMessage", {**both, "message": {**both["message"], **other}}).status_code in (400, 403, 404), other
+        assert len(dock.http.get("/agents/sample/conversations/yours").json()["runs"]) == before
     own = a2a("SendMessage", dock.params("mine", "again")).json()["result"]["task"]
     theirs = dock.send("sample", "yours", "more")
     assert state_of(own) == "COMPLETED" and state_of(a2a("GetTask", {"id": own["id"]}).json()["result"]) == "COMPLETED"

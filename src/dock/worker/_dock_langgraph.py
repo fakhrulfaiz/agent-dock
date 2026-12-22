@@ -267,7 +267,7 @@ class Adapter:
                         # The path a node has in the picture: the graphs it is in, then its name.
                         path = ":".join([*(part.rsplit(":", 1)[0] for part in space), name])
                         about = short(data["input"]) if "__pregel_push" in data.get("triggers", ()) else ""
-                        emit({"type": "node" if space else "step", "node": name, "id": key, "path": path, "state": "running",
+                        emit({"type": "node" if space else "step", "node": name, "id": key, "path": path, "state": "running", "got": data["input"],
                               **({"about": about} if about else {}),
                               **({"parent": space[-1].rsplit(":", 1)[1]} if space else {})})
                 else:
@@ -275,7 +275,7 @@ class Adapter:
                     inside.discard(key)
                     state = "failed" if data.get("error") else "waiting" if data.get("interrupts") else "done"
                     failed = tries.failed.get(key)
-                    emit({"type": "node", "id": key, "state": state, **({"tries": failed} if failed else {})})
+                    emit({"type": "node", "id": key, "state": state, "gave": data.get("result") or None, **({"tries": failed} if failed else {})})
                 continue
             message, meta = data
             node = meta.get("langgraph_node")
