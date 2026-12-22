@@ -1,0 +1,276 @@
+"""The A2A side of one agent: turns requests into runs and runs into A2A events."""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+import uuid
+
+from a2a.server.agent_execution import AgentExecutor, RequestContext
+from a2a.server.context import ServerCallContext
+from a2a.server.events import EventQueue
+from a2a.server.request_handlers import DefaultRequestHandler
+from a2a.types import (
+    Artifact,
+    Message,
+    Part,
+    Role,
+    Task,
+    TaskArtifactUpdateEvent,
+    TaskState,
+    TaskStatus,
+    TaskStatusUpdateEvent,
+)
+from a2a.utils.errors import UnsupportedOperationError
+from google.protobuf.json_format import MessageToDict
+
+from dock.agents import load_agent
+from dock.config import Settings
+from dock.ledger import Ledger
+from dock.process import AgentError, Pool
+
+log = logging.getLogger("dock")
+
+BUSY = "This conversation is busy with an earlier message"
+UNFINISHED = "The earlier message was already received and its run did not finish"
+MAX_ID = 512
+
+
+class Run:
+    def __init__(self, task_id: str, context_id: str) -> None:
+        self.id = str(uuid.uuid4())
+        self.task_id = task_id
+        self.context_id = context_id
+        self.worker = None
+        self.accepted = False
+        self.cancelled = False
+        self.cancel_sent = asyncio.Event()
+
+
+class Reply:
+    """Publishes the events of one task."""
+
+    def __init__(self, queue: EventQueue, task_id: str, context_id: str) -> None:
+        self.queue, self.task_id, self.context_id = queue, task_id, context_id
+        self.artifact_id = str(uuid.uuid4())
+        self.started = False
+
+    def message(self, text: str) -> Message:
+        return Message(
+            message_id=str(uuid.uuid4()), role=Role.ROLE_AGENT, parts=[Part(text=text)],
+            task_id=self.task_id, context_id=self.context_id,
+        )
+
+    async def status(self, state, text: str | None = None, metadata: dict | None = None) -> None:
+        status = TaskStatus(state=state)
+        status.timestamp.GetCurrentTime()
+        if text is not None:
+            status.message.CopyFrom(self.message(text))
+        event = TaskStatusUpdateEvent(task_id=self.task_id, context_id=self.context_id, status=status)
+        if metadata:
+            event.metadata.update(metadata)
+        await self.queue.enqueue_event(event)
+
+    async def text(self, text: str, *, append: bool, last: bool = False) -> None:
+        await self.queue.enqueue_event(
+            TaskArtifactUpdateEvent(
+                task_id=self.task_id, context_id=self.context_id, append=append, last_chunk=last,
+                artifact=Artifact(artifact_id=self.artifact_id, name="reply", parts=[Part(text=text)]),
+            )
+        )
+
+    async def chunk(self, text: str) -> None:
+        await self.text(text, append=self.started)
+        self.started = True
+
+
+def user_messages(message: Message) -> tuple[list[dict], str | None, str | None]:
+    """(messages oldest first, history, model) from a request."""
+    if any(part.WhichOneof("content") != "text" for part in message.parts):
+        raise AgentError("This agent takes text only, not files")
+    metadata = MessageToDict(message.metadata)
+    batch = metadata.get("messages")
+    if batch is None:
+        batch = [{"id": message.message_id, "text": "\n\n".join(p.text for p in message.parts)}]
+    if not isinstance(batch, list) or not batch or not all(
+        isinstance(m, dict) and isinstance(m.get("id"), str) and 0 < len(m["id"]) <= MAX_ID
+        and isinstance(m.get("text"), str)
+        for m in batch
+    ):
+        raise AgentError("metadata.messages must be a list of {id, text}")
+    unique = list({m["id"]: {"id": m["id"], "text": m["text"]} for m in batch}.values())
+    history, model = metadata.get("history"), metadata.get("model")
+    if history is not None and not isinstance(history, str):
+        raise AgentError("metadata.history must be text")
+    if model is not None and not isinstance(model, str):
+        raise AgentError("metadata.model must be text")
+    return unique, history, model
+
+
+class DockExecutor(AgentExecutor):
+    def __init__(self, agent_id: str, settings: Settings, pool: Pool, ledger: Ledger) -> None:
+        self.agent_id, self.settings, self.pool, self.ledger = agent_id, settings, pool, ledger
+        self.busy: dict[str, Run] = {}  # context id -> its one run
+
+    async def execute(self, context: RequestContext, event_queue: EventQueue) -> None:
+        reply = Reply(event_queue, context.task_id, context.context_id)
+        # A stream must start with the task.
+        if context.current_task is None:
+            task = Task(id=context.task_id, context_id=context.context_id, history=[context.message])
+            task.status.state = TaskState.TASK_STATE_SUBMITTED
+        else:
+            task = Task()
+            task.CopyFrom(context.current_task)
+            task.status.Clear()
+            task.status.state = TaskState.TASK_STATE_WORKING
+        await event_queue.enqueue_event(task)
+
+        context_id = context.context_id
+        if context_id in self.busy:
+            await reply.status(TaskState.TASK_STATE_REJECTED, BUSY)
+            return
+        run = self.busy[context_id] = Run(context.task_id, context_id)
+        try:
+            await self._run(run, context.message, reply)
+        except AgentError as error:
+            await self._fail(run, reply, str(error))
+        except Exception as error:
+            log.exception("Run of %s failed", self.agent_id)
+            await self._fail(run, reply, (str(error).splitlines() or [type(error).__name__])[0])
+        finally:
+            self._release(run)
+
+    def _release(self, run: Run) -> None:
+        if run.worker is not None:
+            run.worker.forget(run.id)
+            self.pool.release(run.worker)
+            run.worker = None
+        if self.busy.get(run.context_id) is run:
+            del self.busy[run.context_id]
+
+    async def _fail(self, run: Run, reply: Reply, text: str) -> None:
+        if run.accepted:
+            self.ledger.finish(run.id, "failed")
+        self._release(run)  # free before the client can see the end
+        await reply.status(TaskState.TASK_STATE_FAILED, text)
+
+    async def _run(self, run: Run, message: Message, reply: Reply) -> None:
+        if len(run.context_id) > MAX_ID:
+            raise AgentError("contextId is too long")
+        messages, history, model = user_messages(message)
+        earlier = {m["id"]: self.ledger.run_of(run.context_id, m["id"]) for m in messages}
+        new = [m for m in messages if earlier[m["id"]] is None]
+        if not new:
+            await self._replay(run, reply, earlier[messages[-1]["id"]])
+            return
+
+        agent = load_agent(self.settings.agents_dir, self.agent_id)
+        if agent is None:
+            raise AgentError("This agent no longer exists")
+        if agent.problem:
+            raise AgentError(agent.problem)
+        if variable := agent.missing_variable():
+            raise AgentError(f"{agent.name} needs {variable}")
+        if model is not None and model != agent.model and model not in agent.models:
+            choices = ", ".join(agent.models) or "none"
+            raise AgentError(f"{agent.name} does not offer the model '{model[:100]}' (choices: {choices})")
+
+        run.worker = await self.pool.acquire(agent)
+        if run.cancelled:  # stopped while the agent was starting
+            await run.cancel_sent.wait()
+            return
+        known = self.ledger.context(run.context_id)
+        self.ledger.accept(run.id, run.context_id, run.task_id, [m["id"] for m in new])
+        run.accepted = True
+        events = run.worker.run(
+            run.id, context=run.context_id, messages=new, model=model or agent.model,
+            resume=bool(known and known["waiting_task"]), history=None if known else history,
+        )
+
+        while True:
+            event = await events.get()
+            if run.cancelled:
+                # cancel() publishes the end; returning first would close the stream without it.
+                await run.cancel_sent.wait()
+                return
+            kind = event["type"]
+            if kind == "step":
+                await reply.status(TaskState.TASK_STATE_WORKING, f"{event['node']}", {"step": event["node"]})
+            elif kind == "token":
+                await reply.chunk(event["text"])
+            elif kind == "error":
+                await self._fail(run, reply, event["message"])
+                return
+            else:
+                break
+
+        metadata = {"usage": event["usage"]} if event.get("usage") else None
+        if kind == "interrupt":
+            self.ledger.finish(run.id, "input_required", event["question"])
+            self._release(run)
+            await reply.status(TaskState.TASK_STATE_INPUT_REQUIRED, event["question"], metadata)
+            return
+        text = event["reply"]
+        self.ledger.finish(run.id, "completed", text)
+        self._release(run)
+        if reply.started and event["streamed"] == text:
+            await reply.text("", append=True, last=True)
+        elif text or reply.started:
+            # Not streamed, or what streamed differs from the reply: this replaces it.
+            await reply.text(text, append=False, last=True)
+        await reply.status(TaskState.TASK_STATE_COMPLETED, metadata=metadata)
+
+    async def _replay(self, run: Run, reply: Reply, earlier) -> None:
+        """Every message was accepted before: run nothing again."""
+        known = self.ledger.context(run.context_id)
+        self._release(run)
+        if earlier["status"] == "completed":
+            if earlier["output"]:
+                await reply.text(earlier["output"], append=False, last=True)
+            await reply.status(TaskState.TASK_STATE_COMPLETED)
+        elif earlier["status"] == "input_required" and known["waiting_task"] == earlier["task"]:
+            await reply.status(TaskState.TASK_STATE_INPUT_REQUIRED, earlier["output"])
+        else:
+            await reply.status(TaskState.TASK_STATE_FAILED, UNFINISHED)
+
+    async def cancel(self, context: RequestContext, event_queue: EventQueue) -> None:
+        reply = Reply(event_queue, context.task_id, context.context_id)
+        run = self.busy.get(context.context_id)
+        if run is None or run.task_id != context.task_id:
+            await reply.status(TaskState.TASK_STATE_CANCELED)
+            return
+        run.cancelled = True
+        try:
+            if run.accepted:
+                await run.worker.cancel(run.id)
+                self.ledger.finish(run.id, "cancelled")
+            self._release(run)
+            await reply.status(TaskState.TASK_STATE_CANCELED)
+        finally:
+            run.cancel_sent.set()
+
+
+class DockHandler(DefaultRequestHandler):
+    def __init__(self, executor: DockExecutor, task_store, agent_card) -> None:
+        super().__init__(executor, task_store, agent_card, interrupted_task_timeout=60)
+        self.executor = executor
+
+    def _refuse_running(self, params) -> None:
+        # The SDK would queue a second message for a running task; say busy instead.
+        task_id = params.message.task_id
+        if task_id and any(r.task_id == task_id for r in self.executor.busy.values()):
+            raise UnsupportedOperationError(message=BUSY)
+
+    async def on_message_send(self, params, context: ServerCallContext):
+        self._refuse_running(params)
+        return await super().on_message_send(params, context)
+
+    async def on_message_send_stream(self, params, context: ServerCallContext):
+        self._refuse_running(params)
+        async for event in super().on_message_send_stream(params, context):
+            yield event
+
+    async def on_cancel_task(self, params, context: ServerCallContext):
+        task = await super().on_cancel_task(params, context)
+        self.executor.ledger.stop_waiting(params.id)
+        return task
