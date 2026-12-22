@@ -1,6 +1,14 @@
+import subprocess
+
 import pytest
 
-from helpers import Server
+from dock.process import uv_path
+from helpers import CREW_PROJECT, Server
+
+
+@pytest.fixture(scope="session")
+def crew_environment():
+    subprocess.run([uv_path(), "sync", "--quiet", "--project", CREW_PROJECT], check=True)
 
 
 @pytest.fixture

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import shutil
 import socket
 import subprocess
 import sys
@@ -15,6 +16,7 @@ from pathlib import Path
 import httpx
 
 TOKEN = "t" * 40
+CREW_PROJECT = Path(__file__).parents[1] / "agents" / "research-crew"
 
 
 def write_agent(agents: Path, agent_id: str, code: str, extra: str = "") -> Path:
@@ -23,6 +25,18 @@ def write_agent(agents: Path, agent_id: str, code: str, extra: str = "") -> Path
     directory.mkdir(parents=True)
     (directory / "agent.yaml").write_text(f"name: {agent_id.title()}\nentry: graph:builder\n{extra}")
     (directory / "graph.py").write_text(textwrap.dedent(code))
+    return directory
+
+
+def write_crew(agents: Path, agent_id: str, code: str, entry: str = "crew:build", extra: str = "") -> Path:
+    """A CrewAI agent. All of them share the environment of agents/research-crew, which is big."""
+    directory = agents / agent_id
+    directory.mkdir(parents=True)
+    (directory / "agent.yaml").write_text(f"name: {agent_id.title()}\nframework: crewai\nentry: {entry}\n{extra}")
+    (directory / "crew.py").write_text(textwrap.dedent(code))
+    for name in ("pyproject.toml", "uv.lock"):
+        shutil.copy(CREW_PROJECT / name, directory)
+    (directory / ".venv").symlink_to(CREW_PROJECT / ".venv")
     return directory
 
 

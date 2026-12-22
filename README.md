@@ -1,6 +1,6 @@
 # agent-dock
 
-Runs your own agents (LangGraph for now) and serves them over A2A 1.0, so Agentry or any
+Runs your own agents (LangGraph or CrewAI) and serves them over A2A 1.0, so Agentry or any
 other A2A program can talk to them.
 
 ## Run it
@@ -24,7 +24,7 @@ and a `pyproject.toml`:
 ```yaml
 name: Invoice checker
 description: Reads an invoice and says whether to approve it
-framework: langgraph
+framework: langgraph        # or crewai
 entry: graph:builder        # module:object, an uncompiled StateGraph
 input: topic                # optional: the text field the message goes in
 output: summary             # optional: the field shown as the reply
@@ -33,9 +33,12 @@ models: [deepseek-chat, deepseek-reasoner]   # optional: the choices
 env: [DEEPSEEK_API_KEY]     # the only variables passed on to it
 ```
 
-- The `pyproject.toml` must include `langgraph` and `langgraph-checkpoint-sqlite`
-  (copy one from `agents/`). Each agent gets its own environment. Without a
-  `pyproject.toml` it runs in agent-dock's environment.
+- Copy a `pyproject.toml` from `agents/`. A LangGraph agent needs `langgraph` and
+  `langgraph-checkpoint-sqlite`, a crew needs `crewai`. Each agent gets its own environment.
+  Without a `pyproject.toml` it runs in agent-dock's environment.
+
+### LangGraph
+
 - Input: a graph with `messages` gets user messages and keeps its history. Otherwise the text
   goes into the one text field, or the field `input` names.
 - Reply: the field `output` names, else the last assistant message, else the only text field.
@@ -48,6 +51,29 @@ env: [DEEPSEEK_API_KEY]     # the only variables passed on to it
 - Prefer `async` nodes. Stop can cancel them. Blocking code that will not stop gets the agent's
   process killed after 5 seconds, which also ends that agent's other running conversations.
 
+### CrewAI
+
+See `agents/research-crew`. `entry` is a `Crew`, or a function that returns a new one:
+
+```python
+def build(model: str | None) -> Crew: ...   # model: the chosen one; leave it out if not needed
+```
+
+- Only a function can use the chosen model. A `Crew` object is copied for each message.
+- Input: the message fills the crew's one `{placeholder}`, or the one `input` names.
+- Reply: the last task's output, sent when the crew is done. `output` is not used. Each task that
+  starts shows as a step with its agent's role.
+- A crew has no history. Each message is a new run and does not see earlier ones.
+- Stop waits 5 seconds, then kills the agent's process. This also ends that agent's other running
+  conversations. The next message starts it again.
+- `human_input=True` is refused, because there is no terminal to answer in.
+- CrewAI's telemetry, tracing, version check and `.env` loading are off, also when the code sets
+  `tracing=True`. Tools you add can still use the network.
+- CrewAI's files go to `<state>/<id>.crewai`. With `memory=True` the crew remembers across all
+  conversations, and CrewAI's default for that needs an OpenAI key.
+
+### Starting and stopping
+
 An agent's process starts on its first message and stops after 15 idle minutes. After you change
 code, restart the service (or wait for the idle stop).
 
@@ -58,7 +84,7 @@ code, restart the service (or wait for the idle stop).
 | `DOCK_TOKEN` | none | required for `serve`, 32 characters or more |
 | `DOCK_HOST` / `DOCK_PORT` | `127.0.0.1` / `8790` | where it listens |
 | `DOCK_AGENTS_DIR` | `./agents` | agent folders |
-| `DOCK_STATE_DIR` | `./state` | conversations and tasks (SQLite) |
+| `DOCK_STATE_DIR` | `./state` | conversations, tasks (SQLite) and CrewAI's files |
 | `DOCK_IDLE_MINUTES` | `15` | idle time before an agent's process stops |
 
 Plus the keys your agents list in `env`, for example `DEEPSEEK_API_KEY`. `.env` files are not read.
@@ -68,8 +94,8 @@ Plus the keys your agents list in `env`, for example `DEEPSEEK_API_KEY`. `.env` 
 Every route except `GET /healthz` needs `Authorization: Bearer <DOCK_TOKEN>`.
 
 - `GET /agents`: id, name, description, framework, state (`ready`, `needs_key`, `failed`),
-  problem, model, models. A graph problem shows once the agent has been loaded (by a message or
-  `dock check`).
+  problem, model, models. A problem in its code shows once the agent has been loaded (by a
+  message or `dock check`).
 - `POST /agents/<id>/a2a`: A2A 1.0 JSON-RPC (`SendMessage`, `SendStreamingMessage`, `GetTask`,
   `CancelTask`). Send the header `A2A-Version: 1.0`.
 - `GET /agents/<id>/.well-known/agent-card.json`
@@ -79,7 +105,7 @@ You choose the `contextId`. Optional message metadata:
 
 - `model`: one of the agent's `models`.
 - `messages`: `[{"id", "text"}]`, oldest first. Ids already accepted are not run again.
-- `history`: earlier conversation as text, used only when the context is new.
+- `history`: earlier conversation as text, used only when the context is new (not by crews).
 
 A dropped connection does not stop a run; only `CancelTask` does. One run at a time per
 conversation.

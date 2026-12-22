@@ -19,7 +19,7 @@ import threading
 import time
 import traceback
 
-ADAPTERS = {"langgraph": "_dock_langgraph"}
+ADAPTERS = {"langgraph": "_dock_langgraph", "crewai": "_dock_crewai"}
 CANCEL_GRACE = 5.0
 
 current_run: contextvars.ContextVar[set | None] = contextvars.ContextVar("dock_run", default=None)

@@ -1,7 +1,7 @@
 [project]
 name = "agent-dock"
 version = "0.1.0"
-description = "Runs your own LangGraph agents and serves them over A2A 1.0"
+description = "Runs your own LangGraph and CrewAI agents and serves them over A2A 1.0"
 readme = "README.md"
 requires-python = ">=3.12,<3.13"
 dependencies = [
@@ -18,7 +18,7 @@ dependencies = [
 dock = "dock.cli:main"
 
 [dependency-groups]
-dev = ["httpx==0.29.0", "pytest==9.2.0"]
+dev = ["httpx==0.29.0", "pytest==9.2.0", "pytest-xdist==3.9.0"]
 
 [build-system]
 requires = ["hatchling==1.27.0"]
@@ -29,3 +29,4 @@ packages = ["src/dock"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+addopts = "-n 4"

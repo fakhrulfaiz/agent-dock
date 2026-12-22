@@ -18,6 +18,12 @@ log = logging.getLogger("dock")
 
 WORKER = Path(__file__).parent / "worker" / "_dock_worker.py"
 PASSED_ON = ("PATH", "HOME", "USER", "LOGNAME", "LANG", "LANGUAGE", "TZ", "TMPDIR", "UV_CACHE_DIR")
+# CrewAI: no telemetry, tracing, prompts or version check, and no reading of .env files.
+CREWAI_ENV = {
+    "CREWAI_DISABLE_TELEMETRY": "true", "OTEL_SDK_DISABLED": "true",
+    "CREWAI_TRACING_ENABLED": "false", "CREWAI_TESTING": "true", "CREWAI_DISABLE_VERSION_CHECK": "true",
+    "PYTHON_DOTENV_DISABLED": "true",
+}
 CANCEL_TIMEOUT = 5.5  # the agent's process waits 5 s itself
 
 
@@ -29,22 +35,27 @@ def base_env() -> dict[str, str]:
     return {k: v for k, v in os.environ.items() if k in PASSED_ON or k.startswith("LC_")}
 
 
-def agent_env(agent: Agent) -> dict[str, str]:
+def agent_env(agent: Agent, storage: Path) -> dict[str, str]:
     env = base_env()
     for name in agent.env:
         if name in os.environ and not name.startswith("DOCK_"):
             env[name] = os.environ[name]
+    if agent.framework == "crewai":
+        env |= CREWAI_ENV | {"CREWAI_STORAGE_DIR": str(storage)}
     return env
+
+
+def uv_path() -> str:
+    return shutil.which("uv") or str(Path.home() / ".local/bin/uv")
 
 
 async def interpreter(agent: Agent) -> str:
     """The Python of the agent's own uv environment (ours when it has no pyproject.toml)."""
     if not (agent.directory / "pyproject.toml").is_file():
         return sys.executable
-    uv = shutil.which("uv") or str(Path.home() / ".local/bin/uv")
     try:
         sync = await asyncio.create_subprocess_exec(
-            uv, "sync", "--quiet", "--project", str(agent.directory),
+            uv_path(), "sync", "--quiet", "--project", str(agent.directory),
             env=base_env(), stdin=asyncio.subprocess.DEVNULL, stdout=sys.stderr, stderr=sys.stderr,
             start_new_session=True,
         )
@@ -87,7 +98,7 @@ class Worker:
         python = await interpreter(self.agent)
         self.process = await asyncio.create_subprocess_exec(
             python, str(WORKER),
-            env=agent_env(self.agent), cwd=self.agent.directory,
+            env=agent_env(self.agent, checkpoint.with_name(f"{self.agent.id}.crewai")), cwd=self.agent.directory,
             stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE, stderr=sys.stderr,
             start_new_session=True, limit=64 * 1024 * 1024,
         )
@@ -96,7 +107,7 @@ class Worker:
         self._send({
             "op": "load", "framework": self.agent.framework, "agent_dir": str(self.agent.directory),
             "name": self.agent.name, "env": self.agent.env, "entry": self.agent.entry,
-            "input": self.agent.input, "output": self.agent.output, "checkpoint": str(checkpoint),
+            "input": self.agent.input, "output": self.agent.output, "model": self.agent.model, "checkpoint": str(checkpoint),
         })
         reply = await self._loaded
         if state_dir is not None and reply.get("type") == "loaded" and not self.agent.missing_variable():

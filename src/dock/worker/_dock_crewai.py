@@ -1,0 +1,134 @@
+"""CrewAI adapter: a message fills the crew's placeholder, the last task's output is the reply."""
+
+from __future__ import annotations
+
+import asyncio
+import contextvars
+import importlib
+import inspect
+import os
+import re
+import sys
+from collections.abc import Callable
+
+# Importing CrewAI writes a login key and a settings folder into the home folder, and reads a saved
+# `crewai login` from there. Show it another one while it does; the agent's code gets the real one.
+home = os.environ.get("HOME")
+os.environ["HOME"] = os.environ["CREWAI_STORAGE_DIR"]
+
+from crewai import Crew
+from crewai.events import LLMCallCompletedEvent, TaskStartedEvent, crewai_event_bus
+from crewai.events.listeners.tracing.utils import set_tracing_enabled
+from crewai.types.usage_metrics import UsageMetrics
+
+if home is None:
+    del os.environ["HOME"]
+else:
+    os.environ["HOME"] = home
+
+PLACEHOLDER = re.compile(r"\{([A-Za-z_][A-Za-z0-9_\-]*)}")  # what CrewAI itself fills in
+
+
+class Problem(Exception):
+    """Something the author of the agent has to fix."""
+
+
+class Run:
+    """What one run reports. The bus is shared by all runs; the context says which run an event is from."""
+
+    current: contextvars.ContextVar[Run | None] = contextvars.ContextVar("dock_crew_run", default=None)
+
+    def __init__(self, emit: Callable[[dict], None]) -> None:
+        self.emit = emit
+        self.usage: dict[str, UsageMetrics] = {}  # by event, as handlers run in several threads
+
+    def total(self) -> dict | None:
+        if not self.usage:
+            return None
+        values = list(self.usage.values())
+        return {
+            "input_tokens": sum(u.prompt_tokens for u in values),
+            "output_tokens": sum(u.completion_tokens for u in values),
+            "cached_tokens": sum(u.cached_prompt_tokens for u in values),
+        }
+
+
+# CrewAI calls these in a copy of the context that emitted the event.
+@crewai_event_bus.on(TaskStartedEvent)
+def task_started(source, event) -> None:
+    if run := Run.current.get():
+        run.emit({"type": "step", "node": source.agent.role.strip()})
+
+
+@crewai_event_bus.on(LLMCallCompletedEvent)
+def model_answered(source, event) -> None:
+    # Not crew.token_usage: that counts a model shared by two agents, or by two runs, twice.
+    if (run := Run.current.get()) and (usage := UsageMetrics.from_provider_dict(event.usage)):
+        run.usage[event.event_id] = usage
+
+
+def placeholders(crew: Crew) -> list[str]:
+    texts = [t for task in crew.tasks for t in (task.description, task.expected_output, task.output_file)]
+    texts += [t for agent in crew.agents for t in (agent.role, agent.goal, agent.backstory)]
+    return list(dict.fromkeys(name for text in texts for name in PLACEHOLDER.findall(text or "")))
+
+
+def choose_input(names: list[str], named: str | None, filled_by_code: bool) -> str:
+    if named:
+        if named not in names:
+            raise Problem(f"input names '{named}', but the crew has no {{{named}}} in its tasks or agents")
+        others = [n for n in names if n != named]
+        if others and not filled_by_code:
+            raise Problem(f"Nothing fills the crew's other placeholders: {', '.join(others)}")
+        return named
+    if not names:
+        raise Problem("The crew has no {placeholder} for the message. Put one, such as {topic}, in a task")
+    if len(names) > 1:
+        raise Problem(
+            f"The crew has several placeholders: {', '.join(names)}. "
+            "Set input in agent.yaml to the one the message goes in"
+        )
+    return names[0]
+
+
+class Adapter:
+    async def load(self, config: dict) -> dict:
+        sys.path.insert(0, config["agent_dir"])  # already the working directory
+        module_name, _, attribute = config["entry"].partition(":")
+        self.entry = getattr(importlib.import_module(module_name), attribute, None)
+        self.first: Crew | None = None
+        self.first = await asyncio.to_thread(self.build, config.get("model"))
+        names = placeholders(self.first)
+        self.input = choose_input(names, config.get("input"), bool(self.first.before_kickoff_callbacks))
+        return {"input": self.input, "output": "the last task", "inputs": names, "outputs": ["raw"]}
+
+    def build(self, model: str | None) -> Crew:
+        """A crew no other run uses."""
+        crew = self.entry
+        if callable(crew):
+            crew = crew(model=model) if "model" in inspect.signature(crew).parameters else crew()
+        if not isinstance(crew, Crew):
+            raise Problem("entry must be a Crew, or a function that returns one")
+        if crew is self.first:
+            crew = crew.copy()
+        if any(task.human_input for task in crew.tasks):
+            raise Problem("A task has human_input=True, which waits for a terminal. Remove it")
+        # Code can turn these on whatever the environment says. They send the run to CrewAI.
+        crew.tracing = crew.share_crew = False
+        set_tracing_enabled(False)
+        crew.stream = False  # kickoff() would return before the work is done
+        return crew
+
+    async def run(self, request: dict, emit) -> None:
+        run = Run(emit)
+        text = "\n\n".join(m["text"] for m in request["messages"])
+
+        def work() -> str:
+            Run.current.set(run)
+            result = self.build(request.get("model")).kickoff(inputs={self.input: text})
+            crewai_event_bus.flush(timeout=5)
+            return str(getattr(result, "raw", result))
+
+        # A thread: a crew blocks, and only a tracked thread lets Stop see that it still works.
+        reply = await asyncio.to_thread(work)
+        emit({"type": "done", "reply": reply, "streamed": "", "usage": run.total()})

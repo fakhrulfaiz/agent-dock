@@ -12,7 +12,7 @@ import yaml
 
 ID_PATTERN = re.compile(r"[a-z0-9][a-z0-9-]{0,62}")
 VARIABLE_PATTERN = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
-FRAMEWORKS = ("langgraph",)
+FRAMEWORKS = ("langgraph", "crewai")
 SKIPPED = {".venv", "__pycache__", ".git"}
 
 
@@ -70,7 +70,7 @@ def load_agent(agents_dir: Path, agent_id: str) -> Agent | None:
                 raise ValueError(f"{key} in agent.yaml must be a list of names")
             setattr(agent, key, value)
         if agent.framework not in FRAMEWORKS:
-            raise ValueError(f"Framework '{agent.framework}' is not supported (use langgraph)")
+            raise ValueError(f"Framework '{agent.framework}' is not supported (use {' or '.join(FRAMEWORKS)})")
         if not re.fullmatch(r"[\w.]+:\w+", agent.entry):
             raise ValueError("entry in agent.yaml must look like module:object")
         for variable in agent.env:
@@ -89,7 +89,7 @@ def list_agents(agents_dir: Path) -> list[Agent]:
 
 
 def remember_load(state_dir: Path, agent: Agent, problem: str | None) -> None:
-    """Keeps the result of loading the graph, so the list can show it without starting the agent."""
+    """Keeps the result of loading the agent, so the list can show it without starting the agent."""
     record = {"fingerprint": agent.fingerprint(), "problem": problem}
     (state_dir / f"{agent.id}.load.json").write_text(json.dumps(record), encoding="utf-8")
 

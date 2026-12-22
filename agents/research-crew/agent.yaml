@@ -1,0 +1,7 @@
+name: Research crew
+description: A researcher and a writer explain a topic. They use the model's own knowledge, with no web search.
+framework: crewai
+entry: crew:build
+model: deepseek-chat
+models: [deepseek-chat, deepseek-reasoner]
+env: [DEEPSEEK_API_KEY]
