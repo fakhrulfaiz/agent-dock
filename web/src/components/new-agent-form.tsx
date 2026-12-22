@@ -571,9 +571,7 @@ function SignInTo(
   const isSet = form.keyName
     ? keys.some((k) => k.name === chosen && k.from)
     : !!program.key_from
-  const own = program.sign_in
-    ? `Run this once in a terminal on that computer: ${program.sign_in}`
-    : `With ${program.name}, use this only if you are signed in there and its maker allows it for your plan.`
+  const own = `It works as you are signed in on the computer agent-dock runs on, with the account and plan you have there. Not signed in yet? Run ${program.sign_in} once in a terminal.`
   if (!program.key)
     return (
       <p className="text-sm text-muted-foreground">
@@ -593,7 +591,7 @@ function SignInTo(
         {(
           [
             [true, "With an API key"],
-            [false, "As I am signed in on that computer"],
+            [false, `My own ${program.account} sign-in`],
           ] as const
         ).map(([value, label]) => (
           <label key={label} className="flex items-center gap-2">

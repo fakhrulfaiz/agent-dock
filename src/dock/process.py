@@ -6,6 +6,7 @@ import asyncio
 import json
 import logging
 import os
+import secrets
 import shutil
 import sys
 import tempfile
@@ -406,15 +407,25 @@ async def inspect(agent: Agent, state_dir: Path, servers: Servers | None = None)
             await worker.stop()
 
 
+def made_by() -> int:
+    """Changes when agent-dock may describe an agent in another way."""
+    return max(path.stat().st_mtime_ns for path in WORKER.parent.glob("*.py"))
+
+
 class Inspector:
-    """What is in each agent, remembered until its files change."""
+    """What is in each agent, remembered until its files change.
+
+    To look, a process loads the agent's framework, which takes seconds. So what was found is kept on disk too. After a start of the service
+    that is shown at once, marked `checking`, while one look goes on behind it: packages or a program may have changed meanwhile.
+    """
 
     def __init__(self, state_dir: Path, servers: Servers | None = None) -> None:
         self.state_dir, self.servers = state_dir, servers
         self.known: dict[str, tuple[str, dict]] = {}
         self.working: dict[str, asyncio.Task] = {}
 
-    async def look(self, agent: Agent, fresh: bool = False) -> dict:
+    async def look(self, agent: Agent, fresh: bool = False, settled: bool = False) -> dict:
+        """`fresh` looks again. `settled` waits for the look that goes on."""
         version = agent.fingerprint()
         known = self.known.get(agent.id)
         if known and known[0] == version and not fresh:
@@ -423,6 +434,8 @@ class Inspector:
         if task is None:
             task = asyncio.create_task(self._look(agent, version))
             self.working[f"{agent.id} {version}"] = task
+        if not fresh and not settled and (kept := await asyncio.to_thread(self._kept, agent, version)):
+            return {**kept, "checking": True}
         try:
             return await asyncio.shield(task)
         except asyncio.CancelledError:
@@ -434,9 +447,37 @@ class Inspector:
         try:
             result = await inspect(agent, self.state_dir, self.servers)
             self.known[agent.id] = (version, result)
+            await asyncio.to_thread(self._keep, agent, version, result)
             return result
+        except Exception:
+            log.exception("Could not look into agent %s", agent.id)
+            raise
         finally:
             self.working.pop(f"{agent.id} {version}", None)
+
+    def _file(self, agent: Agent) -> Path:
+        return self.state_dir / f"{agent.id}.look.json"
+
+    def _kept(self, agent: Agent, version: str) -> dict | None:
+        try:
+            kept = json.loads(self._file(agent).read_text(encoding="utf-8"))
+            return kept["found"] if kept["version"] == f"{version} {made_by()}" else None
+        except (OSError, ValueError, KeyError, TypeError):
+            return None
+
+    def _keep(self, agent: Agent, version: str, found: dict) -> None:
+        """Only what could be loaded: a problem may be gone the next time."""
+        file = self._file(agent)
+        partial = file.with_name(f"{file.name}.{secrets.token_hex(4)}")
+        try:
+            if not found["ok"]:
+                file.unlink(missing_ok=True)
+                return
+            partial.write_text(json.dumps({"version": f"{version} {made_by()}", "found": found}), encoding="utf-8")
+            system.retry(os.replace, partial, file)
+        except OSError as error:
+            log.warning("What is in agent %s could not be kept: %s", agent.id, error)
+            partial.unlink(missing_ok=True)
 
     async def close(self, agent_id: str | None = None) -> None:
         """Ends the looks into one agent, or into all."""

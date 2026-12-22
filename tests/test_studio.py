@@ -294,3 +294,34 @@ def test_history_has_a_limit_but_repeats_stay_known(tmp_path):
         ledger.finish(f"r{i}", "completed", "out", steps=[{"id": "1"}])
     assert len(ledger.history()) == HISTORY and ledger.details("r0") is None
     assert ledger.run_of("c", "m0")["output"] == "out"
+
+
+def test_a_graph_is_there_at_once_after_a_restart(server, tmp_path):
+    code = """
+    from pathlib import Path
+    from typing import TypedDict
+    from langgraph.graph import END, START, StateGraph
+    class State(TypedDict):
+        text: str
+    name = Path("name.txt").read_text()  # no code, so a change of it is not noticed
+    builder = StateGraph(State)
+    builder.add_node(name, lambda state: {"text": "x"})
+    builder.add_edge(START, name)
+    builder.add_edge(name, END)
+    """
+    folder = write_agent(tmp_path / "agents", "talk", code, "input: text\noutput: text\n")
+    names = lambda inside: [n["id"] for n in inside["graph"]["nodes"] if n["kind"] == "function"]
+    (folder / "name.txt").write_text("old")
+    dock = server()
+    look = lambda more="": dock.http.get(f"/agents/talk/inside{more}").json()
+    assert names(look()) == ["old"] and "checking" not in look()
+    dock.stop()
+
+    (folder / "name.txt").write_text("new")
+    dock = server()
+    first = look()
+    assert names(first) == ["old"] and first["checking"]
+    settled = look("?settled=1")
+    assert names(settled) == ["new"] and "checking" not in settled and names(look()) == ["new"]
+    (folder / "graph.py").write_text("1 / 0")  # other code: nothing old is shown
+    assert not look()["ok"] and not (tmp_path / "state/talk.look.json").exists()

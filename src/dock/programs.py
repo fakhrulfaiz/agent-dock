@@ -22,7 +22,7 @@ working: dict[str, asyncio.Lock] = {}
 def listed() -> list[dict]:
     """What is there, and how one signs in to it."""
     return [{
-        "id": key, "name": p.name, "missing": missing(p), "key": p.key, "key_from": keys.keys.origin(p.key) if p.key else None, "key_page": p.key_page,
+        "id": key, "name": p.name, "account": p.account or p.name, "missing": missing(p), "key": p.key, "key_from": keys.keys.origin(p.key) if p.key else None, "key_page": p.key_page,
         "sign_in": sign_in(key), "can_install": shutil.which("npm") is not None,
     } for key, p in PROGRAMS.items()]
 

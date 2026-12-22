@@ -21,7 +21,7 @@ npm, in a version it was written for, and keeps it in `programs` in its state fo
 
 | `program` | Sign in | To install it yourself |
 |---|---|---|
-| `claude` | Paste an API key in the form | `npm install -g @agentclientprotocol/claude-agent-acp` |
+| `claude` | Paste an API key in the form, or choose your own Claude Code sign-in | `npm install -g @agentclientprotocol/claude-agent-acp` |
 | `gemini` | Paste an API key in the form, or start `gemini` once | `npm install -g @google/gemini-cli` |
 | `opencode` | `opencode auth login` | `curl -fsSL https://opencode.ai/install \| bash` |
 | `codex` | `codex login` | `npm install -g @agentclientprotocol/codex-acp`, and [Codex](https://developers.openai.com/codex) to sign in |
@@ -32,8 +32,9 @@ An API key is one of the [keys](keys.md) of agent-dock. In `agent.yaml` it is `e
 
 agent-dock also looks for programs on the `PATH` it was started with. If one is missing, the page says which.
 
-For Claude, use an API key. Anthropic has [rules](https://code.claude.com/docs/en/legal-and-compliance) about where the sign-in of a
-Claude plan may be used.
+For Claude, agent-dock has no sign-in of its own and never sees your account. With **My own Claude Code sign-in** the agent runs Claude Code as
+you signed in to it with `claude` in a terminal, and uses your plan. Anthropic's [rules](https://code.claude.com/docs/en/legal-and-compliance)
+allow signing in to Claude Code with your own plan, and ask for an API key in products made for others. For agents that other people use, take a key.
 
 The programs are made by others and change often. `pi-acp` is an early version, by its author's own words.
 

@@ -31,6 +31,7 @@ class Program:
     scripts: tuple[str, ...] = ()  # those that have to run something when they are installed
     key: str = ""  # the variable of its API key, when that is all it needs
     key_page: str = ""  # where one gets it
+    account: str = ""  # the program one signs in to, when it has another name
     then: str = ""  # what to do after `login` has started
 
     @property
@@ -60,8 +61,8 @@ PROGRAMS = {
                         packages=("opencode-ai@1.19.6",), scripts=("opencode-ai",)),
     "codex": Program("Codex", ("codex-acp",), (("codex-acp", "npm install -g @agentclientprotocol/codex-acp"),), "codex login", "read-only",
                      packages=("@agentclientprotocol/codex-acp@2.16.1",)),
-    "claude": Program("Claude Agent", ("claude-agent-acp",), (("claude-agent-acp", "npm install -g @agentclientprotocol/claude-agent-acp"),), "", "default",
-                      packages=("@agentclientprotocol/claude-agent-acp@0.119.1",), key="ANTHROPIC_API_KEY", key_page="https://platform.claude.com/settings/keys"),
+    "claude": Program("Claude Agent", ("claude-agent-acp",), (("claude-agent-acp", "npm install -g @agentclientprotocol/claude-agent-acp"),), "claude", "default",
+                      packages=("@agentclientprotocol/claude-agent-acp@0.119.1",), key="ANTHROPIC_API_KEY", key_page="https://platform.claude.com/settings/keys", account="Claude Code"),
     "gemini": Program("Gemini CLI", ("gemini", "--acp"), (("gemini", "npm install -g @google/gemini-cli"),), "gemini", "default",
                       packages=("@google/gemini-cli@0.74.1",), key="GEMINI_API_KEY", key_page="https://aistudio.google.com/apikey"),
     "pi": Program("Pi", ("pi-acp",), (("pi", PI), ("pi-acp", "npm install -g pi-acp")), "pi", None,

@@ -224,7 +224,22 @@ class Dock extends Watched {
     }
     look.busy = false
     if (fresh) look.checked = Date.now() / 1000
-    if (this.looks.get(id) === look) this.changed()
+    if (this.looks.get(id) !== look) return
+    this.changed()
+    if (!look.inside) return
+    const { checking, ...shown } = look.inside
+    if (!checking) return
+    // What is shown was kept from before. It changes only when the service finds something else.
+    try {
+      const found = await get<Inside>(of(id, "/inside?settled=1"))
+      if (this.looks.get(id) !== look) return
+      if (JSON.stringify(found) !== JSON.stringify(shown)) {
+        look.inside = found
+        this.changed()
+      } else look.inside.checking = false
+    } catch {
+      // The next look says what is wrong.
+    }
   }
 
   bench = (id: string) => this.benches.get(id)

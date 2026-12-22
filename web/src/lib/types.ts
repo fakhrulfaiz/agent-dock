@@ -126,6 +126,7 @@ export type Crew = {
 }
 export type Inside = {
   ok: boolean
+  checking?: boolean // kept from before; the service looks again behind it
   problem?: string
   where?: Where
   warnings?: string[]
@@ -172,6 +173,7 @@ export type Program = {
   key: string // the variable of its API key, or empty
   key_from: "page" | "start" | null
   key_page: string
+  account: string // the program a person signs in to
   sign_in: string // a command for a terminal, or empty
   can_install: boolean
 }
