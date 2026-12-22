@@ -95,8 +95,9 @@ class Hosted:
         self.handler = DockHandler(executor, self.store, card_for(agent, f"/agents/{agent.id}/a2a"))
         self.dispatcher = JsonRpcDispatcher(request_handler=self.handler)
 
-    async def recover(self) -> None:
-        """Marks runs an earlier service process never finished as failed."""
+    async def prepare(self) -> None:
+        """Creates the task table, and marks runs an earlier service process never finished as failed."""
+        await self.store.initialize()  # here, or two first messages at once both try it
         context = ServerCallContext()
         for task_id in self.ledger.fail_unfinished():
             task = await self.store.get(task_id, context)
@@ -125,7 +126,7 @@ def create_app(settings: Settings, token: str):
         async with creating:
             if agent.id not in hosted:
                 entry = Hosted(settings, pool, agent)
-                await entry.recover()
+                await entry.prepare()
                 hosted[agent.id] = entry
             return hosted[agent.id]
 
