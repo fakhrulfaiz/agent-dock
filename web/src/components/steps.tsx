@@ -104,7 +104,7 @@ export function Changes({ step }: { step?: Step }) {
   )
 }
 
-const Block = ({ children }: { children: string }) => (
+export const Block = ({ children }: { children: string }) => (
   <pre
     tabIndex={0}
     className="max-h-60 overflow-auto rounded-md bg-muted p-2 text-xs whitespace-pre-wrap text-foreground"
@@ -115,7 +115,9 @@ const Block = ({ children }: { children: string }) => (
 
 function StepRow({ step, name }: { step: Step; name: string }) {
   const { work } = step
-  const command = work?.command && work.command !== step.name
+  // A long one is cut off in the line, so it can be opened.
+  const command =
+    work?.command && (work.command !== step.name || work.command.length > 40)
   const line = (
     <TraceLine
       status={

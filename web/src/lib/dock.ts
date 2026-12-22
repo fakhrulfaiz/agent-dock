@@ -168,6 +168,11 @@ class Dock extends Watched {
     this.changed()
   }
 
+  isAsking = (agent: Agent) =>
+    this.canEdit &&
+    this.kindOf(agent).code !== false &&
+    this.asking.has(agent.id)
+
   stopAsking(id: string) {
     this.asking.delete(id)
     this.changed()

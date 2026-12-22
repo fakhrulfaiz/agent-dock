@@ -17,7 +17,7 @@ import {
 } from "@/components/ui/table"
 import { get, messageOf, of } from "@/lib/api"
 import { dock } from "@/lib/dock"
-import { clock, duration, money } from "@/lib/format"
+import { clock, duration, money, tokens as tokensOf } from "@/lib/format"
 import { go, linkTo } from "@/lib/route"
 import type { Agent, PastRun, Step, WholeRun } from "@/lib/types"
 import { cn } from "@/lib/utils"
@@ -183,9 +183,7 @@ export function RunsTab({ agent, chosen }: { agent: Agent; chosen: string }) {
                   </TableCell>
                   {tokens && (
                     <TableCell className="tabular-nums">
-                      {r.usage
-                        ? `${r.usage.input_tokens} / ${r.usage.output_tokens}`
-                        : "–"}
+                      {r.usage ? tokensOf(r.usage) : "–"}
                     </TableCell>
                   )}
                   {costs && (

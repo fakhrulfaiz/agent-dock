@@ -106,7 +106,13 @@ export function App() {
   if (!signedIn) return <SignIn />
   const list = <AgentList open={agent?.id} page={page} />
   const inside = agent ? (
-    <Main key={agent.id} agent={agent} tab={route.tab} rest={route.rest} />
+    <Main
+      key={agent.id}
+      agent={agent}
+      tab={route.tab}
+      rest={route.rest}
+      small={small}
+    />
   ) : page === "new" ? (
     <NewAgentForm />
   ) : page === "connect" ? (
@@ -163,12 +169,13 @@ const PANEL = "overflow-hidden rounded-xl border bg-card shadow-sm"
 
 function Wide({ agent, list, main }: Parts) {
   const { chatOpen } = useWatched(dock)
+  const asking = !!agent && dock.isAsking(agent) // in the place of the chat, which comes back after it
   const layout = useDefaultLayout({ id: "parts", storage: panels })
   const button = useRef<HTMLButtonElement>(null)
   return (
     <div className="flex min-h-0 flex-1 gap-2 p-2">
       <div className="w-64 shrink-0">{list}</div>
-      {!agent || !chatOpen ? (
+      {!agent || !(chatOpen || asking) ? (
         <div className={cn(PANEL, "relative min-w-0 flex-1")}>
           {main}
           {agent && (
@@ -194,29 +201,35 @@ function Wide({ agent, list, main }: Parts) {
           defaultLayout={layout.defaultLayout}
           onLayoutChanged={layout.onLayoutChanged}
         >
-          <ResizablePanel id="main" minSize="40%">
+          <ResizablePanel id="main" minSize="50%">
             <div className={cn(PANEL, "h-full")}>{main}</div>
           </ResizablePanel>
           <ResizableHandle
             withHandle
-            aria-label="Chat width"
+            aria-label="Width of the chat"
+            title="Drag to make the chat wider"
             className="w-2 bg-transparent"
           />
           <ResizablePanel
             id="chat"
-            defaultSize="340px"
+            defaultSize="400px"
             minSize="280px"
+            maxSize="50%"
             groupResizeBehavior="preserve-pixel-size"
           >
             <div className={cn(PANEL, "h-full")}>
-              <ChatView
-                key={agent.id}
-                agent={agent}
-                onHide={() => {
-                  dock.showChat(false)
-                  requestAnimationFrame(() => button.current?.focus())
-                }}
-              />
+              {asking ? (
+                <AskPanel key={agent.id} agent={agent} />
+              ) : (
+                <ChatView
+                  key={agent.id}
+                  agent={agent}
+                  onHide={() => {
+                    dock.showChat(false)
+                    requestAnimationFrame(() => button.current?.focus())
+                  }}
+                />
+              )}
             </div>
           </ResizablePanel>
         </ResizablePanelGroup>
@@ -339,7 +352,12 @@ function Elsewhere({ agent }: { agent: Agent }) {
   )
 }
 
-function Main(props: { agent: Agent; tab: string; rest: string }) {
+function Main(props: {
+  agent: Agent
+  tab: string
+  rest: string
+  small: boolean
+}) {
   useWatched(dock)
   const { agent, rest } = props
   const { id } = agent
@@ -359,7 +377,7 @@ function Main(props: { agent: Agent; tab: string; rest: string }) {
   const inside = look?.inside
   const missing = (!look?.busy && inside?.missing) || []
   const asks = dock.canEdit && dock.kindOf(agent).code !== false
-  const asking = asks && dock.asking.has(id)
+  const asking = dock.isAsking(agent)
   // Then nothing else can be wrong with it yet: the account is named in agent.yaml, and is not there.
   const signsIn = dock.canEdit && !!agent.sign_in?.account
   const signedOut = !!agent.sign_in
@@ -376,7 +394,7 @@ function Main(props: { agent: Agent; tab: string; rest: string }) {
         <div
           className={cn(
             "flex items-center gap-3",
-            !dock.chatOpen && "min-[861px]:pr-20"
+            !dock.chatOpen && !asking && "min-[861px]:pr-20"
           )}
         >
           <AgentTile
@@ -528,7 +546,11 @@ function Main(props: { agent: Agent; tab: string; rest: string }) {
           {tab === "runs" && <RunsTab agent={agent} chosen={rest} />}
           {tab === "settings" && <SettingsTab agent={agent} />}
         </div>
-        {asking && <AskPanel agent={agent} />}
+        {asking && props.small && (
+          <div className="absolute inset-0 z-10">
+            <AskPanel agent={agent} />
+          </div>
+        )}
       </div>
     </div>
   )

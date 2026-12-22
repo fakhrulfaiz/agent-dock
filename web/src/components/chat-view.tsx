@@ -3,7 +3,7 @@ import { useRef } from "react"
 
 import { Reply } from "@/components/markdown"
 import { ModelPicker } from "@/components/model-picker"
-import { Changes, Plan, Steps } from "@/components/steps"
+import { Block, Changes, Plan, Steps } from "@/components/steps"
 import { Bubble, BubbleContent } from "@/components/ui/bubble"
 import { Button } from "@/components/ui/button"
 import {
@@ -31,9 +31,9 @@ import {
 } from "@/components/ui/trace"
 import type { Chat, Turn } from "@/lib/chat"
 import { dock } from "@/lib/dock"
-import { duration, money, useNow } from "@/lib/format"
+import { duration, money, tokens, useNow } from "@/lib/format"
 import { linkTo } from "@/lib/route"
-import type { Agent, Model } from "@/lib/types"
+import type { Agent, Ask, Model } from "@/lib/types"
 import { cn } from "@/lib/utils"
 import { useWatched } from "@/lib/watched"
 
@@ -268,9 +268,27 @@ export function Answer(props: {
         )}
         {turn.plan && turn.plan.length > 0 && <Plan entries={turn.plan} />}
         {turn.answer && <Reply text={turn.answer} />}
-        {turn.question && (
+        {turn.question && turn.ask && turn.asked === "closed" ? (
+          <TraceCollapsible>
+            <TraceCollapsibleTrigger>
+              <TraceLine>
+                <TraceTitle className="text-muted-foreground">
+                  Asked for permission:{" "}
+                  {turn.ask.title || turn.ask.command || "see the question"}
+                </TraceTitle>
+              </TraceLine>
+            </TraceCollapsibleTrigger>
+            <TraceCollapsibleContent className="grid gap-2">
+              <Wanted ask={turn.ask} />
+            </TraceCollapsibleContent>
+          </TraceCollapsible>
+        ) : turn.question ? (
           <div className="from-below grid gap-3 rounded-lg border border-warn/60 bg-warn-wash p-3">
-            <Reply text={turn.question} />
+            {turn.ask ? (
+              <Wanted ask={turn.ask} />
+            ) : (
+              <Reply text={turn.question} />
+            )}
             {turn.ask && (
               <>
                 <Changes
@@ -304,7 +322,7 @@ export function Answer(props: {
               </>
             )}
           </div>
-        )}
+        ) : null}
         {turn.problem && (
           <p role="alert" className="text-destructive">
             {turn.problem}{" "}
@@ -325,14 +343,33 @@ export function Answer(props: {
         <p className="text-xs text-muted-foreground tabular-nums">
           {turn.state === "cancelled" && "Stopped · "}
           {duration(took)}
-          {usage &&
-            ` · ${usage.input_tokens} tokens in, ${usage.output_tokens} out`}
+          {usage && ` · ${tokens(usage)}`}
           {spent?.cost && ` · ${money(spent.cost)}`}
           {spent?.context &&
             ` · context ${Math.min(100, Math.round((100 * spent.context.used) / spent.context.size))}% full`}
         </p>
       </MessageContent>
     </Message>
+  )
+}
+
+/** What a coding agent asks permission for. A command is shown as it is, in a box that scrolls when it is long. */
+function Wanted({ ask }: { ask: Ask }) {
+  if (typeof ask.title !== "string") return <Reply text={ask.text} /> // of an earlier version
+  return (
+    <div className="grid gap-2 text-sm">
+      <p className="font-medium">{ask.text.split("\n")[0].replace(/:$/, "")}</p>
+      {ask.title && <p className="wrap-anywhere">{ask.title}</p>}
+      {ask.command && <Block>{ask.command}</Block>}
+      {ask.paths?.map((path) => (
+        <p
+          key={path}
+          className="font-mono text-xs wrap-anywhere text-muted-foreground"
+        >
+          {path}
+        </p>
+      ))}
+    </div>
   )
 }
 

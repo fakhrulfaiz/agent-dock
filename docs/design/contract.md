@@ -48,7 +48,7 @@ Each has `run` and `type`. A run ends in exactly one of `done`, `interrupt` or `
 | `spent` | `cost`: `amount` and `currency` of this run so far, or null, and `context`: `used` and `size` in tokens, or null. Replaces the one before it |
 | `call` | `id`, `name`, `arguments`. Asks the service to use one of `tools`. The `result` may take long, as a person may be asked. Not an end of the run |
 | `uncall` | `id`. Nobody waits for that `result` any more |
-| `interrupt` | `question`, `usage`, and `ask` when there are choices: `text` (the question without them), `choices` (a list of `name` and `kind`), `step` (the id of the step it is about) |
+| `interrupt` | `question`, `usage`, and `ask` when there are choices: `text` (the question without them), `choices` (a list of `name` and `kind`), `step` (the id of the step it is about). A coding agent adds what it wants to do: `title` (empty when it only repeats the command), `command` and `paths` |
 | `done` | `reply`, `streamed` (all pieces together), `usage` |
 | `error` | `message`, one sentence without the values of keys, and `where` |
 

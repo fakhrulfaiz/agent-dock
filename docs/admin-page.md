@@ -7,7 +7,7 @@ Sign in with the value of `DOCK_TOKEN`. The browser keeps it until you close the
 ![A graph while it works](images/graph.png)
 
 Your agents are on the left, the open agent is in the middle, and the chat is on the right. Drag the
-line beside the chat to make it wider, or hide it. On a small screen you see one of the three at a time.
+line beside the chat to make it wider, up to half of the space, or hide it. On a small screen you see one of the three at a time.
 
 The logo of an agent says what it is made with. To find one, type in **Search agents**, or click a logo above the list to see
 only that framework. The button in the search box groups the list by framework or by state, and shows only the agents that
@@ -148,7 +148,7 @@ code has to use it, see [Agents in any language](any-language.md). This is a gue
 agent. Choose one of your [coding agents](coding-agents.md), or a program that is installed. It uses your own account with that program, which
 can cost money.
 
-It works on a copy. Look at the changes, then **Save** them, or go on asking. Nothing changes in the agent before that, and **Undo** takes a
+It opens in the place of the chat, and the chat comes back when you close it. It works on a copy. Look at the changes, then **Save** them, or go on asking. Nothing changes in the agent before that, and **Undo** takes a
 saved change back. **Check that it loads** runs the copy's code on your computer, so read the changes first.
 
 The coding agent still asks you before it runs a command or leaves its folder. Codex, Claude Agent and Gemini CLI may also ask before each file.

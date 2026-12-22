@@ -34,6 +34,9 @@ export type Step = {
 export type PlanEntry = { text: string; state: string }
 export type Ask = {
   text: string
+  title?: string // these three from coding agents: what they want to do
+  command?: string
+  paths?: string[]
   step?: string
   choices: { name: string; kind?: string }[]
 }
@@ -209,7 +212,7 @@ export type PastRun = {
   message: string
   output: string | null
   model: string | null
-  usage: { input_tokens: number; output_tokens: number } | null
+  usage: Usage | null
   spent: Spent | null
 }
 /** A run with all that is kept of it. */
@@ -217,4 +220,9 @@ export type WholeRun = PastRun & {
   task: string
   steps: Step[]
   ask: Ask | null
+}
+export type Usage = {
+  input_tokens: number // all that was read, also what was read again
+  output_tokens: number
+  cached_tokens?: number // the part of the input that was read again, at a lower price
 }

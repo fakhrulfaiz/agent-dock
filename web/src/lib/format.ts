@@ -1,5 +1,7 @@
 import { useEffect, useState } from "react"
 
+import type { Usage } from "./types"
+
 export const STATES: Record<string, string> = {
   ready: "Ready",
   needs_key: "Needs a key",
@@ -40,6 +42,18 @@ export function money({ amount, currency }: Spending): string {
   }
 }
 type Spending = { amount: number; currency: string }
+
+const short = new Intl.NumberFormat("en", {
+  notation: "compact",
+  maximumFractionDigits: 1,
+})
+
+/** Every step of an agent reads the whole conversation again, mostly from a cache, so that part is told apart. */
+export function tokens({ input_tokens, output_tokens, cached_tokens }: Usage) {
+  const fresh = Math.max(0, input_tokens - (cached_tokens ?? 0))
+  const again = cached_tokens ? ` + ${short.format(cached_tokens)} cached` : ""
+  return `${short.format(fresh)}${again} tokens in, ${short.format(output_tokens)} out`
+}
 
 export function clock(seconds: number) {
   const at = new Date(seconds * 1000)

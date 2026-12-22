@@ -127,6 +127,9 @@ The chat has a list of the models the program knows, with a search. Until you ch
 When the program reports it, you see under each reply what the message cost and how full the conversation is, such as `$0.02 · context 34% full`. **Runs** has
 the cost of each message, also of those that failed or were stopped.
 
+The tokens are those of all steps together. For each step the model reads the whole conversation again, with the instructions, skills and tools that you set up
+in the program, so even a small question can show 100K. Most of it comes from a cache at a much lower price: `32K + 79.5K cached tokens in` means that 32K were new.
+
 The numbers come from the program, not from agent-dock. With a subscription the amount can be zero or an estimate; it is not a bill. When a conversation
 is nearly full, start a new one. A conversation from before agent-dock knew costs shows none for its next message.
 

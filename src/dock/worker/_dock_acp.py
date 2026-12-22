@@ -94,16 +94,22 @@ def work_of(tool: dict, folder: str) -> dict:
     }
 
 
-def described(tool: dict) -> str:
-    """What the program wants to do. Commands and paths are shown whole, as the title is only its own summary."""
-    lines = [one_line(tool.get("title")) or tool.get("kind") or "Something it does not describe"]
+def wanted(tool: dict) -> dict:
+    """What the program wants to do. Commands and paths are whole, as the title is only its own summary."""
+    title = one_line(tool.get("title")) or tool.get("kind") or "Something it does not describe"
     command = command_of(tool)
+    if not isinstance(command, str):
+        command = ""
+    if command and one_line(command).startswith(title.rstrip(".… ")):  # the command again, on one line
+        title = ""
     paths = [c.get("path") for c in tool.get("diffs") or []]
     paths += [place.get("path") for place in tool.get("locations") or [] if isinstance(place, dict)]
-    for more in [command, *dict.fromkeys(paths)]:
-        if isinstance(more, str) and more and more not in lines:
-            lines.append(more)
-    return "\n".join(lines)
+    return {"title": title, "command": command, "paths": [p for p in dict.fromkeys(paths) if isinstance(p, str) and p and p not in (title, command)]}
+
+
+def described(tool: dict) -> str:
+    about = wanted(tool)
+    return "\n".join(filter(None, (about["title"], about["command"], *about["paths"])))
 
 
 def question(name: str, tool: dict, options: list[dict]) -> str:
@@ -530,7 +536,7 @@ class Adapter:
         """The question in parts, for a client that shows buttons."""
         tool = self.tool(turn, asked)
         return {
-            "text": f"{self.name} asks for permission:\n{described(tool)}", "step": tool.get("toolCallId") or "permission",
+            "text": f"{self.name} asks for permission:\n{described(tool)}", "step": tool.get("toolCallId") or "permission", **wanted(tool),
             "choices": [{"name": one_line(o.get("name")), "kind": o.get("kind")} for o in asked["options"]],
         }
 

@@ -1,6 +1,7 @@
 // The conversation with one agent. It goes on while another agent is open.
 import { cancelTask, get, messageOf, newId, of, rpc } from "./api"
 import type {
+  Usage,
   Ask,
   OtherRun,
   PlanEntry,
@@ -27,7 +28,7 @@ export type Turn = {
   state: RunState
   started: number
   seconds?: number
-  usage?: { input_tokens: number; output_tokens: number }
+  usage?: Usage
   spent?: Spent | null
 }
 

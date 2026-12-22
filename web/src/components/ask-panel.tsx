@@ -122,7 +122,7 @@ export function AskPanel({ agent }: { agent: Agent }) {
   return (
     <aside
       aria-label="Ask a coding agent"
-      className="from-right flex w-[min(26rem,50%)] shrink-0 flex-col border-l bg-card max-[860px]:absolute max-[860px]:inset-0 max-[860px]:z-10 max-[860px]:w-full"
+      className="from-right flex h-full min-h-0 flex-col bg-card"
       onKeyDown={(e) => {
         if (e.key !== "Escape") return
         e.stopPropagation()

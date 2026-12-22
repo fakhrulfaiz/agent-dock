@@ -4,9 +4,12 @@ import contextlib
 import os
 import shutil
 import time
+from pathlib import Path
 
 import psutil
 import pytest
+
+import dock
 
 from helpers import reply_of, running, said, state_of, wait_until
 from samples import fake_programs, write_coding
@@ -131,6 +134,7 @@ def test_what_a_step_changes_is_shown_before_it_happens(coding):
     assert [m["plan"] for m in metadata if "plan" in m] == [[{"text": "Change it", "state": "running"}, {"text": "Test it", "state": "pending"}]]
     ask = metadata[-1]["ask"]
     assert [c["name"] for c in ask["choices"]] == ["Allow once", "Always allow", "Reject"] and "1." not in ask["text"]
+    assert ask["title"] == "notes.txt" and ask["command"] == "" and len(ask["paths"]) == 1
     change = {"path": "notes.txt", "new": False, "text": "@@ -1,2 +1,3 @@\n one\n-two\n+TWO\n+three", "added": 2, "removed": 1, "cut": 0}
     step = [m["node"] for m in metadata if m.get("node", {}).get("id") == ask["step"]][-1]
     assert step["work"]["changes"] == [change] and ran() == []
@@ -256,3 +260,13 @@ def test_a_person_signs_in_from_the_page(server, tmp_path):
 
     (home / ".claude" / "broken").touch()
     assert "did not start" in sign_in("").json()["error"]
+
+
+def test_a_long_command_is_asked_about_once(monkeypatch):
+    monkeypatch.syspath_prepend(str(Path(dock.__file__).parent / "worker"))
+    from _dock_acp import described
+
+    command = "cat > try.py <<'EOF'\nimport os\nprint(1)\nEOF\npython try.py"
+    ask = lambda title: described({"title": title, "rawInput": {"command": command}})
+    assert ask(command) == ask("cat > try.py <<'EOF' import os pri…") == command
+    assert ask("Try it") == f"Try it\n{command}"
