@@ -19,6 +19,7 @@ import {
 import {
   BotIcon,
   BoxIcon,
+  BracesIcon,
   CircleHelpIcon,
   FunctionSquareIcon,
   LinkIcon,
@@ -44,6 +45,7 @@ import { EditPanel } from "@/components/edit-panel"
 import { Problem } from "@/components/form"
 import { NodeDetails } from "@/components/node-details"
 import { State, StateIcon } from "@/components/state"
+import { StatePanel } from "@/components/state-panel"
 import { Button } from "@/components/ui/button"
 import { messageOf } from "@/lib/api"
 import { dock } from "@/lib/dock"
@@ -403,6 +405,8 @@ function Board({ agent, inside }: { agent: Agent; inside: Inside }) {
   const bench = edits ? dock.bench(id) : undefined
   const offers = bench?.offers ?? null
   const editing = bench?.editing ?? null
+  const [sharing, share] = useState(false) // the state is open
+  const shared = offers?.state
   const set = (next: Editing | null) => dock.setBench(id, { editing: next })
   const before = useRef<HTMLElement | null>(null) // where the keyboard was
   const stop = () => {
@@ -423,6 +427,8 @@ function Board({ agent, inside }: { agent: Agent; inside: Inside }) {
       : (offers?.nodes[editing.at] ?? offers?.lines[editing.at])
     : undefined
   const nameAt = (path: string) => {
+    if (path.startsWith("state:"))
+      return path === "state:" ? "State" : path.slice("state:".length)
     const node = picture.nodes.find((n) => n.path === path)?.node
     if (!node) return path
     return isEnd(node)
@@ -545,15 +551,22 @@ function Board({ agent, inside }: { agent: Agent; inside: Inside }) {
         ?.focus({ preventScroll: true })
   }
   const open = picture.nodes.find((n) => n.path === picked)
+  const closeState = () => {
+    share(false)
+    board.current
+      ?.querySelector<HTMLElement>("[data-state-button]")
+      ?.focus({ preventScroll: true })
+  }
   return (
     <Tools value={tools}>
       <div
         className="relative flex size-full"
         onKeyDown={(e) => {
-          if (e.key !== "Escape" || !(picked || editing)) return
+          if (e.key !== "Escape" || !(picked || editing || sharing)) return
           e.stopPropagation()
           if (editing) stop()
-          else close()
+          else if (picked) close()
+          else closeState()
         }}
       >
         <div
@@ -602,6 +615,7 @@ function Board({ agent, inside }: { agent: Agent; inside: Inside }) {
                 for (const change of changes)
                   if (change.type === "select" && change.selected) {
                     pick(change.id)
+                    share(false)
                     // A form that is half filled in stays.
                     if (editing && !Object.keys(editing.values).length)
                       set(null)
@@ -628,7 +642,7 @@ function Board({ agent, inside }: { agent: Agent; inside: Inside }) {
                 onZoomOut={() => setMoved(true)}
                 onFitView={() => setMoved(true)}
               />
-              {moved && !open && !editing && (
+              {moved && !open && !editing && !sharing && (
                 <MiniMap
                   className="mb-6!"
                   ariaLabel="Small map of the graph"
@@ -658,6 +672,13 @@ function Board({ agent, inside }: { agent: Agent; inside: Inside }) {
               problem={bench?.problem ?? ""}
               open={editing?.at === "" ? editing.action : undefined}
               onStart={start}
+              sharing={sharing && !editing && !open}
+              onShare={() => {
+                if (sharing && !editing && !open) return share(false)
+                pick(null)
+                set(null)
+                share(true)
+              }}
             />
           )}
           <Saved agent={agent} />
@@ -729,7 +750,18 @@ function Board({ agent, inside }: { agent: Agent; inside: Inside }) {
                   }
                 : undefined
             }
+            shared={shared?.fields ?? []}
             onClose={close}
+          />
+        ) : sharing && offers && shared ? (
+          <StatePanel
+            offers={{ ...offers, state: shared }}
+            onAction={start}
+            onPick={(node) => {
+              share(false)
+              pick(node)
+            }}
+            onClose={closeState}
           />
         ) : null}
       </div>
@@ -746,6 +778,8 @@ function Bench(props: {
   problem: string
   open?: string
   onStart: (at: string, action: string) => void
+  sharing: boolean
+  onShare: () => void
 }) {
   const { offers, problem } = props
   if (offers?.board.length)
@@ -763,6 +797,16 @@ function Bench(props: {
             <PlusIcon /> {a.label}
           </Button>
         ))}
+        {offers.state && (
+          <Button
+            data-state-button
+            variant={props.sharing ? "secondary" : "outline"}
+            aria-expanded={props.sharing}
+            onClick={props.onShare}
+          >
+            <BracesIcon /> State
+          </Button>
+        )}
       </div>
     )
   if (!problem) return null

@@ -204,6 +204,122 @@ def test_a_router_with_code_or_a_model(server, tmp_path):
     assert "Money: about paying" in dock.log()
 
 
+NOTES = """
+from typing import TypedDict
+from langgraph.graph import END, START, StateGraph
+
+class State(TypedDict):
+    text: str
+    # What was found.
+    notes: str
+
+def look(state: State):
+    return {"notes": state["text"].upper()}
+
+def reply(state: State):
+    return {"text": f"{state['notes']} {state.get('notes')}"}
+
+builder = StateGraph(State)
+builder.add_node("look", look)
+builder.add_node("reply", reply)
+builder.add_edge(START, "look")
+builder.add_edge("look", "reply")
+builder.add_edge("reply", END)
+"""
+
+
+def test_the_state_of_a_graph(server, tmp_path):
+    folder = write_agent(tmp_path / "agents", "one", GRAPH)
+    dock = server({"DOCK_EDIT": "1"})
+    bench = Bench(dock, "one")
+    state = lambda: {f["name"]: f for f in dock.http.get(bench.url).json()["state"]["fields"]}
+    assert state() == {"text": {"at": "state:text", "name": "text", "type": "Text", "note": "Your message, and the reply",
+                                "reads": ["shout", "end"], "writes": ["shout", "end"]}}
+    # A second text: what gets the message and what is the reply stays as it was.
+    changes = bench.do("add_field", "state:", name="city", kind="text")
+    assert {c["path"] for c in changes} == {"graph.py", "agent.yaml"}
+    assert reply_of(dock.send("one", "a", "hi")) == "HI!"
+    for name, kind in (("tries", "whole"), ("price", "number"), ("sure", "yes"), ("found", "list"), ("log", "grows"), ("more", "data")):
+        bench.do("add_field", "state:", name=name, kind=kind)
+    assert [f["type"] for f in state().values()] == ["Text", "Text", "Whole number", "Number", "Yes or no", "List", "List that grows", "Data"]
+    code = 'def note(state):\n    return {"log": [state.get("city", "no city")], "city": "Ipoh"}'
+    bench.do("between", "__start__ → shout", name="note", what="function", code=code)
+    bench.do("between", "end → __end__", name="tell", what="function", code='def tell(state):\n    return {"log": ["x"], "text": str(state["log"])}')
+    assert reply_of(dock.send("one", "b", "hi")) == "['no city']" and state()["log"]["writes"] == ["note", "tell"]
+    assert reply_of(dock.send("one", "b", "hi")) == "['no city', 'x', 'Ipoh']"
+    for action, at, values, words in (
+        ("add_field", "state:", {"name": "city", "kind": "text"}, "already"),
+        ("add_field", "state:", {"name": "shout", "kind": "text"}, "node"),
+        ("add_field", "state:", {"name": "messages", "kind": "text"}, "messages"),
+        ("add_field", "state:", {"name": "two words", "kind": "text"}, "letters"),
+        ("remove_field", "state:city", {}, "note"),
+        ("remove_field", "state:text", {}, "cannot be changed here"),
+        ("between", "end → tell", {"name": "city", "what": "function"}, "state"),
+    ):
+        refused = bench.ask(action, at, **values)
+        assert refused.status_code in (400, 422) and words in refused.json()["error"], refused.text
+    bench.do("remove_field", "state:price")
+    bench.do("change_field", "state:tries", name="tries", kind="number")
+    assert "price" not in state() and state()["tries"]["type"] == "Number"
+    assert "price" not in (folder / "graph.py").read_text(encoding="utf-8") and bench.picture()
+
+
+def test_a_field_gets_another_name(server, tmp_path):
+    folder = write_agent(tmp_path / "agents", "one", NOTES, "input: text\noutput: text\n")
+    dock = server({"DOCK_EDIT": "1"})
+    bench = Bench(dock, "one")
+    bench.do("change_field", "state:notes", name="facts", kind="text")
+    bench.do("change_field", "state:text", name="talk")
+    code = (folder / "graph.py").read_text(encoding="utf-8")
+    assert """f"{state['facts']} {state.get('facts')}\"""" in code  # older Pythons take no other quotes there
+    assert "notes" not in code and "# What was found." in code and "input: talk" in (folder / "agent.yaml").read_text(encoding="utf-8")
+    assert reply_of(dock.send("one", "a", "hi")) == "HI HI"
+    # Somewhere else in the code the same word stands for who knows what.
+    (folder / "graph.py").write_text(code + '\nNAMES = ["facts"]\n', encoding="utf-8")
+    refused = bench.ask("change_field", "state:facts", name="found", kind="text")
+    assert refused.status_code == 422 and f"Line {len(code.splitlines()) + 2} of graph.py" in refused.json()["error"]
+
+
+def test_state_that_is_not_a_typed_dict(server, tmp_path):
+    agents = tmp_path / "agents"
+    (write_agent(agents, "chat", CHAT) / "langchain_fake.py").write_text(MODEL, encoding="utf-8")
+    for name, head, base in (("model", "from pydantic import BaseModel", "(BaseModel)"), ("data", "from dataclasses import dataclass", "")):
+        own = GRAPH.replace("from typing import TypedDict", head).replace("(TypedDict)", base).replace('state["text"]', "state.text")
+        write_agent(agents, name, own.replace("class State", "@dataclass\nclass State") if name == "data" else own)
+    write_agent(agents, "plain", GRAPH.replace("StateGraph(State)", "StateGraph(dict)"), "input: text\noutput: text\n")
+    dock = server({"DOCK_EDIT": "1"})
+    for name, says in (("chat", "said 1"), ("model", "HI!"), ("data", "HI!")):
+        bench = Bench(dock, name)
+        for kind in ("text", "grows", "data"):
+            bench.do("add_field", "state:", name=f"my_{kind}", kind=kind)
+        assert reply_of(dock.send(name, "a", "hi")) == says
+        if name != "chat":
+            assert dock.http.get(bench.url).json()["state"]["fields"][0]["reads"] == ["shout", "end"]
+            bench.do("change_field", "state:text", name="words")
+            assert reply_of(dock.send(name, "b", "hi")) == says
+    assert dock.http.get("/agents/plain/edits").json()["state"] is None
+
+
+def test_a_state_in_a_file_of_its_own(server, tmp_path):
+    folder = write_agent(tmp_path / "agents", "one", NOTES.replace("class State(TypedDict):\n    text: str\n    # What was found.\n    notes: str\n", "from shared import State, look\n")
+                         .replace('def look(state: State):\n    return {"notes": state["text"].upper()}\n', ""), "input: text\noutput: text\n")
+    (folder / "shared.py").write_text('from typing import TypedDict\n\n\nclass State(TypedDict):\n    text: str\n    notes: str\n\n\ndef look(state):\n    return {"notes": state["text"].upper()}\n', encoding="utf-8")
+    (folder / "langchain_fake.py").write_text(MODEL, encoding="utf-8")
+    dock = server({"DOCK_EDIT": "1"})
+    bench = Bench(dock, "one")
+    bench.do("add_field", "state:", name="city", kind="text")
+    assert {c["path"] for c in bench.do("change_field", "state:notes", name="facts", kind="text")} == {"graph.py", "shared.py"}
+    assert reply_of(dock.send("one", "a", "hi")) == "HI HI"
+    graph = folder / "graph.py"
+    text = graph.read_text(encoding="utf-8").replace("builder = StateGraph", 'from langchain_fake import ChatFake\nMODEL = ChatFake(model="fake")\nbuilder = StateGraph')
+    graph.write_text(text, encoding="utf-8")
+    bench.do("between", "reply → __end__", name="advise", what="model", prompt="Help", reads="city", writes="text")
+    assert reply_of(dock.send("one", "b", "hi")) == "Money."  # nobody filled in the city
+    bench.do("remove", "advise")
+    bench.do("remove_field", "state:city")
+    assert "city" not in (folder / "shared.py").read_text(encoding="utf-8")
+
+
 def test_a_graph_that_is_built_in_another_way_is_left_to_the_code(server, tmp_path):
     write_agent(tmp_path / "agents", "one", GRAPH.replace('builder.add_node("end", end)', 'for name in ["end"]:\n    builder.add_node(name, end)'))
     dock = server({"DOCK_EDIT": "1"})

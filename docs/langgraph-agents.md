@@ -35,6 +35,28 @@ For a larger graph, look at [`agents/trip-planner`](../agents/trip-planner). Its
 `uv run dock check <id>` shows what was chosen. The rest of the state is saved too, and is still
 there when the next message in the same conversation arrives.
 
+## The state
+
+The state is what the nodes share. Each node reads fields from it, and returns the fields it wants to change. It is a class in your code:
+
+```python
+class State(TypedDict):
+    text: str
+    city: NotRequired[str]
+```
+
+You can also change it on the page: open **Graph** and press **State**, with [editing](admin-page.md#editing) on. It shows each field, what it holds,
+and which nodes read and write it.
+
+- **Add field** takes a name and what it holds. It is empty until a node returns a value for it, so read it with `state.get("city")`.
+- **A list that grows** keeps what was in it. In any other field the newest value counts.
+- **Change field** gives it another name everywhere in the nodes, or another type. When the old name also stands somewhere else, the page names the
+  line and changes nothing.
+- **Remove field** works when no node uses it any more.
+- When a second text field would make it unclear where your message goes, `input` and `output` are written into `agent.yaml` for you.
+
+This works when the state is a `TypedDict`, a Pydantic model or a dataclass in the agent's files.
+
 ## Choosing a model
 
 The caller can pick one of the `models` in `agent.yaml`. Read the choice in your node:

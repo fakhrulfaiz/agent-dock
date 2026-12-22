@@ -31,6 +31,7 @@ Things that work for one and not yet for the others. A line goes away when it wo
 | **Connect other apps** | Claude Code, Codex, OpenCode, Gemini CLI, Agentry | Pi has no MCP of its own. The copied lines are for bash; PowerShell needs `$env:DOCK_TOKEN` | S |
 | **Connect other apps, tried** | Codex and Gemini CLI take the line and save it | Use agent-dock from a signed-in Codex and Gemini CLI | S |
 | **Check a key** | DeepSeek, OpenAI, Anthropic, Gemini, with a stand-in for DeepSeek | With real providers. Tokens of MCP servers and keys of other services have no **Check** | S |
+| **State on the page** | LangGraph | CrewAI, Google ADK and Pydantic AI have no list of fields like it. ADK shares values with `output_key`, which could be shown. The state of a graph inside the graph. Seeing it with editing off | S each |
 | **Tried on a real Windows computer** | None | Sign in (the program opens the browser itself there), **Choose…** with several drives, the width of the chat, installing a coding agent. Part of **Windows, on a real computer** | S |
 
 ## Next
@@ -63,7 +64,8 @@ Today an agent runs as you and can read what you can. That suits your own code, 
 |---|---|---|
 | **Sign in to MCP servers** | M | For servers that want a sign-in through the browser instead of a token |
 | **Agentry's tools and apps** | L | An agent opts in to chosen tools. Agentry keeps the sign-ins and asks for approval as usual |
-| **Agents that call each other** | M | One agent uses another as a tool, with a limit on depth and on loops |
+| **Agents that call each other** | M | One agent uses another as a tool, or as a node of a graph: choose the agent, the field to send and the field for its reply. With a limit on depth and on loops |
+| **The state after each step** | M | In a run, what each node was given and returned. Off until a person turns it on, as it can hold private things |
 | **More for model connections** | S each | A list of the provider's models, short names such as `fast`, another model when one fails. The base is there, see [model-connections.md](design/model-connections.md) |
 
 ### 4. Files

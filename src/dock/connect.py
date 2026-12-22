@@ -163,7 +163,7 @@ class Connection:
         values: Annotated[dict[str, Any] | None, Field(description="By the name of the field. What is left out stays as it is")] = None,
         save: Annotated[bool, Field(description="false only shows what would change")] = False,
     ) -> dict:
-        """Adds, changes or removes a node, router, line, member, task, agent or tool. See what_can_change for the actions and their fields."""
+        """Adds, changes or removes a node, router, line, field of the state, member, task, agent or tool. See what_can_change for the actions and their fields."""
         body = {"action": action, "at": at, "values": values or {}}
         seen = await self.ask("POST", self.of(agent, "/edits"), body)
         if save:

@@ -11,7 +11,7 @@ import { Listing } from "@/components/code"
 import { State } from "@/components/state"
 import { Tries } from "@/components/steps"
 import { Button } from "@/components/ui/button"
-import type { EditAction } from "@/lib/edits"
+import type { EditAction, SharedField } from "@/lib/edits"
 import { duration } from "@/lib/format"
 import { linkTo } from "@/lib/route"
 import type { Agent, Crew, GraphNode, Step, Tool, Where } from "@/lib/types"
@@ -155,6 +155,7 @@ export function NodeDetails(props: {
   actions: EditAction[]
   onAction: (action: string) => void
   onAsk?: () => void // a coding agent, about this node
+  shared: SharedField[] // of the state
   onClose: () => void
 }) {
   const { node, crew, path, steps, where } = props
@@ -172,6 +173,11 @@ export function NodeDetails(props: {
   const member = node.kind === "person" ? crew?.members[at] : undefined
   const task = node.kind === "task" ? crew?.tasks[at] : undefined
   const place = node.file ? `${node.file}:${node.line}` : ""
+  const named = (how: "reads" | "writes") =>
+    props.shared
+      .filter((f) => f[how].includes(path))
+      .map((f) => f.name)
+      .join(", ")
   return (
     <aside
       ref={panel}
@@ -244,6 +250,8 @@ export function NodeDetails(props: {
           />
         )}
         <Text label="What it is for" text={node.about} />
+        <Text label="Reads from the state" text={named("reads")} />
+        <Text label="Writes to the state" text={named("writes")} />
         <Inner node={node} path={path} steps={steps} />
         {member && (
           <>

@@ -21,12 +21,22 @@ export type EditAction = {
   fields: EditField[]
   note: string
 }
+/** One field of what the nodes share. Its actions are those of the node called `at`. */
+export type SharedField = {
+  at: string
+  name: string
+  type: string
+  note: string
+  reads: string[]
+  writes: string[]
+}
 export type Offers = {
   board: EditAction[]
   nodes: Record<string, EditAction[]>
   lines: Record<string, EditAction[]>
   joins: string[]
   file: string
+  state: { fields: SharedField[]; unclear: string[] } | null
 }
 export type FileChange = {
   path: string

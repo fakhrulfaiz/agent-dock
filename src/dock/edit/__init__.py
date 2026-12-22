@@ -49,6 +49,7 @@ class Offers:
     lines: dict[str, list[Action]] = field(default_factory=dict)  # by "from → to"
     joins: list[str] = field(default_factory=list)  # nodes that a new line can start from
     file: str = ""
+    state: dict | None = None  # what the nodes share: `fields`, each with who reads and writes it; its actions are in `nodes`, by `at`
 
     def of(self, action: str, at: str) -> Action:
         for one in self.nodes.get(at) or self.lines.get(at) or [] if at else self.board:

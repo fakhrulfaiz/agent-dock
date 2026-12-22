@@ -11,7 +11,8 @@ from dock.edit.pieces import (
     Piece, change_function, file_field, found_functions, function_in, good_name, new_tool, put_function, text_of, tool_fields,
 )
 from dock.edit.routers import RULES, Router, chooser, routers_in
-from dock.edit.source import called, from_server, names_in, option, text_in
+from dock.edit.source import Source, called, from_server, names_in, option, text_in
+from dock.edit.state import LIST, State, may_miss
 from dock.files import FileProblem
 from dock.starters import TOOLS, Model, literal
 
@@ -149,6 +150,10 @@ class Editor:
             for to in router.targets():
                 found.lines[f"{name} → {to}"] = inside
         found.joins = everyone
+        if self.state():
+            state = State(self)
+            found.state = state.for_page()
+            found.nodes |= state.offers()
         return found
 
     def instead_fields(self, name: str) -> list[Field]:
@@ -302,7 +307,8 @@ class Editor:
         if not isinstance(schema, ast.Name):
             return None
         source, name = self.source, schema.id
-        texts, messages, style, found_last = [], False, "item", None
+        texts, fields, messages, style, found_last = [], {}, False, "item", None
+        last_source = source
         for _ in range(5):  # a class can come from another file, or build on another class
             found = next((n for n in source.tree.body if isinstance(n, ast.ClassDef) and n.name == name), None)
             if found is None:
@@ -312,7 +318,7 @@ class Editor:
                     return None
                 node, name = brought
                 if node.module.startswith("langgraph") and name == "MessagesState":
-                    return {"texts": texts, "messages": True, "style": "item", "source": source, "class": found_last}
+                    return {"texts": texts, "fields": fields, "messages": True, "style": "item", "source": last_source, "class": found_last}
                 path = self.project.module(node.module) if not node.level else None
                 if path is None:
                     return None
@@ -321,9 +327,10 @@ class Editor:
                 except FileProblem:
                     return None
                 continue
-            found_last = found
+            found_last, last_source = found, source
             for line in found.body:
                 if isinstance(line, ast.AnnAssign) and isinstance(line.target, ast.Name):
+                    fields.setdefault(line.target.id, (line, source))
                     if line.target.id == "messages":
                         messages = True
                     elif ast.unparse(line.annotation) in ("str", "str | None", "Optional[str]", "NotRequired[str]"):
@@ -336,8 +343,13 @@ class Editor:
                     return None
                 name = bases[0].id
                 continue
-            return {"texts": texts, "messages": messages, "style": style, "source": source, "class": found}
+            return {"texts": texts, "fields": fields, "messages": messages, "style": style, "source": source, "class": found}
         return None
+
+    def shared(self) -> set[str]:
+        """The names in the state. LangGraph refuses a node with one of them."""
+        state = self.state()
+        return {*state["fields"], *(["messages"] if state["messages"] else [])} if state else set()
 
     def typed(self) -> str:
         """The state as the argument of a function."""
@@ -471,22 +483,35 @@ class Editor:
         """Adds a number to the state of the graph."""
         source, made = state["source"], state["class"]
         here = source if source.path != self.source.path else self.source
-        if made is None:  # LangGraph's own state for chats: one with a number more is made from it
+        if made is not None and any(isinstance(n, ast.AnnAssign) and getattr(n.target, "id", "") == field for n in made.body):
+            return
+        attribute = state["style"] == "attribute"
+        if not attribute:
+            (here if made is not None else self.source).need("typing", "NotRequired")
+        self.put_field(state, here, f"{field}: int = 0" if attribute else f"{field}: NotRequired[int]")
+        if made is not None and here is not self.source:
+            self.project.write(here.path, here.done())
+
+    def put_field(self, state: dict, here: Source, line: str) -> None:
+        """Adds a line to the class of the state, which is in the file `here`."""
+        made = state["class"]
+        if made is None:  # LangGraph's own state for chats: one with a field more is made from it
             schema = self.made.value.args[0] if self.made.value.args else option(self.made.value, "state_schema")
             name = self.constant("State")
-            here.need("typing", "NotRequired")
-            here.put_before(self.made, f"class {name}({schema.id}):\n    {field}: NotRequired[int]\n")
-            here.replace(schema, name)
+            self.source.put_before(self.made, f"class {name}({schema.id}):\n    {line}\n")
+            self.source.replace(schema, name)
             return
-        if any(isinstance(n, ast.AnnAssign) and getattr(n.target, "id", "") == field for n in made.body):
-            return
-        if state["style"] == "item":
-            here.need("typing", "NotRequired")
-        line = f"{field}: NotRequired[int]" if state["style"] == "item" else f"{field}: int = 0"
         lines = [n for n in made.body if isinstance(n, ast.AnnAssign)] or made.body
         here.add_after(lines[-1], " " * lines[-1].col_offset + line + "\n")
-        if here is not self.source:
-            self.project.write(here.path, here.done())
+
+    def do_add_field(self, at: str, values: dict) -> str:
+        return State(self).add(values)
+
+    def do_change_field(self, at: str, values: dict) -> str:
+        return State(self).change(at.removeprefix(LIST), values)
+
+    def do_remove_field(self, at: str, values: dict) -> str:
+        return State(self).remove(at.removeprefix(LIST))
 
     def write_router(self, router: Router) -> None:
         """Its table and its node, as the router is now."""
@@ -632,6 +657,8 @@ class Editor:
         good_name(name)
         if name in self.nodes:
             raise FileProblem(f"There is already a node {name}")
+        if name in self.shared():
+            raise FileProblem(f"The state has a field called {name}. A node needs another name")
         own = values and values.get("function", "").rpartition(":")[2] == name  # the function it runs may have its name
         if name in self.source.bound() and not own:
             raise FileProblem(f"{self.source.path} already uses the name {name}. Choose another one")
@@ -640,7 +667,7 @@ class Editor:
     def free(self, name: str) -> str:
         """A name for a node that nothing has yet."""
         number, one = 2, name
-        while one in self.nodes or one in self.source.bound():
+        while one in self.nodes or one in self.source.bound() or one in self.shared():
             one, number = f"{name}_{number}", number + 1
         return one
 
@@ -669,7 +696,10 @@ class Editor:
                 body = f"    return {answer % (prompt, ask)}\n"
             else:
                 source.need("langchain_core.messages", "HumanMessage")
-                body = (f"    answer = await llm.ainvoke([SystemMessage({prompt}), HumanMessage({field(values['reads'])})])\n"
+                read, line = field(values["reads"]), state["fields"][values["reads"]][0]
+                if may_miss(line.annotation):  # nobody may have filled it in yet
+                    read = f"{read if state['style'] == 'attribute' else f'state.get({literal(values["reads"])})'} or \"\""
+                body = (f"    answer = await llm.ainvoke([SystemMessage({prompt}), HumanMessage({read})])\n"
                         f"    return {{\"{values['writes']}\": answer.text}}\n")
             code = f"{prompt} = {literal(values['prompt'])}\n\n\nasync def {name}({typed}, config: RunnableConfig):\n    llm = {llm}\n{body}"
         if code:

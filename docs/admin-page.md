@@ -178,6 +178,7 @@ that code before anything is saved.
   your own function, written right there, one from a file of the agent, a model with a prompt, or tools. **File** can be a new one, such as `steps.py`.
 - **Add router**: a node that decides what comes next, by words in the text, by a model, or by your own code. Give each way out a name and say
   where it goes. A way can lead back to an earlier node; **Most rounds** ends such a loop. Its lines are labelled with the ways.
+- **State** (LangGraph): the [fields that the nodes share](langgraph-agents.md#the-state), and who reads and writes each one.
 - **New tool**: a function that a model can call. The first line between three quotes tells the model what it does.
 - The **+** on a line puts a node or a router there, or removes the line.
 - To connect two nodes, drag from the point under one node to the other. With the keyboard, open the node and choose **Connect to**.
@@ -187,7 +188,7 @@ After **Save** you can still press **Undo**, until you make the next change.
 
 | Made with | What you can change |
 |---|---|
-| LangGraph | Nodes, their code, lines, routers, prompts, tools. Conditional edges that were written by hand are changed in the code |
+| LangGraph | Nodes, their code, the state, lines, routers, prompts, tools. Conditional edges that were written by hand are changed in the code |
 | CrewAI | Members, tasks and tools |
 | Google ADK | Agents that a main agent hands over to, their instructions and tools |
 | Pydantic AI | Instructions and tools |
