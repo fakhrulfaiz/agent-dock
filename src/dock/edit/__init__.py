@@ -160,13 +160,15 @@ def tools_field(value: list[str] = (), required: bool = False, when: dict | None
 
 def model_fields(when: dict | None = None, providers: tuple[str, ...] = starters.USUAL) -> list[Field]:
     """Which model, for an agent that has none to go by."""
-    other = {**(when or {}), "provider": "compatible"}
-    return [
-        Field("provider", "Provider", "choice", providers[0], choices=[(p, starters.PROVIDER_NAMES[p]) for p in providers], when=when),
-        Field("model", "Model", value="", when=when),
-        Field("key", "Key variable", value="", note="Such as DEEPSEEK_API_KEY. The name, not the key itself", required=False, when=when),
-        Field("address", "Address", value="", note="Such as http://127.0.0.1:11434/v1", when=other),
-    ]
+    fields = [Field("provider", "Provider", "choice", providers[0], choices=[(p, starters.PROVIDER_NAMES[p]) for p in providers], when=when)]
+    for one in providers:
+        model, key = starters.FIRST_MODELS[one]
+        mine = {**(when or {}), "provider": one}
+        fields += [Field("model", "Model", value=model, when=mine),
+                   Field("key", "Key variable", value=key, note="The name of the variable, not the key itself", required=one != "compatible", when=mine)]
+        if one == "compatible":
+            fields.append(Field("address", "Address", note="Such as http://127.0.0.1:11434/v1", when=mine))
+    return fields
 
 
 def filled(action: Action, values: dict) -> dict:

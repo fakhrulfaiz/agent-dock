@@ -108,6 +108,8 @@ class Editor:
         found = Offers(file=self.source.path)
         everyone = [START, *self.nodes]
         found.board = [Action("add", "Add node", self.add_fields([(n, NAMES.get(n, n)) for n in everyone]))]
+        if first := [(n, n) for n in self.nodes if (START, n) not in self.edges]:
+            found.nodes[START] = [Action("connect", "Connect to", [Field("to", "Then goes to", "choice", choices=first)])]
         for name in self.nodes:
             others = [(n, NAMES.get(n, n)) for n in [*self.nodes, END] if n != name and (name, n) not in self.edges]
             found.nodes[name] = [Action("connect", "Connect to", [Field("to", "Then goes to", "choice", choices=others)])] if others else []

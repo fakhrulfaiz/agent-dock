@@ -28,9 +28,9 @@ def option(call: ast.Call, name: str) -> ast.expr | None:
 
 
 def names_in(node: ast.AST | None) -> list[str] | None:
-    """The names of a list such as [a, b], or None when it is anything else."""
-    if isinstance(node, (ast.List, ast.Tuple)) and all(isinstance(e, ast.Name) for e in node.elts):
-        return [e.id for e in node.elts]
+    """The names of a list such as [a, b], or None when it is anything else. What is not a name, such as Tool(a), comes as its code."""
+    if isinstance(node, (ast.List, ast.Tuple)) and not any(isinstance(e, ast.Starred) for e in node.elts):
+        return [ast.unparse(e) for e in node.elts]
     return None
 
 
@@ -152,7 +152,9 @@ class Source:
         self.changes.append((start, end, ""))
 
     def set_list(self, node: ast.AST, items: list[str]) -> None:
-        """New elements for a list, on one line or on several, as it was."""
+        """New elements for a list, on one line or on several, as it was. Those that were there stay as they were written."""
+        wrote = {ast.unparse(e): self.text[slice(*self.span(e))] for e in node.elts}
+        items = [wrote.get(item, item) for item in items]
         lone = isinstance(node, ast.Tuple) and len(items) == 1
         open_, close = ("(", ")") if isinstance(node, ast.Tuple) else ("[", "]")
         if node.lineno == node.end_lineno or not node.elts:

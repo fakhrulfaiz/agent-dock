@@ -34,6 +34,11 @@ PROVIDERS = {
 }
 PROVIDERS["compatible"] = PROVIDERS["openai"]  # the same protocol at another address
 PROVIDERS["gemini"] = {}  # only for ADK, which has it built in
+# What a form starts with: a model and the usual name of its key.
+FIRST_MODELS = {
+    "gemini": ("gemini-2.5-flash", "GOOGLE_API_KEY"), "deepseek": ("deepseek-chat", "DEEPSEEK_API_KEY"),
+    "openai": ("gpt-4o-mini", "OPENAI_API_KEY"), "compatible": ("", ""),
+}
 PROVIDER_NAMES = {"gemini": "Gemini", "deepseek": "DeepSeek", "openai": "OpenAI", "compatible": "OpenAI-compatible"}
 USUAL = ("deepseek", "openai", "compatible")
 

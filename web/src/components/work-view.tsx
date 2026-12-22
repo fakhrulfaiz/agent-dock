@@ -28,7 +28,7 @@ export function WorkView({ agent }: { agent: Agent }) {
     ),
     ...others.map((r) => ({
       id: r.task,
-      said: `${r.message || "(empty)"} · from another client`,
+      said: `${r.message || "(empty)"} (from another client)`,
       state: dock.paceOf(r),
       steps: r.steps,
     })),

@@ -1,0 +1,95 @@
+// Changing an agent on its picture. The service says what can be changed and writes the code; the page draws the forms.
+import { filePath, get, of, send } from "./api"
+
+export type EditField = {
+  name: string
+  label: string
+  type: "line" | "text" | "choice" | "tools"
+  value: string | string[]
+  note: string
+  required: boolean
+  choices: [string, string][]
+  when: Record<string, string> | null
+}
+export type EditAction = {
+  id: string
+  label: string
+  fields: EditField[]
+  note: string
+}
+export type Offers = {
+  board: EditAction[]
+  nodes: Record<string, EditAction[]>
+  lines: Record<string, EditAction[]>
+  joins: string[]
+  file: string
+}
+export type FileChange = {
+  path: string
+  version: string | null // null: a new file
+  before: string
+  after: string
+  saved?: string
+}
+export type Edited = { note: string; changes: FileChange[] }
+export type Values = Record<string, string | string[]>
+
+/** What a person is about to change: the actions of the board, of one node or of one line, one of them chosen. */
+export type Editing = {
+  at: string // "" is the board
+  action: string
+  values: Values
+  look?: boolean // everything is known: show the change at once
+}
+
+/** The fields to show, each with what it holds now. One name can stand for several fields, of which one is shown. */
+export function shownFields(action: EditAction, values: Values) {
+  const now: Values = {}
+  const shown: (EditField & { now: string | string[] })[] = []
+  for (const field of action.fields) {
+    const { when, name, choices, type } = field
+    if (when && Object.entries(when).some(([k, v]) => now[k] !== v)) continue
+    const typed = values[keyOf(field)] ?? values[name]
+    const fits =
+      typed !== undefined &&
+      (type !== "choice" || choices.some(([value]) => value === typed))
+    const first = type === "choice" ? (choices[0]?.[0] ?? "") : ""
+    now[name] = fits ? typed : field.value.length ? field.value : first
+    if (type === "tools") now[name] = [...((fits ? typed : field.value) || [])]
+    shown.push({ ...field, now: now[name] })
+  }
+  return { shown, now }
+}
+
+/** Under which name the page keeps what is typed, so the model of one provider is not the model of the next. */
+export const keyOf = ({ name, when }: EditField) =>
+  when ? `${name} ${JSON.stringify(when)}` : name
+
+export const offersOf = (id: string) => get<Offers>(of(id, "/edits"))
+
+const ask = (id: string, at: string, action: string, values: Values) => ({
+  id,
+  body: { at, action, values },
+})
+export const previewOf = (...args: Parameters<typeof ask>) => {
+  const { id, body } = ask(...args)
+  return send<Edited>("POST", of(id, "/edits"), body)
+}
+export const saveEdit = (
+  edited: Edited,
+  ...args: Parameters<typeof ask>
+): Promise<Edited> => {
+  const { id, body } = ask(...args)
+  const versions = Object.fromEntries(
+    edited.changes.map((c) => [c.path, c.version])
+  )
+  return send<Edited>("POST", of(id, "/edits"), { ...body, versions })
+}
+
+/** Puts the files back as they were. */
+export async function takeBack(id: string, { changes }: Edited) {
+  for (const { path, version, before, saved } of [...changes].reverse())
+    if (version === null)
+      await send("DELETE", filePath(id, path), { version: saved })
+    else await send("PUT", filePath(id, path), { text: before, version: saved })
+}

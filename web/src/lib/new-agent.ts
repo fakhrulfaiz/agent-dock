@@ -7,19 +7,6 @@ export const TOOLS = [
   ["calculator", "Calculator"],
   ["fetch_page", "Fetch a web page"],
 ] as const
-export const PROVIDERS: Record<
-  string,
-  { name: string; model: string; key: string }
-> = {
-  deepseek: {
-    name: "DeepSeek",
-    model: "deepseek-chat",
-    key: "DEEPSEEK_API_KEY",
-  },
-  openai: { name: "OpenAI", model: "gpt-4o-mini", key: "OPENAI_API_KEY" },
-  compatible: { name: "OpenAI-compatible", model: "", key: "" },
-}
-
 export type Member = {
   key: string
   role: string
@@ -77,16 +64,17 @@ export const newJob = (member: string, description = ""): Job => ({
 
 export function emptyAgent(starters: Starter[]): NewAgent {
   const member = newMember()
-  const programs = starters.find((s) => s.id === "coding")?.choices ?? []
+  const programs = starters.find((s) => s.form === "coding")?.choices ?? []
+  const first = starters[0]?.providers[0]
   return {
     kind: starters[0]?.id ?? "",
     name: "",
     id: "",
     idTyped: false,
     description: "",
-    provider: "deepseek",
-    model: PROVIDERS.deepseek.model,
-    key: PROVIDERS.deepseek.key,
+    provider: first?.id ?? "",
+    model: first?.model ?? "",
+    key: first?.key ?? "",
     address: "",
     prompt: "",
     tools: [],
@@ -99,18 +87,18 @@ export function emptyAgent(starters: Starter[]): NewAgent {
 }
 
 /** The request that makes the agent: only what its kind needs. */
-export function requestOf(form: NewAgent) {
+export function requestOf(form: NewAgent, starter?: Starter) {
   const { kind, id, name, description } = form
   const about = { kind, id, name, description }
   const { provider, model, key, address } = form
   const engine = { provider, model, key, address }
-  if (kind === "chat")
+  if (starter?.form === "prompt")
     return { ...about, ...engine, prompt: form.prompt, tools: form.tools }
-  if (kind === "coding") {
+  if (starter?.form === "coding") {
     const { program, folder, accept } = form
     return { ...about, program, folder, accept }
   }
-  if (kind !== "crew") return about
+  if (starter?.form !== "crew") return about
   return {
     ...about,
     ...engine,

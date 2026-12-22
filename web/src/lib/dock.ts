@@ -1,5 +1,6 @@
 // What the service has: its agents, what runs, and one conversation with each agent.
 import { get, messageOf, of, session, token } from "./api"
+import { offersOf, type Edited, type Editing, type Offers } from "./edits"
 import type { Draft } from "./files"
 import type { NewAgent } from "./new-agent"
 import { Chat, remembered } from "./chat"
@@ -43,6 +44,15 @@ type Look = {
   checked?: number // when a person asked to load it again
 }
 
+/** What can be changed on the picture of an agent, for one version of its files. */
+type Bench = {
+  version: string
+  offers: Offers | null
+  problem: string // why it can only be changed in the code
+  editing: Editing | null
+  done: { edited: Edited; words: string } | null // the last change, to undo it
+}
+
 /** What is typed in the settings of an agent, and what they were when it began. */
 export type Form = {
   loaded: { agent: Agent; inside: Inside; version: string }
@@ -84,6 +94,7 @@ class Dock extends Watched {
   loaded = false
   lost = "" // why the service cannot be reached
   refused = "" // why the token was not accepted
+  private benches = new Map<string, Bench>()
   private looks = new Map<string, Look>()
   private chats = new Map<string, Chat>()
 
@@ -195,6 +206,43 @@ class Dock extends Watched {
     if (this.looks.get(id) === look) this.changed()
   }
 
+  bench = (id: string) => this.benches.get(id)
+
+  /** Asks what can be changed on the picture, once for each version of its files. */
+  async offers(id: string) {
+    const agent = this.agent(id)
+    const known = this.benches.get(id)
+    if (!agent || known?.version === agent.version) return
+    const bench: Bench = {
+      version: agent.version,
+      offers: known?.offers ?? null,
+      problem: "",
+      editing: known?.editing ?? null,
+      done: known?.done ?? null,
+    }
+    this.benches.set(id, bench)
+    try {
+      bench.offers = await offersOf(id)
+    } catch (error) {
+      bench.offers = null
+      bench.problem = messageOf(error)
+    }
+    // Asked again meanwhile: the newer answer counts.
+    if (this.benches.get(id) === bench) this.changed()
+  }
+
+  setBench(id: string, change: Partial<Pick<Bench, "editing" | "done">>) {
+    const bench = this.benches.get(id)
+    if (!bench) return
+    Object.assign(bench, change)
+    this.changed()
+  }
+
+  /** Forgets what was read of files that were changed elsewhere. */
+  dropFiles(id: string, paths: string[]) {
+    for (const path of paths) this.drafts.delete(`${id} ${path}`)
+  }
+
   async refresh() {
     if (!token.get()) return
     try {
@@ -267,6 +315,7 @@ class Dock extends Watched {
       this.pinned,
       this.forms,
       this.boards,
+      this.benches,
     ])
       known.delete(id)
   }
@@ -287,6 +336,7 @@ class Dock extends Watched {
     this.runs = []
     this.questions = []
     this.looks.clear()
+    this.benches.clear()
     this.chats.clear()
     this.pinned.clear()
     if (!keep) {

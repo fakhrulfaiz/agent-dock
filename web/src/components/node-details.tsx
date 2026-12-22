@@ -1,10 +1,11 @@
-import { XIcon } from "lucide-react"
+import { PencilIcon, SplineIcon, Trash2Icon, XIcon } from "lucide-react"
 import { useEffect, useRef } from "react"
 
 import { Listing } from "@/components/code"
 import { State } from "@/components/state"
 import { Tries } from "@/components/steps"
 import { Button } from "@/components/ui/button"
+import type { EditAction } from "@/lib/edits"
 import { duration } from "@/lib/format"
 import { linkTo } from "@/lib/route"
 import type { Agent, Crew, GraphNode, Step, Tool, Where } from "@/lib/types"
@@ -15,6 +16,7 @@ const KINDS: Record<string, string> = {
   graph: "Graph",
   chain: "Chain",
   person: "Member",
+  agent: "Agent",
   task: "Task",
   step: "Step",
 }
@@ -144,6 +146,8 @@ export function NodeDetails(props: {
   steps: Step[] // of the run that is shown
   problem: string
   where: Where | null
+  actions: EditAction[]
+  onAction: (action: string) => void
   onClose: () => void
 }) {
   const { node, crew, path, steps, where } = props
@@ -175,7 +179,8 @@ export function NodeDetails(props: {
           </h3>
           <p className="text-xs text-muted-foreground">
             {KINDS[node.kind] ?? node.kind}
-            {place && " · "}
+            {node.kind === "agent" && node.sub && ` on ${node.sub}`}
+            {place && " in "}
             {place && (
               <a
                 className="text-primary hover:underline"
@@ -195,6 +200,27 @@ export function NodeDetails(props: {
           <XIcon />
         </Button>
       </header>
+      {props.actions.length > 0 && (
+        <div className="flex flex-wrap gap-1.5 border-b p-2">
+          {props.actions.map((a) => {
+            const Icon = a.fields.length
+              ? a.id === "connect"
+                ? SplineIcon
+                : PencilIcon
+              : Trash2Icon
+            return (
+              <Button
+                key={a.id}
+                size="sm"
+                variant={a.fields.length ? "outline" : "ghost"}
+                onClick={() => props.onAction(a.id)}
+              >
+                <Icon /> {a.label}
+              </Button>
+            )
+          })}
+        </div>
+      )}
       <div className="grid min-h-0 grid-cols-[minmax(0,1fr)] content-start gap-4 overflow-y-auto p-3">
         {steps.length > 0 && !member && (
           <InRun
@@ -204,6 +230,7 @@ export function NodeDetails(props: {
             where={where}
           />
         )}
+        <Text label="What it is for" text={node.about} />
         <Inner node={node} path={path} steps={steps} />
         {member && (
           <>
@@ -232,7 +259,11 @@ export function NodeDetails(props: {
           </>
         )}
         {node.prompts?.map((p, i) => (
-          <Text key={i} label={`Prompt ${p.name}`} text={p.text} />
+          <Text
+            key={i}
+            label={node.kind === "agent" ? p.name : `Prompt ${p.name}`}
+            text={p.text}
+          />
         ))}
         {node.kind === "tools" && <Tools tools={node.tools ?? []} />}
         {node.source && (

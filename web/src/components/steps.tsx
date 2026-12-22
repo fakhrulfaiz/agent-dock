@@ -74,8 +74,8 @@ const Cut = ({ children }: { children: React.ReactNode }) => (
   <p className="px-2 py-1 text-xs text-muted-foreground">{children}</p>
 )
 
-/** "research · Paris, food": the name, and what tells it from others at the same time. */
-const fullName = (s: Step) => (s.about ? `${s.name} · ${s.about}` : s.name)
+/** "research: Paris, food": the name, and what tells it from others at the same time. */
+const fullName = (s: Step) => (s.about ? `${s.name}: ${s.about}` : s.name)
 
 /** The tries before the last one. Why the last one failed is the error of the run. */
 const earlier = (step: Step) =>

@@ -45,6 +45,7 @@ export type Agent = {
   name: string
   description: string
   framework: string
+  icon: string
   state: "ready" | "needs_key" | "failed"
   model: string | null
   models: string[]
@@ -91,6 +92,7 @@ export type GraphNode = {
   from?: string
   source?: string
   asks?: boolean
+  about?: string
   prompts?: { name: string; text: string }[]
   tools?: Tool[]
   graph?: Graph | null
@@ -143,6 +145,8 @@ export type Kind = {
   picture?: boolean
   file?: string
   code?: boolean
+  icon?: string
+  edits?: boolean // on its picture
   input_label?: string
   output?: boolean
   settings?: {
@@ -157,6 +161,10 @@ export type Starter = {
   name: string
   blank: boolean
   about: string
+  icon: string
+  group: string // the framework
+  form: "prompt" | "crew" | "coding" | ""
+  providers: { id: string; name: string; model: string; key: string }[]
   choices: { id: string; name: string; asks: boolean }[]
 }
 export type PastRun = {

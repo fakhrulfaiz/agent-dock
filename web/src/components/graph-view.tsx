@@ -1,8 +1,10 @@
 // The graph or the crew of an agent. It can be moved and zoomed, and its nodes light up during a run.
 import {
   Background,
+  BackgroundVariant,
   BaseEdge,
   Controls,
+  EdgeLabelRenderer,
   Handle,
   MiniMap,
   Position,
@@ -15,14 +17,18 @@ import {
   type NodeProps,
 } from "@xyflow/react"
 import {
+  BotIcon,
   BoxIcon,
   CircleHelpIcon,
   FunctionSquareIcon,
   LinkIcon,
   ListChecksIcon,
+  PlusIcon,
+  Undo2Icon,
   UserIcon,
   WorkflowIcon,
   WrenchIcon,
+  XIcon,
 } from "lucide-react"
 import {
   createContext,
@@ -33,9 +39,14 @@ import {
   useState,
 } from "react"
 
+import { EditPanel } from "@/components/edit-panel"
+import { Problem } from "@/components/form"
 import { NodeDetails } from "@/components/node-details"
 import { State, StateIcon } from "@/components/state"
+import { Button } from "@/components/ui/button"
+import { messageOf } from "@/lib/api"
 import { dock } from "@/lib/dock"
+import { takeBack, type Editing, type Offers } from "@/lib/edits"
 import { clock, duration, STATES, useNow } from "@/lib/format"
 import {
   about,
@@ -47,6 +58,7 @@ import {
   type Placed,
 } from "@/lib/layout"
 import { progressOf, type Progress } from "@/lib/progress"
+import { linkTo } from "@/lib/route"
 import type { Agent, Inside } from "@/lib/types"
 import { cn } from "@/lib/utils"
 import { useWatched } from "@/lib/watched"
@@ -58,12 +70,20 @@ const Lights = createContext<Progress & { used: boolean; now: number }>({
   now: 0,
 })
 
+/** What can be changed here, and what is new since the picture was drawn before. */
+const Tools = createContext<{
+  offers: Offers | null
+  start: (at: string, action: string) => void
+  fresh: Set<string>
+}>({ offers: null, start: () => {}, fresh: new Set() })
+
 const ICONS: Record<string, typeof BoxIcon> = {
   function: FunctionSquareIcon,
   tools: WrenchIcon,
   graph: WorkflowIcon,
   chain: LinkIcon,
   person: UserIcon,
+  agent: BotIcon,
   task: ListChecksIcon,
 }
 
@@ -73,6 +93,7 @@ const HUE: Record<string, string> = {
   graph: "hue-1",
   chain: "hue-2",
   person: "hue-1",
+  agent: "hue-0",
   task: "hue-2",
 }
 
@@ -84,21 +105,34 @@ const RING: Record<string, string> = {
 }
 
 // React Flow draws a line only between nodes that have these; the lines know their own places.
-const Ends = () => (
-  <>
-    <Handle type="target" position={Position.Top} isConnectable={false} />
-    <Handle type="source" position={Position.Bottom} isConnectable={false} />
-  </>
-)
+const Ends = ({ path }: { path: string }) => {
+  const { offers } = useContext(Tools)
+  return (
+    <>
+      <Handle
+        type="target"
+        position={Position.Top}
+        isConnectableStart={false}
+        isConnectable={offers !== null && offers.joins.length > 0}
+      />
+      <Handle
+        type="source"
+        position={Position.Bottom}
+        isConnectable={offers?.joins.includes(path) ?? false}
+      />
+    </>
+  )
+}
 
 type BoxNode = Node<{ placed: Placed }, "box">
 function Box({ data, selected }: NodeProps<BoxNode>) {
   const { node, group, path } = data.placed
   const lights = useContext(Lights)
+  const { fresh } = useContext(Tools)
   if (isEnd(node))
     return (
-      <div className="grid size-full place-items-center rounded-full border bg-muted text-xs text-muted-foreground">
-        <Ends />
+      <div className="grid size-full place-items-center rounded-full border border-edge/50 bg-muted text-xs font-medium text-muted-foreground">
+        <Ends path={path} />
         {node.kind === "start" ? "Start" : "End"}
       </div>
     )
@@ -117,15 +151,18 @@ function Box({ data, selected }: NodeProps<BoxNode>) {
       : lit.times > 1
         ? `× ${lit.times}`
         : null
-  const words = took ? [took, many].filter(Boolean).join(" · ") : about(node)
+  const words = took ? [took, many].filter(Boolean).join(", ") : about(node)
   const title = node.title ?? node.id
   return (
     <div
       data-path={path}
       data-state={lit?.state}
       className={cn(
-        "flex size-full gap-2 rounded-lg border bg-card px-2 text-card-foreground transition-[border-color,box-shadow,color,background-color] duration-200",
-        group ? "h-full items-start bg-card/50 pt-2" : "items-center shadow-sm",
+        "flex size-full gap-2.5 rounded-[10px] border border-edge/45 bg-card px-2.5 text-card-foreground transition-[border-color,box-shadow,color,background-color] duration-200",
+        fresh.has(path) && "arrives",
+        group
+          ? "h-full items-start border-dashed bg-card/40 pt-2"
+          : "items-center shadow-node hover:border-primary/60",
         lit && RING[lit.state],
         lights.used &&
           !lit &&
@@ -133,13 +170,13 @@ function Box({ data, selected }: NodeProps<BoxNode>) {
         selected && "outline-2 outline-offset-3 outline-ring"
       )}
     >
-      <Ends />
+      <Ends path={path} />
       <span
         aria-hidden
         className={cn(
-          "grid size-7 shrink-0 place-items-center rounded-md",
+          "grid size-8 shrink-0 place-items-center rounded-md",
           node.asks ? "hue-4" : (HUE[node.kind] ?? "hue-0"),
-          group && "-mt-1 size-6"
+          group && "-mt-1 size-6 [&>svg]:size-3.5"
         )}
       >
         <Icon className="size-4" />
@@ -148,7 +185,7 @@ function Box({ data, selected }: NodeProps<BoxNode>) {
         <div className="truncate text-[13px] leading-4 font-semibold">
           {title}
         </div>
-        <div className="truncate text-xs leading-4 text-muted-foreground tabular-nums">
+        <div className="truncate text-xs leading-4.5 text-muted-foreground tabular-nums">
           {words}
         </div>
       </div>
@@ -165,14 +202,21 @@ const TIPS = {
 
 type DrawnEdge = Edge<{ line: Line }, "drawn">
 function Drawn({ id, target, data }: EdgeProps<DrawnEdge>) {
-  const { d, tip, label, maybe, link } = data!.line
+  const { d, tip, label, maybe, link, middle } = data!.line
   const lights = useContext(Lights)
+  const { offers, start, fresh } = useContext(Tools)
+  const actions = offers?.lines[id]
   const taken = lights.lines.has(id)
   const live = taken && lights.nodes.get(target)?.state === "running"
   return (
-    <g data-line={id} data-taken={taken || undefined}>
+    <g
+      data-line={id}
+      data-taken={taken || undefined}
+      className={cn("line", fresh.has(id) && "draws")}
+    >
       <BaseEdge
         path={d}
+        pathLength={fresh.has(id) ? 1 : undefined}
         className={cn(
           "fill-none! stroke-edge! stroke-[1.5]! transition-[stroke]",
           maybe && "[stroke-dasharray:5_4]",
@@ -196,6 +240,26 @@ function Drawn({ id, target, data }: EdgeProps<DrawnEdge>) {
         >
           {label.text}
         </text>
+      )}
+      {actions && (
+        <EdgeLabelRenderer>
+          <button
+            type="button"
+            aria-label={`Change the line from ${id.replace(" → ", " to ")}`}
+            title={actions.map((a) => a.label).join(", ")}
+            // React Flow lays these out in one place; this puts it on the line.
+            style={{
+              transform: `translate(-50%, -50%) translate(${middle.x}px, ${middle.y}px)`,
+            }}
+            className="nodrag nopan plus pointer-events-auto absolute z-2 grid size-5 place-items-center rounded-full border border-edge/60 bg-board text-muted-foreground outline-none hover:border-primary hover:bg-strong hover:text-white focus-visible:border-primary focus-visible:bg-strong focus-visible:text-white focus-visible:ring-2 focus-visible:ring-ring"
+            onClick={(e) => {
+              e.stopPropagation()
+              start(id, actions[0].id)
+            }}
+          >
+            <PlusIcon className="size-3" />
+          </button>
+        </EdgeLabelRenderer>
       )}
     </g>
   )
@@ -292,6 +356,59 @@ function Board({ agent, inside }: { agent: Agent; inside: Inside }) {
     [inside]
   )
 
+  // What is new since the picture before this one: it is drawn as it arrives.
+  const [drawn, setDrawn] = useState({
+    picture,
+    fresh: new Set<string>(),
+    moves: false,
+  })
+  if (drawn.picture !== picture) {
+    const old = new Set(
+      [...drawn.picture.nodes, ...drawn.picture.lines].map(nameOf)
+    )
+    const fresh = [...picture.nodes, ...picture.lines]
+      .map(nameOf)
+      .filter((name) => !old.has(name))
+    setDrawn({ picture, fresh: new Set(fresh), moves: true })
+  }
+  useEffect(() => {
+    if (!drawn.moves) return
+    const timer = setTimeout(
+      () => setDrawn((d) => ({ ...d, moves: false, fresh: new Set() })),
+      900
+    )
+    return () => clearTimeout(timer)
+  }, [drawn])
+
+  // What can be changed here.
+  const edits = dock.canEdit && Boolean(dock.kindOf(agent).edits)
+  const { id, version } = agent
+  useEffect(() => {
+    if (edits) void dock.offers(id)
+  }, [edits, id, version])
+  const bench = edits ? dock.bench(id) : undefined
+  const offers = bench?.offers ?? null
+  const editing = bench?.editing ?? null
+  const set = (next: Editing | null) => dock.setBench(id, { editing: next })
+  const start = (at: string, action: string, more: Partial<Editing> = {}) => {
+    set({ at, action, values: {}, ...more })
+    dock.setBench(id, { done: null })
+  }
+  const actions = editing
+    ? editing.at === ""
+      ? offers?.board.filter((a) => a.id === editing.action)
+      : (offers?.nodes[editing.at] ?? offers?.lines[editing.at])
+    : undefined
+  const nameAt = (path: string) => {
+    const node = picture.nodes.find((n) => n.path === path)?.node
+    if (!node) return path
+    return isEnd(node)
+      ? node.kind === "start"
+        ? "Start"
+        : "End"
+      : (node.title ?? node.id)
+  }
+
   // The run of this conversation, or one that another client started.
   const mine = chat.last
   const other = dock.runs.find(
@@ -328,6 +445,7 @@ function Board({ agent, inside }: { agent: Agent; inside: Inside }) {
     [picture, picked, states]
   )
   const edges = useMemo(() => flowEdges(picture), [picture])
+  const tools = { offers, start, fresh: drawn.fresh }
 
   const flow = useReactFlow()
   const board = useRef<HTMLDivElement>(null)
@@ -358,7 +476,7 @@ function Board({ agent, inside }: { agent: Agent; inside: Inside }) {
           { duration: soft && !calm.matches ? 250 : 0 }
         )
     }
-    const place = () => {
+    const place = (soft: boolean) => {
       const { clientWidth: w, clientHeight: h } = on
       if (!w || !h) return
       if (!moved) {
@@ -368,11 +486,14 @@ function Board({ agent, inside }: { agent: Agent; inside: Inside }) {
           (h - 2 * EDGE - 24) / all.h
         )
         const zoom = Math.min(1, Math.max(READABLE, fit))
-        void flow.setViewport({
-          x: (w - all.w * zoom) / 2 - all.x * zoom,
-          y: Math.max(EDGE + 24, (h - all.h * zoom) / 2) - all.y * zoom,
-          zoom,
-        })
+        void flow.setViewport(
+          {
+            x: (w - all.w * zoom) / 2 - all.x * zoom,
+            y: Math.max(EDGE + 24, (h - all.h * zoom) / 2) - all.y * zoom,
+            zoom,
+          },
+          { duration: soft && !calm.matches ? 420 : 0 }
+        )
       }
       if (picked) show([picked], false)
       else if (!moved && working) show(working.split("\n"), false)
@@ -383,9 +504,11 @@ function Board({ agent, inside }: { agent: Agent; inside: Inside }) {
     const watch = new ResizeObserver(() => {
       // Only a new size places it again, not each step of a run.
       const size = `${on.clientWidth} ${on.clientHeight} ${picture.nodes.length}`
-      if (on.dataset.placed === size) return
+      const before = on.dataset.placed
+      if (before === size) return
       on.dataset.placed = size
-      place()
+      // Another node: it glides to its new place. Another size of the window: it is just there.
+      place(Boolean(before) && before!.split(" ")[2] !== size.split(" ")[2])
     })
     watch.observe(on)
     return () => watch.disconnect()
@@ -401,117 +524,273 @@ function Board({ agent, inside }: { agent: Agent; inside: Inside }) {
   }
   const open = picture.nodes.find((n) => n.path === picked)
   return (
-    <div
-      className="relative flex size-full"
-      onKeyDown={(e) => {
-        if (e.key !== "Escape" || !picked) return
-        e.stopPropagation()
-        close()
-      }}
-    >
-      <div ref={board} className="relative min-w-0 flex-1 bg-board">
-        <Lights value={{ ...progress, used: steps.length > 0, now }}>
-          <ReactFlow
-            nodes={nodes}
-            edges={edges}
-            nodeTypes={nodeTypes}
-            edgeTypes={edgeTypes}
-            ariaLabelConfig={LABELS}
-            defaultViewport={kept?.view}
-            minZoom={0.1}
-            maxZoom={2}
-            nodesDraggable={false}
-            nodesConnectable={false}
-            edgesFocusable={false}
-            elevateNodesOnSelect={false}
-            deleteKeyCode={null}
-            onMoveStart={(event) => {
-              if (event) setMoved(true)
-            }}
-            onMoveEnd={(_, view) => {
-              if (moved)
-                dock.boards.set(agent.id, {
-                  picked: dock.boards.get(agent.id)?.picked ?? null,
-                  view,
-                })
-            }}
-            onNodesChange={(changes) => {
-              for (const change of changes)
-                if (change.type === "select" && change.selected) pick(change.id)
-            }}
-            onPaneClick={() => pick(null)}
-          >
-            <Background gap={20} size={1.5} color="var(--dots)" />
-            <Controls
-              showInteractive={false}
-              fitViewOptions={{ padding: "24px", maxZoom: 1 }}
-              onZoomIn={() => setMoved(true)}
-              onZoomOut={() => setMoved(true)}
-              onFitView={() => setMoved(true)}
-            />
-            {moved && !open && (
-              <MiniMap
-                className="mb-6!"
-                ariaLabel="Small map of the graph"
-                pannable
-                zoomable
-                nodeColor={(n) => {
-                  const lit = progress.nodes.get(n.id)?.state
-                  return lit === "running"
-                    ? "var(--primary)"
-                    : lit === "waiting"
-                      ? "var(--warn)"
-                      : lit === "failed"
-                        ? "var(--destructive)"
-                        : lit
-                          ? "var(--ok)"
-                          : "var(--edge)"
-                }}
+    <Tools value={tools}>
+      <div
+        className="relative flex size-full"
+        onKeyDown={(e) => {
+          if (e.key !== "Escape" || !(picked || editing)) return
+          e.stopPropagation()
+          if (editing) set(null)
+          else close()
+        }}
+      >
+        <div
+          ref={board}
+          data-moves={drawn.moves || undefined}
+          className="board relative min-w-0 flex-1 bg-board"
+        >
+          <Lights value={{ ...progress, used: steps.length > 0, now }}>
+            <ReactFlow
+              nodes={nodes}
+              edges={edges}
+              nodeTypes={nodeTypes}
+              edgeTypes={edgeTypes}
+              ariaLabelConfig={LABELS}
+              defaultViewport={kept?.view}
+              minZoom={0.1}
+              maxZoom={2}
+              nodesDraggable={false}
+              nodesConnectable={offers !== null}
+              connectionRadius={36}
+              connectionLineStyle={{ stroke: "var(--primary)", strokeWidth: 2 }}
+              isValidConnection={({ source, target }) =>
+                Boolean(
+                  offers?.nodes[source]
+                    ?.find((a) => a.id === "connect")
+                    ?.fields[0].choices.some(([to]) => to === target)
+                )
+              }
+              onConnect={({ source, target }) =>
+                start(source, "connect", { values: { to: target }, look: true })
+              }
+              edgesFocusable={false}
+              elevateNodesOnSelect={false}
+              deleteKeyCode={null}
+              onMoveStart={(event) => {
+                if (event) setMoved(true)
+              }}
+              onMoveEnd={(_, view) => {
+                if (moved)
+                  dock.boards.set(agent.id, {
+                    picked: dock.boards.get(agent.id)?.picked ?? null,
+                    view,
+                  })
+              }}
+              onNodesChange={(changes) => {
+                for (const change of changes)
+                  if (change.type === "select" && change.selected) {
+                    pick(change.id)
+                    // A form that is half filled in stays.
+                    if (editing && !Object.keys(editing.values).length)
+                      set(null)
+                  }
+              }}
+              onPaneClick={() => pick(null)}
+            >
+              <Background
+                id="fine"
+                variant={BackgroundVariant.Lines}
+                gap={20}
+                color="var(--grid)"
               />
-            )}
-          </ReactFlow>
-        </Lights>
-        <Legend picture={picture} />
-        {state && (
-          <div className="from-below absolute top-3 left-3 flex items-center gap-2 rounded-md border bg-card px-2 py-1 text-xs">
-            <State state={state} />
-            <span className="text-muted-foreground tabular-nums">
-              {duration(
-                running
-                  ? Math.max(0, now - started)
-                  : ((pinned ?? mine)?.seconds ?? 0)
+              <Background
+                id="wide"
+                variant={BackgroundVariant.Lines}
+                gap={100}
+                color="var(--grid-wide)"
+              />
+              <Controls
+                showInteractive={false}
+                fitViewOptions={{ padding: "24px", maxZoom: 1 }}
+                onZoomIn={() => setMoved(true)}
+                onZoomOut={() => setMoved(true)}
+                onFitView={() => setMoved(true)}
+              />
+              {moved && !open && !editing && (
+                <MiniMap
+                  className="mb-6!"
+                  ariaLabel="Small map of the graph"
+                  pannable
+                  zoomable
+                  nodeColor={(n) => {
+                    const lit = progress.nodes.get(n.id)?.state
+                    return lit === "running"
+                      ? "var(--primary)"
+                      : lit === "waiting"
+                        ? "var(--warn)"
+                        : lit === "failed"
+                          ? "var(--destructive)"
+                          : lit
+                            ? "var(--ok)"
+                            : "var(--edge)"
+                  }}
+                />
               )}
-              {foreign && " · from another client"}
-              {pinned && ` · ${clock(pinned.started)}`}
-            </span>
-            {pinned && (
-              <button
-                type="button"
-                className="min-h-6 font-medium text-primary hover:underline"
-                onClick={() => {
-                  dock.pinned.delete(agent.id)
-                  dock.changed()
-                }}
-              >
-                Clear
-              </button>
-            )}
-          </div>
-        )}
+            </ReactFlow>
+          </Lights>
+          <Legend picture={picture} />
+          {edits && (
+            <Bench
+              agent={agent}
+              offers={offers}
+              problem={bench?.problem ?? ""}
+              open={editing?.at === "" ? editing.action : undefined}
+              onStart={start}
+            />
+          )}
+          <Saved agent={agent} />
+          {state && (
+            <div className="from-below absolute top-3 left-3 flex h-8 items-center gap-2 rounded-lg border bg-card px-2.5 text-xs shadow-node">
+              <State state={state} />
+              <span className="text-muted-foreground tabular-nums">
+                {duration(
+                  running
+                    ? Math.max(0, now - started)
+                    : ((pinned ?? mine)?.seconds ?? 0)
+                )}
+                {foreign && ", from another client"}
+                {pinned && `, ${clock(pinned.started)}`}
+              </span>
+              {pinned && (
+                <button
+                  type="button"
+                  className="min-h-6 font-medium text-primary hover:underline"
+                  onClick={() => {
+                    dock.pinned.delete(agent.id)
+                    dock.changed()
+                  }}
+                >
+                  Clear
+                </button>
+              )}
+            </div>
+          )}
+        </div>
+        {editing && actions?.length ? (
+          <EditPanel
+            key={`${editing.at} ${editing.look ? "look" : ""}`}
+            agent={agent}
+            actions={actions}
+            editing={editing}
+            place={editing.at.split(" → ").map(nameAt).join(" to ")}
+            onChange={set}
+            onSaved={(edited, name) => {
+              const { label } =
+                actions.find((a) => a.id === editing.action) ?? actions[0]
+              dock.setBench(id, {
+                editing: null,
+                done: { edited, words: `${label}: ${name}` },
+              })
+              pick(null)
+            }}
+            onClose={() => set(null)}
+          />
+        ) : open ? (
+          <NodeDetails
+            key={open.path}
+            agent={agent}
+            node={open.node}
+            crew={inside.crew}
+            path={open.path}
+            steps={steps}
+            problem={wrong?.problem ?? ""}
+            where={wrong?.where ?? null}
+            actions={offers?.nodes[open.path] ?? []}
+            onAction={(action) => start(open.path, action)}
+            onClose={close}
+          />
+        ) : null}
       </div>
-      {open && (
-        <NodeDetails
-          key={open.path}
-          agent={agent}
-          node={open.node}
-          crew={inside.crew}
-          path={open.path}
-          steps={steps}
-          problem={wrong?.problem ?? ""}
-          where={wrong?.where ?? null}
-          onClose={close}
-        />
-      )}
+    </Tools>
+  )
+}
+
+const nameOf = (one: Placed | Line) => ("path" in one ? one.path : one.id)
+
+/** What can be added, or why only the code can change this one. */
+function Bench(props: {
+  agent: Agent
+  offers: Offers | null
+  problem: string
+  open?: string
+  onStart: (at: string, action: string) => void
+}) {
+  const { offers, problem } = props
+  if (offers?.board.length)
+    return (
+      <div className="absolute top-3 right-3 flex gap-1.5">
+        {offers.board.map((a) => (
+          <Button
+            key={a.id}
+            variant={a.id === props.open ? "secondary" : "default"}
+            aria-expanded={a.id === props.open}
+            onClick={() => props.onStart("", a.id)}
+          >
+            <PlusIcon /> {a.label}
+          </Button>
+        ))}
+      </div>
+    )
+  if (!problem) return null
+  return (
+    <p className="absolute top-3 right-3 max-w-72 rounded-lg border bg-card px-2.5 py-1.5 text-xs text-muted-foreground shadow-node">
+      {problem}.{" "}
+      <a
+        className="text-primary underline underline-offset-3"
+        href={linkTo(props.agent.id, "code")}
+      >
+        Open the code
+      </a>
+    </p>
+  )
+}
+
+/** The change that was just saved, and the way back. */
+function Saved({ agent }: { agent: Agent }) {
+  const done = dock.bench(agent.id)?.done
+  const [problem, setProblem] = useState("")
+  const [busy, setBusy] = useState(false)
+  if (!done) return null
+  return (
+    <div className="from-below absolute bottom-4 left-1/2 z-10 grid max-w-[80%] -translate-x-1/2 gap-1 rounded-lg border bg-popover px-3 py-2 text-sm shadow-lg">
+      <div className="flex items-center gap-2">
+        <StateIcon state="done" pops />
+        <span role="status" className="min-w-0 truncate">
+          Saved. {done.words}
+        </span>
+        <Button
+          variant="outline"
+          size="sm"
+          disabled={busy}
+          onClick={async () => {
+            setBusy(true)
+            try {
+              await takeBack(agent.id, done.edited)
+              dock.dropFiles(
+                agent.id,
+                done.edited.changes.map((c) => c.path)
+              )
+              dock.setBench(agent.id, { done: null })
+              setProblem("")
+            } catch (error) {
+              setProblem(messageOf(error))
+            }
+            await dock.refresh()
+            setBusy(false)
+          }}
+        >
+          <Undo2Icon /> Undo
+        </Button>
+        <Button
+          variant="ghost"
+          size="icon-sm"
+          aria-label="Close"
+          onClick={() => dock.setBench(agent.id, { done: null })}
+        >
+          <XIcon />
+        </Button>
+      </div>
+      <Problem>{problem}</Problem>
     </div>
   )
 }

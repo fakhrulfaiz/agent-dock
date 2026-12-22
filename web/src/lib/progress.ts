@@ -82,6 +82,16 @@ export function progressOf(
       if (since || group.before.includes(line.from)) lines.add(line.id)
     }
   })
+  // A step inside of another one: there and back, where the picture has these lines.
+  const byId = new Map(steps.map((s) => [s.id, s]))
+  const drawn = new Set(picture.lines.map((l) => l.id))
+  for (const s of steps) {
+    const outer = s.parent && byId.get(s.parent)?.path
+    if (!outer) continue
+    const [there, back] = [`${outer} → ${s.path}`, `${s.path} → ${outer}`]
+    if (drawn.has(there)) lines.add(there)
+    if (drawn.has(back) && s.state === "done") lines.add(back)
+  }
   for (const [above, group] of groups) {
     const done = above
       ? nodes.get(above.slice(0, -1))?.state === "done"

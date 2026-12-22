@@ -1,9 +1,9 @@
 // Places for the nodes of a graph or a crew, top to bottom, and the lines between them.
 import type { Crew, Graph, GraphEdge, GraphNode } from "./types"
 
-const RANK = 56
-const GAP = 28
-const HEIGHT = 46
+const RANK = 60
+const GAP = 32
+const HEIGHT = 52
 const PAD = 16
 const HEAD = 34
 const NAME = '600 13px "Inter Variable", system-ui, sans-serif'
@@ -36,6 +36,7 @@ export type Line = {
   label: { text: string; x: number; y: number } | null
   maybe: boolean
   link: boolean // who does a task, not an order
+  middle: { x: number; y: number } // where it can be opened for one more node
 }
 export type Picture = { nodes: Placed[]; lines: Line[] }
 
@@ -53,7 +54,10 @@ type Cell = {
 }
 type Part = {
   cells: Cell[]
-  lines: (Omit<Line, "id" | "d"> & { points: Point[]; loop?: boolean })[]
+  lines: (Omit<Line, "id" | "d" | "middle"> & {
+    points: Point[]
+    loop?: boolean
+  })[]
   left: number
   width: number
   height: number
@@ -64,7 +68,7 @@ export function about(n: GraphNode) {
   if (n.sub !== undefined) return n.sub
   if (n.kind === "tools")
     return (n.tools ?? []).map((t) => t.name).join(", ") || "no tools"
-  if (n.kind === "graph") return ""
+  if (n.kind === "graph" || n.kind === "agent") return ""
   if (n.asks) return "asks a question"
   if (n.kind !== "function") return n.kind
   return n.file ? `${n.file}:${n.line}` : (n.from ?? "")
@@ -85,7 +89,7 @@ function cellOf(node: GraphNode): Cell {
     Math.min(wide(about(node), SUB), 190),
     74
   )
-  return { ...cell, w: Math.min(272, Math.ceil(text) + 80), h: HEIGHT }
+  return { ...cell, w: Math.min(288, Math.ceil(text) + 100), h: HEIGHT }
 }
 
 function arrange(graph: Graph): Part {
@@ -337,6 +341,25 @@ function arrange(graph: Graph): Part {
   }
 }
 
+/** The point halfway along a line of straight pieces. */
+function halfway(points: Point[]) {
+  const size = (i: number) =>
+    Math.abs(points[i][0] - points[i - 1][0]) +
+    Math.abs(points[i][1] - points[i - 1][1])
+  let left = 0
+  for (let i = 1; i < points.length; i += 1) left += size(i) / 2
+  for (let i = 1; i < points.length; i += 1) {
+    const long = size(i)
+    if (left <= long && long > 0) {
+      const part = left / long
+      const [[x0, y0], [x1, y1]] = [points[i - 1], points[i]]
+      return { x: x0 + (x1 - x0) * part, y: y0 + (y1 - y0) * part }
+    }
+    left -= long
+  }
+  return { x: points[0][0], y: points[0][1] }
+}
+
 /** A line of straight pieces with round corners. */
 function rounded(points: Point[]) {
   let d = `M${points[0]}`
@@ -378,6 +401,7 @@ export function graphPicture(graph: Graph): Picture {
         from: above + from,
         to: above + to,
         d: rounded(points.map(([x, y]) => [x + dx, y + dy])),
+        middle: halfway(points.map(([x, y]) => [x + dx, y + dy])),
         tip: tip && { ...tip, x: tip.x + dx, y: tip.y + dy },
         label: label && { ...label, x: label.x + dx, y: label.y + dy },
         maybe,
@@ -393,7 +417,7 @@ export function crewPicture(crew: Crew): Picture {
   const left = 220
   const right = 280
   const x = left + 74
-  const high = 50
+  const high = 54
   const middle = x + right / 2
   const box = (node: GraphNode, w: number, px: number, y: number): Placed => ({
     path: node.id,
@@ -454,6 +478,7 @@ export function crewPicture(crew: Crew): Picture {
       label: null,
       maybe: false,
       link: false,
+      middle: { x: 0, y: 0 },
       ...more,
     })
   crew.tasks.forEach((t, i) => {

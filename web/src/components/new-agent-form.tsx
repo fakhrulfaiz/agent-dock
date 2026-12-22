@@ -2,6 +2,7 @@ import { ArrowDownIcon, ArrowUpIcon, PlusIcon, XIcon } from "lucide-react"
 import { useState } from "react"
 
 import { Card, Check, Field, Problem } from "@/components/form"
+import { BrandIcon } from "@/components/brand-icon"
 import { Naming } from "@/components/naming"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -13,16 +14,18 @@ import {
   emptyAgent,
   newJob,
   newMember,
-  PROVIDERS,
   requestOf,
   TOOLS,
   type NewAgent,
 } from "@/lib/new-agent"
 import { go, linkTo } from "@/lib/route"
+import type { Starter } from "@/lib/types"
+import { cn } from "@/lib/utils"
 import { useWatched } from "@/lib/watched"
 
 type Part = {
   form: NewAgent
+  starter: Starter
   set: (change: Partial<NewAgent>) => void
 }
 
@@ -40,7 +43,7 @@ export function NewAgentForm() {
     <div className="h-full overflow-y-auto">
       <form
         autoComplete="off"
-        className="grid max-w-4xl gap-5 p-6"
+        className="grid max-w-3xl gap-6 p-6"
         onSubmit={async (e) => {
           e.preventDefault()
           setBusy(true)
@@ -49,7 +52,7 @@ export function NewAgentForm() {
             const { id } = await send<{ id: string }>(
               "POST",
               "/agents",
-              requestOf(form)
+              requestOf(form, starter)
             )
             await dock.refresh()
             go(linkTo(id, starter?.blank ? "code" : undefined))
@@ -67,29 +70,25 @@ export function NewAgentForm() {
             change.
           </p>
         </div>
-        <div
-          role="group"
-          aria-label="Kind"
-          className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3"
-        >
-          {starters.map(({ id, name, about }) => (
-            <button
-              key={id}
-              type="button"
-              aria-pressed={id === form.kind}
-              className="grid content-start gap-1 rounded-xl border bg-board p-3.5 text-left transition-colors hover:border-primary/60 aria-pressed:border-primary aria-pressed:bg-accent aria-pressed:ring-1 aria-pressed:ring-primary"
-              onClick={() => {
-                setProblem("")
-                set({ kind: id })
-              }}
-            >
-              <span className="text-sm font-semibold">{name}</span>
-              <span className="text-xs leading-relaxed text-muted-foreground">
-                {about}
-              </span>
-            </button>
-          ))}
-        </div>
+        <Kinds
+          starters={starters}
+          value={form.kind}
+          onChange={(next) => {
+            setProblem("")
+            // Another kind may not have this provider.
+            const same = next.providers.some((p) => p.id === form.provider)
+            const first = next.providers[0]
+            set({
+              kind: next.id,
+              ...(!same &&
+                first && {
+                  provider: first.id,
+                  model: first.model,
+                  key: first.key,
+                }),
+            })
+          }}
+        />
         <Card title="About">
           <Naming value={form} onChange={set} />
           <Field label="Description">
@@ -103,19 +102,19 @@ export function NewAgentForm() {
             )}
           </Field>
         </Card>
-        {form.kind === "chat" && (
+        {starter?.form === "prompt" && (
           <Card title="Prompt, model and tools">
-            <ChatPart form={form} set={set} />
+            <ChatPart form={form} starter={starter} set={set} />
           </Card>
         )}
-        {form.kind === "crew" && (
+        {starter?.form === "crew" && (
           <Card title="Model, members and tasks">
-            <CrewPart form={form} set={set} />
+            <CrewPart form={form} starter={starter} set={set} />
           </Card>
         )}
-        {form.kind === "coding" && (
+        {starter?.form === "coding" && (
           <Card title="Program">
-            <CodingPart form={form} set={set} />
+            <CodingPart form={form} starter={starter} set={set} />
           </Card>
         )}
         <Problem>{problem}</Problem>
@@ -123,6 +122,98 @@ export function NewAgentForm() {
           Create
         </Button>
       </form>
+    </div>
+  )
+}
+
+/** One of several, drawn as a card around its radio button. */
+function Pick(props: {
+  name: string
+  checked: boolean
+  onChange: () => void
+  className?: string
+  children: React.ReactNode
+}) {
+  return (
+    <label
+      className={cn(
+        "flex cursor-pointer rounded-lg border bg-card transition-colors hover:border-input has-checked:border-primary has-checked:bg-accent has-focus-visible:ring-2 has-focus-visible:ring-ring",
+        props.className
+      )}
+    >
+      <input
+        type="radio"
+        name={props.name}
+        className="sr-only"
+        checked={props.checked}
+        onChange={props.onChange}
+      />
+      {props.children}
+    </label>
+  )
+}
+
+/** First what it is made with, then whether to fill in a form or to begin with code. */
+function Kinds(props: {
+  starters: Starter[]
+  value: string
+  onChange: (starter: Starter) => void
+}) {
+  const { starters, value, onChange } = props
+  const groups = [...new Set(starters.map((s) => s.group))]
+  const chosen = starters.find((s) => s.id === value)
+  const ways = starters.filter((s) => s.group === chosen?.group)
+  return (
+    <div className="grid gap-3">
+      <fieldset>
+        <legend className="mb-1.5 text-xs font-medium text-muted-foreground">
+          Made with
+        </legend>
+        <div className="grid grid-cols-3 gap-2 sm:grid-cols-6">
+          {groups.map((group) => {
+            const first = starters.find((s) => s.group === group)!
+            return (
+              <Pick
+                key={group}
+                name="group"
+                checked={group === chosen?.group}
+                onChange={() => onChange(first)}
+                className="flex-col items-start gap-3 p-3"
+              >
+                <BrandIcon name={first.icon} className="size-7" />
+                <span className="text-[13px] font-semibold">{group}</span>
+              </Pick>
+            )
+          })}
+        </div>
+      </fieldset>
+      {chosen && (
+        <div
+          key={chosen.group}
+          className={cn("grid gap-2", ways.length > 1 && "sm:grid-cols-2")}
+        >
+          {ways.length > 1 ? (
+            ways.map((s) => (
+              <Pick
+                key={s.id}
+                name="way"
+                checked={s.id === value}
+                onChange={() => onChange(s)}
+                className="flex-col gap-0.5 p-3"
+              >
+                <span className="text-sm font-medium">
+                  {s.blank ? "Begin with code" : "Fill in a form"}
+                </span>
+                <span className="text-xs leading-relaxed text-muted-foreground">
+                  {s.about}
+                </span>
+              </Pick>
+            ))
+          ) : (
+            <p className="text-sm text-muted-foreground">{chosen.about}</p>
+          )}
+        </div>
+      )}
     </div>
   )
 }
@@ -155,7 +246,7 @@ function Tools(props: {
   )
 }
 
-function Engine({ form, set }: Part) {
+function Engine({ form, starter, set }: Part) {
   const other = form.provider === "compatible"
   return (
     <>
@@ -167,13 +258,15 @@ function Engine({ form, set }: Part) {
               className="w-full"
               value={form.provider}
               onChange={(e) => {
-                const { model, key } = PROVIDERS[e.target.value]
-                set({ provider: e.target.value, model, key })
+                const next = starter.providers.find(
+                  (p) => p.id === e.target.value
+                )!
+                set({ provider: next.id, model: next.model, key: next.key })
               }}
             >
-              {Object.entries(PROVIDERS).map(([value, { name }]) => (
-                <NativeSelectOption key={value} value={value}>
-                  {name}
+              {starter.providers.map((p) => (
+                <NativeSelectOption key={p.id} value={p.id}>
+                  {p.name}
                 </NativeSelectOption>
               ))}
             </NativeSelect>
@@ -223,7 +316,7 @@ function Engine({ form, set }: Part) {
   )
 }
 
-function ChatPart({ form, set }: Part) {
+function ChatPart({ form, starter, set }: Part) {
   return (
     <>
       <Field label="Prompt">
@@ -237,49 +330,50 @@ function ChatPart({ form, set }: Part) {
           />
         )}
       </Field>
-      <Engine form={form} set={set} />
+      <Engine form={form} starter={starter} set={set} />
       <Tools value={form.tools} onChange={(tools) => set({ tools })} />
     </>
   )
 }
 
-function CodingPart({ form, set }: Part) {
-  const programs = dock.starters.find((s) => s.id === "coding")?.choices ?? []
+function CodingPart({ form, starter, set }: Part) {
+  const programs = starter.choices
   const program = programs.find((p) => p.id === form.program)
   return (
     <>
-      <div className="grid gap-4 sm:grid-cols-2">
-        <Field label="Program">
-          {(id) => (
-            <NativeSelect
-              id={id}
-              className="w-full"
-              value={form.program}
-              onChange={(e) => set({ program: e.target.value, accept: false })}
+      <fieldset>
+        <legend className="mb-1.5 text-xs font-medium text-muted-foreground">
+          Program
+        </legend>
+        <div className="grid grid-cols-[repeat(auto-fill,minmax(9.5rem,1fr))] gap-2">
+          {programs.map((p) => (
+            <Pick
+              key={p.id}
+              name="program"
+              checked={p.id === form.program}
+              onChange={() => set({ program: p.id, accept: false })}
+              className="h-11 items-center gap-2.5 px-3"
             >
-              {programs.map((p) => (
-                <NativeSelectOption key={p.id} value={p.id}>
-                  {p.name}
-                </NativeSelectOption>
-              ))}
-            </NativeSelect>
-          )}
-        </Field>
-        <Field
-          label="Folder it works in"
-          note="The full path of your project. Empty: a new folder of its own"
-        >
-          {(id) => (
-            <Input
-              id={id}
-              maxLength={1000}
-              className="font-mono text-xs"
-              value={form.folder}
-              onChange={(e) => set({ folder: e.target.value })}
-            />
-          )}
-        </Field>
-      </div>
+              <BrandIcon name={p.id} className="size-5" />
+              <span className="text-sm font-medium">{p.name}</span>
+            </Pick>
+          ))}
+        </div>
+      </fieldset>
+      <Field
+        label="Folder it works in"
+        note="The full path of your project. Empty: a new folder of its own"
+      >
+        {(id) => (
+          <Input
+            id={id}
+            maxLength={1000}
+            className="font-mono text-xs"
+            value={form.folder}
+            onChange={(e) => set({ folder: e.target.value })}
+          />
+        )}
+      </Field>
       {program && !program.asks && (
         <Check
           required
@@ -370,11 +464,11 @@ function Rows<T extends { key: string }>(props: {
   )
 }
 
-function CrewPart({ form, set }: Part) {
+function CrewPart({ form, starter, set }: Part) {
   const { members, tasks } = form
   return (
     <>
-      <Engine form={form} set={set} />
+      <Engine form={form} starter={starter} set={set} />
       <Rows
         label="Member"
         items={members}

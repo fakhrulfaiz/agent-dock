@@ -13,6 +13,7 @@ import { useDefaultLayout } from "react-resizable-panels"
 import { Activity } from "@/components/activity"
 import { AgentTile } from "@/components/agent-tile"
 import { AgentList } from "@/components/agent-list"
+import { Glider } from "@/components/glider"
 import { ChatView } from "@/components/chat-view"
 import { CodeTab } from "@/components/code-tab"
 import { GraphView } from "@/components/graph-view"
@@ -78,7 +79,7 @@ export function App() {
   const title =
     agent?.name ?? (page === "new" ? "New agent" : page ? "Activity" : "Agents")
   useEffect(() => {
-    document.title = `${title} · Agent dock`
+    document.title = `${title} - Agent dock`
   }, [title])
   useEffect(() => {
     const ask = (event: BeforeUnloadEvent) => {
@@ -142,7 +143,7 @@ function Wide({ agent, list, main }: Parts) {
   const button = useRef<HTMLButtonElement>(null)
   return (
     <div className="flex min-h-0 flex-1 gap-2 p-2">
-      <div className="w-60 shrink-0">{list}</div>
+      <div className="w-64 shrink-0">{list}</div>
       {!agent || !chatOpen ? (
         <div className={cn(PANEL, "relative min-w-0 flex-1")}>
           {main}
@@ -345,9 +346,9 @@ function Main(props: { agent: Agent; tab: string; rest: string }) {
           )}
         >
           <AgentTile
-            id={id}
-            name={agent.name}
-            className="size-10 rounded-xl text-lg"
+            icon={agent.icon}
+            live={dock.stateOf(agent) === "running"}
+            className="size-10 rounded-xl [&>svg]:size-6"
           />
           <div className="min-w-0 flex-1">
             <div className="flex items-center gap-2.5">
@@ -357,12 +358,16 @@ function Main(props: { agent: Agent; tab: string; rest: string }) {
               <State state={dock.stateOf(agent)} pill />
             </div>
             <p
-              className="truncate text-xs leading-5 text-muted-foreground"
+              className="flex min-w-0 gap-2 text-xs leading-5 text-muted-foreground"
               title={agent.description}
             >
-              {[dock.kindOf(agent).name, agent.model, agent.description]
-                .filter(Boolean)
-                .join(" · ")}
+              <span className="shrink-0 font-medium text-foreground">
+                {dock.kindOf(agent).name}
+              </span>
+              {agent.model && (
+                <span className="shrink-0 truncate">{agent.model}</span>
+              )}
+              <span className="truncate">{agent.description}</span>
             </p>
           </div>
           <span
@@ -372,7 +377,7 @@ function Main(props: { agent: Agent; tab: string; rest: string }) {
             {look?.checked &&
               !look.busy &&
               inside &&
-              `${inside.ok ? "Loaded" : "Does not load"} · ${clock(look.checked)}`}
+              `${inside.ok ? "Loaded" : "Does not load"} ${clock(look.checked)}`}
           </span>
           <Button
             variant="outline"
@@ -391,16 +396,16 @@ function Main(props: { agent: Agent; tab: string; rest: string }) {
             </span>
           </Button>
         </div>
-        <nav aria-label="Agent" className="mt-2 -mb-px flex gap-1">
+        <nav aria-label="Agent" className="relative mt-2 -mb-px flex gap-1">
+          <Glider to={tab} className="border-b-2 border-primary" />
           {tabs.map(([name, label, Icon]) => (
             <a
               key={name}
               href={linkTo(id, name)}
               aria-current={name === tab ? "page" : undefined}
               className={cn(
-                "flex h-9 items-center gap-1.5 border-b-2 border-transparent px-2.5 text-sm text-muted-foreground transition-colors hover:text-foreground",
-                name === tab &&
-                  "border-primary font-medium text-primary hover:text-primary"
+                "flex h-9 items-center gap-1.5 rounded-md px-2.5 text-sm text-muted-foreground transition-colors outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring",
+                name === tab && "font-medium text-primary hover:text-primary"
               )}
             >
               <Icon aria-hidden className="size-4 max-[560px]:hidden" />
@@ -408,7 +413,7 @@ function Main(props: { agent: Agent; tab: string; rest: string }) {
               {(name === "code"
                 ? dock.unsaved(id)
                 : name === "settings" && dock.forms.has(id)) && (
-                <span className="text-warn"> · unsaved</span>
+                <span className="text-xs text-warn">unsaved</span>
               )}
             </a>
           ))}

@@ -3,7 +3,7 @@
 from dock.files import FileProblem
 from dock.kinds import acp, adk, crewai, langgraph, pydantic_ai, python
 from dock.kinds.kind import Kind, Starter
-from dock.starters import PROVIDER_NAMES
+from dock.starters import FIRST_MODELS, PROVIDER_NAMES
 
 # By `framework` in agent.yaml.
 KINDS: dict[str, Kind] = {
@@ -30,6 +30,6 @@ def for_page() -> dict:
         },
         "starters": [
             {"id": s.id, "name": s.name, "blank": s.blank, "form": s.form, "choices": s.choices, "about": s.about, "icon": k.icon, "group": k.name,
-             "providers": [{"id": p, "name": PROVIDER_NAMES[p]} for p in s.providers]} for s, k in STARTERS
+             "providers": [{"id": p, "name": PROVIDER_NAMES[p], "model": FIRST_MODELS[p][0], "key": FIRST_MODELS[p][1]} for p in s.providers]} for s, k in STARTERS
         ],
     }
