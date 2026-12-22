@@ -64,8 +64,8 @@ def build(model: str | None) -> Crew: ...   # model: the chosen one; leave it ou
 - Reply: the last task's output, sent when the crew is done. `output` is not used. Each task that
   starts shows as a step with its agent's role.
 - A crew has no history. Each message is a new run and does not see earlier ones.
-- Stop waits 5 seconds, then kills the agent's process. This also ends that agent's other running
-  conversations. The next message starts it again.
+- Each running crew has a process to itself, up to `DOCK_CREW_PROCESSES` per agent; more messages
+  wait. Stop kills that process at once, and other conversations go on.
 - `human_input=True` is refused, because there is no terminal to answer in.
 - CrewAI's telemetry, tracing, version check and `.env` loading are off, also when the code sets
   `tracing=True`. Tools you add can still use the network.
@@ -85,14 +85,17 @@ code, restart the service (or wait for the idle stop).
 | `DOCK_HOST` / `DOCK_PORT` | `127.0.0.1` / `8790` | where it listens |
 | `DOCK_AGENTS_DIR` | `./agents` | agent folders |
 | `DOCK_STATE_DIR` | `./state` | conversations, tasks (SQLite) and CrewAI's files |
+| `DOCK_CREW_PROCESSES` | `4` | crews one agent runs at once |
 | `DOCK_IDLE_MINUTES` | `15` | idle time before an agent's process stops |
 
 Plus the keys your agents list in `env`, for example `DEEPSEEK_API_KEY`. `.env` files are not read.
 
 ## HTTP
 
-Every route except `GET /healthz` needs `Authorization: Bearer <DOCK_TOKEN>`.
+Every route except `GET /healthz` and `GET /` needs `Authorization: Bearer <DOCK_TOKEN>`.
 
+- `GET /`: the admin page. Sign in with the token.
+- `GET /runs`, `GET /errors`: what runs now, and the last 50 errors since the start.
 - `GET /agents`: id, name, description, framework, state (`ready`, `needs_key`, `failed`),
   problem, model, models. A problem in its code shows once the agent has been loaded (by a
   message or `dock check`).
@@ -108,7 +111,7 @@ You choose the `contextId`. Optional message metadata:
 - `history`: earlier conversation as text, used only when the context is new (not by crews).
 
 A dropped connection does not stop a run; only `CancelTask` does. One run at a time per
-conversation.
+conversation. A message sent while the earlier run is being stopped waits for that.
 
 ## Security
 

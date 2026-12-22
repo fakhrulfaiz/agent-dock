@@ -36,6 +36,8 @@ async def check(settings: Settings, agent: Agent) -> int:
             print(f"{agent.name} ({agent.framework})")
             print(f"  input fields:  {', '.join(info['inputs'])}  (message goes to: {info['input']})")
             print(f"  output fields: {', '.join(info['outputs'])}  (reply comes from: {info['output']})")
+            for warning in info.get("warnings", []):
+                print(f"Warning: {warning}")
             print(f"  model: {agent.model or '-'}  choices: {', '.join(agent.models) or '-'}")
         except AgentError as error:
             print(f"Problem: {error}")

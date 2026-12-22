@@ -2,6 +2,7 @@
 
 import os
 import time
+from concurrent.futures import ThreadPoolExecutor
 
 from helpers import TOKEN, reply_of, said, state_of, wait_until, write_agent
 
@@ -56,10 +57,12 @@ def test_token_and_health(server, tmp_path):
     dock = server()
     card = "/agents/rec/.well-known/agent-card.json"
     for headers in ({"Authorization": ""}, {"Authorization": "Bearer " + "x" * 40}, {"Authorization": TOKEN}):
-        for path in ("/agents", card, "/agents/rec/contexts/c"):
+        for path in ("/agents", "/runs", "/errors", card, "/agents/rec/contexts/c"):
             assert dock.http.get(path, headers=headers).status_code == 401
         assert dock.http.post("/agents/rec/a2a", headers=headers, json={}).status_code == 401
     assert dock.http.get("/healthz", headers={"Authorization": ""}).status_code == 200
+    page = dock.http.get("/", headers={"Authorization": ""})
+    assert page.status_code == 200 and "unsafe" not in page.headers["content-security-policy"]
     assert dock.http.get(card).json()["supportedInterfaces"][0]["url"] == f"{dock.url}/agents/rec/a2a"
     assert dock.http.get("/agents").json()["agents"][0]["state"] == "needs_key"
     assert said(dock.send("rec", "c", "hi")) == "Rec needs SECRET_KEY"
@@ -139,6 +142,21 @@ def test_cancel_stops_work_and_the_next_message_works(server, tmp_path):
     assert reply_of(dock.send("rec", "c1", "back")) == "back"
 
 
+def test_a_message_waits_for_the_stop_before_it(server, tmp_path):
+    lines = recorder(tmp_path)
+    dock = server(SECRET)
+    stream = dock.stream("rec", "c1", "block")
+    task_id = next(stream)["task"]["id"]
+    wait_until(lambda: "start block" in lines())
+    assert state_of(dock.send("rec", "c1", "early")) == "REJECTED"  # nobody has stopped it yet
+    with ThreadPoolExecutor() as pool:
+        stopped = pool.submit(dock.rpc, "rec", "CancelTask", {"id": task_id})
+        wait_until(lambda: [r["state"] for r in dock.http.get("/runs").json()["runs"]] == ["stopping"])
+        assert reply_of(dock.send("rec", "c1", "next")) == "next"
+        assert state_of(stopped.result()["result"]) == "CANCELED"
+    assert dock.http.get("/runs").json() == {"runs": []}
+
+
 def test_failure_shows_one_line_without_secrets_and_the_thread_recovers(server, tmp_path):
     lines = recorder(tmp_path)
     dock = server(SECRET)
@@ -146,6 +164,8 @@ def test_failure_shows_one_line_without_secrets_and_the_thread_recovers(server, 
     assert state_of(failed) == "FAILED" and said(failed) == "bad ***"
     assert reply_of(dock.send("rec", "c1", "fine")) == "fine"
     assert lines().count("start boom") == 1
+    [error] = dock.http.get("/errors").json()["errors"]
+    assert (error["agent"], error["message"]) == ("rec", "bad ***")
 
 
 def test_environment_does_not_leak(server, tmp_path):

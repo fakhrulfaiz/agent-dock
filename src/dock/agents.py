@@ -31,6 +31,11 @@ class Agent:
     env: list[str] = field(default_factory=list)
     problem: str | None = None  # agent.yaml itself is wrong
 
+    @property
+    def own_process(self) -> bool:
+        """Each run needs a process to itself."""
+        return self.framework == "crewai"
+
     def missing_variable(self) -> str | None:
         return next((v for v in self.env if not os.environ.get(v)), None)
 

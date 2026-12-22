@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import time
 import uuid
+from collections.abc import Callable
 
 from a2a.server.agent_execution import AgentExecutor, RequestContext
 from a2a.server.context import ServerCallContext
@@ -43,8 +45,15 @@ class Run:
         self.context_id = context_id
         self.worker = None
         self.accepted = False
+        self.started = time.time()
+        self.step: str | None = None
         self.cancelled = False
         self.cancel_sent = asyncio.Event()
+        self.released = asyncio.Event()
+
+    @property
+    def state(self) -> str:
+        return "stopping" if self.cancelled else "running" if self.accepted else "waiting"
 
 
 class Reply:
@@ -108,8 +117,11 @@ def user_messages(message: Message) -> tuple[list[dict], str | None, str | None]
 
 
 class DockExecutor(AgentExecutor):
-    def __init__(self, agent_id: str, settings: Settings, pool: Pool, ledger: Ledger) -> None:
+    def __init__(self, agent_id: str, settings: Settings, pool: Pool, ledger: Ledger,
+                 on_error: Callable[[str, str], None]) -> None:
         self.agent_id, self.settings, self.pool, self.ledger = agent_id, settings, pool, ledger
+        self.on_error = on_error
+        self.runs: dict[str, Run] = {}  # task id -> run, those waiting for an earlier one to stop included
         self.busy: dict[str, Run] = {}  # context id -> its one run
 
     async def execute(self, context: RequestContext, event_queue: EventQueue) -> None:
@@ -126,19 +138,26 @@ class DockExecutor(AgentExecutor):
         await event_queue.enqueue_event(task)
 
         context_id = context.context_id
-        if context_id in self.busy:
-            await reply.status(TaskState.TASK_STATE_REJECTED, BUSY)
-            return
-        run = self.busy[context_id] = Run(context.task_id, context_id)
+        run = self.runs[context.task_id] = Run(context.task_id, context_id)
         try:
-            await self._run(run, context.message, reply)
-        except AgentError as error:
-            await self._fail(run, reply, str(error))
+            while earlier := self.busy.get(context_id):
+                if not earlier.cancelled:
+                    await reply.status(TaskState.TASK_STATE_REJECTED, BUSY)
+                    return
+                await earlier.released.wait()  # it is being stopped
+            self.busy[context_id] = run
+            if not run.cancelled:
+                await self._run(run, context.message, reply)
         except Exception as error:
-            log.exception("Run of %s failed", self.agent_id)
-            await self._fail(run, reply, (str(error).splitlines() or [type(error).__name__])[0])
+            if not isinstance(error, AgentError):
+                log.exception("Run of %s failed", self.agent_id)
+            if not run.cancelled:
+                await self._fail(run, reply, (str(error).splitlines() or [type(error).__name__])[0])
         finally:
             self._release(run)
+            if run.cancelled:
+                # cancel() publishes the end; returning first would close the stream without it.
+                await run.cancel_sent.wait()
 
     def _release(self, run: Run) -> None:
         if run.worker is not None:
@@ -147,10 +166,14 @@ class DockExecutor(AgentExecutor):
             run.worker = None
         if self.busy.get(run.context_id) is run:
             del self.busy[run.context_id]
+        if self.runs.get(run.task_id) is run:
+            del self.runs[run.task_id]
+        run.released.set()
 
     async def _fail(self, run: Run, reply: Reply, text: str) -> None:
         if run.accepted:
             self.ledger.finish(run.id, "failed")
+        self.on_error(self.agent_id, text)
         self._release(run)  # free before the client can see the end
         await reply.status(TaskState.TASK_STATE_FAILED, text)
 
@@ -177,7 +200,6 @@ class DockExecutor(AgentExecutor):
 
         run.worker = await self.pool.acquire(agent)
         if run.cancelled:  # stopped while the agent was starting
-            await run.cancel_sent.wait()
             return
         known = self.ledger.context(run.context_id)
         self.ledger.accept(run.id, run.context_id, run.task_id, [m["id"] for m in new])
@@ -190,11 +212,11 @@ class DockExecutor(AgentExecutor):
         while True:
             event = await events.get()
             if run.cancelled:
-                # cancel() publishes the end; returning first would close the stream without it.
-                await run.cancel_sent.wait()
+                await run.cancel_sent.wait()  # the conversation stays busy until the work has stopped
                 return
             kind = event["type"]
             if kind == "step":
+                run.step = event["node"]
                 await reply.status(TaskState.TASK_STATE_WORKING, f"{event['node']}", {"step": event["node"]})
             elif kind == "token":
                 await reply.chunk(event["text"])
@@ -235,8 +257,8 @@ class DockExecutor(AgentExecutor):
 
     async def cancel(self, context: RequestContext, event_queue: EventQueue) -> None:
         reply = Reply(event_queue, context.task_id, context.context_id)
-        run = self.busy.get(context.context_id)
-        if run is None or run.task_id != context.task_id:
+        run = self.runs.get(context.task_id)
+        if run is None:
             await reply.status(TaskState.TASK_STATE_CANCELED)
             return
         run.cancelled = True

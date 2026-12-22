@@ -34,7 +34,7 @@ class Problem(Exception):
 
 
 class Run:
-    """What one run reports. The bus is shared by all runs; the context says which run an event is from."""
+    """What one run reports. The bus outlives a run; the context says which run an event is from."""
 
     current: contextvars.ContextVar[Run | None] = contextvars.ContextVar("dock_crew_run", default=None)
 
@@ -100,7 +100,15 @@ class Adapter:
         self.first = await asyncio.to_thread(self.build, config.get("model"))
         names = placeholders(self.first)
         self.input = choose_input(names, config.get("input"), bool(self.first.before_kickoff_callbacks))
-        return {"input": self.input, "output": "the last task", "inputs": names, "outputs": ["raw"]}
+        warnings = []
+        if self.first.memory or any(agent.memory for agent in self.first.agents):
+            warnings.append(
+                "The crew has memory. All conversations share it, and by default its text is sent to "
+                "OpenAI for embeddings"
+            )
+        return {
+            "input": self.input, "output": "the last task", "inputs": names, "outputs": ["raw"], "warnings": warnings,
+        }
 
     def build(self, model: str | None) -> Crew:
         """A crew no other run uses."""
@@ -129,6 +137,6 @@ class Adapter:
             crewai_event_bus.flush(timeout=5)
             return str(getattr(result, "raw", result))
 
-        # A thread: a crew blocks, and only a tracked thread lets Stop see that it still works.
+        # In a thread, as a crew blocks. Stop kills this process, which has no other run.
         reply = await asyncio.to_thread(work)
         emit({"type": "done", "reply": reply, "streamed": "", "usage": run.total()})

@@ -100,18 +100,44 @@ def test_replies_steps_usage_and_no_shared_state(server, tmp_path):
     assert [p.name for p in home.rglob("*") if "crewai" in p.name.lower()] == []
 
 
-def test_stop_kills_a_blocked_crew_and_the_next_message_works(server, tmp_path):
+def start(dock, context: str, text: str, agent: str = "crew"):
+    """Sends a message; returns its stream and task id."""
+    stream = dock.stream(agent, context, text)
+    return stream, next(stream)["task"]["id"]
+
+
+def cancel(dock, task_id: str, agent: str = "crew") -> str:
+    return state_of(dock.rpc(agent, "CancelTask", {"id": task_id})["result"])
+
+
+def test_stop_is_quick_and_leaves_other_conversations_alone(server, tmp_path):
     calls = write_crew(tmp_path / "agents", "crew", FAKE) / "calls"
-    dock = server()
-    stream = dock.stream("crew", "c1", "block")
-    task_id = next(stream)["task"]["id"]
-    wait_until(lambda: calls.exists(), 60)
+    called = lambda line: calls.exists() and line in calls.read_text().splitlines()
+    dock = server({"DOCK_CREW_PROCESSES": "2"})
+    blocked, task_id = start(dock, "c1", "block")
+    other, _ = start(dock, "c2", "slow other")
+    wait_until(lambda: called("Researcher block") and called("Researcher slow other"), 60)
+    assert {r["context"]: (r["state"], r["step"]) for r in dock.http.get("/runs").json()["runs"]} == {
+        "c1": ("running", "Researcher"), "c2": ("running", "Researcher"),
+    }
+
+    # Both processes are taken: a third message waits, and can be stopped while it does.
+    waiting, waiting_id = start(dock, "c3", "never")
+    wait_until(lambda: "waiting" in [r["state"] for r in dock.http.get("/runs").json()["runs"]])
+    assert cancel(dock, waiting_id) == "CANCELED"
+    assert state_of(list(waiting)[-1]["statusUpdate"]) == "CANCELED"
+
     started = time.monotonic()
-    assert state_of(dock.rpc("crew", "CancelTask", {"id": task_id})["result"]) == "CANCELED"
-    assert time.monotonic() - started < 12
-    assert state_of(list(stream)[-1]["statusUpdate"]) == "CANCELED"
-    assert reply_of(dock.send("crew", "c1", "next")) == "Writer on next with fixed"
-    assert calls.read_text().splitlines() == ["Researcher block", "Researcher next", "Writer next"]
+    with ThreadPoolExecutor() as pool:
+        stopped = pool.submit(cancel, dock, task_id)
+        time.sleep(0.01)  # while it is being stopped, or just after
+        following = pool.submit(dock.send, "crew", "c1", "next")
+        assert stopped.result() == "CANCELED" and time.monotonic() - started < 1
+        assert reply_of(following.result()) == "Writer on next with fixed"
+    assert state_of(list(blocked)[-1]["statusUpdate"]) == "CANCELED"
+    assert steps_of(events := list(other)) == ["Researcher", "Writer"]
+    assert state_of(events[-1]["statusUpdate"]) == "COMPLETED"
+    assert not called("Writer block") and not called("Researcher never")
 
 
 def test_check_and_run(tmp_path):
@@ -122,15 +148,17 @@ def test_check_and_run(tmp_path):
     write_crew(agents, "unfilled", two, extra="input: topic\n")
     write_crew(agents, "none", FAKE.replace("{topic}", "tea"))
     write_crew(agents, "human", FAKE + "\n    asking = build(human_input=True)\n", entry="crew:asking")
+    write_crew(agents, "memory", FAKE.replace("verbose=True", "memory=True"))
     env = {**os.environ, "DOCK_AGENTS_DIR": str(agents), "DOCK_STATE_DIR": str(tmp_path / "state")}
 
     def dock(*command):
         done = subprocess.run([sys.executable, "-m", "dock", *command], env=env, capture_output=True, text=True, timeout=120)
         return done.returncode, done.stdout
 
-    commands = [("check", a) for a in ("good", "two", "unfilled", "none", "human")] + [("run", "good", "tea")]
+    commands = [("check", a) for a in ("good", "two", "unfilled", "none", "human", "memory")] + [("run", "good", "tea")]
     with ThreadPoolExecutor(3) as pool:
-        good, two, unfilled, none, human, ran = pool.map(lambda c: dock(*c), commands)
+        good, two, unfilled, none, human, memory, ran = pool.map(lambda c: dock(*c), commands)
+    assert memory[0] == 0 and "Warning: The crew has memory" in memory[1] and "Warning" not in good[1]
     assert good[0] == 0 and "message goes to: topic" in good[1] and good[1].endswith("OK\n")
     assert two[0] == 1 and "several placeholders: topic, language. Set input" in two[1]
     assert unfilled[0] == 1 and "other placeholders: language" in unfilled[1]

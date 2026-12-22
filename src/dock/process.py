@@ -158,6 +158,9 @@ class Worker:
         """Stops a run; kills the whole process when the run does not stop."""
         if not self.alive:
             return
+        if self.agent.own_process:  # nothing else runs in it, and a crew cannot stop by itself
+            await self.kill()
+            return
         future = self._cancels[run_id] = asyncio.get_running_loop().create_future()
         self._send({"op": "cancel", "run": run_id})
         try:
@@ -189,53 +192,93 @@ class Worker:
 
 
 class Pool:
-    """One process per agent, started when needed and stopped when idle."""
+    """The agents' processes, started when needed and stopped when idle.
 
-    def __init__(self, state_dir: Path, idle_seconds: float) -> None:
+    A graph's conversations share one process. A running crew has one to itself, because only
+    killing it can stop a crew; up to `crew_processes` per agent, then messages wait their turn.
+    """
+
+    def __init__(self, state_dir: Path, idle_seconds: float, crew_processes: int) -> None:
         self.state_dir = state_dir
         self.idle_seconds = idle_seconds
-        self.workers: dict[str, Worker] = {}
-        self._starting: dict[str, asyncio.Task] = {}
+        self.crew_processes = crew_processes
+        self.workers: dict[str, list[Worker]] = {}
+        self._starting: set[asyncio.Task] = set()
+        self._shared_start: dict[str, asyncio.Task] = {}
         self._locks: dict[str, asyncio.Lock] = {}
+        self._slots: dict[str, asyncio.Semaphore] = {}
 
     async def acquire(self, agent: Agent) -> Worker:
+        return await (self._acquire_own(agent) if agent.own_process else self._acquire_shared(agent))
+
+    async def _acquire_shared(self, agent: Agent) -> Worker:
         async with self._locks.setdefault(agent.id, asyncio.Lock()):
-            worker = self.workers.get(agent.id)
-            if worker is None or not worker.alive:
-                task = self._starting.get(agent.id)
+            worker = self._living(agent.id)
+            if worker is None:
+                task = self._shared_start.get(agent.id)
                 if task is None or task.done():
-                    task = self._starting[agent.id] = asyncio.create_task(self._start(agent))
+                    task = self._shared_start[agent.id] = self._start(agent)
                 worker = await asyncio.shield(task)  # a stopped message must not stop a start
             worker.users += 1
             return worker
 
-    async def _start(self, agent: Agent) -> Worker:
-        worker = Worker(agent)
-        try:
-            await worker.start(self.state_dir / f"{agent.id}.checkpoints.sqlite3", self.state_dir)
-        except BaseException:
-            await worker.kill()
-            raise
-        self.workers[agent.id] = worker
+    async def _acquire_own(self, agent: Agent) -> Worker:
+        slot = self._slots.setdefault(agent.id, asyncio.Semaphore(self.crew_processes))
+        await slot.acquire()  # first come, first served
+        worker = self._living(agent.id)
+        if worker is None:
+            task = self._start(agent)
+            try:
+                worker = await asyncio.shield(task)
+            except BaseException:
+                # Stopped while starting: the process is kept, idle, for the next message.
+                task.add_done_callback(lambda _: slot.release())
+                raise
+        worker.users += 1
         return worker
+
+    def _living(self, agent_id: str) -> Worker | None:
+        """A process that can take a run now."""
+        workers = self.workers[agent_id] = [w for w in self.workers.get(agent_id, []) if w.alive]
+        return next((w for w in workers if not w.agent.own_process or w.users == 0), None)
+
+    def _start(self, agent: Agent) -> asyncio.Task:
+        async def start() -> Worker:
+            worker = Worker(agent)
+            try:
+                await worker.start(self.state_dir / f"{agent.id}.checkpoints.sqlite3", self.state_dir)
+            except BaseException:
+                await worker.kill()
+                raise
+            self.workers.setdefault(agent.id, []).append(worker)
+            return worker
+
+        task = asyncio.create_task(start())
+        self._starting.add(task)
+        task.add_done_callback(self._starting.discard)
+        return task
 
     def release(self, worker: Worker) -> None:
         worker.users -= 1
         worker.last_used = time.monotonic()
+        if worker.agent.own_process:
+            self._slots[worker.agent.id].release()
 
     async def reap_forever(self) -> None:
         while True:
             await asyncio.sleep(min(30.0, max(self.idle_seconds / 4, 0.1)))
-            for agent_id, worker in list(self.workers.items()):
-                async with self._locks[agent_id]:
-                    if worker.users == 0 and time.monotonic() - worker.last_used >= self.idle_seconds:
-                        log.info("Stopping idle agent %s", agent_id)
-                        self.workers.pop(agent_id, None)
-                        await worker.stop()
+            for agent_id in list(self.workers):
+                async with self._locks.setdefault(agent_id, asyncio.Lock()):
+                    for worker in list(self.workers[agent_id]):
+                        if worker.users == 0 and time.monotonic() - worker.last_used >= self.idle_seconds:
+                            log.info("Stopping idle agent %s", agent_id)
+                            self.workers[agent_id] = [w for w in self.workers[agent_id] if w is not worker]
+                            await worker.stop()
 
     async def close(self) -> None:
-        for task in self._starting.values():
+        starting = list(self._starting)
+        for task in starting:
             task.cancel()
-        await asyncio.gather(*self._starting.values(), return_exceptions=True)
-        await asyncio.gather(*(w.stop() for w in self.workers.values()))
+        await asyncio.gather(*starting, return_exceptions=True)
+        await asyncio.gather(*(w.stop() for workers in self.workers.values() for w in workers))
         self.workers.clear()
