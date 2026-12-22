@@ -3,19 +3,54 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import contextvars
 import importlib
+import importlib.metadata
 import inspect
 import os
 import re
 import sys
+import time
 from collections.abc import Callable
+from pathlib import Path
 
 # Importing CrewAI writes a login key and a settings folder into the home folder, and reads a saved
 # `crewai login` from there. Show it another one while it does; the agent's code gets the real one.
 HOME = ("HOME", "USERPROFILE", "LOCALAPPDATA") if os.name == "nt" else ("HOME",)
 home = {name: os.environ.get(name) for name in HOME}
 os.environ.update(dict.fromkeys(HOME, os.environ["CREWAI_STORAGE_DIR"]))
+
+
+@contextlib.contextmanager
+def alone_the_first_time(folder: Path):
+    """CrewAI fails to load when another process is just writing that key, so the first one loads it alone."""
+    folder.mkdir(parents=True, exist_ok=True)
+    done = folder / f"loaded-{importlib.metadata.version('crewai')}"
+    if done.exists():
+        yield
+        return
+    with open(folder / "loading.lock", "a+b") as lock:  # the lock ends with the process, however that ends
+        if os.name == "nt":
+            import msvcrt
+
+            while True:
+                try:
+                    lock.seek(0)
+                    msvcrt.locking(lock.fileno(), msvcrt.LK_NBLCK, 1)
+                    break
+                except OSError:
+                    time.sleep(0.05)
+        else:
+            import fcntl
+
+            fcntl.flock(lock, fcntl.LOCK_EX)
+        yield
+        done.touch()
+
+
+with alone_the_first_time(Path(os.environ["CREWAI_STORAGE_DIR"])):
+    import crewai  # noqa: F401
 
 from crewai import Crew
 from crewai.events import (

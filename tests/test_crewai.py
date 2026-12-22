@@ -82,7 +82,7 @@ def test_replies_steps_usage_and_no_shared_state(server, tmp_path):
         ]
         results = [f.result() for f in both]
     for events, (model, context) in zip(results, [(m, c) for m in ("small", "fixed") for c in ("c1", "c2")]):
-        assert steps_of(events) == ["Researcher", "Writer"]
+        assert steps_of(events) == ["Researcher", "Writer"], events[-1]
         text = "".join(p["text"] for e in events if "artifactUpdate" in e for p in e["artifactUpdate"]["artifact"]["parts"])
         assert text == f"Writer on slow {context} with {model}"
         end = events[-1]["statusUpdate"]
