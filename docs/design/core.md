@@ -95,6 +95,8 @@ program that is not installed or a sign-in.
 |---|---|---|---|---|
 | LangGraph | `langgraph` | Python | yes | yes |
 | CrewAI | `crewai` | Python | yes | yes |
+| Google ADK | `adk` | Python | yes | yes |
+| Pydantic AI | `pydantic-ai` | Python | yes | yes |
 | Python function | `python` | any Python library | no | yes |
 | Coding agent | `acp` | Claude Code, Codex, Gemini CLI, OpenCode, Pi and others that speak the Agent Client Protocol | no | instructions, folder |
 | Own program | `program` | any language | when it sends one | yes |

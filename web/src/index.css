@@ -227,6 +227,10 @@
   opacity: 0;
   pointer-events: none;
 }
+/* Lines lie over the nodes, and over the points that new lines are drawn from. */
+.react-flow__edge {
+  pointer-events: none;
+}
 /* The point a new line is drawn from. With the keyboard it is a button in the details of the node. */
 .react-flow__handle.source.connectable {
   pointer-events: all;

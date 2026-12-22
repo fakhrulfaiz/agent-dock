@@ -11,7 +11,7 @@ from dock.kinds.kind import Kind, Starter, has_entry
 from dock.starters import TIME_ZONES, Model, literal, project, text_field, tools_field
 
 PACKAGES = ["google-adk==2.17.1"]
-OTHERS = "litellm==1.106.2"  # for every model but Gemini; the newest that this ADK takes
+OTHERS = "litellm[mcp]==1.106.2"  # for every model but Gemini; the newest that this ADK takes. It does not start without mcp
 PROVIDERS = ("gemini", "deepseek", "openai", "compatible")
 # Nothing is traced, no .env is read, and LiteLLM uses the price list it came with instead of loading one.
 QUIET = {"OTEL_SDK_DISABLED": "true", "PYTHON_DOTENV_DISABLED": "true", "DO_NOT_TRACK": "1", "LITELLM_LOCAL_MODEL_COST_MAP": "True"}

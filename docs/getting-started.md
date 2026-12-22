@@ -112,6 +112,8 @@ You can also [make agents on the page](admin-page.md#new-agent), without writing
 
 - [LangGraph agents](langgraph-agents.md)
 - [CrewAI agents](crewai-agents.md)
+- [Google ADK agents](adk-agents.md)
+- [Pydantic AI agents](pydantic-ai-agents.md)
 - [Python functions](python-agents.md)
 - [Coding agents](coding-agents.md)
 - [Use it from your app](use-from-your-app.md)

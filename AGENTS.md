@@ -12,6 +12,7 @@ Open work is in `docs/backlog.md`; finished items are removed from it. Where it 
   touches an agent's files for them, `starters.py` has what writing a new agent needs.
 - `src/dock/kinds/`: one entry for each kind of agent. No other code of the service or the page asks which kind an agent is.
   How a process talks to the service is in `docs/design/contract.md`; keep it, `PROTOCOL` and the adapters together.
+- `src/dock/edit/`: changes made on the picture, as new Python text. One editor for each kind that has one. See `docs/design/editing.md`.
 - `src/dock/system/`: everything that differs between Linux and Windows. Put new differences there, not in `if`s elsewhere.
 - `web/`: the web page (React, TypeScript, Vite, shadcn/ui, React Flow). `pnpm build` writes it to `src/dock/page/`, which is in the
   repository, so users need no Node: build and commit both together, and never edit `src/dock/page/` by hand. No outside resources. The

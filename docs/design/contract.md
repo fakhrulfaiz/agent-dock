@@ -28,6 +28,10 @@ Unknown fields are ignored. When its input closes, the process ends itself and e
 | `described` | `view` with `graph` or `crew`, or with `models` (a list of `id` and `name`) and `model` (the one in use), or `problem` |
 | `cancelled` | `run`, `clean`: whether everything the run started has ended |
 
+A `graph` has `nodes` and `edges`. A node has an `id` and a `kind`: `start`, `end`, `function`, `tools`, `graph` (with its own `graph` inside), `chain`
+or `agent`. It may have `title`, `sub` (a few words under the name, such as a model), `about`, `file`, `line`, `source`, `prompts`, `tools` and `asks`.
+An edge has `from`, `to`, and when it is taken only sometimes `conditional` and `label`. The `path` of a step is the `id` of its node.
+
 A process that speaks another version says so in `problem`. The service refuses a `loaded` with another version.
 
 ## Events of a run
@@ -75,6 +79,8 @@ A kind with neither `keeps` nor `history` starts afresh with every message, as c
 `src/dock/kinds/` has one entry per kind, which is all the service knows about it before a process runs: its name, its adapter,
 whether it is `shared`, `waits` or `stops` a run itself, how many processes it may have, its part of `agent.yaml`, extra environment variables, and the agents it can start with. `check` raises one
 sentence when a setting is wrong or something the kind needs is missing on this computer.
+
+A kind may have an `editor`, which changes its agents on the picture. See [editing.md](editing.md).
 
 A new kind is an entry there, an adapter in `src/dock/worker/`, and a sample in `tests/samples.py`, which `tests/test_contract.py`
 then puts through the same tests as the others.

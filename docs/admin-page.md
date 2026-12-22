@@ -9,6 +9,10 @@ Sign in with the value of `DOCK_TOKEN`. The browser keeps it until you close the
 Your agents are on the left, the open agent is in the middle, and the chat is on the right. Drag the
 line beside the chat to make it wider, or hide it. On a small screen you see one of the three at a time.
 
+The logo of an agent says what it is made with. To find one, type in **Search agents**, or click a logo above the list to see
+only that framework. The button in the search box groups the list by framework or by state, and shows only the agents that
+need you, work or are ready. Click the name of a group to fold it.
+
 Each agent has a state. **Needs a key** means that an environment variable from its `env` list has no
 value. **Failed** means that its code does not load. **Waiting for you** means that it asked a question.
 
@@ -30,7 +34,7 @@ A [coding agent](coding-agents.md) that waits for an answer takes no other messa
 
 For a LangGraph agent this is its real graph, read from your code. A dashed arrow is taken only sometimes, with the
 name of the choice on it. A graph inside the graph is drawn as a box around its own nodes. For a crew you see the
-members and their tasks, in order. Other agents have no graph, and show [Work](#work) in its place.
+members and their tasks, in order. A Google ADK or Pydantic AI agent shows its agents, their tools, and who hands over to whom. Other agents have no graph, and show [Work](#work) in its place.
 
 Turn the wheel to zoom and drag to move. A small map then shows where you are, and the button with four corners shows the whole graph.
 Until you move it, a large graph follows the nodes that work.
@@ -43,8 +47,11 @@ how long it took, tries that failed, and the line of an error. A node that runs 
 
 - a function: its code, and the prompts it uses
 - a tools node: each tool with its description and arguments
+- an agent: its instructions and its model
 - a crew member: role, goal, backstory, model and tools
 - a task: description, expected output, who does it and which results it gets
+
+With [editing](#editing) you can also [change the picture](#change-the-picture).
 
 Prompts are shown when they can be read from the code: a text in the node itself, or a named constant it
 uses. A prompt that is put together while the agent runs is not shown. Look in **Code** for it.
@@ -99,10 +106,12 @@ Read [Security](security.md#editing-on-the-page) first. Whoever has the token ca
 
 ![The form for a new agent](images/new-agent.png)
 
-- **Chat agent**: a prompt, a model and tools. It becomes a LangGraph agent.
-- **Crew**: members and tasks. Write `{message}` where the person's message belongs.
+Choose what it is made with. LangGraph, CrewAI, Google ADK and Pydantic AI can start from a form or from a little code:
+
+- **LangGraph**, **Google ADK** and **Pydantic AI**: a prompt, a model and tools.
+- **CrewAI**: members and tasks. Write `{message}` where the person's message belongs.
 - **Coding agent**: a [program](coding-agents.md) such as OpenCode, and the folder it works in.
-- **Blank LangGraph**, **Blank CrewAI** and [**Python function**](python-agents.md): a very small agent that opens in Code.
+- [**Python**](python-agents.md): one small function that opens in Code.
 
 **Key variable** is the name of an environment variable, not the key itself. Set the variable where you
 start the service. With **OpenAI-compatible** you can use any service with the same API, also a model on
@@ -113,6 +122,29 @@ That last one refuses addresses on your computer and your local network.
 
 The form writes ordinary files in `agents/<folder>`. After that they are yours to change, here or in your
 own editor.
+
+### Change the picture
+
+On the graph you can add, change, connect and remove parts. The page writes the change into your Python code, and shows you
+that code before anything is saved.
+
+- **Add node**, **Add agent**, or **Add task** and **Add member**: fill in what it is and where it belongs. A new function does nothing
+  yet. Write what it does in **Code**.
+- The **+** on a line puts a node there, or removes the line.
+- To connect two nodes, drag from the point under one node to the other. With the keyboard, open the node and choose **Connect to**.
+- Click a node to change its prompt, instructions or tools, or to remove it.
+
+After **Save** you can still press **Undo**, until you make the next change.
+
+| Made with | What you can change |
+|---|---|
+| LangGraph | Nodes, lines, prompts, tools. Lines that are taken only sometimes are written in the code |
+| CrewAI | Members and tasks |
+| Google ADK | Agents that a main agent hands over to, their instructions and tools |
+| Pydantic AI | Instructions and tools |
+
+This works when the code builds the graph in the plain way that the examples do. When it is built differently, for example in a loop, the page
+says so and changes nothing. Files that are open in **Code** with unsaved text have to be saved first.
 
 ### Change an agent
 

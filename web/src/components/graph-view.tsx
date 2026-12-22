@@ -216,6 +216,7 @@ function Drawn({ id, target, data }: EdgeProps<DrawnEdge>) {
     >
       <BaseEdge
         path={d}
+        interactionWidth={0} // it would lie over the points that lines are drawn from
         pathLength={fresh.has(id) ? 1 : undefined}
         className={cn(
           "fill-none! stroke-edge! stroke-[1.5]! transition-[stroke]",
@@ -324,6 +325,7 @@ const Words = ({ children }: { children: string }) => (
 
 const LABELS = {
   "node.a11yDescription.default": "Press Enter for details",
+  "edge.a11yDescription.default": "",
   "node.a11yDescription.keyboardDisabled": "Press Enter for details",
 }
 const EDGE = 24 // kept free around the graph
@@ -380,6 +382,8 @@ function Board({ agent, inside }: { agent: Agent; inside: Inside }) {
     return () => clearTimeout(timer)
   }, [drawn])
 
+  const board = useRef<HTMLDivElement>(null)
+
   // What can be changed here.
   const edits = dock.canEdit && Boolean(dock.kindOf(agent).edits)
   const { id, version } = agent
@@ -390,7 +394,16 @@ function Board({ agent, inside }: { agent: Agent; inside: Inside }) {
   const offers = bench?.offers ?? null
   const editing = bench?.editing ?? null
   const set = (next: Editing | null) => dock.setBench(id, { editing: next })
+  const before = useRef<HTMLElement | null>(null) // where the keyboard was
+  const stop = () => {
+    set(null)
+    const back = before.current?.isConnected
+      ? before.current
+      : board.current?.querySelector<HTMLElement>("button")
+    requestAnimationFrame(() => back?.focus({ preventScroll: true }))
+  }
   const start = (at: string, action: string, more: Partial<Editing> = {}) => {
+    before.current = document.activeElement as HTMLElement | null
     set({ at, action, values: {}, ...more })
     dock.setBench(id, { done: null })
   }
@@ -448,7 +461,6 @@ function Board({ agent, inside }: { agent: Agent; inside: Inside }) {
   const tools = { offers, start, fresh: drawn.fresh }
 
   const flow = useReactFlow()
-  const board = useRef<HTMLDivElement>(null)
   const [moved, setMoved] = useState(Boolean(kept?.view))
   const working = picture.nodes
     .filter((n) => !n.group && progress.nodes.get(n.path)?.state === "running")
@@ -530,7 +542,7 @@ function Board({ agent, inside }: { agent: Agent; inside: Inside }) {
         onKeyDown={(e) => {
           if (e.key !== "Escape" || !(picked || editing)) return
           e.stopPropagation()
-          if (editing) set(null)
+          if (editing) stop()
           else close()
         }}
       >
@@ -683,7 +695,7 @@ function Board({ agent, inside }: { agent: Agent; inside: Inside }) {
               })
               pick(null)
             }}
-            onClose={() => set(null)}
+            onClose={stop}
           />
         ) : open ? (
           <NodeDetails
