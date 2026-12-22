@@ -8,10 +8,25 @@ An agent that asks a model, or uses an [MCP server](mcp-servers.md), needs a key
 Open the agent, then **Settings**, **Keys**, **Set**. It works from the next message on, without a restart. The key symbol at the bottom
 of the list shows all keys and which agents use them.
 
-- A key belongs to its name. Every agent that lists the name gets it.
+- A key belongs to its name. Every agent that lists the name gets it, unless it uses [another key](#different-keys-for-different-agents).
 - **Replace** and **Remove** work the same way. Messages that are being answered finish with the key they started with.
 - A key set here is used before one with the same name from the terminal.
 - It needs [`DOCK_EDIT=1`](settings.md). Without it the page shows the names only.
+
+## Different keys for different agents
+
+One agent can use the key of your work account and another your own. In **Settings**, **Keys**, choose **Another key…** next to the
+key, give it a name such as `Work`, and paste it. Other agents can then choose it from the same list. **Shared key** goes back to the
+key that all agents get. For a [coding agent](coding-agents.md) you can choose this when you make it.
+
+In `agent.yaml` it is the variable, `=`, and the name of the key it gets:
+
+```yaml
+env: [ANTHROPIC_API_KEY=ANTHROPIC_API_KEY_WORK]
+```
+
+The agent still finds it as `ANTHROPIC_API_KEY`, so its code stays as it is. For an [MCP server](mcp-servers.md), write the name of the
+other key in `token`.
 
 ## Where you start agent-dock
 

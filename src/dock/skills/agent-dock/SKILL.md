@@ -16,7 +16,7 @@ framework: langgraph        # langgraph, crewai, adk, pydantic-ai, python or pro
 entry: graph:builder        # module:object, here `builder` in graph.py; app.main:run is `run` in app/main.py
 model: deepseek-chat        # optional
 models: [deepseek-chat, deepseek-reasoner]  # optional: what a caller may choose
-env: [DEEPSEEK_API_KEY]     # the names of the variables it needs
+env: [DEEPSEEK_API_KEY]     # the names of the variables it needs; NAME=OTHER gives it the key OTHER as NAME
 ```
 
 `pyproject.toml`:

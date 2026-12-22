@@ -1,17 +1,14 @@
 import { useCallback, useEffect, useState } from "react"
 
+import { KeyChoice } from "@/components/key-choice"
 import { Card, Problem, Quiet } from "@/components/form"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
-import { get, messageOf, send } from "@/lib/api"
+import { filePath, get, messageOf, of, send } from "@/lib/api"
 import { dock } from "@/lib/dock"
 import { linkTo } from "@/lib/route"
+import type { Inside, Key } from "@/lib/types"
 
-type Key = {
-  name: string
-  from: "page" | "start" | null
-  agents: { id: string; name: string }[]
-}
 type Listed = { locked: boolean; keys: Key[] }
 
 const FROM = {
@@ -44,9 +41,18 @@ function useKeys(version: string) {
 }
 
 /** The keys one agent needs, those of its MCP servers too. */
-export function AgentKeys(props: { id: string; version: string }) {
+export function AgentKeys(props: {
+  id: string
+  version: string
+  env: Inside["env"]
+}) {
   const { id } = props
   const { listed, problem, load } = useKeys(props.version)
+  const again = async () => {
+    await load()
+    await dock.refresh()
+    await dock.open(id, true)
+  }
   const mine = listed?.keys.filter((k) => k.agents.some((a) => a.id === id))
   return (
     <Card title="Keys" note={NOTE}>
@@ -55,10 +61,22 @@ export function AgentKeys(props: { id: string; version: string }) {
         <Rows
           keys={mine}
           besides={id}
-          onChange={async () => {
-            await load()
-            await dock.refresh()
-            await dock.open(id, true)
+          onChange={again}
+          choose={(key) => {
+            const variable = key.agents.find((a) => a.id === id)?.for[0]
+            return (
+              variable && (
+                <Choose
+                  key={key.name}
+                  id={id}
+                  variable={variable}
+                  now={key.name}
+                  keys={listed?.keys ?? []}
+                  env={props.env}
+                  onChange={again}
+                />
+              )
+            )
           }}
         />
       ) : (
@@ -69,6 +87,107 @@ export function AgentKeys(props: { id: string; version: string }) {
         )
       )}
     </Card>
+  )
+}
+
+/** Gives the agent another key for one of its variables. */
+function Choose(props: {
+  id: string
+  variable: string
+  now: string // the key it gets
+  keys: Key[]
+  env: Inside["env"]
+  onChange: () => Promise<void>
+}) {
+  const { id, variable, now, keys, env } = props
+  // The agent is still being looked at after a change: its other keys may be old.
+  const stale = env.find((e) => e.name === variable)?.key !== now
+  const [name, setName] = useState(now)
+  const [value, setValue] = useState("")
+  const [busy, setBusy] = useState(false)
+  const [problem, setProblem] = useState("")
+  const [round, setRound] = useState(0) // starts the choice anew
+  const known = name === variable || keys.some((k) => k.name === name)
+  const save = async (key: string) => {
+    setBusy(true)
+    setProblem("")
+    try {
+      if (value.trim() && !known)
+        await send("PUT", `/keys/${encodeURIComponent(key)}`, { value })
+      const { version } = await get<{ version: string }>(
+        filePath(id, "agent.yaml")
+      )
+      await send("PUT", of(id, "/settings"), {
+        version,
+        values: {
+          env: env.map((e) => {
+            const to = e.name === variable ? key : e.key
+            return to === e.name ? e.name : `${e.name}=${to}`
+          }),
+        },
+      })
+      setValue("")
+      await props.onChange()
+    } catch (error) {
+      setProblem(messageOf(error))
+      if (known) setName(now)
+    }
+    setBusy(false)
+  }
+  return (
+    <form
+      autoComplete="off"
+      className="grid gap-2"
+      onSubmit={(e) => {
+        e.preventDefault()
+        void save(name)
+      }}
+    >
+      <div className="flex flex-wrap items-start gap-2">
+        <KeyChoice
+          key={round}
+          variable={variable}
+          keys={keys}
+          value={name}
+          disabled={busy || stale || !dock.canEdit}
+          onChange={(next) => {
+            setName(next)
+            const there = next === variable || keys.some((k) => k.name === next)
+            if (there && next !== now) void save(next)
+          }}
+        />
+        {!known && (
+          <>
+            <Input
+              type="password"
+              required
+              autoComplete="new-password"
+              aria-label="The new key"
+              placeholder="Paste the key"
+              className="min-w-0 flex-1 basis-48 font-mono text-xs"
+              value={value}
+              onChange={(e) => setValue(e.target.value)}
+            />
+            <Button type="submit" disabled={busy}>
+              Use this key
+            </Button>
+            <Button
+              variant="ghost"
+              disabled={busy}
+              onClick={() => {
+                setName(now)
+                setValue("")
+                setProblem("")
+                setRound(round + 1)
+              }}
+            >
+              Cancel
+            </Button>
+          </>
+        )}
+      </div>
+      <Problem>{problem}</Problem>
+    </form>
   )
 }
 
@@ -103,6 +222,7 @@ const Rows = (props: {
   keys: Key[]
   besides?: string
   onChange: () => Promise<void>
+  choose?: (key: Key) => React.ReactNode
 }) => (
   <ul className="divide-y rounded-lg border">
     {props.keys.map((key) => (
@@ -111,6 +231,7 @@ const Rows = (props: {
         of={key}
         besides={props.besides}
         onChange={props.onChange}
+        choose={props.choose?.(key)}
       />
     ))}
   </ul>
@@ -120,6 +241,7 @@ function Row(props: {
   of: Key
   besides?: string
   onChange: () => Promise<void>
+  choose?: React.ReactNode
 }) {
   const { name, from, agents } = props.of
   const [doing, setDoing] = useState<"" | "set" | "remove">("")
@@ -198,6 +320,7 @@ function Row(props: {
           </div>
         )}
       </div>
+      {!doing && props.choose}
       {doing === "set" && (
         <form
           autoComplete="off"

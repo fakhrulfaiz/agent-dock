@@ -39,6 +39,7 @@ export type NewAgent = {
   folder: string
   source: string // a folder with code that is already there
   accept: boolean
+  keyName: string // of its API key, when it is not the shared one
   withKey: boolean // a coding agent signs in with an API key, not as the person is signed in
 }
 
@@ -87,6 +88,7 @@ export function emptyAgent(starters: Starter[]): NewAgent {
     folder: "",
     source: "",
     accept: false,
+    keyName: "",
     withKey: true,
   }
 }
@@ -101,8 +103,15 @@ export function requestOf(form: NewAgent, starter?: Starter) {
   if (starter?.form === "prompt")
     return { ...about, ...engine, prompt: form.prompt, tools: form.tools }
   if (starter?.form === "coding") {
-    const { program, folder, accept, withKey } = form
-    return { ...about, program, folder, accept, with_key: withKey }
+    const { program, folder, accept, withKey, keyName } = form
+    return {
+      ...about,
+      program,
+      folder,
+      accept,
+      with_key: withKey,
+      key_name: keyName,
+    }
   }
   if (starter?.form !== "crew") return about
   return {

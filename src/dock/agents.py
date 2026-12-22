@@ -34,6 +34,7 @@ class Agent:
     model: str | None = None
     models: list[str] = field(default_factory=list)
     env: list[str] = field(default_factory=list)
+    other_keys: dict[str, str] = field(default_factory=dict)  # the variables of env that get a key with another name
     program: str | None = None
     folder: str | None = None
     asks: str | None = None
@@ -58,10 +59,13 @@ class Agent:
     def missing_variable(self) -> str | None:
         return next((v for v in self.variables if not keys.value(v)), None)
 
+    def key_for(self, variable: str) -> str:
+        return self.other_keys.get(variable, variable)
+
     @property
     def variables(self) -> list[str]:
-        """The keys it needs, those of its MCP servers too."""
-        return list(dict.fromkeys((*self.env, *(v for s in self.mcp for v in s.variables))))
+        """The keys it needs, by their names in dock.keys, those of its MCP servers too."""
+        return list(dict.fromkeys((*map(self.key_for, self.env), *(v for s in self.mcp for v in s.variables))))
 
     def offers(self, model: str) -> bool:
         """Whether a caller may choose it. When the agent's program knows its models, that says no to a wrong one itself."""
@@ -114,9 +118,11 @@ def load_agent(agents_dir: Path, agent_id: str) -> Agent | None:
             raise ValueError(f"Framework '{agent.framework}' is not supported (use {' or '.join(KINDS)})")
         agent.mcp = read_servers(data.get("mcp"))
         agent.kind.check(agent)
-        for variable in agent.env:
-            if not allowed_variable(variable):
-                raise ValueError(f"'{variable}' cannot be listed in env")
+        for one in agent.env:
+            if not all(map(allowed_variable, one.split("=", 1))):
+                raise ValueError(f"'{one}' cannot be listed in env")
+        agent.other_keys = dict(one.split("=", 1) for one in agent.env if "=" in one)
+        agent.env = list(dict.fromkeys(one.split("=", 1)[0] for one in agent.env))
     except (OSError, ValueError, yaml.YAMLError) as error:
         agent.problem = str(error).splitlines()[0]
     return agent

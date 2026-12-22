@@ -199,8 +199,8 @@ def test_installing_one_on_the_page(server, tmp_path):
     assert "@agentclientprotocol/claude-agent-acp@" in (tmp_path / "npm.txt").read_text()
     assert dock.http.post("/programs/bash/install", json={}).status_code == 404
 
-    form = {"kind": "coding", "id": "helper", "name": "Helper", "program": "claude", "with_key": True}
+    form = {"kind": "coding", "id": "helper", "name": "Helper", "program": "claude", "with_key": True, "key_name": "ANTHROPIC_API_KEY_WORK"}
     assert dock.http.post("/agents", json=form).status_code == 200
-    assert dock.http.get("/agents/helper/inside").json()["missing"] == ["ANTHROPIC_API_KEY"]
-    dock.http.put("/keys/ANTHROPIC_API_KEY", json={"value": "made-up"})
+    assert dock.http.get("/agents/helper/inside").json()["missing"] == ["ANTHROPIC_API_KEY_WORK"]
+    dock.http.put("/keys/ANTHROPIC_API_KEY_WORK", json={"value": "made-up"})
     assert state_of(dock.send("helper", "c", "hi")) == "COMPLETED"

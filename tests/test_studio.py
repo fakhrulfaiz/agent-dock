@@ -72,7 +72,7 @@ def test_a_graph_is_shown_as_it_is_and_its_nodes_report_during_a_run(server, tmp
     write_agent(tmp_path / "agents", "loop", GRAPH, "input: text\noutput: text\nenv: [NOT_SET_YET]\n")
     service = server()
     inside = service.http.get("/agents/loop/inside").json()
-    assert inside["ok"] and inside["env"] == [{"name": "NOT_SET_YET", "set": False}]
+    assert inside["ok"] and inside["env"] == [{"name": "NOT_SET_YET", "key": "NOT_SET_YET", "set": False}]
     nodes = {n["id"]: n for n in inside["graph"]["nodes"]}
     assert nodes["tools"]["tools"][0] == {
         "name": "look", "description": "Looks a word up.",

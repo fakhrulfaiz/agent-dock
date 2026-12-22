@@ -24,7 +24,7 @@ env: [DEEPSEEK_API_KEY]
 | `output` | found by itself | The field shown as the reply. LangGraph only |
 | `model` | none | The model used when the caller does not choose one |
 | `models` | none | The models a caller may choose. A [coding agent](coding-agents.md#models) without it offers all its program has |
-| `env` | none | Environment variables the agent may see |
+| `env` | none | Environment variables the agent may see. `NAME=OTHER` gives it the [key](keys.md#different-keys-for-different-agents) `OTHER` as `NAME` |
 | `mcp` | none | [MCP servers](mcp-servers.md) whose tools the agent may use |
 | `command` | none | Only for a [program in any language](any-language.md#agentyaml), and required there: what starts it |
 | `build` | none | The same: what builds it, when its code changes |

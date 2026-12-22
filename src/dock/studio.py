@@ -128,7 +128,7 @@ class Studio:
             pass
         about = {
             "entry": agent.entry, "input_setting": agent.input, "output_setting": agent.output, "packages": packages,
-            "env": [{"name": name, "set": bool(keys.value(name))} for name in agent.env],
+            "env": [{"name": name, "key": agent.key_for(name), "set": bool(keys.value(agent.key_for(name)))} for name in agent.env],
             "missing": [name for name in agent.variables if not keys.value(name)],
         }
         if agent.framework in kinds.KINDS:
@@ -201,7 +201,7 @@ class Studio:
         users: dict[str, list[dict]] = {name: [] for name in keys.keys.saved}
         for agent in list_agents(self.settings.agents_dir):
             for name in agent.variables:
-                users.setdefault(name, []).append({"id": agent.id, "name": agent.name})
+                users.setdefault(name, []).append({"id": agent.id, "name": agent.name, "for": [v for v in agent.env if agent.key_for(v) == name]})
         return JSONResponse({"locked": keys.keys.locked, "keys": [{"name": name, "from": keys.keys.origin(name), "agents": users[name]} for name in sorted(users)]})
 
     async def set_key(self, request: Request, body: dict) -> dict:

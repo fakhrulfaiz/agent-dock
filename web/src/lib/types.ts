@@ -129,7 +129,7 @@ export type Inside = {
   problem?: string
   where?: Where
   warnings?: string[]
-  env: { name: string; set: boolean }[]
+  env: { name: string; key: string; set: boolean }[] // `key`: the name of the key it gets
   missing: string[] // keys without a value, those of its MCP servers too
   models?: Model[]
   model?: string | null
@@ -158,6 +158,11 @@ export type Kind = {
     hint: string
     choices: { id: string; name: string }[]
   }[]
+}
+export type Key = {
+  name: string
+  from: "page" | "start" | null
+  agents: { id: string; name: string; for: string[] }[] // `for`: the variables that get it
 }
 /** A coding agent that may be on the computer of the service. */
 export type Program = {

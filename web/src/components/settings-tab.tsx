@@ -16,6 +16,9 @@ import type { Agent, Inside } from "@/lib/types"
 import { useWatched } from "@/lib/watched"
 
 type Loaded = Form["loaded"]
+/** As in agent.yaml. */
+const written = (e: Inside["env"][number]) =>
+  e.key === e.name ? e.name : `${e.name}=${e.key}`
 const LISTS = ["models", "env"]
 
 export function SettingsTab({ agent }: { agent: Agent }) {
@@ -50,6 +53,7 @@ export function SettingsTab({ agent }: { agent: Agent }) {
           key={`${agent.id} keys`}
           id={agent.id}
           version={agent.version}
+          env={loaded.inside.env}
         />
         <ToolServers key={`${agent.id} mcp`} agent={agent} />
         <Facts agent={loaded.agent} inside={loaded.inside} />
@@ -76,7 +80,7 @@ function Settings(loaded: Loaded) {
     models: agent.models.join(", "),
     input: inside.input_setting ?? "",
     output: inside.output_setting ?? "",
-    env: inside.env.map((e) => e.name).join(", "),
+    env: inside.env.map(written).join(", "),
     ...Object.fromEntries(
       extra.map(({ name }) => [
         name,

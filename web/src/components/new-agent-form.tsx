@@ -10,6 +10,7 @@ import { useEffect, useState } from "react"
 
 import { Card, Check, Field, Problem } from "@/components/form"
 import { BrandIcon, BrandIcons } from "@/components/brand-icon"
+import { KeyChoice } from "@/components/key-choice"
 import { Naming } from "@/components/naming"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -27,7 +28,7 @@ import {
   type NewAgent,
 } from "@/lib/new-agent"
 import { go, linkTo } from "@/lib/route"
-import type { Program, Starter } from "@/lib/types"
+import type { Key, Program, Starter } from "@/lib/types"
 import { cn } from "@/lib/utils"
 import { useWatched } from "@/lib/watched"
 
@@ -69,7 +70,9 @@ export function NewAgentForm() {
           setProblem("")
           try {
             if (program && program.key && form.withKey && secret.trim())
-              await send("PUT", `/keys/${program.key}`, { value: secret })
+              await send("PUT", `/keys/${form.keyName || program.key}`, {
+                value: secret,
+              })
             const { id } = await send<{ id: string }>(
               "POST",
               form.kind === FOLDER ? "/bring" : "/agents",
@@ -174,7 +177,7 @@ export function NewAgentForm() {
               starter={starter}
               set={(change) => {
                 if (change.program) setSecret("")
-                set(change)
+                set(change.program ? { ...change, keyName: "" } : change)
               }}
               program={program || undefined}
               onInstalled={setPrograms}
@@ -556,6 +559,18 @@ function SignInTo(
   }
 ) {
   const { form, set, program } = props
+  const [keys, setKeys] = useState<Key[]>([])
+  const [naming, setNaming] = useState(false) // a new key that has no name yet
+  useEffect(() => {
+    get<{ keys: Key[] }>("/keys").then(
+      (found) => setKeys(found.keys),
+      () => {} // then only the shared key can be chosen, and saving says what is wrong
+    )
+  }, [])
+  const chosen = form.keyName || program.key
+  const isSet = form.keyName
+    ? keys.some((k) => k.name === chosen && k.from)
+    : !!program.key_from
   const own = program.sign_in
     ? `Run this once in a terminal on that computer: ${program.sign_in}`
     : `With ${program.name}, use this only if you are signed in there and its maker allows it for your plan.`
@@ -593,12 +608,30 @@ function SignInTo(
           </label>
         ))}
       </div>
+      {form.withKey && (
+        <div className="grid gap-1.5">
+          <span className="text-xs font-medium text-muted-foreground">
+            Which key
+          </span>
+          <KeyChoice
+            key={`${program.id} ${keys.length}`}
+            variable={program.key}
+            keys={keys}
+            value={naming ? "" : chosen}
+            onChange={(name) => {
+              setNaming(!name)
+              props.onSecret("")
+              set({ keyName: name === program.key ? "" : name })
+            }}
+          />
+        </div>
+      )}
       {form.withKey ? (
         <Field
           label="API key"
           note={
-            program.key_from
-              ? `${program.key} is already set. Leave this empty to use it.`
+            isSet
+              ? `${chosen} is already set. Leave this empty to use it.`
               : "Saved encrypted, and never shown again."
           }
         >
@@ -608,7 +641,7 @@ function SignInTo(
                 id={id}
                 type="password"
                 autoComplete="new-password"
-                required={!program.key_from}
+                required={!isSet}
                 placeholder="Paste the key"
                 className="min-w-0 flex-1 basis-56 font-mono text-xs"
                 value={props.secret}

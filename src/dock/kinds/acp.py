@@ -9,7 +9,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from dock import starters
-from dock.config import state_dir
+from dock.config import allowed_variable, state_dir
 from dock.files import FileProblem
 from dock.kinds.kind import Kind, Setting, Starter
 
@@ -183,7 +183,7 @@ def helper(choice: str, agents: list, agent_id: str, directory: Path, rules: str
     program = own.program if own else name
     return Agent(
         id=agent_id, directory=directory, name=own.name if own else PROGRAMS[program].name, framework="acp", program=program,
-        model=own.model if own else None, models=own.models if own else [], env=own.env if own else [], rules=rules, edits=True,
+        model=own.model if own else None, models=own.models if own else [], env=own.env if own else [], other_keys=own.other_keys if own else {}, rules=rules, edits=True,
     )
 
 
@@ -200,8 +200,14 @@ def coding(agent_id: str, data: dict) -> dict[str, str]:
         raise FileProblem("Choose a program")
     if not program.asks and data.get("accept") is not True:
         raise FileProblem(f"{program.name} acts without asking. Confirm that first")
+    env = []
+    if program.key and data.get("with_key") is True:
+        name = data.get("key_name") or program.key
+        if not isinstance(name, str) or not allowed_variable(name):
+            raise FileProblem("Give the key another name")
+        env = [program.key if name == program.key else f"{program.key}={name}"]
     return {"agent.yaml": starters.about(
-        data, framework="acp", program=str(data["program"]), env=[program.key] if program.key and data.get("with_key") is True else [], folder=starters.text_field(data, "folder", "Folder", False, True),
+        data, framework="acp", program=str(data["program"]), env=env, folder=starters.text_field(data, "folder", "Folder", False, True),
         asks=None if program.asks else "never",
     )}
 

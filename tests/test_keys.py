@@ -72,3 +72,23 @@ def test_with_another_token_the_keys_stay_closed(tmp_path):
     (tmp_path / FILE).write_text("[]", encoding="utf-8")
     other.open(tmp_path, "b" * 40)
     assert other.locked and other.saved == {}
+
+
+def test_agents_with_a_key_of_their_own(server, tmp_path):
+    for name in ("shop", "work"):
+        folder = tmp_path / "agents" / name
+        folder.mkdir(parents=True)
+        (folder / "agent.yaml").write_text(f"name: {name}\nframework: python\nentry: agent:run\nenv: [SHOP_API_KEY]\n", encoding="utf-8")
+        (folder / "agent.py").write_text(CODE, encoding="utf-8")
+    dock = server({"DOCK_EDIT": "1", "SHOP_API_KEY": "one"})
+    choose = lambda env: dock.http.put("/agents/work/settings", json={"version": dock.http.get("/agents/work/files/agent.yaml").json()["version"], "values": {"env": env}})
+    assert reply_of(dock.send("work", "c", "hi")) == "eno"
+    assert choose(["SHOP_API_KEY=SHOP_API_KEY_WORK"]).status_code == 200
+    assert said(dock.send("work", "c", "hi")) == "work needs SHOP_API_KEY_WORK"
+    dock.http.put("/keys/SHOP_API_KEY_WORK", json={"value": "two"})
+    assert (reply_of(dock.send("work", "c", "hi")), reply_of(dock.send("shop", "c", "hi"))) == ("owt", "eno")
+    assert dock.http.get("/agents/work/inside").json()["env"] == [{"name": "SHOP_API_KEY", "key": "SHOP_API_KEY_WORK", "set": True}]
+    assert {k["name"]: [(a["id"], a["for"]) for a in k["agents"]] for k in dock.http.get("/keys").json()["keys"]} == {
+        "SHOP_API_KEY": [("shop", ["SHOP_API_KEY"])], "SHOP_API_KEY_WORK": [("work", ["SHOP_API_KEY"])]}
+    choose(["SHOP_API_KEY=DOCK_TOKEN"])
+    assert "cannot be listed in env" in {a["id"]: a for a in dock.http.get("/agents").json()["agents"]}["work"]["problem"]
