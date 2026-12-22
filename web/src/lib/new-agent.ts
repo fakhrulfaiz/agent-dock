@@ -89,7 +89,7 @@ export function emptyAgent(starters: Starter[]): NewAgent {
     source: "",
     accept: false,
     keyName: "",
-    withKey: true,
+    withKey: false,
   }
 }
 

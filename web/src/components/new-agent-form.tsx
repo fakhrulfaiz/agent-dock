@@ -590,8 +590,8 @@ function SignInTo(
       <div className="flex flex-wrap gap-4 text-sm">
         {(
           [
-            [true, "With an API key"],
             [false, `My own ${program.account} sign-in`],
+            [true, "With an API key"],
           ] as const
         ).map(([value, label]) => (
           <label key={label} className="flex items-center gap-2">

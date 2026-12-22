@@ -21,8 +21,8 @@ npm, in a version it was written for, and keeps it in `programs` in its state fo
 
 | `program` | Sign in | To install it yourself |
 |---|---|---|
-| `claude` | Paste an API key in the form, or choose your own Claude Code sign-in | `npm install -g @agentclientprotocol/claude-agent-acp` |
-| `gemini` | Paste an API key in the form, or start `gemini` once | `npm install -g @google/gemini-cli` |
+| `claude` | Your own Claude Code sign-in, or an API key in the form | `npm install -g @agentclientprotocol/claude-agent-acp` |
+| `gemini` | Start `gemini` once, or paste an API key in the form | `npm install -g @google/gemini-cli` |
 | `opencode` | `opencode auth login` | `curl -fsSL https://opencode.ai/install \| bash` |
 | `codex` | `codex login` | `npm install -g @agentclientprotocol/codex-acp`, and [Codex](https://developers.openai.com/codex) to sign in |
 | `pi` | Start `pi` and type `/login` | `npm install -g @earendil-works/pi-coding-agent pi-acp` |
