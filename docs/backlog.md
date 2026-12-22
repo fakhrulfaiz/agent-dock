@@ -21,9 +21,7 @@ The order of the core, and what each part means, is in [design/core.md](design/c
 |---|---|---|
 | **Your own program** | M | Any language that speaks the contract, with a JavaScript example. LangGraph.js can run this way |
 | **An agent at an address (A2A)** | M | It runs elsewhere, so there is no code, graph or package list to show |
-| **Google ADK** | M | Its agents, tools and sub-agents, with a picture of the agent tree |
 | **OpenAI Agents SDK** | M | Handoffs show as steps |
-| **Pydantic AI** | M | |
 
 ### 2. Run in a sandbox
 
@@ -61,7 +59,6 @@ Today an agent runs as you and can read what you can. That suits your own code, 
 |---|---|---|
 | **Import from Git** | M | Shows the code and packages, and asks, before anything is installed or run |
 | **Templates** | S | Research, support desk, document questions, approval flow |
-| **Edit the graph by hand** | L | Only for graphs made on the page. Drawn changes must not damage code written by a person |
 | **Undo for edits** | S | The last versions of each file, with a comparison |
 | **Packages view** | M | Each agent's packages, their size, updates, and a clean-up of what no agent uses |
 | **Restart on change** | S | For people who edit in their own editor |
