@@ -26,7 +26,19 @@ export default defineConfig({
   },
   server: {
     proxy: Object.fromEntries(
-      ["/agents", "/runs", "/errors"].map((path) => [path, service])
+      [
+        "/agents",
+        "/runs",
+        "/errors",
+        "/keys",
+        "/programs",
+        "/bring",
+        "/mcp",
+      ].map((path) => [
+        path,
+        // The service compares Host with Origin before it lets the page write.
+        { target: service, changeOrigin: false },
+      ])
     ),
   },
 })

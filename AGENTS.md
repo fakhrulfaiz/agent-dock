@@ -34,6 +34,7 @@ Open work is in `docs/backlog.md`; finished items are removed from it. Where it 
 ```sh
 uv sync
 uv run pytest
+uv run start.py dev   # the service and the page, both follow changes in the code; without `dev`, as people use it
 cd web && pnpm install --ignore-workspace && pnpm lint && pnpm build   # `pnpm dev` uses the service at DOCK_URL (default: port 8790)
 cd plugin && pnpm install --ignore-workspace && pnpm typecheck && pnpm test   # needs the uv sync above
 ```

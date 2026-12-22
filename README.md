@@ -38,19 +38,13 @@ uv run dock run approve-expense "Taxi 30 USD"
 
 This example needs no API key. It asks whether to approve the expense. Type `yes`.
 
-Now start the service, with a token that works like a password:
+Now start the service:
 
 ```sh
-export DOCK_TOKEN=$(openssl rand -hex 32)
-echo $DOCK_TOKEN
-uv run dock serve
+uv run start.py
 ```
 
-```powershell
-$env:DOCK_TOKEN = uv run python -c "import secrets; print(secrets.token_hex(32))"
-echo $env:DOCK_TOKEN
-uv run dock serve
-```
+It prints an address and a token, which works like a password. The token stays the same next time. Ctrl+C stops the service.
 
 Open <http://127.0.0.1:8790>, sign in with the token, and open **Approve expense**.
 
@@ -105,7 +99,7 @@ builder.add_edge("greet", END)
 
 Now `uv run dock run greeter "Ada"` prints `Hello, Ada!`, and the agent is on the page too.
 
-Or make one on the page without writing code. Start the service with `DOCK_EDIT=1` and press **New**.
+Or make one on the page without writing code. Press **New**.
 Read [what that allows](docs/security.md#editing-on-the-page) first.
 
 ## Features

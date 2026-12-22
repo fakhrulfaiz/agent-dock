@@ -39,6 +39,20 @@ The names in brackets are the agent's steps. Type `yes`, and it answers
 ## 3. Start the service
 
 ```sh
+uv run start.py
+```
+
+It prints a token. The page and your apps need it. It is made the first time and kept in your user folder, so it is the same next time.
+
+[Settings](settings.md) and keys can be kept too: write them as `NAME=value`, one on each line, into `~/.config/agent-dock/env`, or
+`%APPDATA%\agent-dock\env` on Windows. Only `start.py` reads this file. What is set in the terminal comes first.
+
+On this page you can also make and change agents, which means running code. `uv run start.py --no-edit` switches that off.
+
+You can also start the service yourself, for example on a server. Then you choose the token, and changing agents is off unless you set
+[`DOCK_EDIT=1`](settings.md):
+
+```sh
 export DOCK_TOKEN=$(openssl rand -hex 32)
 echo $DOCK_TOKEN
 uv run dock serve
@@ -49,9 +63,6 @@ $env:DOCK_TOKEN = uv run python -c "import secrets; print(secrets.token_hex(32))
 echo $env:DOCK_TOKEN
 uv run dock serve
 ```
-
-Keep the printed token. The page and your apps need it. Use the same one next time, or sign in
-again with the new one.
 
 Open <http://127.0.0.1:8790> and sign in. You can [read more about the page](admin-page.md).
 
