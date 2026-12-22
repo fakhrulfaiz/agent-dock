@@ -1,0 +1,45 @@
+# Notes for coding agents
+
+Read `README.md` and `docs/architecture.md` first. This file holds only what they do not say.
+
+## Layout
+
+- `src/dock/`: the service. `agents.py` reads `agent.yaml`, `server.py` has the routes, `executor.py`
+  turns A2A requests into runs, `ledger.py` remembers message ids, `process.py` starts and stops agent
+  processes, `admin.html` is the whole web page.
+- `src/dock/worker/`: runs inside an agent's process, in the agent's own environment. It may import only
+  the standard library and the agent's framework, never `dock`.
+- `agents/`: the examples. `plugin/`: the DeepSeek Harness plugin for Agentry (TypeScript).
+
+## Commands
+
+```sh
+uv sync
+uv run pytest
+cd plugin && pnpm install --ignore-workspace && pnpm typecheck && pnpm test   # needs the uv sync above
+```
+
+## Rules
+
+- No AI attribution in commits, code or docs. The commit identity comes from git config.
+- Work on `develop`. Push only when asked.
+- Dependencies are pinned to exact versions. The service must not depend on `crewai`.
+- The person sees one plain sentence for a problem. The trace goes to the log.
+- Nothing may send a user's data anywhere except where the agent's own code sends it. Keep CrewAI's
+  telemetry, tracing and `.env` loading off (`CREWAI_ENV` in `process.py`).
+- `README.md` and `docs/` are for people who use agent-dock: plain English, no history, no design notes.
+  Update them with each change in behaviour, and run the examples you touch.
+
+## Must not change without changing `plugin/` too
+
+- The A2A shapes `plugin/src/client.ts` reads: task first, `metadata.step`, `append`, `metadata.usage`.
+- `metadata.messages`, `metadata.history`, `metadata.model`, and that a known message id never runs again.
+- `GET /agents`, `GET /agents/<id>/contexts/<contextId>`.
+- The exact text "This conversation is busy with an earlier message": the plugin compares it.
+
+## Tests
+
+- Few, and only for real behaviour. No real model and no network calls to one: write a small graph or crew
+  with a fake model (`tests/helpers.py`).
+- They run in parallel and start real services on free ports. The first run installs the packages of the
+  examples.

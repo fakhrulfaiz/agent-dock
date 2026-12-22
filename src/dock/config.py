@@ -7,6 +7,14 @@ from dataclasses import dataclass
 from pathlib import Path
 
 
+def number(name: str, default: str, kind: type = int):
+    value = os.environ.get(name, default)
+    try:
+        return kind(value)
+    except ValueError:
+        raise SystemExit(f"{name} must be a number, not '{value}'") from None
+
+
 @dataclass(frozen=True)
 class Settings:
     agents_dir: Path
@@ -18,15 +26,15 @@ class Settings:
 
     @classmethod
     def from_env(cls) -> "Settings":
-        crew_processes = int(os.environ.get("DOCK_CREW_PROCESSES", "4"))
+        crew_processes = number("DOCK_CREW_PROCESSES", "4")
         if crew_processes < 1:
             raise SystemExit("DOCK_CREW_PROCESSES must be 1 or more")
         return cls(
             agents_dir=Path(os.environ.get("DOCK_AGENTS_DIR", "agents")).resolve(),
             state_dir=Path(os.environ.get("DOCK_STATE_DIR", "state")).resolve(),
             host=os.environ.get("DOCK_HOST", "127.0.0.1"),
-            port=int(os.environ.get("DOCK_PORT", "8790")),
-            idle_seconds=float(os.environ.get("DOCK_IDLE_MINUTES", "15")) * 60,
+            port=number("DOCK_PORT", "8790"),
+            idle_seconds=number("DOCK_IDLE_MINUTES", "15", float) * 60,
             crew_processes=crew_processes,
         )
 

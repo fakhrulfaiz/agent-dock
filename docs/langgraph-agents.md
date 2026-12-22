@@ -1,0 +1,94 @@
+# LangGraph agents
+
+agent-dock runs an ordinary LangGraph `StateGraph`. Give it the graph **before** you call
+`.compile()`. agent-dock compiles it, so that it can save each conversation.
+
+```yaml
+name: Chat
+description: A plain chat with a DeepSeek model
+entry: graph:builder       # the variable "builder" in graph.py
+model: deepseek-chat
+models: [deepseek-chat, deepseek-reasoner]
+env: [DEEPSEEK_API_KEY]
+```
+
+The agent's `pyproject.toml` needs `langgraph` and `langgraph-checkpoint-sqlite`. Copy one from
+`agents/chat` or `agents/approve-expense`.
+
+## Where the message goes
+
+- If the graph's state has a `messages` field, your message is added there. The graph sees the
+  whole conversation each time.
+- Otherwise, the message goes into the state's one text field.
+- If there are several fields to choose from, name the one you mean with `input` in `agent.yaml`.
+
+## Where the reply comes from
+
+- With a `messages` field, the reply is the last assistant message.
+- Otherwise, it is the one text field.
+- If there are several, name one with `output`.
+
+`uv run dock check <id>` shows what was chosen. The rest of the state is saved too, and is still
+there when the next message in the same conversation arrives.
+
+## Choosing a model
+
+The caller can pick one of the `models` in `agent.yaml`. Read the choice in your node:
+
+```python
+from langchain_core.runnables import RunnableConfig
+
+async def model(state: State, config: RunnableConfig):
+    name = config["configurable"].get("model", "deepseek-chat")
+    llm = ChatDeepSeek(model=name, stream_usage=True)
+    return {"messages": [await llm.ainvoke(state["messages"])]}
+```
+
+`stream_usage=True` makes the model report how many tokens it used, which agent-dock passes on.
+
+Any model LangChain supports will do. Add its package to `pyproject.toml` and its key to `env`.
+
+## Asking a question
+
+Call `interrupt` with a question. The run pauses, the person sees the question, and their next
+message in the conversation is the answer. The wait can last days and survives a restart.
+
+```python
+from langgraph.types import interrupt
+
+def ask(state: State):
+    reply = interrupt("Send the email? (yes or no)")
+    if reply.strip().lower() == "yes":
+        send_email(state)
+    return {"answer": "Done"}
+```
+
+When the answer arrives, LangGraph runs that node again from its first line. Do the things that
+must happen only once after the `interrupt`, as above, or in the node before.
+
+## Streaming the reply
+
+The reply appears word by word when it comes from a model call in the last node: one with a single
+edge, to `END`, in a graph where no node has two plain edges going out. In other graphs the reply
+arrives in one piece when it is ready. The steps are shown live either way.
+
+If that last node makes another model call that is not the reply, keep it out of the stream:
+
+```python
+llm = ChatDeepSeek(model=name).with_config(tags=["nostream"])
+```
+
+## Stopping
+
+Write nodes as `async def` and use `await` for slow calls. Stop then takes effect at once.
+
+A node that blocks, such as a long loop in a plain `def`, cannot be stopped from outside. After 5
+seconds agent-dock ends the agent's process. That also ends the other conversations that agent is
+working on at that moment, though what they had saved is kept.
+
+After a stop, the next message starts the graph from the beginning, with the saved state.
+
+## Limits
+
+- Text only. No files or images in or out.
+- One field receives the message. A graph that needs several filled in cannot be used directly.

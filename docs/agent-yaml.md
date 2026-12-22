@@ -1,0 +1,70 @@
+# agent.yaml
+
+Every agent folder has an `agent.yaml`. Only `entry` is required.
+
+```yaml
+name: Invoice checker
+description: Reads an invoice and says whether to approve it
+framework: langgraph
+entry: graph:builder
+input: request
+output: answer
+model: deepseek-chat
+models: [deepseek-chat, deepseek-reasoner]
+env: [DEEPSEEK_API_KEY]
+```
+
+| Field | Default | Meaning |
+|---|---|---|
+| `name` | the folder name | The name people see |
+| `description` | empty | One line about what the agent does. Other programs use it to decide when to call the agent |
+| `framework` | `langgraph` | `langgraph` or `crewai` |
+| `entry` | none | Where the code is, as `file:variable`. `graph:builder` is `builder` in `graph.py`. For a file in a subfolder, write `folder.file:variable` |
+| `input` | found by itself | The field, or for a crew the placeholder, that receives the message |
+| `output` | found by itself | The field shown as the reply. LangGraph only |
+| `model` | none | The model used when the caller does not choose one |
+| `models` | none | The models a caller may choose |
+| `env` | none | Environment variables the agent may see |
+
+## Models
+
+agent-dock does not talk to models itself. It hands the chosen name to your code, so the names can
+be anything your code understands. See how to read it in
+[LangGraph](langgraph-agents.md#choosing-a-model) and [CrewAI](crewai-agents.md#the-entry).
+
+A caller who asks for a name that is not listed gets an error with the choices.
+
+## Environment variables
+
+An agent sees only a few basic variables, such as `PATH` and `HOME`, and the ones listed in `env`.
+List the names here and set the values where you start agent-dock:
+
+```sh
+export DEEPSEEK_API_KEY=your-key
+uv run dock serve
+```
+
+Every variable you list must have a value. Until then, the page shows **Needs a key** and the agent
+does not run. Names that start with `DOCK_` are not allowed. `.env` files are not read.
+
+## Packages
+
+Packages go in a `pyproject.toml` beside `agent.yaml`:
+
+```toml
+[project]
+name = "invoice-checker"
+version = "0.1.0"
+requires-python = ">=3.12,<3.13"
+dependencies = [
+  "langgraph==1.3.5",
+  "langgraph-checkpoint-sqlite==3.2.0",
+]
+
+[tool.uv]
+package = false
+```
+
+A LangGraph agent needs `langgraph` and `langgraph-checkpoint-sqlite`. A crew needs `crewai`.
+agent-dock installs them into the agent's own folder on first use. Without a `pyproject.toml`, the
+agent uses the packages of agent-dock itself.

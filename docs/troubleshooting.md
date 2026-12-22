@@ -1,0 +1,108 @@
+# Troubleshooting
+
+Start with `uv run dock check <id>`. It loads the agent and names the problem. The full error is in the
+terminal where the service runs.
+
+## Starting the service
+
+**DOCK_TOKEN must be set and at least 32 characters long**
+Set one: `export DOCK_TOKEN=$(openssl rand -hex 32)`.
+
+**address already in use**
+Another program uses port 8790, perhaps an agent-dock you started earlier. Stop it, or choose another
+port with `DOCK_PORT`.
+
+**DOCK_PORT must be a number, not 'x'**
+Correct the value. The same goes for `DOCK_IDLE_MINUTES` and `DOCK_CREW_PROCESSES`.
+
+**No agent 'x' in /some/folder**, or an empty list on the page
+agent-dock looks in the `agents` folder of the folder you started it from. Go there, or set
+`DOCK_AGENTS_DIR`. The folder needs an `agent.yaml`.
+
+**That token was not accepted**
+The page wants the value `DOCK_TOKEN` had when the service started. If you made a new one since, restart
+the service.
+
+## Loading an agent
+
+**uv is not installed**
+The service cannot find `uv`. Install it, or start the service from a terminal where `uv --version`
+works.
+
+**Could not install the packages of X; see the service log**
+Look at the error in the terminal. Most often a package name or version in the agent's `pyproject.toml`
+is wrong, or there is no network.
+
+**X needs DEEPSEEK_API_KEY**
+The variable is in the agent's `env` list but has no value. Set it, then restart the service.
+
+**No module named 'x'**
+The package is missing from the agent's `pyproject.toml`. Add it with
+`uv add --project agents/<id> <package>`. If the agent has no `pyproject.toml`, copy one from another
+agent first. Otherwise the package is added to agent-dock itself.
+
+**entry in agent.yaml must look like module:object**
+Write the file name without `.py`, a colon, and the variable: `graph:builder`.
+
+**entry 'graph:builder' must be an uncompiled StateGraph**
+Point `entry` at the graph before `.compile()`, not at the compiled one.
+
+**The graph's input needs 'messages' or one text field, but it has …**
+Set `input` in `agent.yaml` to the field your message should go into.
+
+**Cannot tell which field is the reply. Set output in agent.yaml**
+Set `output` to the field that holds the answer.
+
+**The crew has no {placeholder} for the message**
+Write one in a task, such as `Explain this topic: {topic}`.
+
+**The crew has several placeholders: …**
+Set `input` in `agent.yaml` to the one your message fills.
+
+**A task has human_input=True, which waits for a terminal. Remove it**
+Crews cannot ask questions here. Use a [LangGraph agent](langgraph-agents.md#asking-a-question) for that.
+
+## Sending messages
+
+**This conversation is busy with an earlier message**
+One conversation does one thing at a time. Wait, stop the earlier run, or use another conversation.
+
+**The earlier message was already received and its run did not finish**
+The same message id was sent before, and that run failed or was stopped. Send the text with a new id.
+
+**X does not offer the model 'y'**
+Use one of the choices in the message, or add the name to `models` in `agent.yaml`.
+
+**This agent takes text only, not files**
+Send the content as text.
+
+**The agent's process stopped**
+The agent crashed, ran out of memory, or was ended because another run in it would not stop. Send the
+message again. If it happens every time, look at the error in the terminal.
+
+**A2A version '…' is not supported by this handler**
+Add the header `A2A-Version: 1.0`.
+
+## Other surprises
+
+**My code change has no effect.** The agent's process is still running the old code. Restart the service.
+
+**The reply does not stream.** Only some graphs can. See
+[Streaming the reply](langgraph-agents.md#streaming-the-reply). Crews never stream.
+
+**Stop takes 5 seconds and ends other conversations.** A node is blocking. See
+[Stopping](langgraph-agents.md#stopping).
+
+**The crew forgets what I said.** Each message is a new run. See
+[CrewAI agents](crewai-agents.md#what-is-not-supported).
+
+## In Agentry
+
+**Agent dock is not reachable**
+agent-dock is not running, or `AGENT_DOCK_URL` is wrong as seen from Agentry's API.
+
+**Agent dock refused the token**
+`AGENT_DOCK_TOKEN` differs from `DOCK_TOKEN`. Restart Agentry's API after you correct it.
+
+**Agent dock no longer has this agent**
+The agent's folder was removed or renamed.
