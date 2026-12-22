@@ -11,6 +11,7 @@ from pathlib import Path
 import yaml
 
 from dock.config import allowed_variable
+from dock.files import leads_out
 from dock.kinds import DEFAULT, KINDS, Kind
 
 ID_PATTERN = re.compile(r"[a-z0-9][a-z0-9-]{0,62}")
@@ -44,7 +45,7 @@ class Agent:
         """Changes when the agent's code changes."""
         newest, count = 0, 0
         for root, directories, files in os.walk(self.directory):
-            directories[:] = [d for d in directories if d not in SKIPPED]
+            directories[:] = [d for d in directories if d not in SKIPPED and not leads_out(os.path.join(root, d))]
             for name in files:
                 if not name.endswith(CODE):
                     continue

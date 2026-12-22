@@ -8,7 +8,8 @@
 - `retry`: does a file operation again when another program is in the way for a moment
 - `InUse`: the error when it stays in the way
 - `good_name`: whether a file or folder can have this name here
-- `left_out`: whether a copy of an agent goes without this file
+- `left_out`: whether listing and copying an agent goes without this file or folder. On Windows a junction leads out of
+  the agent, and Python walks into it as into a real folder
 - `ENVIRONMENT`, `EXTRA`: the variables of the user, and values of ours, that every agent gets
 - `VENV_PYTHON`: where Python is in a virtual environment
 - `LOCKS_FILES`: whether files that are in use cannot be replaced or moved

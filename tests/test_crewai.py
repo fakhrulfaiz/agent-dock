@@ -17,6 +17,8 @@ FAKE = """
     import sys, time
 
     def refuse_network(event, args):
+        if event == "socket.connect" and args[1][0] == "127.0.0.1":
+            return  # how asyncio makes its own pair of sockets on Windows
         if event in ("socket.connect", "socket.getaddrinfo"):
             with open("network", "a") as f:
                 f.write(f"{event} {args}\\n")
