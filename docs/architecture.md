@@ -17,6 +17,7 @@ flowchart TB
   subgraph processes [Agent processes]
     graph1["LangGraph agent<br/>one process, many conversations"]
     crew1["CrewAI agent<br/>one process per running crew"]
+    fun1["Python function<br/>one process per running message"]
   end
   state[(state folder)]
   page --> http
@@ -25,6 +26,7 @@ flowchart TB
   http --> exec --> pool
   pool <--> graph1
   pool <--> crew1
+  pool <--> fun1
   exec --> state
   graph1 --> state
 ```
@@ -89,7 +91,7 @@ sequenceDiagram
 ```mermaid
 flowchart TB
   stop[Stop] --> which{Which framework?}
-  which -->|CrewAI| kill["End the process of this crew<br/>others go on"]
+  which -->|"CrewAI, Python function"| kill["End the process of this run<br/>others go on"]
   which -->|LangGraph| ask[Ask the run to stop]
   ask --> done{Stopped within 5 seconds?}
   done -->|Yes| ok[Other conversations go on]
@@ -99,13 +101,13 @@ flowchart TB
   killall --> free
 ```
 
-A crew cannot be interrupted from inside, which is why each running crew has its own process.
+A crew, or a function that blocks, cannot be interrupted from inside. That is why each of their runs has its own process.
 
 ## Processes
 
 A process starts with an agent's first message and stays for the next ones. After 15 minutes without
-work it is closed. A LangGraph agent has one process for all its conversations. A CrewAI agent has as
-many as it has crews running, up to 4, and keeps idle ones ready for the next message.
+work it is closed. A LangGraph agent has one process for all its conversations. A CrewAI agent or a
+Python function has as many as it has messages to work on, up to 4, and keeps idle ones ready for the next message.
 
 When a Python, YAML or TOML file of an agent changes, the next message starts a new process with the new code.
 The old one finishes its work and closes.
@@ -126,6 +128,7 @@ agent before you have a key.
 Everything is in the `state` folder, separately for each agent:
 
 - **Conversations** of LangGraph agents: the graph's state after each step.
+- **Conversations** with Python functions: each message that was answered, with its reply.
 - **Tasks**: each message, how it ended and its reply.
 - **Message ids** that were accepted, and how their runs ended.
 - **Runs**: the last 200 with their steps, times and tokens.

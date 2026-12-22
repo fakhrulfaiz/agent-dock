@@ -1,10 +1,11 @@
 """The kinds of agents. No other code of the service or the page knows their names. See docs/design/contract.md."""
 
 from dock.files import FileProblem
-from dock.kinds import crewai, langgraph
+from dock.kinds import crewai, langgraph, python
 from dock.kinds.kind import Kind, Starter
 
-KINDS: dict[str, Kind] = {"langgraph": langgraph.KIND, "crewai": crewai.KIND}  # by `framework` in agent.yaml
+# By `framework` in agent.yaml.
+KINDS: dict[str, Kind] = {"langgraph": langgraph.KIND, "crewai": crewai.KIND, "python": python.KIND}
 DEFAULT = "langgraph"
 # Forms first, then those that open in the editor.
 STARTERS: list[Starter] = sorted((s for kind in KINDS.values() for s in kind.starters), key=lambda s: s.blank)

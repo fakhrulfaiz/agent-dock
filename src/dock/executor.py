@@ -233,9 +233,13 @@ class DockExecutor(AgentExecutor):
         known = self.ledger.context(run.context_id)
         self.ledger.accept(run.id, run.context_id, run.task_id, [m["id"] for m in new], run.message, model or agent.model)
         run.accepted = True
+        kept_here = "history" in run.worker.info["abilities"]
+        if kept_here and history and not known:
+            self.ledger.remember(run.context_id, "user", f"Earlier in this conversation:\n{history}")
         events = run.worker.run(
             run.id, context=run.context_id, messages=new, model=model or agent.model,
             resume=bool(known and known["waiting_task"]), history=None if known else history,
+            **({"earlier": self.ledger.conversation(run.context_id)} if kept_here else {}),
         )
 
         while True:
@@ -268,7 +272,7 @@ class DockExecutor(AgentExecutor):
             await reply.status(TaskState.TASK_STATE_INPUT_REQUIRED, event["question"], metadata)
             return
         text = event["reply"]
-        self.ledger.finish(run.id, "completed", text, event.get("usage"), run.end_steps("done"))
+        self.ledger.finish(run.id, "completed", text, event.get("usage"), run.end_steps("done"), run.message if kept_here else None)
         self._release(run)
         if reply.started and event["streamed"] == text:
             await reply.text("", append=True, last=True)

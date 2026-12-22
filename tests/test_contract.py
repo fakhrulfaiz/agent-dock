@@ -1,6 +1,5 @@
 """What every kind of agent must do, whatever it is made with. The agents are in samples.py."""
 
-import re
 import time
 from concurrent.futures import ThreadPoolExecutor
 

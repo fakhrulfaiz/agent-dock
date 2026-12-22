@@ -61,6 +61,15 @@ def build(model=None):
     return Crew(agents=[worker], tasks=[Task(description="Do: {message}", expected_output="text", agent=worker)])
 """
 
+PYTHON = """
+from act import act
+
+def run(message, context):
+    context.step("Work")
+    act(message)
+    return f"got {message}"
+"""
+
 
 def write_langgraph(agents: Path) -> Path:
     return write_agent(agents, "sample", LANGGRAPH)
@@ -70,7 +79,15 @@ def write_crewai(agents: Path) -> Path:
     return write_crew(agents, "sample", CREWAI)
 
 
-WRITE = {"langgraph": write_langgraph, "crewai": write_crewai}
+def write_python(agents: Path) -> Path:
+    directory = agents / "sample"
+    directory.mkdir(parents=True)
+    (directory / "agent.yaml").write_text("framework: python\nentry: agent:run\n", encoding="utf-8")
+    (directory / "agent.py").write_text(PYTHON, encoding="utf-8")
+    return directory
+
+
+WRITE = {"langgraph": write_langgraph, "crewai": write_crewai, "python": write_python}
 
 
 def write_sample(kind: str, agents: Path) -> Path:

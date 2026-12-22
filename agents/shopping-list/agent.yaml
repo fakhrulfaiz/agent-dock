@@ -1,0 +1,4 @@
+name: Shopping list
+description: Keeps a shopping list. Each message adds to it
+framework: python
+entry: agent:run

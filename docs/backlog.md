@@ -9,7 +9,6 @@ The order of the core, and what each part means, is in [design/core.md](design/c
 
 | Item | Size | Done when |
 |---|---|---|
-| **The contract and Python functions** | M | LangGraph, CrewAI and a plain `def run(message, context)` pass the same tests. Part 1 of the core |
 | **Windows, on a real computer** | M | Install, run, Stop, crash and edit work there, and nothing keeps running after the service closes. The code is written |
 | **Add-on for the Agentry desktop app** | L | A switch in the app downloads, starts, watches and stops agent-dock |
 | **Container for servers** | M | One image runs beside Agentry, with no public port, and agents and conversations survive an update |
@@ -95,6 +94,7 @@ Today an agent runs as you and can read what you can. That suits your own code, 
 |---|---|---|
 | A LangGraph node that blocks takes 5 seconds to stop, and ends that agent's other runs | M | Optional process per run, as crews have |
 | After Agentry is ended by force, an agent may answer "busy" until its old run is done | S | The plugin waits, or stops the old run, instead of failing |
+| Python functions cannot report tokens | S | A call in `context`, when somebody needs it |
 | Crew replies arrive in one piece | M | Stream the last task when the crew allows it |
 | Only a crew made by a function can use the chosen model | S | Say so on the page, or set the model on the members |
 | A crew with `memory=True` shares its memory between all conversations | M | A memory folder per conversation |

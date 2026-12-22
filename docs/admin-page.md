@@ -24,7 +24,7 @@ the answer. If the agent offers several models, choose one under the message box
 
 For a LangGraph agent this is its real graph, read from your code. A dashed arrow is a choice, with its
 name on it. A graph inside the graph is drawn as a box around its own nodes. For a crew you see the
-members and their tasks, in order.
+members and their tasks, in order. A Python function has no graph.
 
 During a run the nodes light up, and show how long they took and which one failed or waits for an answer.
 Work started by another app is shown too.
@@ -79,7 +79,7 @@ Read [Security](security.md#editing-on-the-page) first. Whoever has the token ca
 
 - **Chat agent**: a prompt, a model and tools. It becomes a LangGraph agent.
 - **Crew**: members and tasks. Write `{message}` where the person's message belongs.
-- **Blank LangGraph** and **Blank CrewAI**: a very small agent that opens in Code.
+- **Blank LangGraph**, **Blank CrewAI** and [**Python function**](python-agents.md): a very small agent that opens in Code.
 
 **Key variable** is the name of an environment variable, not the key itself. Set the variable where you
 start the service. With **OpenAI-compatible** you can use any service with the same API, also a model on

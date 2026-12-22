@@ -235,14 +235,14 @@ Two more things can go in `metadata`:
 
 - `messages`: several messages at once, oldest first, as `[{"id": "...", "text": "..."}]`. They replace
   the text in `parts`, and each one runs only once.
-- `history`: an earlier conversation as plain text, for a LangGraph agent with a `messages` field. It is
-  used only for the first message of a conversation.
+- `history`: an earlier conversation as plain text, for a LangGraph agent with a `messages` field or a
+  Python function. It is used only for the first message of a conversation.
 
 ## Other addresses
 
 | Address | What it gives |
 |---|---|
-| `GET /agents` | All agents, with state, problem and models |
+| `GET /agents` | All agents, with state, problem and models. `kinds` and `starters` are for the web page |
 | `GET /agents/<id>/.well-known/agent-card.json` | The A2A description of one agent |
 | `GET /agents/<id>/runs` | The last 200 runs |
 | `GET /agents/<id>/runs/<run>` | One run with its steps and reply |

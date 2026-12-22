@@ -1,6 +1,6 @@
 # The core of agent-dock
 
-Status: agreed on 2026-12-22 as the direction. Part 1 is ready to build. The later parts each need a short design of their own first.
+Status: agreed on 2026-12-22 as the direction. Part 1 is built. The later parts each need a short design of their own first.
 For people who build agent-dock. How it works today is in [architecture.md](../architecture.md), and open work is in [backlog.md](../backlog.md).
 
 ## The idea
@@ -102,7 +102,7 @@ program that is not installed or a sign-in.
 
 ## Parts, in order
 
-### 1. The contract and the Python function (ready to build)
+### 1. The contract and the Python function (built)
 
 1. Write the contract down in `docs/design/contract.md`, with `"protocol": 1` in `load` and `loaded`.
 2. Add `abilities`, and the registry. Move LangGraph and CrewAI onto it with no change a client can see.

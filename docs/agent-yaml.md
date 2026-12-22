@@ -18,9 +18,9 @@ env: [DEEPSEEK_API_KEY]
 |---|---|---|
 | `name` | the folder name | The name people see |
 | `description` | empty | One line about what the agent does. Other programs use it to decide when to call the agent |
-| `framework` | `langgraph` | `langgraph` or `crewai` |
+| `framework` | `langgraph` | `langgraph`, `crewai` or `python` |
 | `entry` | none | Where the code is, as `file:variable`. `graph:builder` is `builder` in `graph.py`. For a file in a subfolder, write `folder.file:variable` |
-| `input` | found by itself | The field, or for a crew the placeholder, that receives the message |
+| `input` | found by itself | The field, or for a crew the placeholder, that receives the message. Not for a Python function |
 | `output` | found by itself | The field shown as the reply. LangGraph only |
 | `model` | none | The model used when the caller does not choose one |
 | `models` | none | The models a caller may choose |
@@ -30,7 +30,8 @@ env: [DEEPSEEK_API_KEY]
 
 agent-dock does not talk to models itself. It hands the chosen name to your code, so the names can
 be anything your code understands. See how to read it in
-[LangGraph](langgraph-agents.md#choosing-a-model) and [CrewAI](crewai-agents.md#the-entry).
+[LangGraph](langgraph-agents.md#choosing-a-model), [CrewAI](crewai-agents.md#the-entry) and
+[Python functions](python-agents.md#what-else-is-in-context).
 
 A caller who asks for a name that is not listed gets an error with the choices.
 
@@ -71,5 +72,6 @@ package = false
 ```
 
 A LangGraph agent needs `langgraph` and `langgraph-checkpoint-sqlite`. A crew needs `crewai`.
+A Python function needs only what it imports.
 agent-dock installs them into the agent's own folder on first use. Without a `pyproject.toml`, the
 agent uses the packages of agent-dock itself.

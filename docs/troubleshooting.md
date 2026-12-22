@@ -76,6 +76,15 @@ Set `input` in `agent.yaml` to the one your message fills.
 **A task has human_input=True, which waits for a terminal. Remove it**
 Crews cannot ask questions here. Use a [LangGraph agent](langgraph-agents.md#asking-a-question) for that.
 
+**The function '…' must take two arguments: message and context**
+Write it as `def run(message, context):`, also when it does not use one of them.
+
+**The function returned nothing**, or **The reply must be text, not …**
+Every message needs a reply: `return` or `yield` a string. Turn other values into text, for example with `str` or `json.dumps`.
+
+**agent-dock was updated while it ran. Restart it**
+The service still runs the version from before the update. Stop it and start it again.
+
 ## Sending messages
 
 **This conversation is busy with an earlier message**

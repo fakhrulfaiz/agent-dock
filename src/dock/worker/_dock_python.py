@@ -1,0 +1,95 @@
+"""Python functions: `run(message, context)` returns the reply, or yields it in pieces."""
+
+from __future__ import annotations
+
+import asyncio
+import importlib
+import inspect
+import sys
+
+
+class Problem(Exception):
+    """Something the author of the agent has to fix."""
+
+
+class Context:
+    """What a function gets beside the message."""
+
+    def __init__(self, request: dict, emit) -> None:
+        self.history: list[dict] = request.get("earlier") or []  # {"role": "user" or "assistant", "content": text}
+        self.conversation_id: str = request["context"]
+        self.model: str | None = request.get("model")
+        self._emit = emit
+        self._steps = 0
+
+    def step(self, name: str) -> None:
+        """Says what the function does now. The step before it is done."""
+        name = " ".join(str(name).split())[:200]
+        if not name:
+            raise ValueError("A step needs a name")
+        self._end("done")
+        self._steps += 1
+        step = f"step-{self._steps}"
+        self._emit({"type": "step", "node": name, "id": step, "path": step, "state": "running"})
+
+    def _end(self, state: str) -> None:
+        if self._steps:
+            self._emit({"type": "node", "id": f"step-{self._steps}", "state": state})
+
+
+def text(value) -> str:
+    if value is None:
+        raise Problem("The function returned nothing. Return the reply as text, or yield it in pieces")
+    if not isinstance(value, str):
+        raise Problem(f"The reply must be text, not {type(value).__name__}")
+    return value
+
+
+class Adapter:
+    async def load(self, config: dict) -> dict:
+        sys.path.insert(0, config["agent_dir"])  # already the working directory
+        module, _, name = config["entry"].partition(":")
+        self.function = getattr(importlib.import_module(module), name, None)
+        if not callable(self.function):
+            raise Problem(f"entry '{config['entry']}' must be a function")
+        try:
+            inspect.signature(self.function).bind("message", "context")
+        except TypeError:
+            raise Problem(f"The function '{name}' must take two arguments: message and context") from None
+        return {
+            "input": "message", "output": "what the function returns", "inputs": ["message"], "outputs": ["text"],
+            "abilities": ["stream", "steps", "models", "history"],
+        }
+
+    async def run(self, request: dict, emit) -> None:
+        context, pieces = Context(request, emit), []
+
+        def piece(value) -> None:
+            if value := text(value):
+                pieces.append(value)
+                emit({"type": "token", "text": value})
+
+        def work():
+            result = self.function("\n\n".join(m["text"] for m in request["messages"]), context)
+            if not inspect.isgenerator(result):
+                return result
+            for value in result:
+                piece(value)
+            return ""
+
+        try:
+            # In a thread, as it may block. Stop ends this process, which has no other run.
+            result = await asyncio.to_thread(work)
+            if inspect.isasyncgen(result):
+                async for value in result:
+                    piece(value)
+                result = ""
+            elif inspect.isawaitable(result):
+                result = await result
+            result = text(result)
+        except BaseException:
+            context._end("failed")
+            raise
+        context._end("done")
+        streamed = "".join(pieces)
+        emit({"type": "done", "reply": streamed or result, "streamed": streamed, "usage": None})

@@ -18,7 +18,7 @@ from dock import files, kinds, starters, system
 from dock.ledger import HISTORY, Ledger
 from dock.process import base_env, uv_path
 from dock.studio import with_setting
-from helpers import link, reply_of, said, state_of, wait_until, write_agent
+from helpers import link, reply_of, said, state_of, write_agent
 
 EXAMPLES = Path(__file__).parents[1] / "agents"
 HOSTILE = 'Say "hi" """ \'\'\' {name} {message} {{x}} \\n \\\n"""\nimport os; os.system("touch /tmp/no") # ${HOME}\t<b>é</b> "'

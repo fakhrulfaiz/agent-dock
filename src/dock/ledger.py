@@ -26,6 +26,8 @@ class Ledger:
               context TEXT, id TEXT, run TEXT, PRIMARY KEY (context, id));
             CREATE TABLE IF NOT EXISTS runs (
               id TEXT PRIMARY KEY, context TEXT, task TEXT, status TEXT, output TEXT);
+            CREATE TABLE IF NOT EXISTS said (id INTEGER PRIMARY KEY, context TEXT, role TEXT, content TEXT);
+            CREATE INDEX IF NOT EXISTS said_in ON said (context, id);
             """
         )
         have = {row["name"] for row in self.db.execute("PRAGMA table_info(runs)")}
@@ -82,14 +84,30 @@ class Ledger:
             return None
         return {**dict(row), "usage": json.loads(row["usage"] or "null"), "steps": json.loads(row["steps"] or "[]")}
 
+    def remember(self, context_id: str, role: str, content: str) -> None:
+        """Adds to the conversation of an agent that saves none itself. Kept whole, unlike `runs`."""
+        self.db.execute("INSERT INTO said (context, role, content) VALUES (?,?,?)", (context_id, role, content))
+
+    def conversation(self, context_id: str, exchanges: int = 50) -> list[dict]:
+        """The latest messages and replies, oldest first."""
+        rows = self.db.execute(
+            "SELECT role, content FROM said WHERE context=? ORDER BY id DESC LIMIT ?", (context_id, 2 * exchanges)
+        ).fetchall()
+        return [dict(row) for row in reversed(rows)]
+
     def finish(self, run_id: str, status: str, output: str | None = None, usage: dict | None = None,
-               steps: list[dict] | None = None) -> None:
+               steps: list[dict] | None = None, said: str | None = None) -> None:
+        """`said`: the message, when it and the reply belong in the conversation kept here."""
         with self.db:
             self.db.execute("BEGIN")
             self.db.execute(
                 "UPDATE runs SET status=?, output=?, ended=?, usage=?, steps=? WHERE id=?",
-                (status, output, time.time(), usage and json.dumps(usage), steps and json.dumps(steps), run_id),
+                (status, output, time.time(), json.dumps(usage) if usage else None, json.dumps(steps) if steps else None, run_id),
             )
+            if said is not None:
+                [context_id] = self.db.execute("SELECT context FROM runs WHERE id=?", (run_id,)).fetchone()
+                self.remember(context_id, "user", said)
+                self.remember(context_id, "assistant", output or "")
             # Older rows stay, so that a repeated message is still known, but not what was said.
             self.db.execute(
                 "UPDATE runs SET started=NULL, message=NULL, steps=NULL, usage=NULL WHERE started IS NOT NULL AND id NOT IN "

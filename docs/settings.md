@@ -12,7 +12,7 @@ agent-dock is set up with environment variables. Only `DOCK_TOKEN` is required, 
 | `DOCK_STATE_DIR` | `./state` | Where conversations are saved |
 | `DOCK_EDIT` | off | `1` lets the page make, change and delete agents. Read [Security](security.md#editing-on-the-page) first |
 | `DOCK_IDLE_MINUTES` | `15` | How long an unused agent keeps its process before it is closed. The next message starts it again |
-| `DOCK_CREW_PROCESSES` | `4` | How many crews one CrewAI agent runs at once. More messages wait. Each takes memory |
+| `DOCK_CREW_PROCESSES` | `4` | How many messages one CrewAI agent or Python function works on at once. More messages wait. Each takes memory |
 
 `./agents` and `./state` are in the folder you start agent-dock from.
 

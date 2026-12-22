@@ -113,10 +113,10 @@ def setting(name: str, value: str | list) -> str:
 
 
 def project(agent_id: str, packages: list[str]) -> str:
-    listed = "".join(f'  "{p}",\n' for p in packages)
+    listed = "\n" + "".join(f'  "{p}",\n' for p in packages) if packages else ""
     return (
         f'[project]\nname = "{agent_id}"\nversion = "0.1.0"\nrequires-python = ">=3.12,<3.13"\n'
-        f"dependencies = [\n{listed}]\n\n[tool.uv]\npackage = false\n"
+        f"dependencies = [{listed}]\n\n[tool.uv]\npackage = false\n"
     )
 
 

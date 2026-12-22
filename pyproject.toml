@@ -1,7 +1,7 @@
 [project]
 name = "agent-dock"
 version = "0.1.0"
-description = "Runs your own LangGraph and CrewAI agents and serves them over A2A 1.0"
+description = "Runs your own LangGraph, CrewAI and Python agents and serves them over A2A 1.0"
 license = "MIT"
 license-files = ["LICENSE"]
 readme = "README.md"
