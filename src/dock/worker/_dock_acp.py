@@ -148,6 +148,20 @@ def reported(update: dict) -> tuple[dict | None, dict | None]:
     return total, {"used": used, "size": size} if type(used) is int and type(size) is int and used >= 0 and size > 0 else None
 
 
+def ours(asked: dict, tool: dict) -> bool:
+    """Whether a program asks about a tool that agent-dock gives it. Those are not asked about twice: agent-dock does it where agent.yaml says so.
+
+    Only what the program itself says counts, never a title, as a command could be named like a tool."""
+    names = {about["name"] for about in dock_tools.offered}
+    meta = {**(tool.get("_meta") or {}), **((asked.get("toolCall") or {}).get("_meta") or {})}
+    if mcp := (meta.get("gemini-cli") or {}).get("mcp"):
+        return mcp.get("server_name") == "agent-dock" and mcp.get("tool_name") in names
+    if name := (meta.get("claudeCode") or {}).get("toolName"):
+        return name.startswith("mcp__agent-dock__") and name.removeprefix("mcp__agent-dock__") in names
+    given = tool.get("rawInput")
+    return (asked.get("_meta") or {}).get("is_mcp_tool_approval") is True and isinstance(given, dict) and given.get("server") == "agent-dock" and given.get("tool") in names
+
+
 class Bridge:
     """Where the MCP server that a coding agent starts (_dock_mcp_bridge.py) brings its calls, over a port of this computer."""
 
@@ -183,7 +197,7 @@ class Bridge:
                 text = await dock_tools.use(str(asked["name"]), asked["arguments"], self.runs[context])
             except dock_tools.Stopped:
                 text = "Error: The person stopped this"
-            send({"id": asked["id"], "text": text})
+            send({"id": asked["id"], "text": text, "pictures": dock_tools.pictures_in(text)})
 
         try:
             context = self.secrets.get(json.loads(await reader.readline()).get("secret"))
@@ -482,8 +496,11 @@ class Adapter:
                 elif kind == "update":
                     self.update(turn, data, said, emit)
                 elif kind == "permission":
-                    turn.asked = data
                     tool = self.tool(turn, data[1])
+                    if ours(data[1], tool) and (yes := next((o for o in data[1]["options"] if o.get("kind") == "allow_once"), None)):
+                        self.answer(data[0], yes)
+                        continue
+                    turn.asked = data
                     key = tool.get("toolCallId") or "permission"
                     self.step(turn, key, tool.get("title"), emit)
                     emit({

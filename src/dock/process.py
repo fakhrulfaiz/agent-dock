@@ -22,7 +22,7 @@ from dock.connections import Access, through
 from dock.limits import used_up
 from dock.messages import MAX_LINE, BadMessage, checked, explained
 from dock.sandbox import Relay, SandboxProblem, There, prepare
-from dock.servers import ServerProblem, Servers, Tool
+from dock.servers import OWN_SCREEN, ServerProblem, Servers, Tool
 
 log = logging.getLogger("dock")
 
@@ -226,9 +226,10 @@ class Worker:
             command = self.agent.kind.command(self.agent)
         else:
             command = [await interpreter(self.agent), str(WORKER)]
-        if self.servers is not None and self.agent.mcp:
+        if self.servers is not None and self.agent.servers:
             try:
-                self.tools, self.gone = await self.servers.tools_for(self.agent.directory, self.agent.mcp)
+                wanted = [replace(s, there=self.there.sandbox) if s is OWN_SCREEN else s for s in self.agent.servers]
+                self.tools, self.gone = await self.servers.tools_for(self.agent.directory, wanted)
             except ServerProblem as problem:
                 if extra_env is None:
                     raise AgentError(str(problem)) from problem
@@ -421,10 +422,10 @@ class Worker:
         self._send({"op": "run", "run": run_id, "name": self.agent.name, "env": self.agent.given, **request})
         return queue
 
-    def answer(self, run_id: str, call: str, ok: bool, text: str) -> None:
+    def answer(self, run_id: str, call: str, ok: bool, text: str, pictures: list[dict] = ()) -> None:
         """The result of a tool the agent wanted to use."""
         if self.alive:
-            self._send({"op": "result", "run": run_id, "id": call, "ok": ok, "text": text})
+            self._send({"op": "result", "run": run_id, "id": call, "ok": ok, "text": text, **({"pictures": pictures} if pictures else {})})
 
     def forget(self, run_id: str) -> None:
         self._runs.pop(run_id, None)

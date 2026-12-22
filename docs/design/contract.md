@@ -14,7 +14,7 @@ Unknown fields are ignored. When its input closes, the process ends itself and e
 | `load` | `protocol`, `framework`, `name`, `agent_dir`, `entry`, `input`, `output`, `model`, `env` (names only), `checkpoint` (a file for its saved state), `options` (what only this kind needs), `tools` (of MCP servers: a list of `name`, `server`, `description` and `schema`), `adapter` (for the Python worker only) | `loaded` |
 | `describe` | none. Only sent to a kind with `picture` or `offers` | `described` |
 | `run` | `run`, `context` (the conversation), `messages` (a list of `id` and `text`), `model`, `resume`, `history`, `earlier` | the events of the run |
-| `result` | `run`, `id` (of a `call`), `ok`, `text`: what the tool answered, or why it was not used | none |
+| `result` | `run`, `id` (of a `call`), `ok`, `text`: what the tool answered, or why it was not used. `pictures`, only when there are some: a list of `id`, `type` (`image/png`, `image/jpeg`, `image/gif` or `image/webp`) and `data` in base64. The text has `[picture <id>]` in the place of each | none |
 | `cancel` | `run`. Only sent to a kind that can stop a run itself; the process of any other kind is ended instead | `cancelled` |
 
 - `resume` is true when the conversation waits for an answer.

@@ -2,16 +2,19 @@
 
 from __future__ import annotations
 
+import base64
 import importlib
 import inspect
 import json
 import os
 import sqlite3
 import sys
+from dataclasses import replace
 
 import dock_tools
 from pydantic_ai import Agent, DeferredToolRequests, DeferredToolResults, FunctionToolset, Tool
 from pydantic_ai.messages import (
+    BinaryContent,
     FunctionToolCallEvent,
     FunctionToolResultEvent,
     ModelMessagesTypeAdapter,
@@ -20,6 +23,7 @@ from pydantic_ai.messages import (
     RetryPromptPart,
     TextPart,
     TextPartDelta,
+    ToolReturnPart,
 )
 from pydantic_core import to_json
 
@@ -74,6 +78,40 @@ def from_servers() -> list[FunctionToolset]:
     return [FunctionToolset(found)] if found else []
 
 
+def pictures() -> dict:
+    """The option of a run that shows pictures from tools to the model. The saved conversation keeps only words."""
+    try:
+        from pydantic_ai.capabilities import AbstractCapability
+    except ImportError:  # an older version: its model gets words only
+        return {}
+
+    class Pictures(AbstractCapability):
+        async def before_model_request(self, ctx, request_context):
+            answers = [part for message in request_context.messages for part in message.parts if isinstance(part, ToolReturnPart) and isinstance(part.content, str)]
+            if any(dock_tools.MARK.search(part.content) for part in answers):
+                able = dock_tools.sees(getattr(request_context.model, "model_name", None)) is not False
+                shown = {name for found in dock_tools.to_show([part.content for part in answers]).values() for name, _ in found} if able else set()
+                request_context.messages = [with_pictures(message, shown, able) for message in request_context.messages]
+            return request_context
+
+    return {"capabilities": [Pictures()]}
+
+
+def with_pictures(message, shown: set[str], able: bool):
+    """A copy of a message, with those pictures in the answers of tools."""
+    def one(part):
+        if not isinstance(part, ToolReturnPart) or not isinstance(part.content, str) or not dock_tools.MARK.search(part.content):
+            return part
+        if not able:
+            return replace(part, content=dock_tools.unseen(part.content))
+        mine = [name for name in dict.fromkeys(m.group() for m in dock_tools.MARK.finditer(part.content)) if name in shown]
+        shown.difference_update(mine)
+        files = [BinaryContent(base64.b64decode(p["data"]), media_type=p["type"]) for name in mine for p in dock_tools.pictures_in(name)]
+        return replace(part, content=[part.content, *files]) if files else part
+
+    return replace(message, parts=[one(part) for part in message.parts])
+
+
 def use_connection() -> None:
     """Its provider for DeepSeek takes the address only from the code, unlike those of other libraries. Without one, it gets that of the connection."""
     address = os.environ.get("DEEPSEEK_BASE_URL")
@@ -104,6 +142,7 @@ class Adapter:
         self.agent = self.build(config.get("model"))
         self.name = self.agent.name or self.variable
         self.more = from_servers()
+        self.pictures = pictures() if self.more else {}
         self.kept = Kept(config["checkpoint"])
         return {
             "input": "message", "output": "the agent's output", "inputs": ["message"], "outputs": ["output"],
@@ -158,7 +197,7 @@ class Adapter:
         count, streamed, whole = 1, "", False
         emit({"type": "step", "node": name, "id": "agent", "path": name, "state": "running"})
         try:
-            async with agent.run_stream_events(prompt, message_history=messages or None, toolsets=self.more or None, **options) as events:
+            async with agent.run_stream_events(prompt, message_history=messages or None, toolsets=self.more or None, **self.pictures, **options) as events:
                 async for event in events:
                     piece = ""
                     if isinstance(event, PartStartEvent) and isinstance(event.part, TextPart):

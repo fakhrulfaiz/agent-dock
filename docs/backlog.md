@@ -43,7 +43,8 @@ Things that work for one and not yet for the others. A line goes away when it wo
 | **Runs in a sandbox, on the page** | **Settings** of every agent | The forms for a new agent and for one from a folder | S |
 | **Runs in a sandbox, tried** | All frameworks, Python functions and a program with a stand-in for the model. The five coding agents install and start; Claude and OpenCode show their models | A finished sign-in inside a sandbox (Claude, Codex, Gemini CLI, Pi). Go. agent-dock on Windows. A service on another computer. MCP tools from a sandbox | S |
 | **Using a screen with Cua Driver, tried** | Linux: the desktop of a sandbox | A real screen, macOS and Windows. A model that uses it | S |
-| **Pictures from tools** | None | Answers of MCP tools are text only. A model that can see needs the screenshots of Cua Driver | M |
+| **Pictures from tools** | All kinds, and the helpers for JavaScript and Go | Pi has no MCP, so it gets no tools at all. A LangGraph graph that calls a model without LangChain. CrewAI with `planning`, and with models it does not know can see. Mistral, which takes no message of a person right after a tool. Pictures of tools in the chat and under Runs | S each |
+| **Pictures and the screen, tried** | A real desktop with OpenCode and a model that sees. What LangChain, CrewAI, Pydantic AI and Google ADK send, with a stand-in for the provider | Claude, Codex and Gemini CLI, also that they do not ask about our tools as well. The frameworks with a real model. Windows | S |
 | **Tried on a real Windows computer** | None | Sign in (the program opens the browser itself there), **Choose…** with several drives, the width of the chat, installing a coding agent. Part of **Windows, on a real computer** | S |
 
 ## Next

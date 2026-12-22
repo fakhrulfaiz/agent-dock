@@ -36,6 +36,18 @@ runs_in: sandbox
 | `sandbox` | in a sandbox with Python, Node.js and Git |
 | `desktop` | in a sandbox that also has a screen and a browser. You can watch it on the page of Agentry Sandbox, and take control |
 
+### An agent that uses the screen by itself
+
+With `desktop`, the agent gets tools for its screen: `screen_screenshot`, `screen_click`, `screen_move`, `screen_drag`, `screen_scroll`, `screen_type`,
+`screen_key` and `screen_open_app` (`browser`, `terminal`, `files`, `editor`). After each action it gets a new picture of the screen.
+
+- **It needs a model that can see.** See [Pictures](mcp-servers.md#pictures).
+- Nobody is asked before these tools, as they only reach the sandbox. But the browser there can use the internet, so do not sign in to an account the agent
+  should not use.
+- While you have control of the screen on the page of Agentry Sandbox, the tools say so and do nothing.
+- The code of a LangGraph agent names its tools: `mcp_tools("screen")`, or choose **screen** under **MCP servers** on the picture. The others get them by themselves.
+- An MCP server named `screen` in `agent.yaml` takes their place.
+
 The first message makes the sandbox and installs the agent's packages, which takes from half a minute to a few minutes. After that it is about as
 quick as on this computer. Each agent has one sandbox and keeps it.
 
@@ -71,5 +83,5 @@ by themselves, and start again with the next message.
 | **needs AGENTRY_SANDBOX_KEY** | Set it under **Keys** |
 | **The sandbox service at … does not answer** | Start Agentry Sandbox, or correct `DOCK_SANDBOX_URL` |
 | **The sandbox service does not accept AGENTRY_SANDBOX_KEY** | It is the key of another service, or an old one |
-| **You already have 5 running sandboxes** | Stop one, or raise the limit on `/admin` of Agentry Sandbox |
+| **You already have 5 running sandboxes** | Stop one, or raise the limit under **Limits** on the page of Agentry Sandbox (needs its admin key) |
 | **… is not installed in the sandbox** | The sandbox has Python, Node.js and Git. A program in Go or Rust needs its tools, which are not there |

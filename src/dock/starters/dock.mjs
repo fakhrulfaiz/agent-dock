@@ -11,6 +11,8 @@
 //   run.say("piece")         sends the next piece of the reply; what the function returns comes after it
 //   await run.ask("Send it?", ["Yes", "No"])     asks the person and waits; returns the answer as text
 //   await run.use("github_search", { query })    uses a tool of an MCP server; returns its answer as text
+//   await run.look("screen_screenshot")          the same with the pictures in the answer: { text, pictures: [{ type, data }] },
+//                            where data is base64
 //   run.tools                those tools: [{ name, server, description, schema }]
 //   run.usage(input, output, cached)             adds tokens
 //   run.spent(amount, "USD")                     adds what a call has cost
@@ -91,7 +93,11 @@ class Run {
     return this.#answer !== null
   }
 
-  use(name, args = {}) {
+  async use(name, args = {}) {
+    return (await this.look(name, args)).text
+  }
+
+  look(name, args = {}) {
     const id = randomUUID()
     this.#send("call", { id, name, arguments: args })
     return new Promise((resolve, reject) => calls.set(id, { resolve, reject }))
@@ -156,7 +162,7 @@ export function serve(answer) {
     } else if (request.op === "result") {
       const call = calls.get(request.id)
       calls.delete(request.id)
-      if (request.ok) call?.resolve(request.text)
+      if (request.ok) call?.resolve({ text: request.text, pictures: request.pictures ?? [] })
       else call?.reject(new Error(request.text))
     }
   })

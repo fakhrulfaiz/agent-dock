@@ -69,6 +69,7 @@ func main() {
 | `run.model` | `run.Model` | The model the caller chose, or `model` from `agent.yaml` |
 | `run.conversation` | `run.Conversation` | The same for all messages of one conversation |
 | `await run.use("github_search", { query })` | `run.Use("github_search", map[string]any{"query": q})` | Uses a tool of an [MCP server](mcp-servers.md) |
+| `await run.look("screen_screenshot")` | `run.Look("screen_screenshot", nil)` | The same, and also returns the pictures in the answer: `type`, such as `image/png`, and `data` in base64 |
 | `run.tools` | `run.Tools` | Those tools: `name`, `server`, `description`, `schema` |
 | `run.usage(input, output, cached)` | `run.Usage(input, output, cached)` | Adds tokens |
 | `run.spent(0.002, "USD")` | `run.Spent(0.002, "USD")` | Adds what a call has cost |

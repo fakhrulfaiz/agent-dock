@@ -83,6 +83,7 @@ Elsewhere, answer with the number or the name. `yes` allows it once and `no` ref
 agent-dock switches each program to its mode that asks, also when you use another mode in your terminal. What is still not asked:
 
 - Reading and searching in the folder. Codex also runs commands in its own read-only sandbox without asking.
+- Tools of [MCP servers](mcp-servers.md) that you set to **Allow**. Those on **Ask first** are asked about once, by agent-dock.
 - What you allowed earlier with "Always allow", or in the program's own settings. OpenCode's own rules do not count here: it
   asks anyway.
 

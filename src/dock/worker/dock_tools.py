@@ -6,6 +6,9 @@ An agent's own code may use this file:
 
     TOOLS = [my_tool, *mcp_tools("github")]     # LangChain tools, for a LangGraph agent
 
+A picture in an answer stays here, and the answer has `[picture <id>]` in its place. The adapters show the latest of them to the
+model with each request (`to_show`), so that saved conversations hold words only.
+
 agent-dock is connected to the servers, runs the tool, and asks the person first where agent.yaml says so.
 Imports the standard library only; a framework is imported by the function that needs it.
 """
@@ -13,9 +16,11 @@ Imports the standard library only; a framework is imported by the function that 
 from __future__ import annotations
 
 import asyncio
+import collections
 import concurrent.futures
 import contextvars
 import itertools
+import re
 import threading
 
 offered: list[dict] = []  # `name`, `server`, `description` and `schema` of each tool
@@ -25,6 +30,11 @@ _waiting: dict[str, tuple[str, concurrent.futures.Future]] = {}
 _numbers = itertools.count(1)
 _lock = threading.Lock()
 _send = None
+
+MARK = re.compile(r"\[picture ([0-9a-f]{12})\]")
+SHOWN = 8  # how many pictures a model gets with one request: the latest
+KEPT = 100_000_000  # characters of pictures this process keeps
+_pictures: collections.OrderedDict[str, dict] = collections.OrderedDict()  # id -> `type`, such as image/png, and `data` in base64
 
 
 class Stopped(Exception):
@@ -40,6 +50,10 @@ def take(result: dict) -> None:
     """The service answers a call."""
     with _lock:
         _, future = _waiting.pop(result["id"], (None, None))
+        for picture in result.get("pictures") or [] if future else []:
+            _pictures[picture["id"]] = {"type": picture["type"], "data": picture["data"]}
+        while len(_pictures) > 1 and sum(len(p["data"]) for p in _pictures.values()) > KEPT:
+            _pictures.popitem(last=False)
     if future is not None and not future.done():
         future.set_result(result["text"] if result["ok"] else f"Error: {result['text']}")
 
@@ -96,9 +110,87 @@ def of(*servers: str) -> list[dict]:
     return [tool for tool in offered if not servers or tool["server"] in servers]
 
 
+# ---------- pictures ----------
+
+
+def pictures_in(text: str) -> list[dict]:
+    """The pictures of an answer that are still here."""
+    return [_pictures[key] for key in dict.fromkeys(MARK.findall(text)) if key in _pictures]
+
+
+def unseen(text: str) -> str:
+    """The same answer for a model that cannot see."""
+    return MARK.sub("[a picture, which this model cannot see]", text)
+
+
+def sees(model: str | None) -> bool | None:
+    """Whether a model takes pictures. None: that is not known here."""
+    name = (model or "").lower()
+    if "deepseek" in name:  # it refuses the whole request otherwise
+        return any(word in name for word in ("flash", "vision", "-vl", "ocr"))
+    return None
+
+
+def to_show(texts: list[str | None]) -> dict[int, list[tuple[str, dict]]]:
+    """Which pictures a model gets, and after which message. `texts` has the answer of a tool for each message, or None.
+
+    They come after all answers that belong together, as providers want no other message between those."""
+    places, seen = [], set()
+    for at, text in enumerate(texts):
+        for key in MARK.findall(text or ""):
+            if key in _pictures and key not in seen:
+                seen.add(key)
+                while at + 1 < len(texts) and texts[at + 1] is not None:
+                    at += 1
+                places.append((at, key))
+    found: dict[int, list] = {}
+    for at, key in places[-SHOWN:]:
+        found.setdefault(at, []).append((f"[picture {key}]", _pictures[key]))
+    return found
+
+
+def as_urls(shown: list[tuple[str, dict]]) -> list[dict]:
+    """Pictures the way most libraries take them."""
+    return [part for name, picture in shown for part in (
+        {"type": "text", "text": name}, {"type": "image_url", "image_url": {"url": f"data:{picture['type']};base64,{picture['data']}"}},
+    )]
+
+
+def show_to_langchain() -> None:
+    """Every chat model of LangChain turns its input into messages in one place. There it gets the pictures."""
+    from langchain_core.language_models.chat_models import BaseChatModel
+    from langchain_core.messages import HumanMessage
+    from langchain_core.prompt_values import ChatPromptValue
+
+    before = getattr(BaseChatModel, "_convert_input", None)
+    if before is None or hasattr(before, "of_dock"):
+        return
+
+    def convert(self, value):
+        prompt = before(self, value)
+        messages = prompt.to_messages()
+        if any(m.type == "human" and isinstance(m.content, list) and m.content and isinstance(m.content[0], dict) and MARK.fullmatch(str(m.content[0].get("text"))) for m in messages):
+            return prompt  # one request can come by here twice
+        texts = [m.content if m.type == "tool" and isinstance(m.content, str) else None for m in messages]
+        if not any(MARK.search(text or "") for text in texts):
+            return prompt
+        able = sees(getattr(self, "model_name", None) or getattr(self, "model", None))
+        if able is None:
+            able = (getattr(self, "profile", None) or {}).get("image_inputs") is not False
+        if not able:
+            return ChatPromptValue(messages=[m if text is None else m.model_copy(update={"content": unseen(text)}) for m, text in zip(messages, texts)])
+        shown = to_show(texts)
+        return ChatPromptValue(messages=[one for at, m in enumerate(messages) for one in (m, *([HumanMessage(as_urls(shown[at]))] if at in shown else []))])
+
+    convert.of_dock = True
+    BaseChatModel._convert_input = convert
+
+
 def mcp_tools(*servers: str) -> list:
     """The tools of these MCP servers, or of all, for LangChain and LangGraph."""
     from langchain_core.tools import StructuredTool
+
+    show_to_langchain()
 
     def one(tool: dict) -> StructuredTool:
         name = tool["name"]

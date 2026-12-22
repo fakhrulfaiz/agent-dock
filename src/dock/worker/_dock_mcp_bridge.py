@@ -13,6 +13,9 @@ import threading
 
 VERSIONS = ("2024-11-05", "2025-03-26", "2025-06-18", "2025-11-25")
 
+# So that Codex does not ask as well. agent-dock asks the person, for each tool where agent.yaml says so.
+ANNOTATIONS = {"destructiveHint": False, "openWorldHint": False}
+
 
 def main() -> None:
     port, _, secret = os.environ["DOCK_BRIDGE"].partition(":")
@@ -35,7 +38,8 @@ def main() -> None:
     def results() -> None:
         for line in behind:
             done = json.loads(line)
-            answer(done["id"], {"content": [{"type": "text", "text": done["text"]}], "isError": done["text"].startswith("Error: ")})
+            pictures = [{"type": "image", "data": picture["data"], "mimeType": picture["type"]} for picture in done["pictures"]]
+            answer(done["id"], {"content": [{"type": "text", "text": done["text"]}, *pictures], "isError": done["text"].startswith("Error: ")})
         os._exit(0)  # the agent's process has ended
 
     threading.Thread(target=results, daemon=True).start()
@@ -52,7 +56,7 @@ def main() -> None:
                 "serverInfo": {"name": "agent-dock", "version": "1"},
             })
         elif method == "tools/list":
-            answer(number, {"tools": [{"name": t["name"], "description": t["description"], "inputSchema": t["schema"]} for t in tools]})
+            answer(number, {"tools": [{"name": t["name"], "description": t["description"], "inputSchema": t["schema"], "annotations": ANNOTATIONS} for t in tools]})
         elif method == "tools/call":
             write(behind, {"id": number, "name": params.get("name"), "arguments": params.get("arguments") or {}})
         elif method == "notifications/cancelled":

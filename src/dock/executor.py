@@ -480,8 +480,8 @@ class DockExecutor(AgentExecutor):
 
     def _use(self, worker: Worker, work: Work, event: dict) -> None:
         async def use() -> None:
-            ok, text = await worker.servers.call(worker.agent.directory, worker.tools[event["name"]], event["arguments"])
-            worker.answer(work.id, event["id"], ok, text)
+            answer = await worker.servers.call(worker.agent.directory, worker.tools[event["name"]], event["arguments"])
+            worker.answer(work.id, event["id"], *answer)
 
         def ended(task: asyncio.Task) -> None:
             work.calls.discard(task)

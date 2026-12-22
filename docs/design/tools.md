@@ -28,4 +28,30 @@ stop and continue by themselves, and nothing of a run is done twice.
 `worker/dock_tools.py` has the calls, and `mcp_tools` for code that names its tools itself. The adapters give the tools to the others.
 A coding agent starts `_dock_mcp_bridge.py`, a small MCP server that talks to the adapter over a port of this computer, with a secret for each conversation.
 
+## Pictures
+
+`servers.answer_of` takes the pictures out of an answer and leaves `[picture <id>]` in the text. The process keeps them in memory (`dock_tools`), and each adapter adds
+the latest 8 to a request to the model, just before it goes out. So no conversation is saved with pictures in it: LangGraph saves the whole state after each step, and a long
+task on a screen would soon fill the disk.
+
+| Kind | Where |
+|---|---|
+| LangGraph | `BaseChatModel._convert_input`, which every chat model of LangChain passes. A graph that calls a model without LangChain gets the text |
+| CrewAI | A hook before each request |
+| Google ADK | `before_model_callback` of our plugin |
+| Pydantic AI | `before_model_request` of a capability |
+| Coding agents | The bridge answers with the pictures, and the program does the rest |
+| Functions and programs | `look` returns them |
+
+They follow the answers of tools as a message of the person, since most providers take only text as the answer of a tool. Pydantic AI knows for each provider what to do, so there they
+stay in the answer.
+
+## The screen of a sandbox
+
+`servers.OWN_SCREEN` is a server that `Agent.servers` adds for `runs_in: desktop`. Its program is part of the image of the sandbox, and `in_sandbox` talks with it over
+[envd](sandbox.md). It is an MCP server like any other, so every kind of agent has it. `type_secret` is left out: it is for the Vault of Agentry.
+
+A coding agent asks before it uses a tool of an MCP server. For our own tools that would be a second question, and one for each click. OpenCode gets a rule, Codex reads it
+from the tool (`ANNOTATIONS`), and `ours` in `_dock_acp.py` answers the others.
+
 The service checks each call against `agent.yaml` again. What the process says is never enough to use a tool.

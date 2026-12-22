@@ -6,6 +6,7 @@ import os
 import signal
 import struct
 import subprocess
+import sys
 import threading
 from email.parser import BytesParser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -80,6 +81,8 @@ class Sandboxes:
                 self.answer(200, {})
 
             def start(self, asked: dict, home: Path) -> None:
+                if asked["cmd"] == "node" and asked["args"][0].endswith("desktop-mcp.mjs"):
+                    asked |= {"cmd": sys.executable, "args": [str(Path(__file__).with_name("mcp_server.py")), "screen"]}
                 env = {name: os.environ[name] for name in ("PATH", "UV_CACHE_DIR", "LANG") if name in os.environ}
                 process = subprocess.Popen(
                     [asked["cmd"], *asked["args"]], cwd=home, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
