@@ -2,7 +2,7 @@
 
 ## Agents are your own code
 
-agent-dock runs agents as you. It does **not** put them in a sandbox. An agent can read your files, use
+agent-dock runs agents as you, unless you put them in a [sandbox](sandbox.md). Without one, an agent can read your files, use
 the network and run programs, just like any Python script you start yourself.
 
 Only add agents you wrote or have read, and be careful with agents that let a model run commands or

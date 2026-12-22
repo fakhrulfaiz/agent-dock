@@ -62,7 +62,7 @@ The programs are made by others and change often. `pi-acp` is an early version, 
 - Without `folder`, the agent gets an empty folder `work` in its own folder.
 - It cannot be the `agents` or `state` folder, or a folder that contains one of them.
 
-**There is no sandbox.** The agent starts in this folder, but it can reach everything you can. Read what it asks before you say yes.
+**It is not in a sandbox**, unless you [put it in one](sandbox.md#coding-agents). The agent starts in this folder, but it can reach everything you can. Read what it asks before you say yes.
 
 ## Permission
 

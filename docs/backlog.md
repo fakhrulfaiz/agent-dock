@@ -23,7 +23,7 @@ Things that work for one and not yet for the others. A line goes away when it wo
 | **Several accounts** | Claude, Codex | OpenCode, Gemini CLI, Pi. First find out whether each can keep its sign-in in another folder | S each |
 | **An API key in the form** | Claude, Gemini CLI | Codex, OpenCode, Pi. OpenCode and Pi use many providers, so the form has to ask which one | S each |
 | **Ask without the person's own setup, tried with a model** | Claude, OpenCode | Codex and Gemini CLI start this way, but nobody was signed in to them. Measure the tokens before and after. Gemini CLI still reads its skills and `GEMINI.md` | S |
-| **Commands without asking, in a sandbox** | Codex | Claude has a sandbox of its own that could be turned on (Linux). OpenCode and Gemini CLI need ours, see **Run in a sandbox**. Find out what Codex does on Windows | M |
+| **Commands without asking, in a sandbox** | Codex | Claude has a sandbox of its own that could be turned on (Linux). OpenCode and Gemini CLI can run [in a sandbox](sandbox.md), but still ask there. Find out what Codex does on Windows | M |
 | **Seeing that a sign-in no longer works** | Claude, Codex, after a message or a load fails | Before the first message: **Signed in** only means that the file is there. The other programs show their command | S |
 | **Tried with the real program, up to a finished sign-in** | None | Claude and Codex: a first and a second account. So far only their sign-in page was opened | S |
 | **A connection, so that the key stays in agent-dock** | All frameworks, Python functions and programs, with DeepSeek, OpenAI and Gemini | Anthropic and others. Coding agents that use an API key (Claude, Gemini CLI): first find out whether each takes another address. A choice in the form for a new agent | S each |
@@ -32,6 +32,10 @@ Things that work for one and not yet for the others. A line goes away when it wo
 | **Connect other apps, tried** | Codex and Gemini CLI take the line and save it | Use agent-dock from a signed-in Codex and Gemini CLI | S |
 | **Check a key** | DeepSeek, OpenAI, Anthropic, Gemini, with a stand-in for DeepSeek | With real providers. Tokens of MCP servers and keys of other services have no **Check** | S |
 | **State on the page** | LangGraph | CrewAI, Google ADK and Pydantic AI have no list of fields like it. ADK shares values with `output_key`, which could be shown. The state of a graph inside the graph. Seeing it with editing off | S each |
+| **Runs in a sandbox, on the page** | **Settings** of every agent | The forms for a new agent and for one from a folder | S |
+| **Runs in a sandbox, tried** | All frameworks, Python functions and a program with a stand-in for the model. The five coding agents install and start; Claude and OpenCode show their models | A finished sign-in inside a sandbox (Claude, Codex, Gemini CLI, Pi). Go. agent-dock on Windows. A service on another computer. MCP tools from a sandbox | S |
+| **Using a screen with Cua Driver, tried** | Linux: the desktop of a sandbox | A real screen, macOS and Windows. A model that uses it | S |
+| **Pictures from tools** | None | Answers of MCP tools are text only. A model that can see needs the screenshots of Cua Driver | M |
 | **Tried on a real Windows computer** | None | Sign in (the program opens the browser itself there), **Choose…** with several drives, the width of the chat, installing a coding agent. Part of **Windows, on a real computer** | S |
 
 ## Next
@@ -47,16 +51,13 @@ Things that work for one and not yet for the others. A line goes away when it wo
 
 ### 2. Run in a sandbox
 
-Today an agent runs as you and can read what you can. That suits your own code, not somebody else's.
+It is there for every kind of agent, see [sandbox.md](sandbox.md). What is left:
 
-- `runs_in: sandbox` in `agent.yaml`, off by default, with a choice on the page. Size **L**.
-- The agent sees only its own folder and the keys it lists. Network access is a separate choice.
-- Limits for memory, processor and time.
-- Stand-ins for keys: the real key is added on the way out, only for the addresses it belongs to.
-- A list of addresses the agent may reach.
-- An optional image per agent, which also solves programs outside Python, such as ffmpeg or a browser.
-- Look first at the sandbox service Agentry already has, before building another one.
-- Done when a test agent that tries to read the home folder, or another agent's keys, cannot.
+- Choosing the network for an agent: none, or only a list of addresses. Agentry Sandbox can do it already, so this is a setting and a field. Size **S**.
+- Stand-ins for the keys in `env`: the real key is added on the way out, only for the addresses it belongs to. A connection has this already. Size **M**.
+- Limits for memory and processor for each agent, and an image of one's own, such as one with Go. Size **S**.
+- The project of a coding agent: a folder of this computer that is copied there and back. Size **M**.
+- The screen of a `desktop` agent, its files and its terminal on our page. Today they are on the page of Agentry Sandbox. Size **M**.
 
 ### 3. Tools and connections
 

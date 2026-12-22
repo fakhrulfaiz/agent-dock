@@ -34,7 +34,7 @@ log = logging.getLogger("dock")
 MAX_BODY = 4 * 1024 * 1024
 RECENT = 50  # runs of all agents together
 SETTINGS = {"name": str, "description": str, "model": str, "models": list, "env": list, "input": str, "output": str,
-            "program": str, "folder": str, "account": str, "asks": str, "command": str, "build": str, "connection": str}
+            "program": str, "folder": str, "account": str, "asks": str, "command": str, "build": str, "connection": str, "runs_in": str}
 HIDDEN = shutil.ignore_patterns(".*", "__pycache__", "node_modules")
 
 
@@ -132,7 +132,7 @@ class Studio:
             "entry": agent.entry, "input_setting": agent.input, "output_setting": agent.output, "packages": packages,
             "env": [{"name": name, "key": agent.key_for(name), "set": bool(keys.value(agent.key_for(name)))} for name in agent.env],
             "connection": {"id": agent.connection.id, "variable": agent.connection.variable, "key": agent.connection.key} if agent.connection else None,
-            "missing": [name for name in agent.variables if not keys.value(name)],
+            "missing": [name for name in agent.variables if not keys.value(name)], "runs_in": agent.runs_in,
         }
         if agent.framework in kinds.KINDS:
             about |= {s.name: getattr(agent, s.name) for s in agent.kind.settings}

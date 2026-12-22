@@ -10,7 +10,7 @@ from pathlib import Path
 
 import yaml
 
-from dock import connections, keys
+from dock import connections, keys, sandbox
 from dock.config import allowed_variable
 from dock.files import leads_out, made_by_tool
 from dock.kinds import DEFAULT, KINDS, Kind
@@ -43,6 +43,8 @@ class Agent:
     command: str | None = None
     build: str | None = None
     mcp: list[Server] = field(default_factory=list)  # servers with tools for it
+    runs_in: str | None = None  # one of dock.sandbox.PLACES; None is this computer
+    there: str | None = None  # the folder of agent-dock in its sandbox, once that is ready; never from agent.yaml
     problem: str | None = None  # agent.yaml itself is wrong
     # Only for a coding agent that changes a copy of another agent (dock.helper), never from agent.yaml.
     rules: str = ""  # said before the first message of a conversation
@@ -68,7 +70,7 @@ class Agent:
     @property
     def variables(self) -> list[str]:
         """The keys it needs, by their names in dock.keys, those of its MCP servers too."""
-        return list(dict.fromkeys((*map(self.key_for, self.env), *([self.connection.key] if self.connection else []), *(v for s in self.mcp for v in s.variables))))
+        return list(dict.fromkeys((*map(self.key_for, self.env), *([self.connection.key] if self.connection else []), *(v for s in self.mcp for v in s.variables), *([sandbox.KEY] if self.runs_in else []))))
 
     def variables_for(self, key: str) -> list[str]:
         """Where its libraries find this key, or what stands in for it."""
@@ -116,7 +118,7 @@ def load_agent(agents_dir: Path, agent_id: str) -> Agent | None:
         data = yaml.safe_load((directory / "agent.yaml").read_text(encoding="utf-8"))
         if not isinstance(data, dict):
             raise ValueError("agent.yaml must be a list of settings")
-        for key in ("name", "description", "framework", "entry", "input", "output", "model", "program", "folder", "account", "asks", "command", "build"):
+        for key in ("name", "description", "framework", "entry", "input", "output", "model", "program", "folder", "account", "asks", "command", "build", "runs_in"):
             if data.get(key) is not None:
                 if not isinstance(data[key], str):
                     raise ValueError(f"{key} in agent.yaml must be text")
@@ -128,6 +130,8 @@ def load_agent(agents_dir: Path, agent_id: str) -> Agent | None:
             setattr(agent, key, value)
         if agent.framework not in KINDS:
             raise ValueError(f"Framework '{agent.framework}' is not supported (use {' or '.join(KINDS)})")
+        if agent.runs_in and agent.runs_in not in sandbox.PLACES:
+            raise ValueError(f"runs_in in agent.yaml must be {' or '.join(sandbox.PLACES)}, or left out for this computer")
         agent.mcp = read_servers(data.get("mcp"))
         if data.get("connection") is not None and not agent.kind.connects:  # before it asks to install or sign in
             raise ValueError("A coding agent cannot have a connection. It uses its own sign-in, or a key in env")

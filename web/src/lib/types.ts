@@ -136,6 +136,7 @@ export type Inside = {
   warnings?: string[]
   env: { name: string; key: string; set: boolean }[] // `key`: the name of the key it gets
   connection: { id: string; variable: string; key: string } | null // its model is asked through agent-dock
+  runs_in: string | null // one of the places; null is this computer
   missing: string[] // keys without a value, those of its MCP servers too
   models?: Model[]
   model?: string | null

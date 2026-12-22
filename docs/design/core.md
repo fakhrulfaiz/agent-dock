@@ -14,7 +14,7 @@ An agent is three separate choices:
 |---|---|---|
 | **Kind** | What runs it? | LangGraph, CrewAI, a Python function, a coding agent, your own program, an address |
 | **Agent** | What is it? | Name, code or instructions, packages, model, the keys it needs |
-| **Place** | Where does it run? | Its own folder now, a sandbox later |
+| **Place** | Where does it run? | Its own folder, or a [sandbox](sandbox.md) |
 
 Changing the place must not mean changing the agent. A new kind must not mean changing the service.
 
@@ -146,11 +146,9 @@ explicit yes. The token goes only to that address.
 
 ### 5. Place: a sandbox
 
-`runs_in: sandbox`. Only then do these mean something:
+`runs_in: sandbox` is there, see [sandbox.md](sandbox.md). Still to do:
 - The agent gets a stand-in for each key. The real one is added on the way out, only for the addresses it belongs to.
 - A list of addresses the agent may reach.
-
-Look at Agentry's sandbox service first.
 
 ### 6. Budgets and run records
 

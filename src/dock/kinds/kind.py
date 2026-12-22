@@ -78,6 +78,8 @@ class Kind:
     sources: tuple[str, ...] = (".py", ".yaml", ".yml", ".toml")  # files that are its code; an agent may write others into its own folder
     logo: Callable[[Agent], str] | None = None  # when the icon depends on the agent
     own_account: Callable[[Agent], dict | None] = lambda agent: None  # the account of a program it uses: `program`, `account`, `signed_in`
+    # Packages of npm it needs in its sandbox, when it runs in one: `agent.there` is then the folder of agent-dock there.
+    installs: Callable[[Agent], dict | None] = lambda agent: None  # `packages`, and `scripts`: those that may run something then
     # What its adapter needs beside the usual, in `load`.
     options: Callable[[Agent], dict] = lambda agent: {}
     # Extra variables for its process, given the folder with its saved state.

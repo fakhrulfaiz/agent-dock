@@ -22,6 +22,8 @@ LOGOS = {"node": "javascript", "deno": "javascript", "bun": "javascript", "npm":
 
 def found(agent, word: str) -> str | None:
     """The program a command names: in the agent's folder when it has a / in it, or else on the PATH."""
+    if agent.runs_in:  # it is looked for there
+        return word
     if "/" in word or "\\" in word:
         path = agent.directory / word
         return shutil.which(path.name, path=str(path.parent)) if path.name else None
@@ -50,6 +52,8 @@ def check(agent) -> None:
     for name in ("entry", "input", "output"):
         if getattr(agent, name):
             raise ValueError(f"A program does not use {name} in agent.yaml. Remove it")
+    if agent.runs_in:
+        return
     built = build(agent)
     for first in (*(step[0] for step in built), command(agent)[0]):
         if not Path(first).is_absolute():

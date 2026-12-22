@@ -92,6 +92,7 @@ function Settings(loaded: Loaded) {
     output: inside.output_setting ?? "",
     env: inside.env.map(written).join(", "),
     connection: connectionOf(inside.connection),
+    runs_in: inside.runs_in ?? "",
     ...Object.fromEntries(
       extra.map(({ name }) => [
         name,
@@ -177,6 +178,31 @@ function Settings(loaded: Loaded) {
       <Group title="About">
         {text("name", "Name", { placeholder: agent.id, plain: true })}
         {text("description", "Description", { plain: true })}
+        <Field
+          label="Runs in"
+          note={
+            values.runs_in
+              ? "It cannot reach your files. It needs Agentry Sandbox and its key"
+              : "It can do whatever you can"
+          }
+        >
+          {(id) => (
+            <NativeSelect
+              id={id}
+              className="w-full"
+              value={values.runs_in}
+              disabled={!canEdit}
+              onChange={(e) => set("runs_in", e.target.value)}
+            >
+              <NativeSelectOption value="">This computer</NativeSelectOption>
+              {dock.places.map((p) => (
+                <NativeSelectOption key={p.id} value={p.id}>
+                  {p.name}
+                </NativeSelectOption>
+              ))}
+            </NativeSelect>
+          )}
+        </Field>
       </Group>
       {extra.length > 0 && (
         <Group title={kind.name}>

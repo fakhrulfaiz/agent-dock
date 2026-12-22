@@ -11,7 +11,7 @@ import shutil
 from dock import keys, system
 from dock.config import base_env
 from dock.files import FileProblem
-from dock.kinds.acp import PROGRAMS, accounts, found, home, missing, sign_in, sign_in_as, signed_in
+from dock.kinds.acp import PROGRAMS, Program, accounts, found, home, missing, sign_in, sign_in_as, signed_in
 
 log = logging.getLogger("dock")
 
@@ -27,6 +27,11 @@ def listed() -> list[dict]:
         "accounts": accounts(p), "sign_in_as": sign_in_as(key, "ACCOUNT") if p.place else None,
         "can_install": shutil.which("npm") is not None,
     } for key, p in PROGRAMS.items()]
+
+
+def allowed(program: Program) -> str:
+    """The settings of npm for its folder. As an option of the command, npm refuses this."""
+    return "".join(f"allow-scripts={name}\n" for name in program.scripts)
 
 
 async def install(key: str) -> None:
@@ -45,9 +50,10 @@ async def install(key: str) -> None:
             await asyncio.to_thread(shutil.rmtree, left, True)
         partial = place.with_name(f".new-{key}-{secrets.token_hex(6)}")
         partial.mkdir()
+        (partial / ".npmrc").write_text(allowed(program), encoding="utf-8")
         log.info("Installing %s: %s", program.name, " ".join(program.packages))
         try:
-            await run(program.name, npm, "install", "--prefix", str(partial), "--no-audit", "--no-fund", "--save-exact", *(f"--allow-scripts={n}" for n in program.scripts), *program.packages)
+            await run(program.name, npm, "install", "--prefix", str(partial), "--no-audit", "--no-fund", "--save-exact", *program.packages)
             if place.exists():  # an earlier one that lacks something
                 await asyncio.to_thread(shutil.rmtree, place)
             await asyncio.to_thread(system.retry, os.rename, partial, place)

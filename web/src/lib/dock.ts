@@ -84,6 +84,7 @@ class Dock extends Watched {
   kinds: Record<string, Kind> = {}
   starters: Starter[] = []
   connections: Provider[] = []
+  places: { id: string; name: string }[] = [] // where an agent can run, besides this computer
   canEdit = false
   agentsDir = "" // the full path of the agents folder
   updated = false // the page is newer than the service that runs
@@ -297,6 +298,7 @@ class Dock extends Watched {
           kinds: Record<string, Kind>
           starters: Starter[]
           connections: Provider[]
+          places: { id: string; name: string }[]
           edit: boolean
           updated?: boolean
           agents_dir?: string
@@ -307,6 +309,7 @@ class Dock extends Watched {
       this.kinds = a.kinds
       this.starters = a.starters
       this.connections = a.connections
+      this.places = a.places
       this.canEdit = a.edit === true
       this.agentsDir = a.agents_dir ?? "agents"
       this.updated = a.updated !== false // an older one does not say it

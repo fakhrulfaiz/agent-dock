@@ -17,6 +17,7 @@ entry: graph:builder        # module:object, here `builder` in graph.py; app.mai
 model: deepseek-chat        # optional
 models: [deepseek-chat, deepseek-reasoner]  # optional: what a caller may choose
 env: [DEEPSEEK_API_KEY]     # the names of the variables it needs; NAME=OTHER gives it the key OTHER as NAME
+# runs_in: sandbox          # in a sandbox, away from the person's files. Needs Agentry Sandbox. Also desktop, with a screen
 # connection: deepseek      # instead of its key in env: agent-dock keeps the key and passes requests on. Also openai and gemini
 ```
 

@@ -129,7 +129,7 @@ Each running message has a process to itself, and Stop ends it at once, with eve
 message, also of another conversation, so keep nothing about a conversation in variables. Use `history`, or a file named after `conversation`.
 Up to [`DOCK_CREW_PROCESSES`](settings.md) messages run at once.
 
-There is no sandbox: the program and its build run as you.
+The program and its build run as you, unless you choose a [sandbox](sandbox.md).
 
 ## The messages
 

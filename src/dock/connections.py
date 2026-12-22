@@ -118,6 +118,7 @@ class Access:
         self.key = keys.value(connection.key) or ""
         self.token = f"dock-{secrets.token_urlsafe(32)}"
         self.asked: list[Asked] = []  # by the run it has now
+        self.port = port
         here = f"http://127.0.0.1:{port}"
         self.env = {self.provider.variable: self.token, **dict.fromkeys(self.provider.addresses, here)}
 

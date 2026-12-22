@@ -5,6 +5,7 @@ from dock.files import FileProblem
 from dock.kinds import acp, adk, crewai, langgraph, program, pydantic_ai, python
 from dock.kinds.acp import helper, helper_kind, helpers  # noqa: F401 - coding agents that change other agents
 from dock.kinds.kind import Kind, Starter
+from dock.sandbox import PLACES
 from dock.starters import FIRST_MODELS, PROVIDER_NAMES
 
 # By `framework` in agent.yaml.
@@ -26,6 +27,7 @@ def files_for(starter: str, agent_id: str, data: dict) -> dict[str, str]:
 
 def for_page() -> dict:
     return {
+        "places": [{"id": key, "name": name} for key, (name, _) in PLACES.items()],
         "connections": [{"id": key, "name": p.name, "variable": p.variable} for key, p in CONNECTIONS.items()],
         "kinds": {
             key: {"name": k.name, "file": k.file, "input_label": k.input_label, "output": k.output, "code": k.code, "icon": k.icon, "picture": k.picture, "edits": k.editor is not None, "connects": k.connects, "tools_note": k.tools_note,

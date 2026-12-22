@@ -11,6 +11,7 @@ import contextlib
 import hashlib
 import json
 import logging
+import os
 import re
 import time
 from dataclasses import dataclass
@@ -32,6 +33,9 @@ CONNECT_TIMEOUT = 30  # a command may have to download itself first
 CALL_TIMEOUT = 300
 MAX_TEXT = 200_000  # characters of a result that the agent gets
 MAX_SERVERS = 20
+# How a command finds the screen of this computer, for those that open or use windows.
+SCREEN = ("DISPLAY", "WAYLAND_DISPLAY", "XAUTHORITY", "XDG_RUNTIME_DIR", "XDG_SESSION_TYPE", "XDG_CURRENT_DESKTOP", "DBUS_SESSION_BUS_ADDRESS")
+QUIET = {"CUA_DRIVER_RS_TELEMETRY_ENABLED": "false"}  # Cua Driver reports its use unless told not to
 FIELDS = {"url", "token", "command", "env", "tools", "ask"}
 
 
@@ -178,7 +182,7 @@ class Connection:
     async def _place(self):
         if self.server.command:
             command, *rest = self.server.command
-            env = base_env() | {name: found for name in self.server.env if (found := keys.value(name))}
+            env = base_env() | {name: os.environ[name] for name in SCREEN if name in os.environ} | QUIET | {name: found for name in self.server.env if (found := keys.value(name))}
             yield StdioServerParameters(command=command, args=rest, env=env, cwd=self.folder)
             return
 

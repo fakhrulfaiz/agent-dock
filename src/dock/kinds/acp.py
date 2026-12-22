@@ -68,7 +68,7 @@ EDITING = opencode([RULES[0], {"action": "edit", "resource": "*", "effect": "all
 PI = "npm install -g @earendil-works/pi-coding-agent"
 PROGRAMS = {
     "opencode": Program("OpenCode", ("opencode", "acp"), (("opencode", "curl -fsSL https://opencode.ai/install | bash"),), "opencode auth login", "build", OPENCODE, editing=EDITING, trim=trimming.opencode,
-                        packages=("opencode-ai@1.19.6",), scripts=("opencode-ai",)),
+                        packages=("@opencode/cli@2.2.6",), scripts=("@opencode/cli",)),
     "codex": Program("Codex", ("codex-acp",), (("codex-acp", "npm install -g @agentclientprotocol/codex-acp"),), "codex login", "read-only", editing_mode="workspace-write", trim=trimming.codex, place=("CODEX_HOME", ".codex", "auth.json"),
                      packages=("@agentclientprotocol/codex-acp@2.16.1",)),
     "claude": Program("Claude Agent", ("claude-agent-acp",), (("claude-agent-acp", "npm install -g @agentclientprotocol/claude-agent-acp"),), "claude auth login", "default", editing_mode="acceptEdits", trim=trimming.claude, place=("CLAUDE_CONFIG_DIR", ".claude", ".credentials.json"),
@@ -164,7 +164,7 @@ def how_to_sign_in(key: str, account: str | None = None) -> str:
 def own_account(agent) -> dict | None:
     """The account of the person it uses, and whether somebody signed in to it. An agent with a key, or with variables of its own, may not need one."""
     program = PROGRAMS.get(agent.program or "")
-    if program is None or program.place is None or (agent.env and not agent.account) or (agent.account and not ACCOUNT.fullmatch(agent.account)):
+    if agent.runs_in or program is None or program.place is None or (agent.env and not agent.account) or (agent.account and not ACCOUNT.fullmatch(agent.account)):
         return None
     return {"program": agent.program, "account": agent.account or "", "signed_in": signed_in(program, agent.account)}
 
@@ -189,6 +189,11 @@ def check(agent) -> None:
         raise ValueError(f"{program.name} always asks before it runs commands. asks in agent.yaml can only be {COMMANDS}, or left out")
     if not program.asks and agent.asks != "never":
         raise ValueError(f"{program.name} changes files and runs commands without asking. To accept that, write asks: never in agent.yaml")
+    if agent.runs_in:
+        for name in ("folder", "account"):
+            if getattr(agent, name):
+                raise ValueError(f"A coding agent in a sandbox has its own folder and sign-in there. Remove {name} from agent.yaml")
+        return
     if agent.account is not None:
         if program.place is None:
             raise ValueError(f"{program.name} has one sign-in here. Remove account from agent.yaml")
@@ -216,6 +221,8 @@ def options(agent) -> dict:
     """What the adapter needs beside the usual."""
     from dock.agents import list_agents
 
+    if agent.there:
+        return options_there(agent)
     program, folder = PROGRAMS[agent.program], folder_of(agent)
     folder.mkdir(exist_ok=True)
     acts = f"{program.name} starts in {folder}, but there is no sandbox: it can change whatever you can"
@@ -238,7 +245,28 @@ def options(agent) -> dict:
     }
 
 
+def installs(agent) -> dict:
+    program = PROGRAMS[agent.program]
+    return {"packages": program.packages, "scripts": program.scripts}
+
+
+def options_there(agent) -> dict:
+    """The same in a sandbox, where the program was installed for it alone and has none of the person's setup."""
+    program, programs = PROGRAMS[agent.program], f"{agent.there}/programs/node_modules/.bin/"
+    edits, folder = agent.asks == COMMANDS, f"{agent.there}/work"
+    login = " ".join(program.login_with or program.login.split())
+    by_key = f"set {program.key} under Keys and list it in Key variables, or " if program.key else ""
+    return {
+        "name": program.name, "sign_in": f"{by_key}open its sandbox on the page of the sandbox service, and run {programs}{login} in the terminal there{f' {program.then}' if program.then else ''}",
+        "folder": folder, "warnings": [f"{program.name} works in {folder} of its sandbox" + ("" if program.asks else " and does not ask before it acts")],
+        "mode": program.editing_mode or program.mode if edits else program.mode, "env": program.editing or program.env if edits else program.env, "rules": agent.rules, "meta": None, "edits": edits,
+        "command": [programs + program.command[0], *program.command[1:], *program.trusting],
+    }
+
+
 def environment(agent, state: Path) -> dict[str, str]:
+    if agent.there:
+        return {}
     places = {name: os.environ[name] for name in PLACES if name in os.environ}
     if agent.account:
         places[PROGRAMS[agent.program].place[0]] = str(account_folder(PROGRAMS[agent.program], agent.account))
@@ -301,7 +329,7 @@ def coding(agent_id: str, data: dict) -> dict[str, str]:
 
 
 KIND = Kind(
-    name="Coding agent", icon="terminal", adapter="_dock_acp", file="agent.yaml", check=check, options=options, environment=environment, own_account=own_account,
+    name="Coding agent", icon="terminal", adapter="_dock_acp", file="agent.yaml", check=check, options=options, installs=installs, environment=environment, own_account=own_account,
     processes=1, waits=True, stops=True, own_models=True, code=False, connects=False,
     settings=(Setting("program", "Program", choices=[{"id": key, "name": p.name} for key, p in PROGRAMS.items()]), Setting("folder", "Folder it works in", "work", folder=True), Setting("account", "Account", "the usual one, or a name such as work"), Setting("asks", "Asks you", choices=[{"id": "", "name": "Before each change and command"}, {"id": COMMANDS, "name": "Only before commands"}, {"id": "never", "name": "Never (only Pi)"}])),
     starters=(Starter("coding", "Coding agent", coding, form="coding", choices=[{"id": key, "name": p.name, "asks": p.asks} for key, p in PROGRAMS.items()],

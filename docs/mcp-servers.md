@@ -71,6 +71,29 @@ TOOLS = [my_tool, *mcp_tools("github")]     # mcp_tools() without a name: of all
 
 `dock_tools` is part of agent-dock and is there when the agent runs in it. It is not a package to install.
 
+## Use the screen of this computer
+
+[Cua Driver](https://github.com/trycua/cua/tree/main/libs/cua-driver) is a free program that lets an agent see and use the windows of a real computer: Linux, macOS or
+Windows. It is an MCP server, so nothing else is needed:
+
+1. Install it as its page says.
+2. Add it under **A program on this computer** with the command `cua-driver mcp`, or in `agent.yaml`:
+
+   ```yaml
+   mcp:
+     screen:
+       command: cua-driver mcp
+       tools: [apps]
+       ask: [computer, browser]
+   ```
+
+**It uses your own screen, with your own programs and sign-ins.** Keep `computer` and `browser` on **Ask first**. For an agent that should work alone, use a
+[sandbox with a screen](sandbox.md) instead: there it can only touch what is inside.
+
+- An agent gets the text of a window: the buttons and fields that the program describes for screen readers. Pictures are left out. So a program that does not describe
+  itself shows the agent little more than its title.
+- Cua Driver reports to its makers how it is used, unless told not to. agent-dock turns that off for the copy it starts.
+
 ## When it asks
 
 The question shows the tool and exactly what it would get. Answer with a button, or from another app with `Allow once`, `Allow in this

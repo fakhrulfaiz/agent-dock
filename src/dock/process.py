@@ -11,13 +11,15 @@ import shutil
 import sys
 import tempfile
 import time
-from pathlib import Path
+from dataclasses import replace
+from pathlib import Path, PurePosixPath
 
 from dock import keys, system
 from dock.agents import Agent, remember_load
 from dock.config import allowed_variable, base_env
 from dock.connections import Access, through
 from dock.messages import MAX_LINE, BadMessage, checked, explained
+from dock.sandbox import Relay, SandboxProblem, There, prepare
 from dock.servers import ServerProblem, Servers, Tool
 
 log = logging.getLogger("dock")
@@ -40,11 +42,11 @@ class AgentError(Exception):
 
 
 def agent_env(agent: Agent, state: Path) -> dict[str, str]:
-    env = base_env()
+    env = {} if agent.there else base_env() | places(agent)
     for name in agent.env:
         if allowed_variable(name) and (value := keys.value(agent.key_for(name))):
             env[name] = value
-    return env | places(agent) | agent.kind.environment(agent, state)
+    return env | agent.kind.environment(agent, state)
 
 
 def connected(access: Access, env: dict[str, str]) -> dict[str, str]:
@@ -175,6 +177,8 @@ class Worker:
         self.last_used = time.monotonic()
         self.process: asyncio.subprocess.Process | None = None
         self.group: system.Group | None = None
+        self.there: There | None = None  # its sandbox, when it runs in one
+        self.relay: Relay | None = None  # to its model, from there
         self._runs: dict[str, asyncio.Queue] = {}
         self._cancels: dict[str, asyncio.Future] = {}
         self._loaded: asyncio.Future | None = None
@@ -190,7 +194,10 @@ class Worker:
 
     async def start(self, checkpoint: Path, state_dir: Path | None = None, extra_env: dict | None = None) -> None:
         foreign = self.agent.kind.command is not None  # not our worker
-        if foreign:
+        if self.agent.runs_in:
+            command = await self._go_there(checkpoint, state_dir)
+            checkpoint = self._checkpoint_there(checkpoint, state_dir)
+        elif foreign:
             try:
                 await build(self.agent)
             except AgentError as problem:
@@ -216,13 +223,15 @@ class Worker:
         if self.agent.connection:
             self.access = await through.open(self.agent.connection)
             self._secrets += [self.access.key, self.access.token]
+            env = connected(self.access, env)
         try:
-            self.process, self.group = await system.start(
-                *command, heard=self._hear if foreign else None,
-                env=connected(self.access, env) if self.access else env,
-                cwd=self.agent.directory,
-                stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE, limit=64 * 1024 * 1024,
-            )
+            if self.there:
+                await self._start_there(command, env, foreign)
+            else:
+                self.process, self.group = await system.start(
+                    *command, heard=self._hear if foreign else None, env=env, cwd=self.agent.directory,
+                    stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE, limit=64 * 1024 * 1024,
+                )
         except OSError as error:
             self._shut()
             log.error("Could not start the process of agent %s with %s: %s", self.agent.id, command[0], error)
@@ -232,7 +241,7 @@ class Worker:
         self._reader = asyncio.create_task(self._read())
         self._send({
             "op": "load", "protocol": PROTOCOL, "framework": self.agent.framework, "adapter": self.agent.kind.adapter,
-            "agent_dir": str(self.agent.directory),
+            "agent_dir": self.there.folder if self.there else str(self.agent.directory),
             "name": self.agent.name, "env": self.agent.given, "entry": self.agent.entry,
             "input": self.agent.input, "output": self.agent.output, "model": self.agent.model, "checkpoint": str(checkpoint),
             "options": options, "tools": [tool.for_agent() for tool in self.tools.values()],
@@ -254,7 +263,33 @@ class Worker:
             raise AgentError(reply.get("problem") or f"{self.agent.name} did not start; see the service log", reply.get("where"))
         self.info = reply
 
+    async def _go_there(self, checkpoint: Path, state_dir: Path | None) -> list[str]:
+        """Prepares its sandbox; returns the command that starts it there."""
+        version = self.agent.fingerprint()
+        try:
+            self.there = await prepare(self.agent, state_dir or checkpoint.parent)
+        except SandboxProblem as problem:
+            why, where = explained(problem.said, self.agent.directory) if problem.said else (None, None)
+            raise AgentError(f"{problem}: {why}" if why else str(problem), where) from problem
+        self.version, self.agent = version, replace(self.agent, there=str(self.there.root))
+        return self.agent.kind.command(self.agent) if self.agent.kind.command else [self.there.python, str(self.there.root / "worker" / WORKER.name)]
+
+    def _checkpoint_there(self, checkpoint: Path, state_dir: Path | None) -> PurePosixPath:
+        return self.there.root / ("state" if checkpoint.parent == state_dir else "look") / checkpoint.name
+
+    async def _start_there(self, command: list[str], env: dict[str, str], foreign: bool) -> None:
+        try:
+            if self.access:
+                self.relay = await Relay(self.access.port).start(self.there)
+                env = {name: value.replace(f"127.0.0.1:{self.access.port}", f"127.0.0.1:{self.relay.port}") for name, value in env.items()}
+            self.process = self.group = await self.there.start(command, env, self._hear if foreign else None)
+        except SandboxProblem as problem:
+            self._shut()
+            raise AgentError(str(problem)) from problem
+
     def _hear(self, text: str) -> None:
+        if self.there:  # so that a line of its code can be found here
+            text = text.replace(self.there.folder, str(self.agent.directory))
         self._words = (self._words + text)[-8000:]
 
     async def _as_ours(self, reply: dict) -> dict:
@@ -348,6 +383,8 @@ class Worker:
     def _shut(self) -> None:
         if self.access is not None:
             through.shut(self.access)
+        if self.relay is not None:
+            self.relay.close()
 
     def counted(self) -> dict | None:
         """The tokens of its run, when only that one can have used them. For a kind that does not tell them itself."""
