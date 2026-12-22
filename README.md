@@ -54,6 +54,13 @@ uv run dock serve
 
 Open <http://127.0.0.1:8790>, sign in with the token, and open **Approve expense**.
 
+A bigger example, **Trip planner**, also needs no key. It looks into several things at the same time, tries again when something
+fails, and asks you before it is done:
+
+```sh
+uv run dock run trip-planner "Paris, 3 days of food and music, under 500"
+```
+
 ### With a model
 
 Two more examples use a [DeepSeek](https://platform.deepseek.com) key: a plain chat made with

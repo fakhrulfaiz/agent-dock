@@ -1,0 +1,6 @@
+name: Trip planner
+description: Plans a city trip from invented data, looks into each interest at the same time, and asks before it is final
+framework: langgraph
+entry: trip.graph:builder
+input: request
+output: answer

@@ -98,6 +98,28 @@ def test_a_graph_is_shown_as_it_is_and_its_nodes_report_during_a_run(server, tmp
     assert [s["name"] for s in steps] == ["think", "sub", "small", "think", "ask"] and all("seconds" in s for s in steps)
 
 
+def test_the_large_example_runs_side_by_side_and_only_its_own_edges_are_shown(server, tmp_path):
+    example = Path(__file__).parents[1] / "agents/trip-planner"
+    # Without its pyproject.toml it runs in the service's own environment.
+    shutil.copytree(example, tmp_path / "agents/trip", ignore=shutil.ignore_patterns(".venv", "__pycache__", "pyproject.toml", "uv.lock"))
+    service = server()
+    graph = service.http.get("/agents/trip/inside").json()["graph"]
+    assert {e["to"] for e in graph["edges"] if e["from"] == "understand"} == {"ask_city", "weather", "hotel", "research"}
+    assert {e["from"] for e in graph["edges"] if e["to"] == "combine"} == {"weather", "hotel", "research"}
+
+    asked = service.send("trip", "c", "4 days of food and music")
+    assert said(asked) == "Which city? I know Tokyo, Paris, Penang."
+    seen = [e["statusUpdate"]["metadata"]["node"] for e in service.stream("trip", "c", "Paris, under 500")
+            if "node" in e.get("statusUpdate", {}).get("metadata", {})]
+    at = {(n["path"], n["state"]): i for i, n in reversed(list(enumerate(seen)))}
+    assert [n["path"] for n in seen if n["state"] == "running"].count("research") == 2
+    assert max(at[p, "running"] for p in ("research", "weather", "hotel")) < min(at[p, "done"] for p in ("research", "weather", "hotel"))
+    assert max(i for i, n in enumerate(seen) if n["path"] == "research") < at["combine", "running"] < at["make_cheaper", "running"]
+    changed = said(service.send("trip", "c", "add nature"))
+    assert "Picnic in the park" in changed and changed.count("Bakery walk") == 1 and "Hotel: simple" in changed
+    assert reply_of(service.send("trip", "c", "yes")).startswith("Your trip is ready.")
+
+
 class FakeModel(BaseHTTPRequestHandler):
     """Answers with the system message it was given; asks for a tool first when it has tools."""
 

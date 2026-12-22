@@ -1,0 +1,17 @@
+{
+  "Tokyo": {"hotels": {"simple": 60, "good": 140}, "weather": "mild, with a chance of rain", "places": {
+    "food": [["Fish market breakfast", 25], ["Ramen alley", 12], ["Sushi counter", 90]],
+    "museums": [["National Museum", 8], ["Digital art hall", 30]],
+    "nature": [["Garden with a tea house", 4], ["Day trip to the mountain", 45]],
+    "music": [["Jazz cellar", 35]]}},
+  "Paris": {"hotels": {"simple": 80, "good": 190}, "weather": "cool and sunny", "places": {
+    "food": [["Bakery walk", 15], ["Bistro dinner", 55]],
+    "museums": [["Museum by the river", 18], ["Sculpture garden", 14], ["Private collection", 40]],
+    "nature": [["Picnic in the park", 10]],
+    "music": [["Evening at the opera", 95], ["Church concert", 20]]}},
+  "Penang": {"hotels": {"simple": 25, "good": 70}, "weather": "hot, with short showers", "places": {
+    "food": [["Hawker centre tour", 10], ["Nyonya dinner", 22]],
+    "museums": [["Clan house", 6], ["Street art walk", 0]],
+    "nature": [["National park trail", 12], ["Hill railway", 8]],
+    "music": [["Night market band", 0]]}}
+}

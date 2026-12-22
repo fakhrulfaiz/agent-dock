@@ -31,6 +31,8 @@ def describe_graph(builder: StateGraph, directory: Path, depth: int = 0) -> dict
             nodes.append({"id": name, "kind": "step"})
     edges = []
     for edge in drawn.edges:
+        if edge.conditional and (choices := choices_of(builder, edge.source)) is not None and edge.target not in choices:
+            continue  # LangGraph also draws one to a node with defer=True, which nobody wrote
         labels = [str(edge.data)] if edge.data is not None else []
         if edge.conditional and not labels:
             labels = labels_of(builder, edge.source, edge.target)
@@ -38,6 +40,15 @@ def describe_graph(builder: StateGraph, directory: Path, depth: int = 0) -> dict
             "from": edge.source, "to": edge.target, "conditional": bool(edge.conditional), "label": ", ".join(labels),
         })
     return {"nodes": nodes, "edges": edges}
+
+
+def choices_of(builder: StateGraph, source: str) -> set[str] | None:
+    """Where a node can decide to go, or None when it does not say."""
+    branches = builder.branches.get(source, {}).values()
+    if any(branch.ends is None for branch in branches):
+        return None
+    node = builder.nodes.get(source)
+    return {end for branch in branches for end in branch.ends.values()} | set(node.ends or () if node else ())
 
 
 def labels_of(builder: StateGraph, source: str, target: str) -> list[str]:
