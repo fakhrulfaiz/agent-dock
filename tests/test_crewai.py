@@ -82,7 +82,7 @@ def test_replies_steps_usage_and_no_shared_state(server, tmp_path):
         ]
         results = [f.result() for f in both]
     for events, (model, context) in zip(results, [(m, c) for m in ("small", "fixed") for c in ("c1", "c2")]):
-        assert steps_of(events) == ["Researcher", "Writer"], events[-1]
+        assert steps_of(events) == ["Researcher", "Writer"], dock.log()[-6000:]
         text = "".join(p["text"] for e in events if "artifactUpdate" in e for p in e["artifactUpdate"]["artifact"]["parts"])
         assert text == f"Writer on slow {context} with {model}"
         end = events[-1]["statusUpdate"]
@@ -117,8 +117,9 @@ def test_stop_is_quick_and_leaves_other_conversations_alone(server, tmp_path):
     called = lambda line: calls.exists() and line in calls.read_text().splitlines()
     dock = server({"DOCK_CREW_PROCESSES": "2"})
     blocked, task_id = start(dock, "c1", "block")
+    wait_until(lambda: called("Researcher block"), 60)  # the first process loads CrewAI alone
     other, _ = start(dock, "c2", "slow other")
-    wait_until(lambda: called("Researcher block") and called("Researcher slow other"), 60)
+    wait_until(lambda: called("Researcher slow other"), 60)
     assert {r["context"]: (r["state"], r["step"]) for r in dock.http.get("/runs").json()["runs"]} == {
         "c1": ("running", "Researcher"), "c2": ("running", "Researcher"),
     }
