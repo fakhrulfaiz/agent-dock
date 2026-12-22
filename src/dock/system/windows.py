@@ -189,6 +189,12 @@ class InUse(OSError):
     """Another program has the file open, or Windows does not let us change it."""
 
 
+def with_folder(variable: str, folder: str, command: str) -> str:
+    """For PowerShell."""
+    folder = "'" + folder.replace("'", "''") + "'"
+    return f"mkdir -Force {folder} | Out-Null; $env:{variable} = {folder}; {command}"
+
+
 def left_out(path: str) -> bool:
     """Symbolic links, junctions and everything else that stands for another place: a copy would bring in what is
     there, and making a link needs special rights."""

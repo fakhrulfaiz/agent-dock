@@ -11,7 +11,7 @@ import shutil
 from dock import keys, system
 from dock.config import base_env
 from dock.files import FileProblem
-from dock.kinds.acp import PROGRAMS, found, home, missing, sign_in
+from dock.kinds.acp import PROGRAMS, accounts, found, home, missing, sign_in, sign_in_as, signed_in
 
 log = logging.getLogger("dock")
 
@@ -23,7 +23,9 @@ def listed() -> list[dict]:
     """What is there, and how one signs in to it."""
     return [{
         "id": key, "name": p.name, "account": p.account or p.name, "missing": missing(p), "key": p.key, "key_from": keys.keys.origin(p.key) if p.key else None, "key_page": p.key_page,
-        "sign_in": sign_in(key), "can_install": shutil.which("npm") is not None,
+        "sign_in": sign_in(key), "signed_in": signed_in(p) if p.place else None,
+        "accounts": accounts(p), "sign_in_as": sign_in_as(key, "ACCOUNT") if p.place else None,
+        "can_install": shutil.which("npm") is not None,
     } for key, p in PROGRAMS.items()]
 
 

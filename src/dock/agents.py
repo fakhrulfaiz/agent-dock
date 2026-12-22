@@ -37,6 +37,7 @@ class Agent:
     other_keys: dict[str, str] = field(default_factory=dict)  # the variables of env that get a key with another name
     program: str | None = None
     folder: str | None = None
+    account: str | None = None
     asks: str | None = None
     command: str | None = None
     build: str | None = None
@@ -104,7 +105,7 @@ def load_agent(agents_dir: Path, agent_id: str) -> Agent | None:
         data = yaml.safe_load((directory / "agent.yaml").read_text(encoding="utf-8"))
         if not isinstance(data, dict):
             raise ValueError("agent.yaml must be a list of settings")
-        for key in ("name", "description", "framework", "entry", "input", "output", "model", "program", "folder", "asks", "command", "build"):
+        for key in ("name", "description", "framework", "entry", "input", "output", "model", "program", "folder", "account", "asks", "command", "build"):
             if data.get(key) is not None:
                 if not isinstance(data[key], str):
                     raise ValueError(f"{key} in agent.yaml must be text")

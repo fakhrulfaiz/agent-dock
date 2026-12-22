@@ -204,3 +204,24 @@ def test_installing_one_on_the_page(server, tmp_path):
     assert dock.http.get("/agents/helper/inside").json()["missing"] == ["ANTHROPIC_API_KEY_WORK"]
     dock.http.put("/keys/ANTHROPIC_API_KEY_WORK", json={"value": "made-up"})
     assert state_of(dock.send("helper", "c", "hi")) == "COMPLETED"
+
+
+def test_each_agent_can_have_an_account_of_its_own(server, tmp_path):
+    home = tmp_path / "home"
+    (home / ".claude-odd").mkdir(parents=True)  # nobody signed in there
+    fakes = fake_programs(tmp_path / "bin", "claude-agent-acp")
+    dock = server(fakes | {"DOCK_EDIT": "1", "HOME": str(home), "USERPROFILE": str(home)})
+    form = {"kind": "coding", "name": "Helper", "program": "claude"}
+    for name, account in (("usual", ""), ("office", "work")):
+        assert dock.http.post("/agents", json={**form, "id": name, "account": account}).status_code == 200
+    assert "small letters" in dock.http.post("/agents", json={**form, "id": "bad", "account": "../x"}).json()["error"]
+    claude = lambda: next(p for p in dock.http.get("/programs").json()["programs"] if p["id"] == "claude")
+    listed = lambda: next(a for a in dock.http.get("/agents").json()["agents"] if a["id"] == "office")
+    assert (claude()["signed_in"], claude()["accounts"]) == (False, []) and "ACCOUNT" in claude()["sign_in_as"]
+    assert "Nobody is signed in to Claude Code as work yet: run " in listed()["problem"] and ".claude-work" in listed()["problem"]
+
+    (home / ".claude-work").mkdir()
+    (home / ".claude-work" / ".credentials.json").write_text("{}")  # as the program does when a person signs in
+    assert claude()["accounts"] == ["work"] and listed()["state"] == "ready"
+    assert reply_of(dock.send("office", "c", "account")) == str(home / ".claude-work")
+    assert reply_of(dock.send("usual", "c", "account")) == "the usual one"

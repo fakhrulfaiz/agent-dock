@@ -4,11 +4,12 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import shutil
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from dock import starters
+from dock import starters, system
 from dock.config import allowed_variable, state_dir
 from dock.files import FileProblem
 from dock.kinds.kind import Kind, Setting, Starter
@@ -32,6 +33,8 @@ class Program:
     key: str = ""  # the variable of its API key, when that is all it needs
     key_page: str = ""  # where one gets it
     account: str = ""  # the program one signs in to, when it has another name
+    # Where its sign-in is, for people with several accounts: the variable that names the folder, the usual folder, and the file it has once signed in.
+    place: tuple[str, str, str] | None = None
     then: str = ""  # what to do after `login` has started
 
     @property
@@ -59,9 +62,9 @@ PI = "npm install -g @earendil-works/pi-coding-agent"
 PROGRAMS = {
     "opencode": Program("OpenCode", ("opencode", "acp"), (("opencode", "curl -fsSL https://opencode.ai/install | bash"),), "opencode auth login", "build", OPENCODE, EDITING,
                         packages=("opencode-ai@1.19.6",), scripts=("opencode-ai",)),
-    "codex": Program("Codex", ("codex-acp",), (("codex-acp", "npm install -g @agentclientprotocol/codex-acp"),), "codex login", "read-only",
+    "codex": Program("Codex", ("codex-acp",), (("codex-acp", "npm install -g @agentclientprotocol/codex-acp"),), "codex login", "read-only", place=("CODEX_HOME", ".codex", "auth.json"),
                      packages=("@agentclientprotocol/codex-acp@2.16.1",)),
-    "claude": Program("Claude Agent", ("claude-agent-acp",), (("claude-agent-acp", "npm install -g @agentclientprotocol/claude-agent-acp"),), "claude", "default",
+    "claude": Program("Claude Agent", ("claude-agent-acp",), (("claude-agent-acp", "npm install -g @agentclientprotocol/claude-agent-acp"),), "claude auth login", "default", place=("CLAUDE_CONFIG_DIR", ".claude", ".credentials.json"),
                       packages=("@agentclientprotocol/claude-agent-acp@0.119.1",), key="ANTHROPIC_API_KEY", key_page="https://platform.claude.com/settings/keys", account="Claude Code"),
     "gemini": Program("Gemini CLI", ("gemini", "--acp"), (("gemini", "npm install -g @google/gemini-cli"),), "gemini", "default",
                       packages=("@google/gemini-cli@0.74.1",), key="GEMINI_API_KEY", key_page="https://aistudio.google.com/apikey"),
@@ -100,8 +103,40 @@ def sign_in(key: str) -> str:
     return " ".join([f'"{here}"' if " " in here else here, *rest, *([program.then] if program.then else [])])
 
 
-def how_to_sign_in(key: str) -> str:
+ACCOUNT = re.compile(r"[a-z0-9][a-z0-9-]{0,30}")
+
+
+def account_folder(program: Program, account: str | None) -> Path:
+    """Each account but the usual one has a folder next to the usual one. The program itself fills it; we only look whether it is there."""
+    variable, usual, _ = program.place
+    if account:
+        return Path.home() / f"{usual}-{account}"
+    return Path(os.environ.get(variable) or Path.home() / usual)
+
+
+def signed_in(program: Program, account: str | None = None) -> bool:
+    return (account_folder(program, account) / program.place[2]).is_file()
+
+
+def accounts(program: Program) -> list[str]:
+    """Those a person signed in to, besides the usual one."""
+    if program.place is None:
+        return []
+    start = f"{program.place[1]}-"
+    names = [path.name.removeprefix(start) for path in Path.home().glob(f"{start}*")]
+    return sorted(name for name in names if ACCOUNT.fullmatch(name) and signed_in(program, name))
+
+
+def sign_in_as(key: str, account: str) -> str:
+    """The command that signs in to another account, for a terminal."""
     program = PROGRAMS[key]
+    return system.with_folder(program.place[0], str(account_folder(program, account)), sign_in(key))
+
+
+def how_to_sign_in(key: str, account: str | None = None) -> str:
+    program = PROGRAMS[key]
+    if account:
+        return f"run {sign_in_as(key, account)} in a terminal"
     by_key = f"set {program.key} under Keys and list it in Key variables" if program.key else ""
     by_command = f"run {sign_in(key)} in a terminal" if program.login else ""
     return ", or ".join(filter(None, (by_key, by_command)))
@@ -124,6 +159,15 @@ def check(agent) -> None:
         raise ValueError(f"{program.name} asks before it acts, and asks in agent.yaml cannot change that. Remove it")
     if not program.asks and agent.asks != "never":
         raise ValueError(f"{program.name} changes files and runs commands without asking. To accept that, write asks: never in agent.yaml")
+    if agent.account is not None:
+        if program.place is None:
+            raise ValueError(f"{program.name} has one sign-in here. Remove account from agent.yaml")
+        if not ACCOUNT.fullmatch(agent.account):
+            raise ValueError("account in agent.yaml takes small letters, digits and hyphens, such as work")
+        if program.key and any(one.split("=", 1)[0] == program.key for one in agent.env):
+            raise ValueError(f"The agent has both an account and {program.key}. Remove one of them in agent.yaml")
+        if not signed_in(program, agent.account):
+            raise ValueError(f"Nobody is signed in to {program.account or program.name} as {agent.account} yet: {how_to_sign_in(agent.program, agent.account)}")
     folder, own, agents, state = folder_of(agent), agent.directory.resolve(), agent.directory.parent.resolve(), state_dir()
     if agent.folder is not None:
         if not folder.is_dir():
@@ -150,7 +194,7 @@ def options(agent) -> dict:
     if others:
         warnings.append(f"{', '.join(others)} works in the same folder, and may change files at the same time")
     return {
-        "name": program.name, "sign_in": how_to_sign_in(agent.program), "folder": str(folder), "warnings": warnings,
+        "name": program.name, "sign_in": how_to_sign_in(agent.program, agent.account), "folder": str(folder), "warnings": warnings,
         "mode": program.mode, "env": program.editing or program.env if agent.edits else program.env, "rules": agent.rules,
         "command": [found(program.command[0], agent.program), *program.command[1:]],
     }
@@ -158,6 +202,8 @@ def options(agent) -> dict:
 
 def environment(agent, state: Path) -> dict[str, str]:
     places = {name: os.environ[name] for name in PLACES if name in os.environ}
+    if agent.account:
+        places[PROGRAMS[agent.program].place[0]] = str(account_folder(PROGRAMS[agent.program], agent.account))
     if bin_of(agent.program).is_dir():  # one part of it may start another
         places["PATH"] = os.pathsep.join(filter(None, (os.environ.get("PATH"), str(bin_of(agent.program)))))
     return places
@@ -184,7 +230,7 @@ def helper(choice: str, agents: list, agent_id: str, directory: Path, rules: str
     program = own.program if own else name
     return Agent(
         id=agent_id, directory=directory, name=own.name if own else PROGRAMS[program].name, framework="acp", program=program,
-        model=own.model if own else None, models=own.models if own else [], env=own.env if own else [], other_keys=own.other_keys if own else {}, rules=rules, edits=True,
+        model=own.model if own else None, models=own.models if own else [], env=own.env if own else [], other_keys=own.other_keys if own else {}, account=own.account if own else None, rules=rules, edits=True,
     )
 
 
@@ -207,8 +253,11 @@ def coding(agent_id: str, data: dict) -> dict[str, str]:
         if not isinstance(name, str) or not allowed_variable(name):
             raise FileProblem("Give the key another name")
         env = [program.key if name == program.key else f"{program.key}={name}"]
+    account = starters.text_field(data, "account", "Account", False, True) if program.place and not env else ""
+    if account and not ACCOUNT.fullmatch(account):
+        raise FileProblem("The name of an account takes small letters, digits and hyphens")
     return {"agent.yaml": starters.about(
-        data, framework="acp", program=str(data["program"]), env=env, folder=starters.text_field(data, "folder", "Folder", False, True),
+        data, framework="acp", program=str(data["program"]), env=env, account=account, folder=starters.text_field(data, "folder", "Folder", False, True),
         asks=None if program.asks else "never",
     )}
 
@@ -216,7 +265,7 @@ def coding(agent_id: str, data: dict) -> dict[str, str]:
 KIND = Kind(
     name="Coding agent", icon="terminal", adapter="_dock_acp", file="agent.yaml", check=check, options=options, environment=environment,
     processes=1, waits=True, stops=True, own_models=True, code=False,
-    settings=(Setting("program", "Program", choices=[{"id": key, "name": p.name} for key, p in PROGRAMS.items()]), Setting("folder", "Folder it works in", "work"), Setting("asks", "Asks before it acts", "never, only for Pi")),
+    settings=(Setting("program", "Program", choices=[{"id": key, "name": p.name} for key, p in PROGRAMS.items()]), Setting("folder", "Folder it works in", "work"), Setting("account", "Account", "the usual one, or a name such as work"), Setting("asks", "Asks before it acts", "never, only for Pi")),
     starters=(Starter("coding", "Coding agent", coding, form="coding", choices=[{"id": key, "name": p.name, "asks": p.asks} for key, p in PROGRAMS.items()],
                       about="A program such as OpenCode that changes files and runs commands in a folder. If it is not on this computer yet, agent-dock can install it."),),
 )

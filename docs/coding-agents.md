@@ -21,7 +21,7 @@ npm, in a version it was written for, and keeps it in `programs` in its state fo
 
 | `program` | Sign in | To install it yourself |
 |---|---|---|
-| `claude` | Your own Claude Code sign-in, or an API key in the form | `npm install -g @agentclientprotocol/claude-agent-acp` |
+| `claude` | Your own Claude Code sign-in (`claude auth login`), or an API key in the form | `npm install -g @agentclientprotocol/claude-agent-acp` |
 | `gemini` | Start `gemini` once, or paste an API key in the form | `npm install -g @google/gemini-cli` |
 | `opencode` | `opencode auth login` | `curl -fsSL https://opencode.ai/install \| bash` |
 | `codex` | `codex login` | `npm install -g @agentclientprotocol/codex-acp`, and [Codex](https://developers.openai.com/codex) to sign in |
@@ -33,8 +33,18 @@ An API key is one of the [keys](keys.md) of agent-dock. In `agent.yaml` it is `e
 agent-dock also looks for programs on the `PATH` it was started with. If one is missing, the page says which.
 
 For Claude, agent-dock has no sign-in of its own and never sees your account. With **My own Claude Code sign-in** the agent runs Claude Code as
-you signed in to it with `claude` in a terminal, and uses your plan. Anthropic's [rules](https://code.claude.com/docs/en/legal-and-compliance)
+you signed in to it in a terminal, and uses your plan. Anthropic's [rules](https://code.claude.com/docs/en/legal-and-compliance)
 allow signing in to Claude Code with your own plan, and ask for an API key in products made for others. For agents that other people use, take a key.
+
+### Several accounts
+
+An agent can use your work account and another your own. Choose **Another account…** in the form and give it a name, such as `work`. The page
+shows a command to run once in a terminal; it opens the sign-in of the program itself. When you are signed in, the page says so. Other
+agents can then choose the same account. This works for Claude and Codex.
+
+In `agent.yaml` it is `account: work`, and **Settings** has it too. The sign-in is kept by the program in a folder of its own, here
+`~/.claude-work` or `~/.codex-work`. agent-dock looks only whether it is there and never reads it. Settings and earlier conversations of the
+program are separate for each account, so start a new conversation after a change.
 
 The programs are made by others and change often. `pi-acp` is an early version, by its author's own words.
 

@@ -33,7 +33,7 @@ log = logging.getLogger("dock")
 
 MAX_BODY = 4 * 1024 * 1024
 SETTINGS = {"name": str, "description": str, "model": str, "models": list, "env": list, "input": str, "output": str,
-            "program": str, "folder": str, "asks": str, "command": str, "build": str}
+            "program": str, "folder": str, "account": str, "asks": str, "command": str, "build": str}
 HIDDEN = shutil.ignore_patterns(".*", "__pycache__", "node_modules")
 
 

@@ -10,8 +10,8 @@ import { useEffect, useState } from "react"
 
 import { Card, Check, Field, Problem } from "@/components/form"
 import { BrandIcon, BrandIcons } from "@/components/brand-icon"
-import { KeyChoice } from "@/components/key-choice"
 import { Naming } from "@/components/naming"
+import { SignInTo } from "@/components/account"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select"
@@ -28,7 +28,7 @@ import {
   type NewAgent,
 } from "@/lib/new-agent"
 import { go, linkTo } from "@/lib/route"
-import type { Key, Program, Starter } from "@/lib/types"
+import type { Program, Starter } from "@/lib/types"
 import { cn } from "@/lib/utils"
 import { useWatched } from "@/lib/watched"
 
@@ -177,7 +177,11 @@ export function NewAgentForm() {
               starter={starter}
               set={(change) => {
                 if (change.program) setSecret("")
-                set(change.program ? { ...change, keyName: "" } : change)
+                set(
+                  change.program
+                    ? { ...change, keyName: "", account: "" }
+                    : change
+                )
               }}
               program={program || undefined}
               onInstalled={setPrograms}
@@ -467,7 +471,11 @@ function CodingPart(
             onInstalled={props.onInstalled}
           />
         ) : (
-          <SignInTo {...props} program={props.program} />
+          <SignInTo
+            {...props}
+            program={props.program}
+            onChecked={props.onInstalled}
+          />
         ))}
       <Field
         label="Folder it works in"
@@ -547,119 +555,6 @@ function Install(props: {
       </p>
       <Problem>{problem}</Problem>
     </div>
-  )
-}
-
-/** How a coding agent gets its account: with an API key, or as the person is signed in on that computer. */
-function SignInTo(
-  props: Part & {
-    program: Program
-    secret: string
-    onSecret: (value: string) => void
-  }
-) {
-  const { form, set, program } = props
-  const [keys, setKeys] = useState<Key[]>([])
-  const [naming, setNaming] = useState(false) // a new key that has no name yet
-  useEffect(() => {
-    get<{ keys: Key[] }>("/keys").then(
-      (found) => setKeys(found.keys),
-      () => {} // then only the shared key can be chosen, and saving says what is wrong
-    )
-  }, [])
-  const chosen = form.keyName || program.key
-  const isSet = form.keyName
-    ? keys.some((k) => k.name === chosen && k.from)
-    : !!program.key_from
-  const own = `It works as you are signed in on the computer agent-dock runs on, with the account and plan you have there. Not signed in yet? Run ${program.sign_in} once in a terminal.`
-  if (!program.key)
-    return (
-      <p className="text-sm text-muted-foreground">
-        It uses your own sign-in. If you have not signed in yet, run this once
-        in a terminal:{" "}
-        <code className="font-mono text-xs text-foreground">
-          {program.sign_in}
-        </code>
-      </p>
-    )
-  return (
-    <fieldset className="grid gap-3">
-      <legend className="mb-1.5 text-xs font-medium text-muted-foreground">
-        Sign in
-      </legend>
-      <div className="flex flex-wrap gap-4 text-sm">
-        {(
-          [
-            [false, `My own ${program.account} sign-in`],
-            [true, "With an API key"],
-          ] as const
-        ).map(([value, label]) => (
-          <label key={label} className="flex items-center gap-2">
-            <input
-              type="radio"
-              name="sign-in"
-              className="size-4 accent-primary"
-              checked={form.withKey === value}
-              onChange={() => set({ withKey: value })}
-            />
-            {label}
-          </label>
-        ))}
-      </div>
-      {form.withKey && (
-        <div className="grid gap-1.5">
-          <span className="text-xs font-medium text-muted-foreground">
-            Which key
-          </span>
-          <KeyChoice
-            key={`${program.id} ${keys.length}`}
-            variable={program.key}
-            keys={keys}
-            value={naming ? "" : chosen}
-            onChange={(name) => {
-              setNaming(!name)
-              props.onSecret("")
-              set({ keyName: name === program.key ? "" : name })
-            }}
-          />
-        </div>
-      )}
-      {form.withKey ? (
-        <Field
-          label="API key"
-          note={
-            isSet
-              ? `${chosen} is already set. Leave this empty to use it.`
-              : "Saved encrypted, and never shown again."
-          }
-        >
-          {(id) => (
-            <div className="flex flex-wrap items-center gap-3">
-              <Input
-                id={id}
-                type="password"
-                autoComplete="new-password"
-                required={!isSet}
-                placeholder="Paste the key"
-                className="min-w-0 flex-1 basis-56 font-mono text-xs"
-                value={props.secret}
-                onChange={(e) => props.onSecret(e.target.value)}
-              />
-              <a
-                href={program.key_page}
-                target="_blank"
-                rel="noreferrer"
-                className="text-sm text-primary underline underline-offset-3"
-              >
-                Get a key
-              </a>
-            </div>
-          )}
-        </Field>
-      ) : (
-        <p className="text-sm text-muted-foreground">{own}</p>
-      )}
-    </fieldset>
   )
 }
 

@@ -7,7 +7,8 @@ import { Button } from "@/components/ui/button"
 import { dock } from "@/lib/dock"
 import { useWatched } from "@/lib/watched"
 
-function Line({ text }: { text: string }) {
+/** Something to copy. */
+export function Line({ text }: { text: string }) {
   const [copied, setCopied] = useState(false)
   return (
     <div className="flex items-start gap-2 rounded-md border bg-card p-2">

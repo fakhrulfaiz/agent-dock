@@ -175,6 +175,9 @@ export type Program = {
   key_page: string
   account: string // the program a person signs in to
   sign_in: string // a command for a terminal, or empty
+  signed_in: boolean | null // to the usual account; null when nobody can tell
+  accounts: string[] // others the person signed in to
+  sign_in_as: string | null // the command for another account, with ACCOUNT for its name
   can_install: boolean
 }
 export type Starter = {

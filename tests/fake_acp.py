@@ -85,7 +85,9 @@ def prompt(number, session, text):
         os._exit(3)
     if text.startswith("signed out"):
         return send(id=number, error={"code": -32000, "message": "Authentication required"})
-    if text.startswith("remember"):
+    if text == "account":
+        say(session, os.environ.get("CLAUDE_CONFIG_DIR", "the usual one"))
+    elif text.startswith("remember"):
         say(session, (SESSIONS / session).read_text().replace("\n", "|"))
     elif text.startswith("ask"):
         say(session, "Let me see.")

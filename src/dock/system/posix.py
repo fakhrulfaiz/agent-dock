@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import os
+import shlex
 import shutil
 import signal
 import sys
@@ -52,6 +53,11 @@ async def start(*command: str, heard: Callable[[str], None] | None = None, **opt
 
 
 # ---------- files ----------
+
+
+def with_folder(variable: str, folder: str, command: str) -> str:
+    folder = shlex.quote(folder)
+    return f"mkdir -p {folder} && {variable}={folder} {command}"
 
 
 def good_name(name: str) -> bool:
