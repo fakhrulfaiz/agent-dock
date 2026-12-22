@@ -15,7 +15,7 @@ import psutil
 import pytest
 
 from dock.servers import read
-from helpers import TOKEN, reply_of, said, state_of, wait_until, write_agent, write_crew, write_with
+from helpers import TOKEN, reply_of, running, said, state_of, wait_until, write_agent, write_crew, write_with
 from samples import fake_programs, write_coding, write_python
 
 SHOP = Path(__file__).with_name("mcp_server.py")
@@ -301,9 +301,10 @@ def test_nothing_is_left_running(shop):
     make, _ = shop
     dock, _ = make("python")
     dock.send("sample", "c", 'shop_look {"word": "tea"}')
-    [pid] = [p.pid for p in psutil.Process(dock.process.pid).children(recursive=True) if any("mcp_server" in part for part in p.cmdline())]
+    pids = [p.pid for p in psutil.Process(dock.process.pid).children(recursive=True) if any("mcp_server" in part for part in p.cmdline())]
+    assert pids  # two on Windows: Python and its launcher
     dock.stop()
-    wait_until(lambda: not psutil.pid_exists(pid) or psutil.Process(pid).status() == psutil.STATUS_ZOMBIE)
+    wait_until(lambda: not any(map(running, pids)))
 
 
 @pytest.mark.parametrize("about, problem", [

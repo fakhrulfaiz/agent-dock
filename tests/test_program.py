@@ -118,6 +118,7 @@ def test_a_helper_file_can_do_everything(server, tmp_path, language):
 def test_the_starter_works_and_a_mistake_names_its_line(server, tmp_path, language):
     directory = write(tmp_path / "agents", language)
     dock = server()
+    dock.http.timeout = 120  # the first build of Go on a computer is slow
     assert reply_of(dock.send("sample", "c", "hi")) == "You said: hi"
     file = LANGUAGES[language][1]
     code = (directory / file).read_text(encoding="utf-8")

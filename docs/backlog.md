@@ -48,7 +48,7 @@ Today an agent runs as you and can read what you can. That suits your own code, 
 
 ### 4. Files
 
-- Send files and images to an agent, and get files back. Size **L**.
+- Send files and images to an agent, and get files back. Size **L**. The plan is in [files.md](design/files.md).
 - `agent.yaml` says what an agent accepts, so an app can refuse the wrong type before sending it.
 - Size limits, and files are removed with their conversation.
 

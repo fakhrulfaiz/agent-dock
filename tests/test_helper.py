@@ -36,7 +36,7 @@ def test_its_changes_count_when_they_are_saved(helped, tmp_path):
     assert not (copy / ".env").exists() and (folder / "notes.md").read_text() == "one\n" and (folder / "graph.py").exists()
 
     changes = dock.http.get("/agents/talk/ask/changes").json()["changes"]
-    assert [(c["path"], c["before"][:3], c["after"]) for c in changes] == [("graph.py", "\nim", None), ("new/idea.py", "", "x = 1"), ("notes.md", "one", "two")]
+    assert [(c["path"], c["before"].replace("\r\n", "\n")[:3], c["after"]) for c in changes] == [("graph.py", "\nim", None), ("new/idea.py", "", "x = 1"), ("notes.md", "one", "two")]
     assert not dock.http.post("/agents/talk/ask/check", json={}).json()["ok"]
     ask("write notes.md three")
     assert dock.http.post("/agents/talk/ask/save", json=shown(changes)).status_code == 409  # not what was shown
