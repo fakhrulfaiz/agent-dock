@@ -23,7 +23,7 @@ env: [DEEPSEEK_API_KEY]
 | `input` | found by itself | The field, or for a crew the placeholder, that receives the message. Not for a Python function |
 | `output` | found by itself | The field shown as the reply. LangGraph only |
 | `model` | none | The model used when the caller does not choose one |
-| `models` | none | The models a caller may choose |
+| `models` | none | The models a caller may choose. A [coding agent](coding-agents.md#models) without it offers all its program has |
 | `env` | none | Environment variables the agent may see |
 | `program` | none | Coding agent only, and required there: `opencode`, `codex`, `claude`, `gemini` or `pi` |
 | `folder` | `work` in the agent's folder | Coding agent only. [Where it works](coding-agents.md#the-folder) |

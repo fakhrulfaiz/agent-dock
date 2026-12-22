@@ -278,7 +278,7 @@ class DockExecutor(AgentExecutor):
             raise AgentError(agent.problem)
         if variable := agent.missing_variable():
             raise AgentError(f"{agent.name} needs {variable}")
-        if model is not None and model != agent.model and model not in agent.models:
+        if model is not None and not agent.offers(model):
             choices = ", ".join(agent.models) or "none"
             raise AgentError(f"{agent.name} does not offer the model '{model[:100]}' (choices: {choices})")
 

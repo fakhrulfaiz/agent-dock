@@ -54,7 +54,7 @@ async def check(settings: Settings, agent: Agent) -> int:
 
 
 async def run(settings: Settings, agent: Agent, message: str, model: str | None) -> int:
-    if model is not None and model != agent.model and model not in agent.models:
+    if model is not None and not agent.offers(model):
         print(f"{agent.name} does not offer the model '{model}'", file=sys.stderr)
         return 1
     if missing := agent.missing_variable():

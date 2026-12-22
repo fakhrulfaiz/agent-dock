@@ -47,6 +47,7 @@ class Kind:
     processes: int | None = None  # most at once for one agent; None is DOCK_CREW_PROCESSES
     stops: bool = False  # a run can be stopped without ending the process; true of every kind that is `shared`
     waits: bool = False  # a question holds the process; the ability `waits` says the same
+    own_models: bool = False  # its program knows the models: without `models` in agent.yaml, a caller may name any of them
     code: bool = True  # the agent's folder has its code and packages
     settings: tuple[Setting, ...] = ()
     input_label: str | None = None  # what `input` in agent.yaml names; None when it is not used

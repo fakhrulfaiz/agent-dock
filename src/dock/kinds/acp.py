@@ -119,7 +119,7 @@ def coding(agent_id: str, data: dict) -> dict[str, str]:
 
 KIND = Kind(
     name="Coding agent", adapter="_dock_acp", file="agent.yaml", check=check, options=options, environment=environment,
-    processes=1, waits=True, stops=True, code=False,
+    processes=1, waits=True, stops=True, own_models=True, code=False,
     settings=(Setting("program", "Program"), Setting("folder", "Folder it works in", "work"), Setting("asks", "Asks before it acts", "never, only for Pi")),
     starters=(Starter("coding", "Coding agent", coding, choices=[{"id": key, "name": p.name, "asks": p.asks} for key, p in PROGRAMS.items()]),),
 )

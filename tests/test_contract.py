@@ -9,7 +9,7 @@ from dock.kinds import KINDS
 from helpers import reply_of, said, state_of, wait_until
 from samples import WRITE, fake_programs, write_sample
 
-ABILITIES = {"stream", "steps", "ask", "models", "keeps", "history", "waits", "shared", "picture", "usage"}
+ABILITIES = {"stream", "steps", "ask", "models", "keeps", "history", "waits", "offers", "shared", "picture", "usage"}
 
 
 @pytest.fixture(params=sorted(KINDS))

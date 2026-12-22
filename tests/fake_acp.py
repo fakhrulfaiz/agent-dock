@@ -10,7 +10,7 @@ from pathlib import Path
 SESSIONS = Path("../sessions")  # beside the folder it works in, as a real one keeps them elsewhere
 answers, stopped, lock = {}, threading.Event(), threading.Lock()
 OPTIONS = [{"id": "model", "category": "model", "type": "select", "currentValue": "small",
-           "options": [{"name": "All", "options": [{"value": "small"}, {"value": "big"}]}]}, {"id": "how", "category": "mode", "type": "select", "currentValue": "auto"}]
+           "options": [{"name": "All", "options": [{"value": "small"}, {"value": "big", "name": "Big one"}]}]}, {"id": "how", "category": "mode", "type": "select", "currentValue": "auto"}]
 
 
 def send(**message):
@@ -85,12 +85,15 @@ for line in sys.stdin:
     message = json.loads(line)
     number, method, params = message.get("id"), message.get("method"), message.get("params", {})
     if method == "initialize":
-        send(id=number, result={"protocolVersion": 1, "agentCapabilities": {"loadSession": True}})
+        send(id=number, result={"protocolVersion": 1, "agentCapabilities": {"loadSession": True, "sessionCapabilities": {"delete": {}}}})
     elif method == "session/new":
         SESSIONS.mkdir(exist_ok=True)
         session = f"s{len(list(SESSIONS.iterdir()))}"
         (SESSIONS / session).touch()
         send(id=number, result={"sessionId": session, "configOptions": OPTIONS})
+    elif method == "session/delete":
+        (SESSIONS / params["sessionId"]).unlink()
+        send(id=number, result={})
     elif method == "session/load":
         if not (SESSIONS / params["sessionId"]).exists():
             send(id=number, error={"code": -32002, "message": "Resource not found"})

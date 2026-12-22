@@ -250,7 +250,6 @@ small.bad { color: var(--bad); }
 .end { font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
 .chat form { padding: 10px 12px 12px; border-top: 1px solid var(--line); display: grid; gap: 8px; }
 .chat form textarea { font-size: 14px; max-height: 40vh; }
-.chat select { width: auto; max-width: 60%; min-width: 0; }
 
 /* One pane at a time */
 @media (max-width: 900px) {
@@ -282,3 +281,18 @@ small.bad { color: var(--bad); }
   .sheet { padding: 14px 14px 40px; }
 }
 @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
+
+/* a choice of models */
+.picker { position: relative; min-width: 0; }
+.chat .picker { flex: 0 1 230px; }
+.pick { width: 100%; justify-content: space-between; font-weight: 400; border-color: var(--edge); }
+.pick span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pick::after { content: ""; flex: none; width: 6px; height: 6px; margin: -3px 2px 0; border: solid var(--muted); border-width: 0 1.5px 1.5px 0; transform: rotate(45deg); }
+.picker .panel { position: absolute; z-index: 5; top: calc(100% + 4px); left: 0; width: max(100%, 300px); max-width: 80vw; padding: 6px; background: var(--panel); border: 1px solid var(--edge); border-radius: 8px; box-shadow: 0 6px 20px rgb(0 0 0 / .16); }
+.chat .picker .panel { top: auto; bottom: calc(100% + 4px); }
+.picker ul { list-style: none; margin-top: 6px; max-height: 264px; overflow: auto; }
+.picker li[data-at] { padding: 4px 8px; border-radius: 5px; cursor: pointer; overflow-wrap: anywhere; }
+.picker li[data-at]:hover { background: var(--soft); }
+.picker li.at { background: var(--tint); }
+.picker li[aria-selected=true] { font-weight: 600; }
+.picker li small { display: block; color: var(--muted); font-weight: 400; }

@@ -44,6 +44,10 @@ class Agent:
     def missing_variable(self) -> str | None:
         return next((v for v in self.env if not os.environ.get(v)), None)
 
+    def offers(self, model: str) -> bool:
+        """Whether a caller may choose it. When the agent's program knows its models, that says no to a wrong one itself."""
+        return model == self.model or model in self.models or (self.kind.own_models and not self.models)
+
     def fingerprint(self) -> str:
         """Changes when the agent's code changes."""
         newest, count = 0, 0

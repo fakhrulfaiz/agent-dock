@@ -1,4 +1,5 @@
 // The conversation with the open agent.
+import { ModelPicker } from './models.js'
 import { announce, cancel, duration, el, icon, iconButton, mark, newId, rpc } from './lib.js'
 
 async function* events(response) {
@@ -21,12 +22,13 @@ export class Chat {
     this.page = page // { changed(chat), code(where), collapse() }
     this.log = el('div', { class: 'log', role: 'log' })
     this.message = el('textarea', { rows: 2, placeholder: 'Message', 'aria-label': 'Message' })
-    this.model = el('select', { 'aria-label': 'Model' })
+    this.model = new ModelPicker()
+    this.known = { models: [], model: null } // what the agent's program says it has
     this.stop = el('button', { type: 'button', class: 'danger', onclick: () => this.cancel() }, icon('stop'), 'Stop')
     this.submit = el('button', { type: 'submit', class: 'primary' }, 'Send')
     this.fresh = iconButton('New conversation', 'plus', () => this.restart())
     this.scroll = el('div', { class: 'scroll' }, this.log)
-    const form = el('form', { onsubmit: (e) => { e.preventDefault(); this.send() } }, this.message, el('div', { class: 'row' }, this.model, el('span', { class: 'grow' }), this.stop, this.submit))
+    const form = el('form', { onsubmit: (e) => { e.preventDefault(); this.send() } }, this.message, el('div', { class: 'row' }, this.model.node, el('span', { class: 'grow' }), this.stop, this.submit))
     this.message.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); this.send() } })
     this.node = el('div', { class: 'chat' }, el('div', { class: 'bar' }, el('h2', {}, 'Chat'), el('span', { class: 'grow' }), this.fresh, iconButton('Hide chat', 'x', () => page.collapse(), { id: 'hide-chat' })), this.scroll, form)
     this.context = newId()
@@ -38,17 +40,23 @@ export class Chat {
 
   update(agent) {
     this.agent = agent
-    const models = [...new Set([agent.model, ...agent.models].filter(Boolean))], chosen = this.model.value
-    if (this.model.dataset.of !== models.join('\n')) {
-      this.model.dataset.of = models.join('\n')
-      this.model.replaceChildren(...models.map((m) => el('option', {}, m)))
-      if (models.includes(chosen)) this.model.value = chosen
+    const { models: offered, model: usual } = agent.models.length ? { models: [] } : this.known
+    const names = new Map(offered.map((m) => [m.id, m.name])), ids = [...new Set([agent.model, ...agent.models, ...names.keys()].filter(Boolean))]
+    const of = ids.join('\n')
+    if (this.of !== of) {
+      this.of = of
+      this.model.offer(ids.map((id) => ({ id, name: names.get(id) ?? id })), ids.includes(this.model.value) ? this.model.value : agent.model ?? usual ?? ids[0] ?? '')
     }
-    this.model.hidden = models.length < 2
+    this.model.node.hidden = ids.length < 2
     this.stop.hidden = !this.busy
     this.stop.disabled = !this.task || this.stopping
     this.submit.hidden = this.busy
     this.fresh.disabled = this.busy
+  }
+
+  offer(models, model) {
+    this.known = { models: models ?? [], model }
+    this.update(this.agent)
   }
 
   // Keeps the end in view while it grows, unless the person scrolled up.
@@ -83,7 +91,7 @@ export class Chat {
     this.update(agent); this.page.changed(this)
     let usage
     try {
-      const metadata = this.model.hidden ? undefined : { model: this.model.value }
+      const metadata = this.model.node.hidden ? undefined : { model: this.model.value }
       const message = { messageId: newId(), contextId: this.context, role: 'ROLE_USER', parts: [{ text }], metadata }
       for await (const { result, error } of events(await rpc(agent.id, 'SendStreamingMessage', { message }))) {
         if (error) throw new Error(error.message)
@@ -118,8 +126,8 @@ export class Chat {
       if (run.state === 'running') throw new Error('The connection was lost')
     } catch (e) { run.state = 'failed'; this.say(e.message, 'bad', turn) }
     run.seconds = Date.now() / 1000 - run.started
-    for (const s of run.steps) if (s.state === 'running') Object.assign(s, { state: run.state === 'cancelled' ? 'stopped' : run.state === 'failed' ? 'failed' : 'done', seconds: Date.now() / 1000 - s.since })
-    for (const chip of chips.values()) if (chip.className === 'running') chip.className = run.state === 'cancelled' ? 'stopped' : 'failed'
+    for (const s of run.steps) if (s.state === 'running') Object.assign(s, { state: { cancelled: 'stopped', failed: 'failed', input_required: 'waiting' }[run.state] ?? 'done', seconds: Date.now() / 1000 - s.since })
+    for (const chip of chips.values()) if (chip.className === 'running') chip.className = { cancelled: 'stopped', input_required: 'waiting' }[run.state] ?? 'failed'
     this.add(() => turn.append(end))
     end.append(run.state === 'cancelled' ? 'Stopped · ' : '', duration(run.seconds), usage ? ` · ${usage.input_tokens} tokens in, ${usage.output_tokens} out` : '')
     Object.assign(this, { busy: false, task: null })

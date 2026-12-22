@@ -108,15 +108,43 @@ class Adapter:
             raise Problem(f"{self.name} speaks another version of the Agent Client Protocol than agent-dock")
         self.ready = True
         can = about.get("agentCapabilities") or {}
+        self.can = can.get("sessionCapabilities") or {}
         self.resume = (
-            "session/resume" if (can.get("sessionCapabilities") or {}).get("resume") is not None
+            "session/resume" if self.can.get("resume") is not None
             else "session/load" if can.get("loadSession") else None
         )
         return {
             "input": "message", "output": "what the program says", "inputs": ["message"], "outputs": ["text"],
             "warnings": options["warnings"],
-            "abilities": ["stream", "steps", "ask", "waits", "models", "usage", *(["keeps"] if self.resume else [])],
+            "abilities": ["stream", "steps", "ask", "waits", "models", "offers", "usage", *(["keeps"] if self.resume else [])],
         }
+
+    async def describe(self) -> dict:
+        """The models the program has. It only tells them for a session, which is removed again."""
+        try:
+            made = await asyncio.wait_for(self.ask("session/new", {"cwd": self.folder, "mcpServers": []}), 30)
+        except TimeoutError as error:
+            raise Problem(f"{self.name} did not say which models it has") from error
+        except Refused as error:
+            raise self.explained(error) from error
+        self.open[made["sessionId"]] = made
+        option = self.option(made["sessionId"], "model") or {}
+        way = next((way for way in ("delete", "close") if self.can.get(way) is not None), None)
+        if way is not None:
+            try:
+                await asyncio.wait_for(self.ask(f"session/{way}", {"sessionId": made["sessionId"]}), 5)
+            except (Refused, TimeoutError) as error:
+                print(f"{self.name} keeps an empty session: {error}", file=sys.stderr)
+        models = [{"id": v["value"], "name": one_line(v.get("name")) or v["value"]} for v in self.values(option)]
+        return {"models": models, "model": option.get("currentValue")}
+
+    @staticmethod
+    def values(option: dict) -> list[dict]:
+        """The choices of an option, which may be in groups."""
+        return [v for o in option.get("options") or [] for v in (o.get("options") or [o]) if v.get("value")]
+
+    def explained(self, error: Refused) -> Exception:
+        return Problem(f"Sign in to {self.name} first: {self.sign_in}") if error.code == SIGN_IN else error
 
     # ---------- the wire ----------
 
@@ -216,8 +244,7 @@ class Adapter:
         option = self.option(session, "model")
         if option is None:
             raise Problem(f"{self.name} does not let agent-dock choose its model. Remove model from agent.yaml")
-        values = [v.get("value") for o in option.get("options") or [] for v in (o.get("options") or [o])]
-        if model not in values:
+        if model not in [v["value"] for v in self.values(option)]:
             raise Problem(f"{self.name} has no model '{model}'")
         await self.set_option(session, option, model)
 
@@ -278,9 +305,7 @@ class Adapter:
                 prompt.add_done_callback(lambda done: turn.events.put_nowait(("end", done)))
             await self.follow(session, turn, emit)
         except Refused as error:
-            if error.code == SIGN_IN:
-                raise Problem(f"Sign in to {self.name} first: {self.sign_in}") from error
-            raise
+            raise self.explained(error) from error
 
     async def follow(self, session: str, turn: Turn, emit) -> None:
         """Passes on what the program does, until it asks for permission or is done."""

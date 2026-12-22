@@ -11,6 +11,7 @@ import asyncio
 import concurrent.futures
 import contextvars
 import importlib
+import inspect
 import json
 import os
 import signal
@@ -101,7 +102,8 @@ async def serve(inbox: asyncio.Queue, send) -> None:
                 })
         elif op == "describe":
             try:
-                send({"type": "described", "view": adapter.describe()})
+                view = adapter.describe()
+                send({"type": "described", "view": await view if inspect.isawaitable(view) else view})
             except Exception as error:
                 traceback.print_exc()
                 send({"type": "described", "problem": describe(error, command)})

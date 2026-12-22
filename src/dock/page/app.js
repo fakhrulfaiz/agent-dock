@@ -1,5 +1,6 @@
 import { $, announce, button, cancel, clock, duration, el, filePath, get, icon, iconButton, kept, mark, of, send, session, token } from './lib.js'
 import { Chat } from './chat.js'
+import { ModelPicker } from './models.js'
 import { editor, listing } from './code.js'
 import { picture } from './graph.js'
 import { field, forget, naming, newAgent } from './new.js'
@@ -106,6 +107,7 @@ function openAgent(id, tab, rest) {
     const lines = [], a = agentOf(id)
     try {
       const inside = await look(id)
+      chat.offer(inside.models, inside.model)
       if (view !== mine) return
       if (!inside.ok) lines.push(problemLine(id, inside.problem, inside.where))
       const missing = inside.env.filter((e) => !e.set).map((e) => e.name)
@@ -159,7 +161,7 @@ function graphTab(mine, id, body) {
       if (view !== mine || asked === inside) return
       inside = asked
       if (!inside.ok) { drawing = null; bottom.hidden = true; canvas.replaceChildren(el('p', { class: 'empty' }, 'No graph while the agent does not load')); caption.replaceChildren(); return }
-      if (!inside.abilities.includes('picture')) { drawing = null; bottom.hidden = true; canvas.replaceChildren(el('p', { class: 'empty' }, `A ${kindOf(agentOf(id)).name} agent has no graph`)); caption.replaceChildren(); return }
+      if (!inside.abilities.includes('picture')) { drawing = null; bottom.hidden = true; canvas.replaceChildren(el('p', { class: 'empty' }, 'No graph for this kind of agent. What it did is under Runs')); caption.replaceChildren(); return }
       drawing = picture(inside, pick)
       canvas.replaceChildren(drawing.root); fit(); live()
       if (picked) { const node = canvas.querySelector(`[data-path="${CSS.escape(picked)}"]`); if (node) node.dispatchEvent(new MouseEvent('click')); else bottom.hidden = true }
@@ -317,6 +319,9 @@ function settingsTab(mine, id, body) {
       ...Object.fromEntries(kind.settings.map(({ name, hint }) => [name, text(inside[name], { class: 'mono', placeholder: hint })])),
       env: text(inside.env.map((e) => e.name).join(', '), { class: 'mono' }),
     }
+    // The program's own list, unless agent.yaml has one.
+    const picker = inside.models?.length ? new ModelPicker({ empty: 'What the program chooses', disabled: !canEdit, changed: () => { inputs.model.value = picker.value; form.dispatchEvent(new Event('input')) } }) : null
+    picker?.offer(inside.models, agent.model ?? '')
     const lists = ['models', 'env'], before = Object.fromEntries(Object.entries(inputs).map(([k, i]) => [k, i.value]))
     const problem = el('p', { class: 'note bad', role: 'alert', hidden: true }), save = el('button', { class: 'primary', disabled: true }, 'Save')
     const changed = () => Object.keys(inputs).filter((k) => inputs[k].value !== before[k])
@@ -324,7 +329,7 @@ function settingsTab(mine, id, body) {
       e.preventDefault(); save.disabled = true
       const values = Object.fromEntries(changed().map((k) => [k, lists.includes(k) ? inputs[k].value.split(',').map((v) => v.trim()).filter(Boolean) : inputs[k].value]))
       try { await send('PUT', of(id, '/settings'), { version: file.version, values }); announce('Saved'); mine.form = null; await refresh(); mine.changed() } catch (error) { problem.textContent = error.message; problem.hidden = false; save.disabled = false }
-    } }, el('div', { class: 'pair' }, field('Name', inputs.name), field('Description', inputs.description)), el('div', { class: 'pair' }, field('Default model', inputs.model), field('Models to choose from', inputs.models)),
+    } }, el('div', { class: 'pair' }, field('Name', inputs.name), field('Description', inputs.description)), el('div', { class: 'pair' }, picker ? el('div', { class: 'field' }, el('span', {}, 'Default model'), picker.node) : field('Default model', inputs.model), field('Models to choose from', inputs.models, picker ? 'Empty: all that the program has' : null)),
     kind.input_label ? el('div', { class: 'pair' }, field(kind.input_label, inputs.input), field('Field the reply comes from', inputs.output)) : null, kind.settings.map(({ name, label }) => field(label, inputs[name])), field('Key variables', inputs.env), problem, canEdit ? el('div', { class: 'row' }, save) : null)
     mine.form = () => changed().length > 0
     sheet.replaceChildren(form,

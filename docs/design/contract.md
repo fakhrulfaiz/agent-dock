@@ -12,7 +12,7 @@ Unknown fields are ignored. When its input closes, the process ends itself and e
 | `op` | Fields | Answer |
 |---|---|---|
 | `load` | `protocol`, `framework`, `name`, `agent_dir`, `entry`, `input`, `output`, `model`, `env` (names only), `checkpoint` (a file for its saved state), `options` (what only this kind needs), `adapter` (for the Python worker only) | `loaded` |
-| `describe` | none. Only sent to a kind with `picture` | `described` |
+| `describe` | none. Only sent to a kind with `picture` or `offers` | `described` |
 | `run` | `run`, `context` (the conversation), `messages` (a list of `id` and `text`), `model`, `resume`, `history`, `earlier` | the events of the run |
 | `cancel` | `run`. Only sent to a kind that can stop a run itself; the process of any other kind is ended instead | `cancelled` |
 
@@ -25,7 +25,7 @@ Unknown fields are ignored. When its input closes, the process ends itself and e
 | `type` | Fields |
 |---|---|
 | `loaded` | `ok`, `protocol`. When it loaded: `abilities`, `input`, `output`, `inputs`, `outputs`, `warnings`. When not: `problem`, one sentence, and `where`, a `file` and `line` or null |
-| `described` | `view` with `graph` or `crew`, or `problem` |
+| `described` | `view` with `graph` or `crew`, or with `models` (a list of `id` and `name`) and `model` (the one in use), or `problem` |
 | `cancelled` | `run`, `clean`: whether everything the run started has ended |
 
 A process that speaks another version says so in `problem`. The service refuses a `loaded` with another version.
@@ -54,6 +54,7 @@ Each has `run` and `type`. A run ends in exactly one of `done`, `interrupt` or `
 | `ask` | It can stop with a question and continue from that very point |
 | `waits` | A question holds its process. The service keeps the process and sends the answer to it as the next `run`. Without an answer in time, or on Stop, the process is ended. With `ask` only |
 | `models` | The caller's model has an effect |
+| `offers` | It answers `describe` with the models it knows. Without `models` in `agent.yaml`, a caller may name any of them |
 | `keeps` | It saves its conversations itself, and they continue after its process has ended |
 | `history` | It saves nothing, so the service keeps the conversation and passes it on in `earlier` |
 | `shared` | One process serves several runs at once. Without it, each running message has its own process |

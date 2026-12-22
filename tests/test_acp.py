@@ -85,7 +85,15 @@ def test_a_question_nobody_answers(coding):
 def test_conversations_models_and_words_of_the_program(coding):
     start, directory, _ = coding
     lines = lambda: (directory / "lines").read_text().splitlines()
+    write_coding(directory.parent, "free")
     dock = start()
+    for agent in ("repo", "free"):
+        inside = dock.http.get(f"/agents/{agent}/inside").json()
+        assert (inside["models"], inside["model"]) == ([{"id": "small", "name": "small"}, {"id": "big", "name": "Big one"}], "small")
+    assert not list((directory / "sessions").iterdir())  # asking for the models leaves nothing behind
+    assert reply_of(dock.send("free", "c", "hi", model="big")) == "got hi"
+    assert said(dock.send("free", "c", "hi", model="huge")) == "OpenCode has no model 'huge'"
+    assert "does not offer the model 'huge'" in said(dock.send("repo", "c", "hi", model="huge"))
     first = dock.send("repo", "c", "one", history="We spoke before")
     assert reply_of(first).endswith("New message:\none") and "SECRET" not in str(first)
     dock.send("repo", "other", "elsewhere")

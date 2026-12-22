@@ -258,7 +258,7 @@ async def inspect(agent: Agent, state_dir: Path) -> dict:
             return {
                 "ok": True, "input": info["input"], "output": info["output"], "inputs": info["inputs"],
                 "warnings": info.get("warnings", []), "abilities": info["abilities"],
-                **(await worker.describe() if "picture" in info["abilities"] else {}),
+                **(await worker.describe() if {"picture", "offers"} & set(info["abilities"]) else {}),
             }
         except AgentError as error:
             return {"ok": False, "problem": str(error), "where": error.where}
