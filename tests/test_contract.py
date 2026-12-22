@@ -44,10 +44,11 @@ def test_it_loads_and_a_broken_one_is_explained(sample):
 
     if not KINDS[kind].code:
         return  # nothing of it can be broken; tests/test_acp.py has what can be missing
-    [code] = [f for f in directory.glob("*.py") if f.name == KINDS[kind].file]
+    code = directory / (KINDS[kind].file if kind != "program" else "agent.py")
     code.write_text("\nimport nothing_like_it\n", encoding="utf-8")
     inside = dock.http.get("/agents/sample/inside").json()
-    assert (inside["ok"], inside["problem"], inside["where"]) == (False, "No module named 'nothing_like_it'", {"file": code.name, "line": 2})
+    assert (inside["ok"], inside["where"]) == (False, {"file": code.name, "line": 2})
+    assert inside["problem"].endswith("No module named 'nothing_like_it'")
     failed = dock.send("sample", "c", "hi")
     assert state_of(failed) == "FAILED" and "nothing_like_it" in said(failed)
 

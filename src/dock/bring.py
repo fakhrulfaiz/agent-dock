@@ -13,6 +13,7 @@ from dock.edit import Project
 from dock.edit.source import called, option, text_in
 from dock.files import FileProblem
 from dock.helper import LOCK, copy_file
+from dock.kinds import program
 
 SECRET = re.compile(r"_(KEY|TOKEN|SECRET)$")
 
@@ -32,8 +33,6 @@ def bring(source: Path, target: Path, agent_id: str, name: str) -> None:
     listed = files.listing(source)
     if len(listed) >= files.MAX_FILES:
         raise FileProblem(f"The folder has {files.MAX_FILES} files or more. Choose the folder with only the agent")
-    if not any(f["path"].endswith(".py") for f in listed):
-        raise FileProblem("There is no Python file in this folder")
     for one in listed:
         copy_file(source, target, one["path"])
     if (source / LOCK).is_file() and not (source / LOCK).is_symlink():
@@ -41,8 +40,14 @@ def bring(source: Path, target: Path, agent_id: str, name: str) -> None:
     project = Project(target)
     if (about := project.read("agent.yaml")) is not None:
         changed = starters.with_setting(about, "name", name)
+    elif not any(f["path"].endswith(".py") for f in listed) or (not (seen := recognise(project))[3] and program.recognise(project.read)):
+        found = program.recognise(project.read)
+        if found is None:
+            raise FileProblem("There is no Python file, go.mod, package.json or Cargo.toml in this folder. For another language, add an agent.yaml with framework: program")
+        changed = starters.settings(name=name, framework="program", **found[0])
+        project.new.update(found[1])
     else:
-        kind, entry, env = recognise(project)
+        kind, entry, env, _ = seen
         changed = starters.settings(name=name, framework=kind, entry=entry, env=env)
         packages(project, agent_id, kinds.KINDS[kind].packages)
     (target / "agent.yaml").write_bytes(files.encode(changed))
@@ -66,8 +71,8 @@ def packages(project: Project, agent_id: str, needed: tuple[str, ...]) -> None:
             return
 
 
-def recognise(project: Project) -> tuple[str, str, list[str]]:
-    """(framework, entry, environment variables) as far as the code shows them. A guess, which loading then proves or not."""
+def recognise(project: Project) -> tuple[str, str, list[str], bool]:
+    """(framework, entry, environment variables, whether it found them) as far as the code shows them. A guess, which loading then proves or not."""
     trees = {}
     for one in files.listing(project.root):
         path = one["path"]
@@ -90,7 +95,8 @@ def recognise(project: Project) -> tuple[str, str, list[str]]:
     if best[1] == "python":
         found = next((m for m, t in trees.items() for n in t.body if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef)) and n.name == "run"), None)
         best = (0, "python", f"{found}:run" if found else best[2])
-    return best[1], best[2], variables(trees.values())
+        return *best[1:], variables(trees.values()), found is not None
+    return *best[1:], variables(trees.values()), True
 
 
 def entry_in(tree: ast.Module, made: tuple[str, ...]) -> tuple[int, str]:

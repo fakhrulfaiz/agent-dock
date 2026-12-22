@@ -111,6 +111,7 @@ Read [what that allows](docs/security.md#editing-on-the-page) first.
 ## Features
 
 - LangGraph graphs, CrewAI crews, Google ADK and Pydantic AI agents, and plain Python functions, side by side, each with its own packages
+- Agents in JavaScript, Go or any other language, with a small helper file or a few lines of JSON
 - OpenCode, Codex, Claude, Gemini CLI and Pi, each in a folder you choose, asking before they act (Pi does not ask)
 - A web page that draws each agent's graph or crew, and lights it up while it works
 - Prompts, tools and code of every agent, one click away
@@ -132,6 +133,7 @@ Read [what that allows](docs/security.md#editing-on-the-page) first.
 | [Google ADK agents](docs/adk-agents.md) | Hand-overs, flows, questions, models |
 | [Pydantic AI agents](docs/pydantic-ai-agents.md) | Tools that need a yes, history, models |
 | [Python functions](docs/python-agents.md) | An agent without a framework: history, steps, streaming |
+| [Agents in any language](docs/any-language.md) | JavaScript, Go, Rust, Java and others |
 | [Coding agents](docs/coding-agents.md) | OpenCode, Codex, Claude, Gemini CLI and Pi in a folder of yours |
 | [Connect a coding agent](docs/connect-a-coding-agent.md) | Claude Code, OpenCode or Agentry builds your agents: MCP, skills, commands |
 | [MCP servers](docs/mcp-servers.md) | Tools of other programs for your agents, and which ask you first |

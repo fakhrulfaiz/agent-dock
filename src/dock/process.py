@@ -15,6 +15,7 @@ from pathlib import Path
 from dock import system
 from dock.agents import Agent, remember_load
 from dock.config import allowed_variable, base_env
+from dock.messages import MAX_LINE, BadMessage, checked, explained
 from dock.servers import ServerProblem, Servers, Tool
 
 log = logging.getLogger("dock")
@@ -22,6 +23,9 @@ log = logging.getLogger("dock")
 PROTOCOL = 1  # of docs/design/contract.md; the worker has the same number
 WORKER = Path(__file__).parent / "worker" / "_dock_worker.py"
 CANCEL_TIMEOUT = 5.5  # the agent's process waits 5 s itself
+LOAD_TIMEOUT = 60  # for a program that is not ours to say that it is ready
+BUILD_TIMEOUT = 900
+BUILT = ".dock-build"  # in the agent's folder: what its last build was made from
 PACKAGES_TIMEOUT = 60  # for running work to end, where its packages cannot be replaced
 
 
@@ -38,7 +42,11 @@ def agent_env(agent: Agent, state: Path) -> dict[str, str]:
     for name in agent.env:
         if name in os.environ and allowed_variable(name):
             env[name] = os.environ[name]
-    return env | agent.kind.environment(agent, state)
+    return env | places(agent) | agent.kind.environment(agent, state)
+
+
+def places(agent: Agent) -> dict[str, str]:
+    return {name: os.environ[name] for name in agent.kind.places if name in os.environ}
 
 
 def uv_path() -> str:
@@ -92,6 +100,58 @@ async def packages_unused(agent: Agent) -> None:
         await asyncio.sleep(0.05)
 
 
+building: dict[Path, asyncio.Lock] = {}
+
+
+async def build(agent: Agent) -> None:
+    """Builds the agent when its files changed since the last time."""
+    steps = agent.kind.build(agent)
+    if not steps:
+        return
+    async with building.setdefault(agent.directory, asyncio.Lock()):
+        note = agent.directory / BUILT
+        try:
+            before = note.read_text(encoding="utf-8")
+        except (OSError, ValueError):
+            before = ""
+        # The version is taken again, as a message may have waited here for a build.
+        if before == f"{agent.fingerprint()} {agent.build}" and shutil.which(agent.kind.command(agent)[0]):
+            return
+        if system.LOCKS_FILES:
+            await packages_unused(agent)
+        for step in steps:
+            await run_step(agent, step)
+        try:
+            note.write_text(f"{agent.fingerprint()} {agent.build}", encoding="utf-8")
+        except OSError as error:
+            log.warning("Agent %s will be built again next time: %s", agent.id, error)
+
+
+async def run_step(agent: Agent, step: list[str]) -> None:
+    said: list[str] = []
+    log.info("Building agent %s: %s", agent.id, " ".join(step))
+    try:
+        process, group = await system.start(
+            *step, heard=said.append, env=base_env() | places(agent), cwd=agent.directory, stdin=asyncio.subprocess.DEVNULL, stdout=asyncio.subprocess.PIPE,
+        )
+    except OSError as error:
+        log.error("Could not start %s: %s", step[0], error)
+        raise AgentError(f"{Path(step[0]).name} could not be started; see the service log") from error
+    try:
+        async with asyncio.timeout(BUILD_TIMEOUT):
+            shown = (await process.stdout.read()).decode("utf-8", "replace")
+            code = await process.wait()
+    except TimeoutError:
+        raise AgentError(f"Building {agent.name} took longer than {BUILD_TIMEOUT // 60} minutes") from None
+    finally:
+        group.kill()
+        await group.gone()
+    if code != 0:
+        log.error("Building agent %s ended with code %s\n%s", agent.id, code, shown)
+        problem, where = explained("".join(said) + "\n" + shown, agent.directory)
+        raise AgentError(f"Could not build {agent.name}: {problem}" if problem else f"Could not build {agent.name}; see the service log", where)
+
+
 LIVING: set[Worker] = set()  # those whose process may still run
 
 
@@ -113,13 +173,25 @@ class Worker:
         self._loaded: asyncio.Future | None = None
         self._described: asyncio.Future | None = None
         self._reader: asyncio.Task | None = None
+        self._words = ""  # the last of what a program that is not ours wrote to stderr
 
     @property
     def alive(self) -> bool:
         return self.process is not None and self.process.returncode is None and not self._reader.done()
 
     async def start(self, checkpoint: Path, state_dir: Path | None = None, extra_env: dict | None = None) -> None:
-        python = await interpreter(self.agent)
+        foreign = self.agent.kind.command is not None  # not our worker
+        if foreign:
+            try:
+                await build(self.agent)
+            except AgentError as problem:
+                if state_dir is not None:
+                    remember_load(state_dir, self.agent, str(problem))
+                raise
+            self.version = self.agent.fingerprint()  # a build may write files too
+            command = self.agent.kind.command(self.agent)
+        else:
+            command = [await interpreter(self.agent), str(WORKER)]
         if self.servers is not None and self.agent.mcp:
             try:
                 self.tools, self.gone = await self.servers.tools_for(self.agent.directory, self.agent.mcp)
@@ -133,13 +205,13 @@ class Worker:
             raise AgentError(f"{self.agent.name} could not be prepared: {error.strerror or error}") from error
         try:
             self.process, self.group = await system.start(
-                python, str(WORKER),
+                *command, heard=self._hear if foreign else None,
                 env=agent_env(self.agent, checkpoint.parent) | (extra_env or {}),
                 cwd=self.agent.directory,
                 stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE, limit=64 * 1024 * 1024,
             )
         except OSError as error:
-            log.error("Could not start the process of agent %s with %s: %s", self.agent.id, python, error)
+            log.error("Could not start the process of agent %s with %s: %s", self.agent.id, command[0], error)
             raise AgentError(f"{self.agent.name} could not be started; see the service log") from error
         LIVING.add(self)
         self._loaded = asyncio.get_running_loop().create_future()
@@ -151,7 +223,13 @@ class Worker:
             "input": self.agent.input, "output": self.agent.output, "model": self.agent.model, "checkpoint": str(checkpoint),
             "options": options, "tools": [tool.for_agent() for tool in self.tools.values()],
         })
-        reply = await self._loaded
+        try:
+            reply = await asyncio.wait_for(self._loaded, LOAD_TIMEOUT if foreign else None)
+        except TimeoutError:
+            await self.kill()
+            reply = {"ok": False, "protocol": PROTOCOL, "problem": f"{self.agent.name} did not say that it is ready. It has to answer load, see the guide Agents in any language"}
+        if foreign:
+            reply = await self._as_ours(reply)
         same = reply.get("protocol") == PROTOCOL
         if reply.get("ok") and not same:
             reply = {"ok": False, "problem": f"{self.agent.name} speaks another version of the contract than agent-dock"}
@@ -161,6 +239,52 @@ class Worker:
             await self.stop()
             raise AgentError(reply.get("problem") or f"{self.agent.name} did not start; see the service log", reply.get("where"))
         self.info = reply
+
+    def _hear(self, text: str) -> None:
+        self._words = (self._words + text)[-8000:]
+
+    async def _as_ours(self, reply: dict) -> dict:
+        """What a program that is not ours answered to `load`, with what it left out."""
+        if not reply.get("ok") and "problem" not in reply:  # it ended
+            await asyncio.wait([self._reader])
+            problem, where = explained(self._words, self.agent.directory)
+            why = f"{self.agent.name} ended before it was ready"
+            return {"ok": False, "protocol": PROTOCOL, "problem": f"{why}: {self._hide(problem)}" if problem else f"{why}; see the service log", "where": where}
+        abilities = {*reply.get("abilities", []), "waits"} - {"shared", "offers"}
+        return {**reply, "abilities": sorted(abilities if "keeps" in abilities else abilities | {"history"})}
+
+    def _hide(self, text: str) -> str:
+        """Without the values of the agent's variables."""
+        for value in (os.environ.get(name, "") for name in self.agent.env):
+            if len(value) >= 6:
+                text = text.replace(value, "***")
+        return text
+
+    def _understood(self, line: bytes) -> dict | None:
+        """The message in a line of a program that is not ours, or None when it is something else."""
+        shown = self._hide(line.decode("utf-8", "replace").rstrip()[:MAX_LINE])
+        try:
+            event = json.loads(line)
+        except (ValueError, RecursionError):
+            event = None
+        if not isinstance(event, dict) or "type" not in event:
+            log.info("%s printed: %s", self.agent.id, shown)
+            return None
+        try:
+            event = checked(event)
+        except (BadMessage, RecursionError) as problem:
+            log.error("Agent %s sent a message that is not right: %s: %s", self.agent.id, problem, shown)
+            text = f"{self.agent.name} sent a message that is not right: {problem}"
+            kind = event.get("type")
+            if kind in ("loaded", "described"):
+                return {"type": kind, "ok": False, "protocol": PROTOCOL, "problem": text}
+            return {"type": "error", "run": event.get("run") if isinstance(event.get("run"), str) else next(iter(self._runs), ""), "message": text, "where": None}
+        if (future := {"loaded": self._loaded, "described": self._described}.get(event["type"], self)) is None or (future is not self and future.done()):
+            return None  # nobody asked
+        for name in ("message", "problem"):
+            if name in event:
+                event[name] = self._hide(event[name])
+        return event
 
     async def describe(self) -> dict:
         self._described = asyncio.get_running_loop().create_future()
@@ -173,7 +297,9 @@ class Worker:
     async def _read(self) -> None:
         try:
             while line := await self.process.stdout.readline():
-                event = json.loads(line)
+                event = self._understood(line) if self.agent.kind.command else json.loads(line)
+                if event is None:
+                    continue
                 if event["type"] == "loaded":
                     self._loaded.set_result(event)
                 elif event["type"] == "described":

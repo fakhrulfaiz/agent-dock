@@ -333,7 +333,7 @@ function Main(props: { agent: Agent; tab: string; rest: string }) {
   const { id } = agent
   // Agents without a picture have their work in its place.
   type Part = [Tab, string, typeof WorkflowIcon]
-  const first: Part = dock.kindOf(agent).picture
+  const first: Part = dock.hasPicture(agent)
     ? ["graph", "Graph", WorkflowIcon]
     : ["work", "Work", ListChecksIcon]
   const tabs: Part[] = [

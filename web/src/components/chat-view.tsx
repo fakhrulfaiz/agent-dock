@@ -121,7 +121,7 @@ export function ChatView(props: { agent: Agent; onHide?: () => void }) {
                   {chat.loading
                     ? "Loading…"
                     : `Send a message to try ${agent.name}. ${
-                        dock.kindOf(agent).picture
+                        dock.hasPicture(agent)
                           ? "Its steps light up on the graph."
                           : "Its steps show under Work."
                       }`}

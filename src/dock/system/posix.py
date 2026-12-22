@@ -8,7 +8,10 @@ import os
 import shutil
 import signal
 import sys
+from collections.abc import Callable
 from pathlib import Path
+
+from dock.system.heard import to_log
 
 ENVIRONMENT = ("PATH", "HOME", "USER", "LOGNAME", "LANG", "LANGUAGE", "TZ", "TMPDIR")
 EXTRA: dict[str, str] = {}
@@ -27,19 +30,25 @@ class InUse(OSError):
 class Group:
     def __init__(self, pid: int) -> None:
         self.pid = pid
+        self.writing: asyncio.Task | None = None  # what it says is still being read
 
     def kill(self) -> None:
         with contextlib.suppress(ProcessLookupError, PermissionError):
             os.killpg(self.pid, signal.SIGKILL)
 
     async def gone(self) -> None:
-        """Nothing here needs to wait for this: files that are open can be moved."""
+        """Files that are open can be moved here, so only its last words are waited for."""
+        if self.writing is not None:
+            await asyncio.wait([self.writing], timeout=1)
 
 
-async def start(*command: str, **options) -> tuple[asyncio.subprocess.Process, Group]:
-    """Starts a program in a group of its own. What it writes to stderr goes to the service log."""
-    process = await asyncio.create_subprocess_exec(*command, stderr=sys.stderr, start_new_session=True, **options)
-    return process, Group(process.pid)
+async def start(*command: str, heard: Callable[[str], None] | None = None, **options) -> tuple[asyncio.subprocess.Process, Group]:
+    """Starts a program in a group of its own. What it writes to stderr goes to the service log, and to `heard`."""
+    process = await asyncio.create_subprocess_exec(*command, stderr=asyncio.subprocess.PIPE if heard else sys.stderr, start_new_session=True, **options)
+    group = Group(process.pid)
+    if heard:
+        group.writing = asyncio.create_task(to_log(process.stderr, heard))
+    return process, group
 
 
 # ---------- files ----------

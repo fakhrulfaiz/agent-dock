@@ -83,7 +83,7 @@ export function Editor(props: {
   const box = useRef<HTMLDivElement>(null)
   const area = useRef<HTMLTextAreaElement>(null)
   const leaving = useRef(false) // after Escape, Tab moves on as everywhere else
-  const step = languageOf(path) === "python" ? "    " : "  "
+  const step = { python: "    ", go: "\t" }[languageOf(path)] ?? "  "
 
   useEffect(() => {
     if (!line || !area.current || !box.current) return

@@ -19,7 +19,7 @@ The order of the core, and what each part means, is in [design/core.md](design/c
 
 | Item | Size | Notes |
 |---|---|---|
-| **Your own program** | M | Any language that speaks the contract, with a JavaScript example. LangGraph.js can run this way |
+| **Helper files for more languages** | S each | Rust, Java and C#. They can speak the messages already, see [any-language.md](any-language.md) |
 | **An agent at an address (A2A)** | M | It runs elsewhere, so there is no code, graph or package list to show |
 | **More coding agents** | S each | Antigravity, GitHub Copilot, Grok, Kimi, Devin, Cursor, Qwen Code, Goose. Each only after a try that it asks before it acts |
 | **OpenAI Agents SDK** | M | Handoffs show as steps |

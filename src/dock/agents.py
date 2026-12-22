@@ -11,14 +11,13 @@ from pathlib import Path
 import yaml
 
 from dock.config import allowed_variable
-from dock.files import leads_out
+from dock.files import leads_out, made_by_tool
 from dock.kinds import DEFAULT, KINDS, Kind
 from dock.servers import Server
 from dock.servers import read as read_servers
 
 ID_PATTERN = re.compile(r"[a-z0-9][a-z0-9-]{0,62}")
-SKIPPED = {".venv", "__pycache__", ".git"}
-CODE = (".py", ".yaml", ".yml", ".toml")  # an agent may write other files into its own folder
+SKIPPED = {"__pycache__", "node_modules"}  # and those with a dot in front, and what a tool marks as its own
 
 
 @dataclass
@@ -37,6 +36,8 @@ class Agent:
     program: str | None = None
     folder: str | None = None
     asks: str | None = None
+    command: str | None = None
+    build: str | None = None
     mcp: list[Server] = field(default_factory=list)  # servers with tools for it
     problem: str | None = None  # agent.yaml itself is wrong
     # Only for a coding agent that changes a copy of another agent (dock.helper), never from agent.yaml.
@@ -46,6 +47,12 @@ class Agent:
     @property
     def kind(self) -> Kind:
         return KINDS[self.framework]
+
+    @property
+    def icon(self) -> str:
+        if self.program or self.framework not in KINDS:
+            return self.program or ""
+        return self.kind.logo(self) if self.kind.logo else self.kind.icon
 
     def missing_variable(self) -> str | None:
         return next((v for v in (*self.env, *(v for s in self.mcp for v in s.variables)) if not os.environ.get(v)), None)
@@ -62,10 +69,11 @@ class Agent:
                 return f"{os.stat(self.directory / 'agent.yaml').st_mtime_ns}:1"
             except OSError:
                 return "0:0"
+        code = self.kind.sources if self.framework in KINDS else (".yaml",)
         for root, directories, files in os.walk(self.directory):
-            directories[:] = [d for d in directories if d not in SKIPPED and not leads_out(os.path.join(root, d))]
+            directories[:] = [d for d in directories if d not in SKIPPED and d[0] != "." and not made_by_tool(os.path.join(root, d)) and not leads_out(os.path.join(root, d))]
             for name in files:
-                if not name.endswith(CODE):
+                if not name.endswith(code):
                     continue
                 try:
                     newest = max(newest, os.stat(os.path.join(root, name)).st_mtime_ns)
@@ -86,7 +94,7 @@ def load_agent(agents_dir: Path, agent_id: str) -> Agent | None:
         data = yaml.safe_load((directory / "agent.yaml").read_text(encoding="utf-8"))
         if not isinstance(data, dict):
             raise ValueError("agent.yaml must be a list of settings")
-        for key in ("name", "description", "framework", "entry", "input", "output", "model", "program", "folder", "asks"):
+        for key in ("name", "description", "framework", "entry", "input", "output", "model", "program", "folder", "asks", "command", "build"):
             if data.get(key) is not None:
                 if not isinstance(data[key], str):
                     raise ValueError(f"{key} in agent.yaml must be text")

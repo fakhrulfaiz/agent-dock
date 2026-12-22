@@ -4,7 +4,7 @@ The page shows the logos of frameworks and programs only to say what an agent is
 
 - LangGraph, CrewAI, Pydantic AI, OpenCode, Codex, Claude Code, Gemini CLI and Pi: the drawings of `@lobehub/icons-static-svg`
   1.107.0 (MIT, below).
-- Python: `simple-icons` 16.41.0 (CC0 1.0).
+- Python, Go, JavaScript, Rust and OpenJDK: `simple-icons` 16.41.0 (CC0 1.0).
 - Agent Development Kit: `google-adk` 2.17.1 (Apache License 2.0, https://www.apache.org/licenses/LICENSE-2.0).
 
 ## MIT License

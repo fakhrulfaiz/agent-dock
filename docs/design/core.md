@@ -136,8 +136,8 @@ found on Windows. There is no sandbox yet, so the page must say that such an age
 
 ### 3. Your own program (`program`)
 
-`command: [node, agent.js]` instead of an `entry`. It speaks the contract. Ship a small example in JavaScript, and a command
-that checks a program against the contract. This makes the contract public, so it must be stable by then.
+Built: a `command` instead of an `entry`, an optional `build`, helper files for JavaScript and Go, and each message checked as it comes.
+The guide is [any-language.md](../any-language.md), and the contract is public with it.
 
 ### 4. An agent at an address (`a2a`)
 

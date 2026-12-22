@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import argparse
 import asyncio
 import logging
@@ -15,6 +16,7 @@ from pathlib import Path
 from dock.agents import Agent, load_agent
 from dock.config import Settings
 from dock.process import AgentError, Worker
+from dock.servers import Servers
 
 
 def find(settings: Settings, agent_id: str) -> Agent:
@@ -61,7 +63,23 @@ async def run(settings: Settings, agent: Agent, message: str, model: str | None)
         print(f"{agent.name} needs {missing}", file=sys.stderr)
         return 1
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as scratch:
-        worker = Worker(agent)
+        servers = Servers(settings.idle_seconds)
+        worker = Worker(agent, servers)
+
+        async def tool(run_id: str, event: dict) -> None:
+            """Uses a tool of an MCP server, after a yes when it needs one. Without a terminal nobody can say yes."""
+            wanted = worker.tools.get(event["name"])
+            if wanted is None:
+                worker.answer(run_id, event["id"], False, "There is no such tool")
+                return
+            if wanted.asks:
+                shown = json.dumps(event["arguments"], ensure_ascii=False, indent=2)
+                yes = sys.stdin.isatty() and input(f"\n{agent.name} wants to use {wanted.original} of {wanted.server.name}:\n{shown}\nAllow it? (yes or no) > ")
+                if str(yes).strip().lower() not in ("y", "yes"):
+                    worker.answer(run_id, event["id"], False, "The person did not allow this. Do not try it again in another way")
+                    return
+            worker.answer(run_id, event["id"], *await servers.call(agent.directory, wanted, event["arguments"]))
+
         try:
             await worker.start(Path(scratch) / "checkpoints.sqlite3")
             resume = False
@@ -72,9 +90,11 @@ async def run(settings: Settings, agent: Agent, message: str, model: str | None)
                     model=model or agent.model, resume=resume, history=None,
                 )
                 shown = ""
-                while (event := await events.get())["type"] in ("step", "node", "token"):
+                while (event := await events.get())["type"] not in ("done", "interrupt", "error"):
                     if event["type"] == "step":
                         print(f"[{event['node']}]", file=sys.stderr)
+                    elif event["type"] == "call":
+                        await tool(run_id, event)
                     elif event["type"] == "token":
                         shown += event["text"]
                         print(event["text"], end="", flush=True)
@@ -100,6 +120,7 @@ async def run(settings: Settings, agent: Agent, message: str, model: str | None)
             return 1
         finally:
             await worker.stop()
+            await servers.close()
 
 
 def stop_at_end_of_input(server) -> None:
@@ -145,9 +166,10 @@ def new(settings: Settings, options) -> None:
 
 
 def blank(framework: str) -> str:
+    """The starter to begin with code, by the name of a framework or by its own."""
     from dock.kinds import KINDS, STARTERS
 
-    return next(s.id for s, kind in STARTERS if kind is KINDS[framework] and s.blank)
+    return next(s.id for s, kind in STARTERS if s.blank and (s.id == framework or kind is KINDS.get(framework)))
 
 
 def bring_in(settings: Settings, options) -> None:
@@ -193,6 +215,7 @@ def main() -> None:
 
 def command() -> None:
     from dock import knowledge
+    from dock.kinds import STARTERS
 
     parser = argparse.ArgumentParser(prog="dock")
     commands = parser.add_subparsers(dest="command", required=True)
@@ -205,7 +228,7 @@ def command() -> None:
     once.add_argument("message")
     once.add_argument("--model")
     making = commands.add_parser("new", help="make a small working agent to build on")
-    making.add_argument("framework", choices=knowledge.frameworks())
+    making.add_argument("framework", choices=[*knowledge.frameworks(), *(s.id for s, kind in STARTERS if s.group)])
     making.add_argument("id")
     making.add_argument("--name")
     bringing = commands.add_parser("bring", help="copy a folder with an agent's code into the agents folder")

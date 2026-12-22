@@ -419,7 +419,8 @@ class DockExecutor(AgentExecutor):
         metadata = {**({"usage": event["usage"]} if event.get("usage") else {}), **run.costs()} or None
         if kind == "interrupt":
             self.ledger.finish(
-                run.id, "input_required", event["question"], event.get("usage"), run.end_steps("waiting"), ask=event.get("ask"), spent=run.spent
+                run.id, "input_required", event["question"], event.get("usage"), run.end_steps("waiting"), ask=event.get("ask"), spent=run.spent,
+                said=(work.message, event["question"]) if kept_here else None,
             )
             if run.worker.agent.kind.waits:
                 self._hold(run, event["question"])

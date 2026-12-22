@@ -26,6 +26,8 @@ class Starter:
     form: str = ""  # the part of the page's form it needs; empty for the usual name and description
     providers: Sequence[str] = USUAL  # of models, when its form asks for one
     about: str = ""  # one sentence for a person who has to choose
+    icon: str = ""  # when it is not that of its kind
+    group: str = ""  # what it stands under for a person; empty for the name of its kind
 
 
 @dataclass(frozen=True)
@@ -67,6 +69,12 @@ class Kind:
     editor: Callable | None = None  # changes what the picture shows, see dock.edit; made from the agent and its files
     # Raises ValueError with one sentence: a wrong setting, or something missing on this computer.
     check: Callable[[Agent], None] = has_entry
+    # For programs that are not ours. What starts it, instead of our worker, and what has to run after its files changed.
+    command: Callable[[Agent], list[str]] | None = None
+    build: Callable[[Agent], list[list[str]]] | None = None
+    places: tuple[str, ...] = ()  # variables that say where its tools keep things; its build gets them too
+    sources: tuple[str, ...] = (".py", ".yaml", ".yml", ".toml")  # files that are its code; an agent may write others into its own folder
+    logo: Callable[[Agent], str] | None = None  # when the icon depends on the agent
     # What its adapter needs beside the usual, in `load`.
     options: Callable[[Agent], dict] = lambda agent: {}
     # Extra variables for its process, given the folder with its saved state.

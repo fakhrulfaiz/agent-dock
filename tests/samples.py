@@ -102,6 +102,31 @@ def run(message, context):
     return f"got {message}"
 """
 
+# It speaks the messages itself, as in docs/any-language.md, and leaves out all that may be left out.
+PROGRAM = """
+import json, sys, threading
+from act import act
+
+def send(**message):
+    print(json.dumps(message), flush=True)
+
+def work(run, text):
+    send(type="step", run=run, id="1", node="Work")
+    try:
+        act(text)
+        send(type="done", run=run, reply=f"got {text}")
+    except Exception as error:
+        send(type="error", run=run, message=str(error))
+
+print("This is not a message")
+for line in sys.stdin:
+    asked = json.loads(line)
+    if asked["op"] == "load":
+        send(type="loaded", ok=True, protocol=1)
+    elif asked["op"] == "run":
+        threading.Thread(target=work, args=(asked["run"], asked["messages"][0]["text"]), daemon=True).start()
+"""
+
 
 def write_langgraph(agents: Path) -> Path:
     return write_agent(agents, "sample", LANGGRAPH)
@@ -124,6 +149,14 @@ def write_python(agents: Path) -> Path:
     directory.mkdir(parents=True)
     (directory / "agent.yaml").write_text("framework: python\nentry: agent:run\n", encoding="utf-8")
     (directory / "agent.py").write_text(PYTHON, encoding="utf-8")
+    return directory
+
+
+def write_program(agents: Path) -> Path:
+    directory = agents / "sample"
+    directory.mkdir(parents=True)
+    (directory / "agent.yaml").write_text(f"framework: program\ncommand: '\"{sys.executable}\" agent.py'\n", encoding="utf-8")
+    (directory / "agent.py").write_text(PROGRAM, encoding="utf-8")
     return directory
 
 
@@ -151,7 +184,7 @@ def fake_programs(folder: Path, *names: str) -> dict[str, str]:
     return {"PATH": f"{folder}{os.pathsep}{os.environ['PATH']}"}
 
 
-WRITE = {"acp": write_acp, "langgraph": write_langgraph, "crewai": write_crewai, "adk": write_adk, "pydantic-ai": write_pydantic_ai, "python": write_python}
+WRITE = {"acp": write_acp, "langgraph": write_langgraph, "crewai": write_crewai, "adk": write_adk, "pydantic-ai": write_pydantic_ai, "python": write_python, "program": write_program}
 
 
 def write_sample(kind: str, agents: Path) -> Path:

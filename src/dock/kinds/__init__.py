@@ -1,14 +1,14 @@
 """The kinds of agents. No other code of the service or the page knows their names. See docs/design/contract.md."""
 
 from dock.files import FileProblem
-from dock.kinds import acp, adk, crewai, langgraph, pydantic_ai, python
+from dock.kinds import acp, adk, crewai, langgraph, program, pydantic_ai, python
 from dock.kinds.acp import helper, helper_kind, helpers  # noqa: F401 - coding agents that change other agents
 from dock.kinds.kind import Kind, Starter
 from dock.starters import FIRST_MODELS, PROVIDER_NAMES
 
 # By `framework` in agent.yaml.
 KINDS: dict[str, Kind] = {
-    "langgraph": langgraph.KIND, "crewai": crewai.KIND, "adk": adk.KIND, "pydantic-ai": pydantic_ai.KIND, "python": python.KIND, "acp": acp.KIND,
+    "langgraph": langgraph.KIND, "crewai": crewai.KIND, "adk": adk.KIND, "pydantic-ai": pydantic_ai.KIND, "python": python.KIND, "program": program.KIND, "acp": acp.KIND,
 }
 DEFAULT = "langgraph"
 # Forms first, then those that open in the editor.
@@ -30,7 +30,7 @@ def for_page() -> dict:
                   "settings": [{"name": s.name, "label": s.label, "hint": s.hint, "choices": s.choices} for s in k.settings]} for key, k in KINDS.items()
         },
         "starters": [
-            {"id": s.id, "name": s.name, "blank": s.blank, "form": s.form, "choices": s.choices, "about": s.about, "icon": k.icon, "group": k.name,
+            {"id": s.id, "name": s.name, "blank": s.blank, "form": s.form, "choices": s.choices, "about": s.about, "icon": s.icon or k.icon, "group": s.group or k.name,
              "providers": [{"id": p, "name": PROVIDER_NAMES[p], "model": FIRST_MODELS[p][0], "key": FIRST_MODELS[p][1]} for p in s.providers]} for s, k in STARTERS
         ],
     }

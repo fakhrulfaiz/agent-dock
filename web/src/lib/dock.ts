@@ -108,6 +108,10 @@ class Dock extends Watched {
   kindOf = (agent: Agent): Kind =>
     this.kinds[agent.framework] ?? { name: agent.framework }
 
+  /** Whether it has a graph or a crew to show. Of a program that is known only after it was loaded. */
+  hasPicture = (agent: Agent) =>
+    !!this.kindOf(agent).picture || !!this.looks.get(agent.id)?.inside?.graph
+
   /** How far a message is: it can wait for other work of the agent, or for the agent's process to start. */
   paceOf(run: OtherRun) {
     if (run.state !== "waiting") return run.state

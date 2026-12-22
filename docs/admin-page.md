@@ -115,6 +115,7 @@ Choose what it is made with. LangGraph, CrewAI, Google ADK and Pydantic AI can s
 - **CrewAI**: members and tasks. Write `{message}` where the person's message belongs.
 - **Coding agent**: a [program](coding-agents.md) such as OpenCode, and the folder it works in.
 - [**Python**](python-agents.md): one small function that opens in Code.
+- [**JavaScript** and **Go**](any-language.md): the same in another language, with a helper file.
 - **Code I have**: [a folder with code](#code-you-already-have) that is already there.
 
 **Key variable** is the name of an environment variable, not the key itself. Set the variable where you
@@ -133,7 +134,8 @@ Choose **Code I have** and write the full path of the folder, such as a reposito
 stays as it is. **Create** then loads the agent, which runs its code as you, so only bring in code you trust. `.env` files, keys, databases and hidden files are left out.
 
 If the folder has an `agent.yaml`, it is used. Otherwise agent-dock looks for a graph, a crew or an agent in the code and writes
-`agent.yaml` and, when it is missing, `pyproject.toml`. This is a guess. When the agent does not load, the page says why, and you can
+`agent.yaml` and, when it is missing, `pyproject.toml`. For a Go, Node.js or Rust project without Python it writes the `command` and `build`, and adds the helper file for JavaScript or Go. Then your
+code has to use it, see [Agents in any language](any-language.md). This is a guess. When the agent does not load, the page says why, and you can
 [ask a coding agent to repair it](#ask-a-coding-agent) or to write a small file that wraps the code.
 
 ### Ask a coding agent

@@ -1,7 +1,7 @@
 # The contract, version 1
 
 How the service and the process of an agent talk. For people who build agent-dock. Why it is like this is in [core.md](core.md).
-It is not public yet: it may change until agents can be programs in any language.
+Programs in any language speak it too: [any-language.md](../any-language.md) is their guide. So fields may be added, but a change that breaks them needs a new version.
 
 The service starts a process in the agent's folder. Both sides write one JSON object per line, in UTF-8: the service to the
 process's standard input, the process to its standard output. What the process writes to standard error goes to the service log.
@@ -75,6 +75,12 @@ out). A change has `path`, `new`, `text` (lines of a diff, or null when the file
 | `shared` | One process serves several runs at once. Without it, each running message has its own process |
 | `picture` | It answers `describe` with a graph or a crew |
 | `usage` | It reports tokens |
+
+## Programs that are not ours
+
+A kind with a `command` starts that instead of the worker, after its `build` when files changed. `src/dock/messages.py` checks each of its messages, fills in what may be
+left out, and turns a mistake into one sentence. Lines that are not messages go to the log. A program always has `waits`, never `shared` or `offers`, and `history` unless it has `keeps`.
+It has a minute to answer `load`. The helper files are in `src/dock/starters/`: `dock.mjs` and `dock.go`. Change them together with this page.
 
 A kind with neither `keeps` nor `history` starts afresh with every message, as crews do.
 

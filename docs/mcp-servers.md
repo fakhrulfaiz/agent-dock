@@ -57,7 +57,7 @@ A tool is known to the agent by both names together: `github_search_issues`.
 | Google ADK | Every agent with a model gets them |
 | Pydantic AI | The agent gets them |
 | Coding agents | The program gets them as an MCP server called `agent-dock`. It may ask you as well, by its own rules |
-| Your own program | See [Agents in any language](any-language.md#tools-of-mcp-servers) |
+| Your own program | See [Agents in any language](any-language.md#what-run-can-do) |
 | LangGraph | A model gets them where your graph says so, see below |
 | Python function | `context.use("github_search_issues", query="login")` returns the answer as text. `context.tools` lists what there is |
 

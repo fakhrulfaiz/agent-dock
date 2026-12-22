@@ -151,6 +151,11 @@ def _same_version(place: system.Folder, name: str, version: str | None) -> tuple
     return data, mode
 
 
+def made_by_tool(folder: str) -> bool:
+    """Whether a tool marks the folder as something it can make again, as cargo does with `target`."""
+    return os.path.isfile(os.path.join(folder, "CACHEDIR.TAG"))
+
+
 def leads_out(folder: str) -> bool:
     try:
         return system.left_out(folder)
@@ -165,7 +170,7 @@ def listing(root: Path) -> list[dict]:
         relative = Path(here).relative_to(root)
         folders[:] = sorted(
             f for f in folders
-            if allowed(f) and len(relative.parts) < MAX_DEPTH - 1 and not leads_out(os.path.join(here, f)))
+            if allowed(f) and len(relative.parts) < MAX_DEPTH - 1 and not made_by_tool(os.path.join(here, f)) and not leads_out(os.path.join(here, f)))
         for name in names:
             about = os.lstat(os.path.join(here, name))
             if allowed(name) and name != "uv.lock" and stat.S_ISREG(about.st_mode) and about.st_size <= MAX_SIZE:

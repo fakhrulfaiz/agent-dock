@@ -87,6 +87,12 @@ def test_an_agent_from_a_folder(server, tmp_path):
     packages = (folder / "pyproject.toml").read_text(encoding="utf-8")
     assert '"httpx>=0.27"' in packages and '"langgraph==' in packages
     assert dock.http.post("/bring", json={"path": str(tmp_path), "id": "all", "name": "All"}).status_code == 400  # holds the agents
+    web = tmp_path / "web"
+    web.mkdir()
+    (web / "package.json").write_text('{"main": "app.js", "dependencies": {"x": "1.0.0"}}', encoding="utf-8")
+    assert dock.http.post("/bring", json={"path": str(web), "id": "web", "name": "Web"}).status_code == 200
+    about = (tmp_path / "agents/web/agent.yaml").read_text(encoding="utf-8")
+    assert "command: node app.js" in about and "build: npm install" in about and (tmp_path / "agents/web/dock.mjs").is_file()
     assert dock.http.post("/bring", json={"path": "project", "id": "x", "name": "X"}).status_code == 400
 
     (project / "app/flow.py").write_text("def main():\n    print(input())\n", encoding="utf-8")

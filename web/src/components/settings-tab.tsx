@@ -240,7 +240,8 @@ const Group = (props: { title: string; children: React.ReactNode }) => (
 )
 
 function Facts({ agent, inside }: { agent: Agent; inside: Inside }) {
-  const { code } = dock.kindOf(agent)
+  const { code, settings } = dock.kindOf(agent)
+  const python = code && !settings?.some((s) => s.name === "command") // its packages are ours to install
   const fact = (name: string, value: React.ReactNode) => (
     <>
       <dt className="text-muted-foreground">{name}</dt>
@@ -266,8 +267,8 @@ function Facts({ agent, inside }: { agent: Agent; inside: Inside }) {
             : "none"
         )}
         {fact("Folder", `agents/${agent.id}`)}
-        {code && fact("Entry", inside.entry || "–")}
-        {code &&
+        {python && fact("Entry", inside.entry || "–")}
+        {python &&
           fact(
             "Packages",
             inside.packages

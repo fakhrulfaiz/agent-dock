@@ -1,0 +1,164 @@
+// Talks with agent-dock, so that agent.mjs only has to answer. Needs Node.js 18 or newer, and no packages.
+//
+//   import { serve } from "./dock.mjs"
+//   serve(async (message, run) => `You said: ${message}`)
+//
+// In `run`:
+//   run.history              what was said before: [{ role: "user" | "assistant", content }]
+//   run.model                the model that was chosen, or null
+//   run.conversation         the same for all messages of one conversation
+//   run.step("Searching")    shows what the program does now; the step before it is done
+//   run.say("piece")         sends the next piece of the reply; what the function returns comes after it
+//   await run.ask("Send it?", ["Yes", "No"])     asks the person and waits; returns the answer as text
+//   await run.use("github_search", { query })    uses a tool of an MCP server; returns its answer as text
+//   run.tools                those tools: [{ name, server, description, schema }]
+//   run.usage(input, output, cached)             adds tokens
+//   run.spent(amount, "USD")                     adds what a call has cost
+import { Console } from "node:console"
+import { randomUUID } from "node:crypto"
+import path from "node:path"
+import { createInterface } from "node:readline"
+import { fileURLToPath } from "node:url"
+
+const PROTOCOL = 1
+const send = (message) => process.stdout.write(JSON.stringify(message) + "\n")
+globalThis.console = new Console(process.stderr, process.stderr) // the standard output is for messages
+
+let tools = []
+let current = null // the one message this process works on
+const calls = new Map()
+
+class Run {
+  #id
+  #said = ""
+  #step = 0
+  #open = false
+  #tokens = null
+  #cost = null
+  #answer = null
+
+  constructor(request) {
+    this.#id = request.run
+    this.history = request.earlier ?? []
+    this.model = request.model ?? null
+    this.conversation = request.context
+    this.tools = tools
+  }
+
+  #send(type, more) {
+    send({ type, run: this.#id, ...more })
+  }
+
+  #end(state) {
+    if (this.#open) this.#send("node", { id: `step-${this.#step}`, state })
+    this.#open = false
+  }
+
+  step(name) {
+    this.#end("done")
+    this.#step += 1
+    this.#open = true
+    this.#send("step", { id: `step-${this.#step}`, node: String(name) })
+  }
+
+  say(text) {
+    if (!text) return
+    this.#said += text
+    this.#send("token", { text: String(text) })
+  }
+
+  ask(question, choices = []) {
+    if (this.#answer) throw new Error("Only one question can wait at a time")
+    this.#open = false
+    this.#send("interrupt", {
+      question: String(question),
+      usage: this.#tokens,
+      ...(choices.length ? { ask: { choices: choices.map((name) => ({ name: String(name) })) } } : {}),
+    })
+    return new Promise((resolve) => (this.#answer = resolve))
+  }
+
+  /** The answer comes as a new message, and what follows belongs to that one. */
+  goOn(request, text) {
+    const answer = this.#answer
+    this.#id = request.run
+    this.#said = ""
+    this.#tokens = this.#cost = this.#answer = null
+    answer(text)
+  }
+
+  get asks() {
+    return this.#answer !== null
+  }
+
+  use(name, args = {}) {
+    const id = randomUUID()
+    this.#send("call", { id, name, arguments: args })
+    return new Promise((resolve, reject) => calls.set(id, { resolve, reject }))
+  }
+
+  usage(input, output, cached = 0) {
+    this.#tokens ??= { input_tokens: 0, output_tokens: 0, cached_tokens: 0 }
+    this.#tokens.input_tokens += input
+    this.#tokens.output_tokens += output
+    this.#tokens.cached_tokens += cached
+  }
+
+  spent(amount, currency = "USD") {
+    this.#cost = { amount: (this.#cost?.amount ?? 0) + amount, currency }
+    this.#send("spent", { cost: this.#cost, context: null })
+  }
+
+  async work(answer, message) {
+    try {
+      const rest = await answer(message, this)
+      if (rest !== undefined && rest !== null && typeof rest !== "string") throw new Error("The reply must be text")
+      this.#end("done")
+      this.#send("done", { reply: this.#said + (rest ?? ""), streamed: this.#said, usage: this.#tokens })
+    } catch (error) {
+      console.error(error)
+      this.#end("failed")
+      this.#send("error", { message: String(error?.message || error), where: where(error) })
+    }
+  }
+}
+
+/** The line of your own code an error comes from. */
+function where(error) {
+  for (const [, file, line] of String(error?.stack).matchAll(/\(?((?:file:\/\/)?[^\s()]+):(\d+):\d+\)?$/gm)) {
+    const place = path.relative(process.cwd(), file.startsWith("file:") ? fileURLToPath(file) : file).replaceAll("\\", "/")
+    if (!/^\.\.|^node:|node_modules\/|^dock\.mjs$/.test(place) && !path.isAbsolute(place)) return { file: place, line: Number(line) }
+  }
+  return null
+}
+
+export function serve(answer) {
+  const lines = createInterface({ input: process.stdin })
+  lines.on("line", (line) => {
+    const request = JSON.parse(line)
+    if (request.op === "load") {
+      tools = request.tools ?? []
+      const same = request.protocol === PROTOCOL
+      send({
+        type: "loaded",
+        ok: same,
+        protocol: PROTOCOL,
+        ...(same ? { abilities: ["stream", "steps", "ask", "models", "usage"] } : { problem: "dock.mjs is of another version than agent-dock. Make a new agent and copy its dock.mjs" }),
+      })
+    } else if (request.op === "run") {
+      const text = request.messages.map((m) => m.text).join("\n\n")
+      if (current?.asks) {
+        current.goOn(request, text)
+      } else {
+        const run = (current = new Run(request))
+        void run.work(answer, text)
+      }
+    } else if (request.op === "result") {
+      const call = calls.get(request.id)
+      calls.delete(request.id)
+      if (request.ok) call?.resolve(request.text)
+      else call?.reject(new Error(request.text))
+    }
+  })
+  lines.on("close", () => process.exit(0))
+}

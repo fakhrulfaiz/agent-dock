@@ -256,7 +256,7 @@ function Run(props: {
   const took = found
     ? Math.max(0.001, (found.ended ?? latest) - found.started)
     : 1
-  const picture = dock.kindOf(agent).picture
+  const picture = dock.hasPicture(agent)
   const show = (picked: string | null) => {
     dock.pin(agent.id, { ...found!, steps }, took, picked)
     go(linkTo(agent.id, "graph"))

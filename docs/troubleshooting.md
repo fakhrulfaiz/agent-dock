@@ -33,6 +33,12 @@ the service.
 
 ## Loading an agent
 
+**go is not installed, or agent-dock cannot find it**
+The command of a [program](any-language.md) starts with something that is not on the `PATH` agent-dock was started with. Install it and start agent-dock from a new terminal.
+
+**X did not say that it is ready**
+A [program](any-language.md#the-messages) has to answer the first message within a minute, and send each line at once.
+
 **github could not be reached**, **github refused the token in GITHUB_TOKEN**, **github did not answer in time**
 An [MCP server](mcp-servers.md) of the agent has a problem. Correct it under **Settings**, or remove the server there.
 

@@ -1,6 +1,6 @@
 # agent.yaml
 
-Every agent folder has an `agent.yaml`. Only `entry` is required, and not for a [coding agent](coding-agents.md).
+Every agent folder has an `agent.yaml`. Only `entry` is required, and not for a [coding agent](coding-agents.md) or a [program](any-language.md).
 
 ```yaml
 name: Invoice checker
@@ -18,7 +18,7 @@ env: [DEEPSEEK_API_KEY]
 |---|---|---|
 | `name` | the folder name | The name people see |
 | `description` | empty | One line about what the agent does. Other programs use it to decide when to call the agent |
-| `framework` | `langgraph` | `langgraph`, `crewai`, `adk`, `pydantic-ai`, `python` or `acp` |
+| `framework` | `langgraph` | `langgraph`, `crewai`, `adk`, `pydantic-ai`, `python`, `program` or `acp` |
 | `entry` | none | Where the code is, as `file:variable`. `graph:builder` is `builder` in `graph.py`. For a file in a subfolder, write `folder.file:variable` |
 | `input` | found by itself | The field, or for a crew the placeholder, that receives the message. Not for a Python function |
 | `output` | found by itself | The field shown as the reply. LangGraph only |
@@ -26,6 +26,8 @@ env: [DEEPSEEK_API_KEY]
 | `models` | none | The models a caller may choose. A [coding agent](coding-agents.md#models) without it offers all its program has |
 | `env` | none | Environment variables the agent may see |
 | `mcp` | none | [MCP servers](mcp-servers.md) whose tools the agent may use |
+| `command` | none | Only for a [program in any language](any-language.md#agentyaml), and required there: what starts it |
+| `build` | none | The same: what builds it, when its code changes |
 | `program` | none | Coding agent only, and required there: `opencode`, `codex`, `claude`, `gemini` or `pi` |
 | `folder` | `work` in the agent's folder | Coding agent only. [Where it works](coding-agents.md#the-folder) |
 | `asks` | none | Only for `program: pi`, which needs [`never`](coding-agents.md#pi-does-not-ask) |

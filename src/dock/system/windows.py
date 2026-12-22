@@ -3,11 +3,9 @@
 from __future__ import annotations
 
 import asyncio
-import codecs
 import contextlib
 import ctypes
 import errno
-import io
 import logging
 import msvcrt
 import os
@@ -16,9 +14,11 @@ import shutil
 import stat
 import sys
 import time
+from collections.abc import Callable
 from ctypes import wintypes
 from pathlib import Path
 
+from dock.system.heard import to_log
 from dock.system.names import good_on_windows as good_name  # noqa: F401
 
 log = logging.getLogger("dock")
@@ -156,8 +156,8 @@ class Group:
             self.job = None
 
 
-async def start(*command: str, **options) -> tuple[asyncio.subprocess.Process, Group]:
-    """Starts a program without a window, in a job of its own. What it writes to stderr goes to the service log."""
+async def start(*command: str, heard: Callable[[str], None] | None = None, **options) -> tuple[asyncio.subprocess.Process, Group]:
+    """Starts a program without a window, in a job of its own. What it writes to stderr goes to the service log, and to `heard`."""
     # Suspended, so that it is in the job before it can start anything. This matters from the first moment: the
     # python.exe of a virtual environment does nothing but start the real one.
     # stderr is a pipe: a program without a window has another console, and cannot write to the one of the service.
@@ -169,18 +169,9 @@ async def start(*command: str, **options) -> tuple[asyncio.subprocess.Process, G
         with contextlib.suppress(OSError):  # it may be gone already
             process.kill()
         raise
-    group.writing = asyncio.create_task(_to_log(process.stderr))
+    group.writing = asyncio.create_task(to_log(process.stderr, heard))
     return process, group
 
-
-async def _to_log(source: asyncio.StreamReader) -> None:
-    text = io.IncrementalNewlineDecoder(codecs.getincrementaldecoder("utf-8")("replace"), translate=True)
-    with contextlib.suppress(ConnectionError):
-        while data := await source.read(65536):
-            if sys.stderr is not None:
-                with contextlib.suppress(OSError, ValueError):  # nobody reads the log any more; keep emptying the pipe
-                    sys.stderr.write(text.decode(data))
-                    sys.stderr.flush()
 
 
 # ---------- files ----------

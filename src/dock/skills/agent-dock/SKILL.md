@@ -5,14 +5,14 @@ description: Use when making, changing, repairing or bringing in an agent for ag
 
 # Agents for agent-dock
 
-An agent is a folder with Python code and two files.
+An agent is a folder with code and two files. For a language other than Python, `framework: program` needs only agent.yaml: see its own guide.
 
 `agent.yaml`:
 
 ```yaml
 name: Expense helper
 description: Says whether an expense is allowed
-framework: langgraph        # langgraph, crewai, adk, pydantic-ai or python
+framework: langgraph        # langgraph, crewai, adk, pydantic-ai, python or program
 entry: graph:builder        # module:object, here `builder` in graph.py; app.main:run is `run` in app/main.py
 model: deepseek-chat        # optional
 models: [deepseek-chat, deepseek-reasoner]  # optional: what a caller may choose
@@ -55,7 +55,7 @@ The agent knows them as `github_search_issues`. They come by themselves, except 
 
 ## Which framework
 
-Stay with the one the code uses. Code with none of them, or whose parts cannot be handed over as the entry, gets a small new file with
+Stay with the one the code uses, and with its language. Code with none of them, or whose parts cannot be handed over as the entry, gets a small new file with
 `framework: python` that wraps it. Prefer wrapping over rewriting: the original files stay as they are.
 
 ## Repairing one that does not load
