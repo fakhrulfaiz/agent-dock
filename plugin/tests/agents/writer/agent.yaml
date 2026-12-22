@@ -1,0 +1,5 @@
+name: Writer
+framework: langgraph
+entry: graph:builder
+input: request
+output: answer

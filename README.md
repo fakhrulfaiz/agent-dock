@@ -93,8 +93,25 @@ conversation.
 - Keep it on loopback or a private network. It has no TLS. Anyone with the token can use every
   agent and every conversation.
 
+## Agentry plugin (`plugin/`)
+
+A DeepSeek Harness plugin that makes each agent a model of provider `dock` (`dock/<id>`,
+`dock/<id>@<model>`). It does nothing unless `AGENT_DOCK_URL` and `AGENT_DOCK_TOKEN` are set in the
+API's environment.
+
+```sh
+cd plugin && pnpm install --ignore-workspace && pnpm build
+ln -s "$PWD" ~/.dsh/profiles/agents/node_modules/@agentry/agent-dock
+```
+
+Then add `"@agentry/agent-dock"` after `"@agentry/api"` in `dsh.profile.bundles` of
+`~/.dsh/profiles/agents/package.json` and restart the API.
+
+Agents are shared by every owner of the Agentry server.
+
 ## Tests
 
 ```sh
 uv run pytest
+cd plugin && pnpm test    # needs the `uv sync` above
 ```

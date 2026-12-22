@@ -1,0 +1,7 @@
+# Agents run by the agent-dock service, as models of provider "dock". Off unless both values are set.
+- insert:
+    - id: agent-dock
+      name: '@agentry/agent-dock'
+      config:
+        url: !!js process.env.AGENT_DOCK_URL
+        token: !!js process.env.AGENT_DOCK_TOKEN

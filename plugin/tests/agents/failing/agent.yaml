@@ -1,0 +1,5 @@
+name: Failing
+framework: langgraph
+entry: graph:builder
+input: request
+output: answer

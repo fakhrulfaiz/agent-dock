@@ -1,0 +1,77 @@
+/** The service's agent list, kept on disk so it stays listed while the service is down. */
+
+import { readFileSync, renameSync, writeFileSync } from 'node:fs'
+import type { DockClient } from './client.ts'
+
+export interface AgentRow {
+  id: string
+  name: string
+  description: string
+  models: string[]
+}
+
+/** Checks rows from the service or the cache file; drops what cannot be listed. */
+export function agentRows(value: unknown): AgentRow[] {
+  if (!Array.isArray(value)) throw new Error('not an agent list')
+  return value.flatMap((row) => {
+    if (typeof row?.id !== 'string' || !/^[a-z0-9][a-z0-9-]*$/.test(row.id)) return []
+    return [{
+      id: row.id,
+      name: typeof row.name === 'string' && row.name !== '' ? row.name : row.id,
+      description: typeof row.description === 'string' ? row.description : '',
+      models: Array.isArray(row.models) ? row.models.filter((m: unknown): m is string => typeof m === 'string' && m !== '') : [],
+    }]
+  })
+}
+
+export class Catalog {
+  agents: AgentRow[] = []
+  private running: Promise<void> | undefined
+  private warned = ''
+
+  constructor(
+    private readonly client: DockClient,
+    private readonly file: string,
+    private readonly events: { changed(): void; warn(message: string): void },
+  ) {
+    try {
+      this.agents = agentRows(JSON.parse(readFileSync(file, 'utf8')))
+    } catch { /* no list saved yet */ }
+  }
+
+  /** The list; with none saved, asks the service first: a model no provider lists goes to the default provider. */
+  async list(): Promise<AgentRow[]> {
+    if (this.agents.length === 0) await this.refresh()
+    return this.agents
+  }
+
+  refresh(): Promise<void> {
+    this.running ??= this.load().finally(() => { this.running = undefined })
+    return this.running
+  }
+
+  private async load(): Promise<void> {
+    try {
+      const agents = agentRows(await this.client.agents())
+      this.warned = ''
+      if (JSON.stringify(agents) === JSON.stringify(this.agents)) return
+      this.agents = agents
+      this.save()
+      this.events.changed()
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error)
+      if (message !== this.warned) this.events.warn(message)
+      this.warned = message
+    }
+  }
+
+  private save(): void {
+    try {
+      const partial = `${this.file}.${process.pid}.tmp`
+      writeFileSync(partial, JSON.stringify(this.agents), { mode: 0o600 })
+      renameSync(partial, this.file)
+    } catch (error) {
+      this.events.warn(`could not save the agent list: ${(error as Error).message}`)
+    }
+  }
+}

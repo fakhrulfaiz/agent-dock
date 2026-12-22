@@ -1,0 +1,181 @@
+/** The adapter against a real `dock serve` with plain-function agents. */
+
+import { spawn, type ChildProcess } from 'node:child_process'
+import { cpSync, existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { createServer } from 'node:http'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { BlockAssembler, type GenerateOptions, type StreamChunk } from '@deepseek-ai/dsh-llm'
+import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { DockAdapter } from '../src/adapter.ts'
+import { Catalog } from '../src/catalog.ts'
+import { DockClient } from '../src/client.ts'
+import { outgoing } from '../src/messages.ts'
+// @ts-expect-error plain module
+import { proxy } from './proxy.mjs'
+
+const here = fileURLToPath(new URL('.', import.meta.url))
+const TOKEN = 't'.repeat(40)
+const timing = { refusedMs: 300, refusedStepMs: 100, pollMs: 100 }
+
+let root: string
+let server: ChildProcess
+let port: number
+
+beforeAll(async () => {
+  root = mkdtempSync(join(tmpdir(), 'agent-dock-'))
+  cpSync(join(here, 'agents'), join(root, 'agents'), { recursive: true })
+  port = await new Promise<number>((resolve) => {
+    const probe = createServer().listen(0, '127.0.0.1', () => {
+      const free = (probe.address() as { port: number }).port
+      probe.close(() => resolve(free))
+    })
+  })
+  server = spawn(join(here, '../../.venv/bin/python'), ['-m', 'dock', 'serve'], {
+    env: {
+      PATH: process.env['PATH'], HOME: process.env['HOME'], DOCK_TOKEN: TOKEN, DOCK_PORT: String(port),
+      DOCK_AGENTS_DIR: join(root, 'agents'), DOCK_STATE_DIR: join(root, 'state'),
+    },
+    stdio: 'ignore',
+  })
+  for (let i = 0; i < 200; i++) {
+    if (await fetch(`http://127.0.0.1:${port}/healthz`).then(r => r.ok, () => false)) return
+    await new Promise(resolve => setTimeout(resolve, 50))
+  }
+  throw new Error('dock serve did not start')
+}, 30_000)
+
+afterAll(async () => {
+  server.kill()
+  await new Promise(resolve => server.once('exit', resolve))
+  rmSync(root, { recursive: true, force: true })
+})
+
+function adapter(at = port, token = TOKEN): DockAdapter {
+  const client = new DockClient(`http://127.0.0.1:${at}`, token, timing)
+  return new DockAdapter(client, { agents: [], list: () => Promise.resolve([]) })
+}
+
+const user = (id: string, text: string, kind = 'user') => ({ id, role: 'user', source: { kind }, content: [{ type: 'text', text }] })
+const reply = (text: string, finished: boolean) => ({
+  id: `a-${text}`, role: 'assistant', content: [{ type: 'text', text }],
+  source: { kind: 'model', provider: 'dock', model: 'dock/echo', ...(finished ? { replayState: { response: { dock: 1 } } } : {}) },
+})
+
+function request(agent: string, session: string, messages: unknown[], signal?: AbortSignal): GenerateOptions {
+  return { provider: 'dock', model: `dock/${agent}`, sessionId: session, messages, ...(signal ? { signal } : {}) } as unknown as GenerateOptions
+}
+
+async function call(llm: DockAdapter, options: GenerateOptions) {
+  const assembler = new BlockAssembler()
+  const chunks: StreamChunk[] = []
+  for await (const chunk of llm.stream(options)) {
+    chunks.push(chunk)
+    assembler.push(chunk)
+  }
+  const of = (type: string) => assembler.blocks().flatMap(b => b.type === type ? [(b as { text: string }).text] : []).join('')
+  return { chunks, text: of('text'), steps: of('reasoning') }
+}
+
+const lines = (file: string): string[] => existsSync(join(root, 'agents', file)) ? readFileSync(join(root, 'agents', file), 'utf8').trim().split('\n') : []
+
+describe('what is sent', () => {
+  it('takes the caller words since the last finished reply, not a stopped one, a note or harness context', () => {
+    const noted = { ...user('u3', 'three'), content: [{ type: 'text', text: 'note', agentryNote: true }, { type: 'text', text: 'three' }] }
+    const sent = outgoing([
+      user('u1', 'one'), reply('first', true),
+      user('u2', 'two'), user('c', 'the time is now', 'runtime-context'), reply('half a', false), noted,
+    ] as never, 'dock')
+    expect(sent.messages).toEqual([{ id: 'u2', text: 'two' }, { id: 'u3', text: 'three' }])
+    expect(sent.history).toBe('User: one\n\nAssistant: first')
+  })
+})
+
+describe('against a real service', () => {
+  it('streams steps and text, and keeps one conversation per session', async () => {
+    const first = await call(adapter(), request('echo', 's1', [user('u1', 'hello there')]))
+    expect(first.steps).toBe('think\nanswer\n')
+    expect(first.text).toBe('Message 1: hello there')
+    expect(first.chunks.filter(c => c.type === 'text-delta').length).toBeGreaterThan(1)
+    const fork = await call(adapter(), request('echo', 's2', [user('u1', 'hello there'), reply('x', true), user('u9', 'again')]))
+    expect(fork.text).toMatch(/^Message 1: Earlier in this conversation:\nUser: hello there/)
+  }, 30_000)
+
+  it('cancels a stop made before the task id is known, then answers the next message', async () => {
+    await call(adapter(), request('slow', 'warm', [user('w', 'warm up 0')])) // the agent process is up
+    const stop = new AbortController()
+    const stopped = call(adapter(), request('slow', 's3', [user('u1', 'take 2')], stop.signal))
+    setTimeout(() => stop.abort(), 1)
+    await expect(stopped).rejects.toThrow('Stopped')
+    await new Promise(resolve => setTimeout(resolve, 2500))
+    expect(lines('slow/log.txt')).not.toContain("end 'take 2'")
+    const next = await call(adapter(), request('slow', 's3', [user('u1', 'take 2'), user('u2', 'take 0')]))
+    expect(next.text).toMatch(/^Done: /)
+  }, 30_000)
+
+  it('finds the result of a run whose stream dropped, without running it twice', async () => {
+    const through = await proxy(port)
+    setTimeout(() => through.cut(), 1500)
+    const done = await call(adapter(through.port), request('writer', 's4', [user('u1', 'one line')]))
+    through.close()
+    expect(done.text).toBe('Written: one line')
+    expect(lines('writer/written.txt')).toEqual(['one line'])
+    expect(done.chunks.find(c => c.type === 'usage')).toMatchObject({ usage: { inputTokens: 20, outputTokens: 5 } })
+  }, 30_000)
+
+  it('says why a run failed, and when the service refuses or is away', async () => {
+    await expect(call(adapter(), request('failing', 's5', [user('u1', 'fail')]))).rejects.toThrow(/^The invoice could not be read$/)
+    await expect(call(adapter(port, 'x'.repeat(40)), request('echo', 's6', [user('u1', 'hi')]))).rejects.toThrow('Agent dock refused the token')
+    await expect(call(adapter(1), request('echo', 's7', [user('u1', 'hi')]))).rejects.toThrow('Agent dock is not reachable')
+    await expect(call(adapter(), { ...request('echo', 's8', []), purpose: 'compaction' } as never)).rejects.toThrow('nothing to compact')
+  }, 30_000)
+
+  it('keeps the agent list while the service is away', async () => {
+    const file = join(root, 'cache.json')
+    const events = { changed: () => {}, warn: () => {} }
+    await new Catalog(new DockClient(`http://127.0.0.1:${port}`, TOKEN, timing), file, events).list()
+    const offline = await new Catalog(new DockClient('http://127.0.0.1:1', TOKEN, timing), file, events).list()
+    expect(offline.map(a => a.id)).toEqual(['echo', 'failing', 'slow', 'writer'])
+  }, 30_000)
+})
+
+describe('a connection lost before the task id', () => {
+  it('sends the same message again, and waits while the service says busy', async () => {
+    const bodies: string[] = []
+    const fake = createServer((req, res) => {
+      let body = ''
+      req.on('data', (d) => { body += d }).on('end', () => {
+        bodies.push(JSON.stringify(JSON.parse(body).params.message.metadata))
+        if (bodies.length === 1) return void req.socket.destroy()
+        const state = bodies.length === 2 ? 'TASK_STATE_REJECTED' : 'TASK_STATE_COMPLETED'
+        const message = bodies.length === 2 ? { parts: [{ text: 'This conversation is busy with an earlier message' }] } : undefined
+        res.writeHead(200, { 'content-type': 'text/event-stream' })
+        res.end(`data: ${JSON.stringify({ result: { statusUpdate: { status: { state, message } } } })}\n\n`)
+      })
+    })
+    await new Promise<void>(resolve => fake.listen(0, '127.0.0.1', resolve))
+    await call(adapter((fake.address() as { port: number }).port), request('echo', 's10', [user('u1', 'hi')]))
+    fake.close()
+    expect(bodies).toHaveLength(3)
+    expect(new Set(bodies).size).toBe(1)
+  })
+})
+
+describe('a replaced reply', () => {
+  it('keeps the final text when it does not continue what streamed', async () => {
+    const event = (result: unknown) => `data: ${JSON.stringify({ jsonrpc: '2.0', id: 1, result })}\n\n`
+    const artifact = (text: string, append: boolean) => event({ artifactUpdate: { artifact: { parts: [{ text }] }, append } })
+    const fake = createServer((_req, res) => {
+      res.writeHead(200, { 'content-type': 'text/event-stream' })
+      res.end(event({ task: { id: 't' } }) + artifact('draft', false) + artifact('final answer', false)
+        + event({ statusUpdate: { status: { state: 'TASK_STATE_COMPLETED' }, metadata: { usage: { input_tokens: 10, output_tokens: 3, cached_tokens: 4 } } } }))
+    })
+    await new Promise<void>(resolve => fake.listen(0, '127.0.0.1', resolve))
+    const done = await call(adapter((fake.address() as { port: number }).port), request('echo', 's9', [user('u1', 'hi')]))
+    fake.close()
+    expect(done.text).toBe('final answer')
+    expect(done.chunks.flatMap(c => c.type === 'text-delta' ? [c.text] : []).join('')).toBe('draft\n\nfinal answer')
+    expect(done.chunks.find(c => c.type === 'usage')).toMatchObject({ usage: { inputTokens: 6, cacheReadTokens: 4, outputTokens: 3, totalTokens: 13 } })
+  })
+})
