@@ -148,6 +148,14 @@ export type Inside = {
   input_setting?: string
   output_setting?: string
   packages: string[] | null
+  limits: Limits
+}
+/** `null`: nothing is said, so the usual one holds. 0: no limit. */
+type Most = { minutes: number | null; tokens: number | null }
+export type Limits = Most & {
+  usual: Most
+  used: number // tokens today
+  checked: "call" | "message" | "never" | null // when the tokens are compared with the limit; null: it does not load, so nobody knows
 }
 export type Kind = {
   name: string

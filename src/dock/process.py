@@ -18,6 +18,7 @@ from dock import keys, system
 from dock.agents import Agent, remember_load
 from dock.config import allowed_variable, base_env
 from dock.connections import Access, through
+from dock.limits import used_up
 from dock.messages import MAX_LINE, BadMessage, checked, explained
 from dock.sandbox import Relay, SandboxProblem, There, prepare
 from dock.servers import ServerProblem, Servers, Tool
@@ -221,7 +222,8 @@ class Worker:
             raise AgentError(f"{self.agent.name} could not be prepared: {error.strerror or error}") from error
         env = agent_env(self.agent, checkpoint.parent) | (extra_env or {})
         if self.agent.connection:
-            self.access = await through.open(self.agent.connection)
+            tokens = self.agent.limits.effective().tokens
+            self.access = await through.open(self.agent.connection, self.agent.budget, used_up(self.agent.name, tokens) if tokens else "")
             self._secrets += [self.access.key, self.access.token]
             env = connected(self.access, env)
         try:
@@ -416,6 +418,9 @@ class Worker:
             return
         if not (self.agent.kind.shared or self.agent.kind.stops):  # nothing else runs in it, and not every kind can stop by itself
             await self.kill()
+            return
+        if (going_on := self._cancels.get(run_id)) is not None:  # a person stops it just when its time is over
+            await asyncio.wait([going_on], timeout=CANCEL_TIMEOUT)
             return
         future = self._cancels[run_id] = asyncio.get_running_loop().create_future()
         self._send({"op": "cancel", "run": run_id})

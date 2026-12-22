@@ -13,6 +13,8 @@ agent-dock is set up with environment variables. Only `DOCK_TOKEN` is required, 
 | `DOCK_EDIT` | off | `1` lets the page make, change and delete agents. Read [Security](security.md#editing-on-the-page) first |
 | `DOCK_IDLE_MINUTES` | `15` | How long an unused agent keeps its process before it is closed. The next message starts it again |
 | `DOCK_CREW_PROCESSES` | `4` | How many messages one CrewAI agent, Python function or program works on at once. More messages wait. Each takes memory |
+| `DOCK_RUN_MINUTES` | no limit | How long an agent without a [limit](limits.md) of its own may work on one message |
+| `DOCK_DAY_TOKENS` | no limit | How many tokens an agent without a limit of its own may use in one day |
 | `DOCK_DEEPSEEK_URL`, `DOCK_OPENAI_URL`, `DOCK_GEMINI_URL` | the provider's own | Where a [connection](keys.md#keep-a-key-away-from-the-agent) sends requests, and where **Check** asks about a key |
 | `DOCK_SANDBOX_URL` | `http://127.0.0.1:3090` | Where Agentry Sandbox is, for agents that [run in a sandbox](sandbox.md) |
 | `DOCK_SANDBOX_OWNER` | none | Whose sandboxes they are, when that service is shared with Agentry and asks for an owner |

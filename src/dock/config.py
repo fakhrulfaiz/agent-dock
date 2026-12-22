@@ -7,7 +7,7 @@ import re
 from dataclasses import dataclass
 from pathlib import Path
 
-from dock import system
+from dock import limits, system
 
 PASSED_ON = (*system.ENVIRONMENT, "UV_CACHE_DIR", "UV_PYTHON_INSTALL_DIR")
 
@@ -58,6 +58,7 @@ class Settings:
         crew_processes = number("DOCK_CREW_PROCESSES", "4")
         if crew_processes < 1:
             raise SystemExit("DOCK_CREW_PROCESSES must be 1 or more")
+        limits.usual()  # so that a wrong one is said now
         return cls(
             agents_dir=Path(os.environ.get("DOCK_AGENTS_DIR", "agents")).resolve(),
             state_dir=state_dir(),

@@ -179,7 +179,11 @@ export function RunsTab({ agent, chosen }: { agent: Agent; chosen: string }) {
                     <State state={result} />
                   </TableCell>
                   <TableCell className="tabular-nums">
-                    {r.ended ? duration(r.ended - r.started) : "…"}
+                    {r.ended
+                      ? duration(r.ended - r.started)
+                      : r.status === "running"
+                        ? "…"
+                        : "–"}
                   </TableCell>
                   {tokens && (
                     <TableCell className="tabular-nums">

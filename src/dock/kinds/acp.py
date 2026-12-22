@@ -15,6 +15,7 @@ from dock.config import allowed_variable, state_dir
 from dock.files import FileProblem
 from dock.kinds import trimming
 from dock.kinds.kind import Kind, Setting, Starter
+from dock.limits import Limits
 
 # Where these programs keep their settings and sign-ins, when it is not the usual place.
 PLACES = ("XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_STATE_HOME", "XDG_CACHE_HOME", "CLAUDE_CONFIG_DIR", "CODEX_HOME")
@@ -297,6 +298,7 @@ def helper(choice: str, agents: list, agent_id: str, directory: Path, rules: str
     return Agent(
         id=agent_id, directory=directory, name=own.name if own else PROGRAMS[program].name, framework="acp", program=program,
         model=own.model if own else None, models=own.models if own else [], env=own.env if own else [], other_keys=own.other_keys if own else {}, account=own.account if own else None, rules=rules, edits=True, trimmed=trimmed,
+        limits=Limits(own.limits.minutes if own else None, own.limits.tokens if own else None), counted_as=f"{agent_id}/ask",
     )
 
 

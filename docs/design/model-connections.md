@@ -62,6 +62,13 @@ piece is counted and not passed on, so the agent's code sees what it would have 
 - Runs that failed or were stopped also keep what was counted until then.
 - When a request had no count, or was cut off, the run shows none, rather than a number that is too low.
 
+## A limit of tokens
+
+`limits.py` has the tokens of each agent and day in `tokens.sqlite3`. A request is let through while what was used, and what is reserved for requests under way,
+is below the limit. The reservation is a guess: the length of the request, and the longest answer it allows. So two requests at once cannot both take
+the last part. After the answer the real count takes its place. When there is none, the guess for the request and the length of what arrived count.
+A refused request gets 403, as libraries try again after 429.
+
 ## Honest limits, for the docs
 
 - This is not a sandbox. It keeps a key out of the wrong place by mistake. Code that is out to do harm runs as you and can find it.

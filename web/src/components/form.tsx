@@ -5,7 +5,7 @@ import { cn } from "@/lib/utils"
 /** A label over its control. The control gets the id to belong to it. */
 export function Field(props: {
   label: string
-  note?: string | null
+  note?: React.ReactNode
   className?: string
   children: (id: string) => React.ReactNode
 }) {

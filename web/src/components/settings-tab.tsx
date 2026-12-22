@@ -13,7 +13,7 @@ import { filePath, get, messageOf, of, send } from "@/lib/api"
 import { dock, type Form } from "@/lib/dock"
 import { idFrom, inFolder } from "@/lib/new-agent"
 import { go, linkTo } from "@/lib/route"
-import type { Agent, Inside } from "@/lib/types"
+import type { Agent, Inside, Limits } from "@/lib/types"
 import { useWatched } from "@/lib/watched"
 
 type Loaded = Form["loaded"]
@@ -21,6 +21,7 @@ type Loaded = Form["loaded"]
 const written = (e: Inside["env"][number]) =>
   e.key === e.name ? e.name : `${e.name}=${e.key}`
 const LISTS = ["models", "env"]
+const LIMITS = ["minutes", "tokens"]
 const listOf = (text: string) =>
   text
     .split(",")
@@ -93,6 +94,8 @@ function Settings(loaded: Loaded) {
     env: inside.env.map(written).join(", "),
     connection: connectionOf(inside.connection),
     runs_in: inside.runs_in ?? "",
+    minutes: String(inside.limits.minutes ?? ""),
+    tokens: String(inside.limits.tokens ?? ""),
     ...Object.fromEntries(
       extra.map(({ name }) => [
         name,
@@ -155,12 +158,18 @@ function Settings(loaded: Loaded) {
       onSubmit={async (e) => {
         e.preventDefault()
         setSaving(true)
-        const wanted = Object.fromEntries(
-          changed.map((k) => [
-            k,
-            LISTS.includes(k) ? listOf(values[k]) : values[k],
-          ])
+        const wanted: Record<string, unknown> = Object.fromEntries(
+          changed
+            .filter((k) => !LIMITS.includes(k))
+            .map((k) => [k, LISTS.includes(k) ? listOf(values[k]) : values[k]])
         )
+        if (changed.some((k) => LIMITS.includes(k)))
+          wanted.limits = Object.fromEntries(
+            LIMITS.filter((k) => values[k].trim()).map((k) => [
+              k,
+              Number(values[k]),
+            ])
+          )
         try {
           await send("PUT", of(agent.id, "/settings"), {
             version,
@@ -302,6 +311,24 @@ function Settings(loaded: Loaded) {
           </Field>
         )}
       </Group>
+      <Group title="Limits">
+        <Most
+          name="minutes"
+          label="Minutes for one message"
+          value={values.minutes}
+          usual={inside.limits.usual.minutes}
+          note="After that it is stopped. The time it waits for you does not count"
+          onChange={set}
+        />
+        <Most
+          name="tokens"
+          label="Tokens for one day"
+          value={values.tokens}
+          usual={inside.limits.usual.tokens}
+          note={<Used id={agent.id} connects={!!kind.connects} />}
+          onChange={set}
+        />
+      </Group>
       {kind.input_label && (
         <Group title="Messages">
           {text("input", kind.input_label, { placeholder: inside.input })}
@@ -333,6 +360,61 @@ function Settings(loaded: Loaded) {
       )}
     </form>
   )
+}
+
+/** A limit. Empty is the usual one, 0 is none. */
+const Most = (props: {
+  name: string
+  label: string
+  value: string
+  usual: number | null
+  note: React.ReactNode
+  onChange: (name: string, value: string) => void
+}) => (
+  <Field label={props.label} note={props.note}>
+    {(id) => (
+      <Input
+        id={id}
+        type="number"
+        min={0}
+        step={props.name === "minutes" ? "any" : 1}
+        value={props.value}
+        placeholder={
+          props.usual
+            ? `${props.usual.toLocaleString()}, as usual here`
+            : "No limit"
+        }
+        disabled={!dock.canEdit}
+        onChange={(e) => props.onChange(props.name, e.target.value)}
+      />
+    )}
+  </Field>
+)
+
+/** What was used today, and when that is compared with the limit. */
+function Used({ id, connects }: { id: string; connects: boolean }) {
+  const { runs } = useWatched(dock)
+  const working = runs.filter((r) => r.agent === id).length // it used more when one ended
+  const [limits, setLimits] = useState<Limits | null>(null)
+  useEffect(() => {
+    let current = true
+    get<Inside>(of(id, "/inside")).then(
+      (found) => current && setLimits(found.limits),
+      () => {} // the rest of the page already says what is wrong
+    )
+    return () => {
+      current = false
+    }
+  }, [id, working])
+  if (!limits) return "…"
+  const hint = connects ? ". With a connection, each request is checked" : ""
+  const used = `${limits.used.toLocaleString()} used today`
+  if (!limits.checked) return used
+  return {
+    call: `${used}. Each request to its model is checked. One that has begun may finish`,
+    message: `${used}. Known only after a message, so then the next one is refused${hint}`,
+    never: `Has no effect: this agent does not say how many tokens it uses${hint}`,
+  }[limits.checked]
 }
 
 const Group = (props: { title: string; children: React.ReactNode }) => (

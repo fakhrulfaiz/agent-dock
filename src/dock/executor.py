@@ -32,6 +32,7 @@ from google.protobuf.json_format import MessageToDict
 from dock.agents import load_agent
 from dock.config import Settings
 from dock.ledger import Ledger
+from dock.limits import too_long, used_up
 from dock.process import AgentError, Pool, Worker
 
 log = logging.getLogger("dock")
@@ -360,6 +361,10 @@ class DockExecutor(AgentExecutor):
             choices = ", ".join(agent.models) or "none"
             raise AgentError(f"{agent.name} does not offer the model '{model[:100]}' (choices: {choices})")
 
+        most = agent.limits.effective()
+        if not agent.budget.left():
+            raise AgentError(used_up(agent.name, most.tokens))
+
         question = self._held(run.context_id)
         run.worker = question.worker if question else await self.pool.acquire(agent)
         if question and question.work:
@@ -380,6 +385,7 @@ class DockExecutor(AgentExecutor):
             **({"earlier": self.ledger.conversation(run.context_id)} if kept_here else {}),
         ), run.message)
         work, worker = run.work, run.worker
+        until = time.monotonic() + most.minutes * 60 if most.minutes else None
 
         while True:
             while work.asks and work.asks[0]["id"] in worker.given_up:
@@ -387,7 +393,12 @@ class DockExecutor(AgentExecutor):
             if work.asks and not run.cancelled:
                 await self._ask(run, reply)
                 return
-            event = await work.events.get()
+            try:
+                async with asyncio.timeout(until and until - time.monotonic()):
+                    await asyncio.sleep(0)  # so that the time also ends while there is always more to read
+                    event = await work.events.get()
+            except TimeoutError:
+                event = await self._stop_late(run, too_long(agent.name, most.minutes))
             if event["type"] == "spent":
                 run.spend(event)
                 if not run.cancelled:
@@ -411,11 +422,16 @@ class DockExecutor(AgentExecutor):
                 work.said += event["text"]
                 await reply.chunk(event["text"])
             elif kind == "error":
-                await self._fail(run, reply, event["message"], event.get("where"))
+                access, text, where = worker.access, event["message"], event.get("where")
+                if access and access.refused and (not agent.kind.shared or access.over in text):  # said in the words of its library
+                    text, where = access.over, None
+                await self._fail(run, reply, text, where)
                 return
             else:
                 break
 
+        if event.get("usage") and worker.access is None:  # else it was counted with each request
+            agent.budget.book.add(agent.budget.who, sum(event["usage"].get(name) or 0 for name in ("input_tokens", "output_tokens")))
         event["usage"] = event.get("usage") or run.worker.counted()
         metadata = {**({"usage": event["usage"]} if event.get("usage") else {}), **run.costs()} or None
         if kind == "interrupt":
@@ -440,6 +456,13 @@ class DockExecutor(AgentExecutor):
             # Not streamed, or what streamed differs from the reply: this replaces it.
             await reply.text(text, append=False, last=True)
         await reply.status(TaskState.TASK_STATE_COMPLETED, metadata=metadata)
+
+    async def _stop_late(self, run: Run, text: str) -> dict:
+        """Its time is over: stops the work, and only then says so."""
+        run.work.end()
+        await run.worker.cancel(run.work.id)
+        run.spend_rest()
+        return {"type": "error", "message": text}
 
     # ---------- tools of MCP servers ----------
 

@@ -36,7 +36,7 @@ from starlette.requests import Request
 from starlette.responses import JSONResponse, Response
 from starlette.routing import Route
 
-from dock import keys
+from dock import keys, limits
 from dock.agents import Agent, list_agents, load_agent, status_of
 from dock.config import Settings
 from dock.connect import Connection
@@ -45,7 +45,7 @@ from dock.sandbox import service as sandboxes
 from dock.executor import DockExecutor, DockHandler
 from dock.helper import Helper
 from dock.kinds import KINDS, for_page
-from dock.ledger import Ledger
+from dock.ledger import CUT_OFF, Ledger
 from dock.process import Pool
 from dock.servers import Servers
 from dock.studio import Studio
@@ -147,7 +147,7 @@ class Hosted:
         """Creates the task table, and marks runs an earlier service process never finished as failed."""
         await self.store.initialize()  # here, or two first messages at once both try it
         for task_id in self.ledger.fail_unfinished():
-            await self.fail_task(task_id)
+            await self.fail_task(task_id, CUT_OFF)
         for task_id in self.ledger.questions(held=not self.waits):  # the process that asked is gone
             text = "agent-dock stopped before anybody answered"
             self.ledger.close_question(task_id, "failed", text)
@@ -176,6 +176,7 @@ def create_app(settings: Settings, token: str):
     check_token(token)
     settings.prepare_state()
     keys.keys.open(settings.state_dir, token)
+    limits.book.open(settings.state_dir)
     servers = Servers(settings.idle_seconds)
     pool = Pool(settings.state_dir, settings.idle_seconds, settings.crew_processes, servers)
     hosted: dict[str, Hosted] = {}
@@ -277,6 +278,7 @@ def create_app(settings: Settings, token: str):
             await servers.close()
             await through.close()
             await sandboxes.close()
+            limits.book.close()
 
     app = Starlette(
         routes=[

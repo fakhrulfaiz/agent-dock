@@ -10,7 +10,7 @@ from pathlib import Path
 
 import yaml
 
-from dock import connections, keys, sandbox
+from dock import connections, keys, limits, sandbox
 from dock.config import allowed_variable
 from dock.files import leads_out, made_by_tool
 from dock.kinds import DEFAULT, KINDS, Kind
@@ -45,8 +45,10 @@ class Agent:
     mcp: list[Server] = field(default_factory=list)  # servers with tools for it
     runs_in: str | None = None  # one of dock.sandbox.PLACES; None is this computer
     there: str | None = None  # the folder of agent-dock in its sandbox, once that is ready; never from agent.yaml
+    limits: limits.Limits = limits.Limits()
     problem: str | None = None  # agent.yaml itself is wrong
     # Only for a coding agent that changes a copy of another agent (dock.helper), never from agent.yaml.
+    counted_as: str = ""  # whose tokens it uses, when they are not those of the agent `id`
     rules: str = ""  # said before the first message of a conversation
     edits: bool = False  # it may change files in its folder without asking, as nothing there counts until it is saved
     trimmed: bool = False  # it starts without the person's own skills, plugins and connected tools
@@ -60,6 +62,10 @@ class Agent:
         if self.program or self.framework not in KINDS:
             return self.program or ""
         return self.kind.logo(self) if self.kind.logo else self.kind.icon
+
+    @property
+    def budget(self) -> limits.Budget:
+        return limits.book.budget(self.counted_as or self.id, self.limits.effective().tokens)
 
     def missing_variable(self) -> str | None:
         return next((v for v in self.variables if not keys.value(v)), None)
@@ -133,6 +139,7 @@ def load_agent(agents_dir: Path, agent_id: str) -> Agent | None:
         if agent.runs_in and agent.runs_in not in sandbox.PLACES:
             raise ValueError(f"runs_in in agent.yaml must be {' or '.join(sandbox.PLACES)}, or left out for this computer")
         agent.mcp = read_servers(data.get("mcp"))
+        agent.limits = limits.read(data.get("limits"))
         if data.get("connection") is not None and not agent.kind.connects:  # before it asks to install or sign in
             raise ValueError("A coding agent cannot have a connection. It uses its own sign-in, or a key in env")
         agent.kind.check(agent)

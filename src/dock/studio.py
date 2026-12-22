@@ -18,7 +18,7 @@ from starlette.requests import Request
 from starlette.responses import JSONResponse
 from starlette.routing import Route
 
-from dock import files, folders, keys, kinds, makers, making, programs, signing, starters, system
+from dock import files, folders, keys, kinds, limits, makers, making, programs, signing, starters, system
 from dock.agents import Agent, list_agents, load_agent
 from dock.bring import bring, found_folder
 from dock.config import Settings
@@ -34,7 +34,7 @@ log = logging.getLogger("dock")
 MAX_BODY = 4 * 1024 * 1024
 RECENT = 50  # runs of all agents together
 SETTINGS = {"name": str, "description": str, "model": str, "models": list, "env": list, "input": str, "output": str,
-            "program": str, "folder": str, "account": str, "asks": str, "command": str, "build": str, "connection": str, "runs_in": str}
+            "program": str, "folder": str, "account": str, "asks": str, "command": str, "build": str, "connection": str, "runs_in": str, "limits": dict}
 HIDDEN = shutil.ignore_patterns(".*", "__pycache__", "node_modules")
 
 
@@ -133,13 +133,16 @@ class Studio:
             "env": [{"name": name, "key": agent.key_for(name), "set": bool(keys.value(agent.key_for(name)))} for name in agent.env],
             "connection": {"id": agent.connection.id, "variable": agent.connection.variable, "key": agent.connection.key} if agent.connection else None,
             "missing": [name for name in agent.variables if not keys.value(name)], "runs_in": agent.runs_in,
+            "limits": {**agent.limits.for_page(), "usual": limits.usual().for_page(), "used": limits.book.used(agent.id), "checked": None},
         }
         if agent.framework in kinds.KINDS:
             about |= {s.name: getattr(agent, s.name) for s in agent.kind.settings}
         if agent.problem:
             return {**about, "ok": False, "problem": agent.problem, "where": {"file": "agent.yaml", "line": 1}}
         self.pool.refresh(agent)  # on Windows a build, or a change of its packages, waits until they are gone
-        return {**about, **await self.inspector.look(agent, "fresh" in request.query_params, "settled" in request.query_params)}
+        found = await self.inspector.look(agent, "fresh" in request.query_params, "settled" in request.query_params)
+        about["limits"]["checked"] = "call" if agent.connection else None if not found["ok"] else "message" if "usage" in found["abilities"] else "never"
+        return {**about, **found}
 
     async def text(self, agent: Agent, path: str) -> str:
         return (await asyncio.to_thread(files.read, agent.directory, path))["text"]
@@ -202,6 +205,11 @@ class Studio:
             kind = SETTINGS.get(name)
             if kind is None or not isinstance(value, kind) or (kind is list and not all(isinstance(v, str) for v in value)):
                 raise FileProblem(f"{name} cannot be set to this")
+            if name == "limits":
+                try:
+                    limits.read(value)
+                except ValueError as problem:
+                    raise FileProblem(str(problem)) from None
             text = starters.with_setting(text, name, value)
         saved = await self.change(files.write, agent.directory, "agent.yaml", text, version)
         self.changed(agent.id)
@@ -444,6 +452,7 @@ class Studio:
             if (entry := self.hosted.pop(agent.id, None)) is not None:
                 await entry.close()
             await self.change(self.state_to_trash, agent, trash)
+            limits.book.forget(agent.id)
         finally:
             self.pool.leaving.discard(agent.id)
             self.changed(agent.id)
@@ -459,7 +468,7 @@ class Studio:
 
     def state_to_trash(self, agent: Agent, trash: Path) -> None:
         try:
-            for path in list(self.settings.state_dir.iterdir()):
+            for path in [*self.settings.state_dir.iterdir(), *self.settings.state_dir.glob("before-update/*")]:
                 # An id has no dot, so this matches the files of this agent only.
                 if path.name.startswith(f"{agent.id}."):
                     system.move(path, trash / path.name)

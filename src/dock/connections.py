@@ -23,6 +23,7 @@ import uvicorn
 
 from dock import keys
 from dock.config import allowed_variable
+from dock.limits import OUTPUT, Budget
 
 log = logging.getLogger("dock")
 
@@ -113,7 +114,9 @@ class Asked:
 class Access:
     """What one process of an agent has: a token that works while it lives."""
 
-    def __init__(self, connection: Connection, port: int) -> None:
+    def __init__(self, connection: Connection, port: int, budget: Budget | None = None, over: str = "") -> None:
+        self.budget, self.over = budget, over  # its tokens for today, and what is said when they are used up
+        self.refused = False  # a request of the run it has now, for that reason
         self.provider, self.address = connection.provider, address_of(connection.id)
         self.key = keys.value(connection.key) or ""
         self.token = f"dock-{secrets.token_urlsafe(32)}"
@@ -124,7 +127,7 @@ class Access:
 
     def begin(self) -> None:
         """A run begins. What an earlier one still waits for no longer counts."""
-        self.asked = []
+        self.asked, self.refused = [], False
 
     def tokens(self) -> dict | None:
         """Of the run so far. None when one request did not tell, rather than a number that is too low."""
@@ -148,11 +151,11 @@ class PassThrough:
         self.port = 0
         self._starting = asyncio.Lock()
 
-    async def open(self, connection: Connection) -> Access:
+    async def open(self, connection: Connection, budget: Budget | None = None, over: str = "") -> Access:
         async with self._starting:
             if self.server is None:
                 await self._start()
-        access = Access(connection, self.port)
+        access = Access(connection, self.port, budget, over)
         self.open_[access.token] = access
         return access
 
@@ -222,8 +225,15 @@ class PassThrough:
 
     async def _pass_on(self, access: Access, scope, path: str, body: bytes, send) -> None:
         name = access.provider.name
-        asked = Asked()
+        asked, reserved, guess = Asked(), None, 0
         if scope["method"] == "POST" and not path.endswith(":countTokens"):
+            if access.budget is not None:
+                guess = len(body) // 4  # about, for what is asked
+                reserved = access.budget.reserve(guess + longest_answer(body))
+                if reserved is None:
+                    access.refused = True
+                    # Not 429, as libraries would try that again and again.
+                    return await refuse(send, 403, access.over)
             access.asked.append(asked)
         run = access.asked
         body, added = with_count(path, body)
@@ -231,7 +241,13 @@ class PassThrough:
         key = access.key if access.provider.header != "Authorization" else f"Bearer {access.key}"
         headers += [(access.provider.header.encode(), key.encode()), (b"accept-encoding", b"identity")]
         address = access.address + path + (f"?{query}" if (query := scope["query_string"].decode("latin-1")) else "")
-        begun = False
+        begun, received = False, 0
+
+        def settle() -> None:
+            """Before the end of the answer is sent, as the agent may ask again at once."""
+            if reserved is not None:
+                reserved.settle(asked.tokens["input_tokens"] + asked.tokens["output_tokens"] if asked.tokens else min(guess + received // 4, reserved.guess))
+
         try:
             async with self.client.stream(scope["method"], address, headers=headers, content=body) as answer:
                 kind = answer.headers.get("content-type", "")
@@ -239,11 +255,14 @@ class PassThrough:
                 start = {"type": "http.response.start", "status": answer.status_code, "headers": returned}
                 if answer.status_code >= 300 or "json" in kind:
                     whole = await answer.aread()
+                    received = len(whole)
                     if answer.status_code >= 300:
                         forget(run, asked)
+                        guess = received = 0
                         whole = whole.replace(access.key.encode(), b"***") if access.key else whole
                     else:
                         asked.tokens = tokens_in(parsed(whole))
+                    settle()
                     await send(start)
                     await send({"type": "http.response.body", "body": whole})
                     return
@@ -251,6 +270,7 @@ class PassThrough:
                 await send(start)
                 pieces = events(answer.aiter_bytes()) if "event-stream" in kind else answer.aiter_bytes()
                 async for piece in pieces:
+                    received += len(piece)
                     if b"sage" in piece and "event-stream" in kind:
                         value = parsed(b"".join(line[5:].strip() for line in piece.splitlines() if line.startswith(b"data:")))
                         if tokens := tokens_in(value):
@@ -258,13 +278,27 @@ class PassThrough:
                             if added and value.get("choices") == []:
                                 continue  # the agent did not ask for it
                     await send({"type": "http.response.body", "body": piece, "more_body": True})
+                settle()
                 await send({"type": "http.response.body", "body": b""})
         except httpx.HTTPError as error:
             log.warning("%s could not be asked: %s", name, type(error).__name__)
             if not begun:
                 forget(run, asked)
+                guess = received = 0
                 await refuse(send, 502, f"{name} could not be reached")
             # Else the answer just ends, unfinished: the agent's library tells that from a complete one.
+        finally:  # also when the agent has gone meanwhile
+            settle()
+
+
+def longest_answer(body: bytes) -> int:
+    """The most tokens an answer may take, as far as the request says so."""
+    value = parsed(body)
+    if not isinstance(value, dict):
+        return OUTPUT
+    inside = value.get("generationConfig")
+    said = [value.get(name) for name in ("max_tokens", "max_completion_tokens", "max_output_tokens")] + [inside.get("maxOutputTokens") if isinstance(inside, dict) else None]
+    return max((n for n in said if isinstance(n, int) and n > 0), default=OUTPUT)
 
 
 def forget(run: list[Asked], asked: Asked) -> None:

@@ -138,6 +138,7 @@ Read [what that allows](docs/security.md#editing-on-the-page) first.
 | [Use it from your app](docs/use-from-your-app.md) | curl, Python and JavaScript |
 | [Connect to Agentry](docs/connect-to-agentry.md) | Use your agents in Agentry |
 | [Settings](docs/settings.md) | Every environment variable |
+| [Limits](docs/limits.md) | How long an agent may work, and how many tokens it may use in a day |
 | [Security](docs/security.md) | Read this before you put it on a server |
 | [Architecture](docs/architecture.md) | How it works inside |
 | [Troubleshooting](docs/troubleshooting.md) | Messages and what to do |

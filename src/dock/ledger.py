@@ -9,6 +9,7 @@ from pathlib import Path
 
 HISTORY = 200  # runs of an agent shown with their message and steps
 MAX_MESSAGE = 4000
+CUT_OFF = "agent-dock stopped while this was running. It was not started again"
 TURNS = 30  # messages of one conversation that the page can bring back
 # Added to the table since the first version; a run without `started` is from before that.
 DETAILS = {
@@ -29,8 +30,20 @@ def opened(row: sqlite3.Row) -> dict:
     return run
 
 
+def keep_copy(db: sqlite3.Connection, path: Path) -> None:
+    """The file as it is before an update of agent-dock changes it, so the older version can be used again."""
+    folder = path.with_name("before-update")
+    folder.mkdir(exist_ok=True, mode=0o700)
+    copy = sqlite3.connect(folder / f"{path.name}.{time.strftime('%Y%m%d-%H%M%S')}")
+    try:
+        db.backup(copy)
+    finally:
+        copy.close()
+
+
 class Ledger:
     def __init__(self, path: Path) -> None:
+        older = path.exists()
         self.db = sqlite3.connect(path, isolation_level=None)
         self.db.row_factory = sqlite3.Row
         self.db.executescript(
@@ -47,9 +60,11 @@ class Ledger:
             """
         )
         have = {row["name"] for row in self.db.execute("PRAGMA table_info(runs)")}
-        for name, kind in DETAILS.items():
-            if name not in have:
-                self.db.execute(f"ALTER TABLE runs ADD COLUMN {name} {kind}")
+        missing = [name for name in DETAILS if name not in have]
+        if missing and older:
+            keep_copy(self.db, path)
+        for name in missing:
+            self.db.execute(f"ALTER TABLE runs ADD COLUMN {name} {DETAILS[name]}")
 
     def context(self, context_id: str) -> sqlite3.Row | None:
         return self.db.execute("SELECT * FROM contexts WHERE id=?", (context_id,)).fetchone()
@@ -91,7 +106,7 @@ class Ledger:
         rows = self.db.execute(
             "SELECT id, context, status, started, ended, substr(message, 1, 200) AS message, "
             "substr(output, 1, 200) AS output, model, usage, spent, place FROM runs WHERE started IS NOT NULL "
-            "ORDER BY started DESC LIMIT ?", (most,),
+            "ORDER BY rowid DESC LIMIT ?", (most,),
         )
         return [opened(row) for row in rows]
 
@@ -102,7 +117,7 @@ class Ledger:
     def runs_in(self, context_id: str) -> list[dict]:
         """The latest runs of one conversation, oldest first."""
         rows = self.db.execute(
-            "SELECT * FROM runs WHERE context=? AND started IS NOT NULL ORDER BY started DESC LIMIT ?", (context_id, TURNS)
+            "SELECT * FROM runs WHERE context=? AND started IS NOT NULL ORDER BY rowid DESC LIMIT ?", (context_id, TURNS)
         ).fetchall()
         return [opened(row) for row in reversed(rows)]
 
@@ -134,7 +149,7 @@ class Ledger:
             # Older rows stay, so that a repeated message is still known, but not what was said.
             self.db.execute(
                 "UPDATE runs SET started=NULL, message=NULL, steps=NULL, usage=NULL, place=NULL, ask=NULL, spent=NULL WHERE started IS NOT NULL AND id NOT IN "
-                "(SELECT id FROM runs WHERE started IS NOT NULL ORDER BY started DESC LIMIT ?)", (HISTORY,),
+                "(SELECT id FROM runs WHERE started IS NOT NULL ORDER BY rowid DESC LIMIT ?)", (HISTORY,),
             )
             if status == "input_required":
                 self.db.execute(
@@ -162,7 +177,7 @@ class Ledger:
     def fail_unfinished(self) -> list[str]:
         """Runs a previous service process left behind. Returns their task ids."""
         tasks = [r["task"] for r in self.db.execute("SELECT task FROM runs WHERE status='running'")]
-        self.db.execute("UPDATE runs SET status='failed' WHERE status='running'")
+        self.db.execute("UPDATE runs SET status='failed', output=? WHERE status='running'", (CUT_OFF,))
         return tasks
 
     def close(self) -> None:

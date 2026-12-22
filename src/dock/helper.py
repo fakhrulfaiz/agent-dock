@@ -196,7 +196,7 @@ class Helper:
             return {"ok": False, "problem": "There is no agent.yaml", "where": None}
         if copy.problem:
             return {"ok": False, "problem": copy.problem, "where": {"file": "agent.yaml", "line": 1}}
-        found = await inspect(replace(copy, name=agent.name), self.settings.state_dir, self.servers)
+        found = await inspect(replace(copy, name=agent.name, limits=agent.limits, counted_as=agent.id), self.settings.state_dir, self.servers)
         return {key: found.get(key) for key in ("ok", "problem", "where", "warnings")}
 
     def save(self, agent: Agent, shown, trash: Path) -> dict:

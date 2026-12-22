@@ -30,6 +30,7 @@ Things that work for one and not yet for the others. A line goes away when it wo
 | **A connection, tried** | LangGraph, CrewAI, Pydantic AI, a function and JavaScript with DeepSeek, Google ADK with Gemini, each with a stand-in for the provider | With a real provider. Libraries with OpenAI. ADK through LiteLLM. Go | S |
 | **Connect other apps** | Claude Code, Codex, OpenCode, Gemini CLI, Agentry | Pi has no MCP of its own. The copied lines are for bash; PowerShell needs `$env:DOCK_TOKEN` | S |
 | **Connect other apps, tried** | Codex and Gemini CLI take the line and save it | Use agent-dock from a signed-in Codex and Gemini CLI | S |
+| **A limit of tokens for each day** | Checked at each request with a connection; otherwise after each message | Python functions, and programs that do not tell their tokens, only with a connection. A failed message without a connection is not counted | S |
 | **Check a key** | DeepSeek, OpenAI, Anthropic, Gemini, with a stand-in for DeepSeek | With real providers. Tokens of MCP servers and keys of other services have no **Check** | S |
 | **State on the page** | LangGraph | CrewAI, Google ADK and Pydantic AI have no list of fields like it. ADK shares values with `output_key`, which could be shown. The state of a graph inside the graph. Seeing it with editing off | S each |
 | **Runs in a sandbox, on the page** | **Settings** of every agent | The forms for a new agent and for one from a folder | S |
@@ -94,7 +95,7 @@ It is there for every kind of agent, see [sandbox.md](sandbox.md). What is left:
 | **Test cases per agent** | M | Saved messages with what the reply must contain, run on the page or with `dock test` |
 | **Look inside a step** | M | What went in and out of each step, off by default because it stores more of what people write |
 | **Continue from an earlier step** | M | LangGraph keeps the state after each step, so a run can branch from one |
-| **Budgets** | M | A price per model and a monthly limit per agent: a warning at 80%, new runs refused at 100% |
+| **Budgets in money** | M | [Limits](limits.md) count tokens per day. A price per model and a limit per month, with a warning at 80% |
 | **Run records** | M | Message, steps, questions and answers, result, time and cost of each run |
 | **Traces for other tools** | S | OpenTelemetry, off by default |
 
@@ -104,7 +105,7 @@ It is there for every kind of agent, see [sandbox.md](sandbox.md). What is left:
 |---|---|---|
 | **Several docks** | M | One page connected to this computer and a server |
 | **Several tokens** | M | Each with its own agents and rights: use, read, edit |
-| **Limits per agent** | S | Runs at once, longest run, waiting line |
+| **More limits per agent** | S | Runs at once, the waiting line, tokens for one message. How long it may take to start: today only programs have a limit there |
 | **Backup and move** | S | One command each way for agents and conversations, without keys |
 | **PostgreSQL** | L | Only when one computer is no longer enough |
 

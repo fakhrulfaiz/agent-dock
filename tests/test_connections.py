@@ -34,6 +34,9 @@ def run(message, context):
     elif message == "fail":
         ask("whole", False).read()
         raise ValueError("later")
+    elif message == "loop":
+        for _ in range(10):
+            yield json.load(ask("whole", False))["choices"][0]["message"]["content"]
     elif message == "refuse":
         try:
             ask(message, False)
