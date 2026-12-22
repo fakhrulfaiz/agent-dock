@@ -1,34 +1,35 @@
-import { useEffect, useRef, useState } from "react"
+import { useEffect, useState } from "react"
 
 import { Field, Problem, Quiet } from "@/components/form"
 import { ModelPicker } from "@/components/model-picker"
 import { Naming } from "@/components/naming"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
+import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select"
 import { filePath, get, messageOf, of, send } from "@/lib/api"
-import { dock } from "@/lib/dock"
+import { dock, type Form } from "@/lib/dock"
 import { idFrom } from "@/lib/new-agent"
 import { go, linkTo } from "@/lib/route"
 import type { Agent, Inside } from "@/lib/types"
 import { useWatched } from "@/lib/watched"
 
-type Loaded = { agent: Agent; inside: Inside; version: string }
+type Loaded = Form["loaded"]
 const LISTS = ["models", "env"]
 
 export function SettingsTab({ agent }: { agent: Agent }) {
   useWatched(dock)
   const look = dock.look(agent.id)
   const inside = look?.busy ? null : look?.inside
-  const [loaded, setLoaded] = useState<Loaded | null>(null)
+  const [fresh, setLoaded] = useState<Loaded | null>(null)
   const [problem, setProblem] = useState("")
-  const typing = useRef(false)
+  // What a person is typing is not taken away, also not by a look at another part.
+  const typed = dock.forms.get(agent.id)
+  const loaded = typed?.loaded ?? fresh
   useEffect(() => {
-    // What a person is typing is not taken away.
-    if (!inside || typing.current) return
+    if (!inside) return
     let current = true
     get<{ version: string }>(filePath(agent.id, "agent.yaml")).then(
-      ({ version }) =>
-        current && !typing.current && setLoaded({ agent, inside, version }),
+      ({ version }) => current && setLoaded({ agent, inside, version }),
       (error) => current && setProblem(messageOf(error))
     )
     return () => {
@@ -42,11 +43,7 @@ export function SettingsTab({ agent }: { agent: Agent }) {
   return (
     <div className="h-full overflow-y-auto">
       <div className="grid max-w-3xl gap-8 p-4">
-        <Settings
-          key={loaded.version}
-          {...loaded}
-          onTyping={(on) => (typing.current = on)}
-        />
+        <Settings key={loaded.version} {...loaded} />
         <Facts agent={loaded.agent} inside={loaded.inside} />
         {dock.canEdit && (
           <>
@@ -59,8 +56,8 @@ export function SettingsTab({ agent }: { agent: Agent }) {
   )
 }
 
-function Settings(props: Loaded & { onTyping: (on: boolean) => void }) {
-  const { agent, inside, version } = props
+function Settings(loaded: Loaded) {
+  const { agent, inside, version } = loaded
   const { canEdit } = dock
   const kind = dock.kindOf(agent)
   const extra = kind.settings ?? []
@@ -79,14 +76,14 @@ function Settings(props: Loaded & { onTyping: (on: boolean) => void }) {
       ])
     ),
   }))
-  const [values, setValues] = useState(before)
+  const values = dock.forms.get(agent.id)?.values ?? before
   const [problem, setProblem] = useState("")
   const [saving, setSaving] = useState(false)
   const changed = Object.keys(values).filter((k) => values[k] !== before[k])
   const set = (name: string, value: string) => {
     const next = { ...values, [name]: value }
-    setValues(next)
-    props.onTyping(Object.keys(next).some((k) => next[k] !== before[k]))
+    const differs = Object.keys(next).some((k) => next[k] !== before[k])
+    dock.keepForm(agent.id, differs ? { loaded, values: next } : null)
   }
   const text = (
     name: string,
@@ -115,7 +112,7 @@ function Settings(props: Loaded & { onTyping: (on: boolean) => void }) {
   return (
     <form
       autoComplete="off"
-      className="grid gap-4"
+      className="grid gap-6"
       onSubmit={async (e) => {
         e.preventDefault()
         setSaving(true)
@@ -135,8 +132,8 @@ function Settings(props: Loaded & { onTyping: (on: boolean) => void }) {
             version,
             values: wanted,
           })
-          props.onTyping(false)
           setProblem("")
+          dock.keepForm(agent.id, null)
           await dock.refresh()
         } catch (error) {
           setProblem(messageOf(error))
@@ -144,9 +141,38 @@ function Settings(props: Loaded & { onTyping: (on: boolean) => void }) {
         setSaving(false)
       }}
     >
-      <div className="grid gap-4 sm:grid-cols-2">
+      <Group title="About">
         {text("name", "Name", { placeholder: agent.id, plain: true })}
         {text("description", "Description", { plain: true })}
+      </Group>
+      {extra.length > 0 && (
+        <Group title={kind.name}>
+          {extra.map(({ name, label, hint, choices }) =>
+            choices.length ? (
+              <Field key={name} label={label}>
+                {(id) => (
+                  <NativeSelect
+                    id={id}
+                    className="w-full"
+                    value={values[name]}
+                    disabled={!canEdit}
+                    onChange={(e) => set(name, e.target.value)}
+                  >
+                    {choices.map((c) => (
+                      <NativeSelectOption key={c.id} value={c.id}>
+                        {c.name}
+                      </NativeSelectOption>
+                    ))}
+                  </NativeSelect>
+                )}
+              </Field>
+            ) : (
+              text(name, label, { placeholder: hint })
+            )
+          )}
+        </Group>
+      )}
+      <Group title="Model and keys">
         {program ? (
           <Field label="Default model">
             {() => (
@@ -168,31 +194,49 @@ function Settings(props: Loaded & { onTyping: (on: boolean) => void }) {
             ? "Empty: all that the program has"
             : "With commas in between",
         })}
-        {kind.input_label &&
-          text("input", kind.input_label, { placeholder: inside.input })}
-        {kind.input_label &&
-          text("output", "Field the reply comes from", {
-            placeholder: inside.output,
-            off: !kind.output,
-          })}
-        {extra.map(({ name, label, hint }) =>
-          text(name, label, { placeholder: hint })
-        )}
         {text("env", "Key variables", {
           note: "Names of environment variables, not the keys",
         })}
-      </div>
+      </Group>
+      {kind.input_label && (
+        <Group title="Messages">
+          {text("input", kind.input_label, { placeholder: inside.input })}
+          {text("output", "Field the reply comes from", {
+            placeholder: inside.output,
+            off: !kind.output,
+          })}
+        </Group>
+      )}
       <Problem>{problem}</Problem>
       {canEdit && (
-        <Button
-          type="submit"
-          className="justify-self-start"
-          disabled={!changed.length || saving}
-        >
-          Save
-        </Button>
+        <div className="flex gap-2">
+          <Button type="submit" disabled={!changed.length || saving}>
+            Save
+          </Button>
+          {changed.length > 0 && (
+            <Button
+              variant="ghost"
+              disabled={saving}
+              onClick={() => {
+                setProblem("")
+                dock.keepForm(agent.id, null)
+              }}
+            >
+              Undo changes
+            </Button>
+          )}
+        </div>
       )}
     </form>
+  )
+}
+
+function Group(props: { title: string; children: React.ReactNode }) {
+  return (
+    <fieldset className="grid gap-4 sm:grid-cols-2">
+      <legend className="mb-3 text-sm font-semibold">{props.title}</legend>
+      {props.children}
+    </fieldset>
   )
 }
 

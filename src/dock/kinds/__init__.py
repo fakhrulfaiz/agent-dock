@@ -23,7 +23,7 @@ def for_page() -> dict:
     return {
         "kinds": {
             key: {"name": k.name, "file": k.file, "input_label": k.input_label, "output": k.output, "code": k.code, "picture": k.picture,
-                  "settings": [{"name": s.name, "label": s.label, "hint": s.hint} for s in k.settings]} for key, k in KINDS.items()
+                  "settings": [{"name": s.name, "label": s.label, "hint": s.hint, "choices": s.choices} for s in k.settings]} for key, k in KINDS.items()
         },
-        "starters": [{"id": s.id, "name": s.name, "blank": s.blank, "choices": s.choices} for s in STARTERS],
+        "starters": [{"id": s.id, "name": s.name, "blank": s.blank, "choices": s.choices, "about": s.about} for s in STARTERS],
     }

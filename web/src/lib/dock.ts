@@ -2,23 +2,57 @@
 import { get, messageOf, of, session, token } from "./api"
 import type { Draft } from "./files"
 import type { NewAgent } from "./new-agent"
-import { Chat } from "./chat"
+import { Chat, remembered } from "./chat"
 import type {
   Agent,
   Inside,
   Kind,
+  OpenQuestion,
   OtherRun,
   RunState,
   Starter,
   Step,
+  Where,
+  WholeRun,
 } from "./types"
 import { Watched } from "./watched"
+
+/** Small preferences of this browser. */
+export const kept = {
+  get(name: string) {
+    try {
+      return localStorage.getItem(`agent-dock-${name}`)
+    } catch {
+      return null
+    }
+  },
+  set(name: string, value: string) {
+    try {
+      localStorage.setItem(`agent-dock-${name}`, value)
+    } catch {
+      // Then it is only for this visit.
+    }
+  },
+}
 
 type Look = {
   version: string
   inside: Inside | null
   problem: string
   busy: boolean
+  checked?: number // when a person asked to load it again
+}
+
+/** What is typed in the settings of an agent, and what they were when it began. */
+export type Form = {
+  loaded: { agent: Agent; inside: Inside; version: string }
+  values: Record<string, string>
+}
+
+/** How an agent's graph was left. */
+export type Board = {
+  view?: { x: number; y: number; zoom: number }
+  picked: string | null
 }
 
 /** An earlier run, shown on the graph until the next message. */
@@ -28,17 +62,23 @@ export type Pinned = {
   started: number
   seconds: number
   turns: number // how long the conversation was
+  problem: string
+  where: Where | null
 }
 
 class Dock extends Watched {
   agents: Agent[] = []
   runs: OtherRun[] = []
+  questions: OpenQuestion[] = []
   kinds: Record<string, Kind> = {}
   starters: Starter[] = []
   canEdit = false
   tick = 0 // grows each time the service was asked
   pinned = new Map<string, Pinned>()
   drafts = new Map<string, Draft>() // files changed here, by "agent path"
+  forms = new Map<string, Form>() // settings changed here, by agent
+  boards = new Map<string, Board>()
+  chatOpen = kept.get("chat") !== "shut"
   newAgent: NewAgent | null = null // the form, over a look at another part
   signedIn = Boolean(token.get())
   loaded = false
@@ -49,16 +89,42 @@ class Dock extends Watched {
 
   constructor() {
     super()
-    session.refused = () => this.signOut("That token was not accepted")
+    session.refused = () => this.signOut("That token was not accepted", true)
   }
 
   agent = (id: string) => this.agents.find((a) => a.id === id)
   kindOf = (agent: Agent): Kind =>
     this.kinds[agent.framework] ?? { name: agent.framework }
 
+  /** How far a message is: it can wait for other work of the agent, or for the agent's process to start. */
+  paceOf(run: OtherRun) {
+    if (run.state !== "waiting") return run.state
+    const held =
+      this.questions.some(
+        (q) => q.agent === run.agent && q.context !== run.context
+      ) ||
+      this.runs.some(
+        (r) =>
+          r.agent === run.agent && r.task !== run.task && r.state !== "waiting"
+      )
+    return held ? "queued" : "starting"
+  }
+
   /** A state in one word: what the service knows, and what this page found when it loaded the files. */
   stateOf(agent: Agent) {
-    if (this.runs.some((r) => r.agent === agent.id)) return "running"
+    const runs = this.runs.filter((r) => r.agent === agent.id)
+    if (runs.some((r) => r.state !== "waiting")) return "running"
+    // This page knows of its own message before the service is asked again.
+    const chat = this.chats.get(agent.id)
+    const own = chat?.last?.state
+    const open = this.questions.some(
+      (q) =>
+        q.agent === agent.id &&
+        !(own === "running" && q.context === chat?.context)
+    )
+    if (open || own === "input_required") return "input_required"
+    if (own === "running" && !runs.length) return "running"
+    if (runs.length) return this.paceOf(runs[0])
     const look = this.looks.get(agent.id)
     const broken = look?.version === agent.version && look.inside?.ok === false
     return broken ? "failed" : agent.state
@@ -71,6 +137,34 @@ class Dock extends Watched {
       this.chats.set(id, chat)
     }
     return chat
+  }
+
+  showChat(open: boolean) {
+    this.chatOpen = open
+    kept.set("chat", open ? "open" : "shut")
+    this.changed()
+  }
+
+  /** Opens an earlier conversation in the chat. */
+  resume(id: string, context: string) {
+    this.pinned.delete(id)
+    void this.chat(id).resume(context)
+    this.showChat(true)
+  }
+
+  /** Paints an earlier run on the graph, with one of its nodes open. */
+  pin(id: string, run: WholeRun, seconds: number, picked: string | null) {
+    this.pinned.set(id, {
+      steps: run.steps,
+      state: run.status as RunState,
+      started: run.started,
+      seconds,
+      turns: this.chat(id).turns.length,
+      problem: run.status === "failed" ? (run.output ?? "") : "",
+      where: run.where,
+    })
+    this.boards.set(id, { ...this.boards.get(id), picked })
+    this.changed()
   }
 
   look = (id: string) => this.looks.get(id)
@@ -97,6 +191,7 @@ class Dock extends Watched {
       look.problem = messageOf(error)
     }
     look.busy = false
+    if (fresh) look.checked = Date.now() / 1000
     if (this.looks.get(id) === look) this.changed()
   }
 
@@ -110,7 +205,7 @@ class Dock extends Watched {
           starters: Starter[]
           edit: boolean
         }>("/agents"),
-        get<{ runs: OtherRun[] }>("/runs"),
+        get<{ runs: OtherRun[]; questions: OpenQuestion[] }>("/runs"),
       ])
       this.agents = a.agents
       this.kinds = a.kinds
@@ -118,6 +213,7 @@ class Dock extends Watched {
       this.canEdit = a.edit === true
       this.tick += 1
       this.runs = r.runs
+      this.questions = r.questions
       this.lost = ""
       this.loaded = true
       for (const [id, chat] of this.chats)
@@ -136,6 +232,13 @@ class Dock extends Watched {
     this.changed()
   }
 
+  /** Keeps what is typed in the settings, over a look at another part. */
+  keepForm(id: string, form: Form | null) {
+    if (form) this.forms.set(id, form)
+    else this.forms.delete(id)
+    this.changed()
+  }
+
   fill(form: NewAgent | null) {
     this.newAgent = form
     this.changed()
@@ -147,14 +250,25 @@ class Dock extends Watched {
       ([key, d]) => key.startsWith(`${id} `) && d.text !== d.saved
     )
   get anyUnsaved() {
-    return [...this.drafts.values()].some((d) => d.text !== d.saved)
+    return (
+      this.forms.size > 0 ||
+      [...this.drafts.values()].some((d) => d.text !== d.saved)
+    )
   }
 
   /** The agent is gone: nothing here belongs to it any more. */
   forget(id: string) {
     for (const key of this.drafts.keys())
       if (key.startsWith(`${id} `)) this.drafts.delete(key)
-    for (const kept of [this.chats, this.looks, this.pinned]) kept.delete(id)
+    remembered.set(id, null)
+    for (const known of [
+      this.chats,
+      this.looks,
+      this.pinned,
+      this.forms,
+      this.boards,
+    ])
+      known.delete(id)
   }
 
   async signIn(value: string) {
@@ -165,16 +279,23 @@ class Dock extends Watched {
     await this.refresh()
   }
 
-  signOut(why = "") {
+  /** `keep`: what is typed stays for the next sign-in, as nobody asked to leave. */
+  signOut(why = "", keep = false) {
     session.epoch += 1
     token.set(null)
     this.agents = []
     this.runs = []
+    this.questions = []
     this.looks.clear()
     this.chats.clear()
-    this.drafts.clear()
     this.pinned.clear()
-    this.newAgent = null
+    if (!keep) {
+      this.drafts.clear()
+      this.forms.clear()
+      this.boards.clear()
+      this.newAgent = null
+      remembered.clear()
+    }
     Object.assign(this, { signedIn: false, loaded: false, lost: "" })
     this.refused = why
     this.changed()

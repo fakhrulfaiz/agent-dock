@@ -2,6 +2,7 @@
 
 import contextlib
 import shutil
+import time
 
 import psutil
 import pytest
@@ -52,6 +53,19 @@ def test_nothing_happens_without_a_clear_yes(coding):
     assert state_of(dock.rpc("repo", "CancelTask", {"id": open_question["id"]})["result"]) == "CANCELED"
     assert state_of(list(waiting)[-1]["statusUpdate"]) == "COMPLETED"
     assert not any(map(running, processes)) and len(ran()) == 2
+
+
+def test_stopping_an_old_question_frees_the_agent(coding):
+    start, _, ran = coding
+    dock = start(DOCK_ANSWER_MINUTES="0.2")
+    asked = dock.send("repo", "c", "ask")
+    processes = dock.agent_processes()
+    time.sleep(8)  # longer than the SDK keeps the task, shorter than the question waits
+    assert dock.context("repo", "c")["waiting"]
+    assert state_of(dock.rpc("repo", "CancelTask", {"id": asked["id"]})["result"]) == "CANCELED"
+    wait_until(lambda: not any(map(running, processes)), 2)
+    assert dock.http.get("/runs").json()["questions"] == [] and ran() == []
+    assert dock.http.get("/agents/repo/runs").json()["runs"][0]["status"] == "cancelled"
 
 
 def test_a_question_nobody_answers(coding):

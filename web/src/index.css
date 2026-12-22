@@ -1,13 +1,15 @@
 @import "tailwindcss";
 @import "tw-animate-css";
 @import "shadcn/tailwind.css";
-@import "@fontsource-variable/geist";
+@import "@fontsource-variable/inter";
+@import "@fontsource-variable/jetbrains-mono";
 
 @custom-variant dark (@media (prefers-color-scheme: dark));
 
 @theme inline {
   --font-heading: var(--font-sans);
-  --font-sans: "Geist Variable", sans-serif;
+  --font-sans: "Inter Variable", system-ui, sans-serif;
+  --font-mono: "JetBrains Mono Variable", ui-monospace, monospace;
   --color-sidebar-ring: var(--sidebar-ring);
   --color-sidebar-border: var(--sidebar-border);
   --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
@@ -16,11 +18,6 @@
   --color-sidebar-primary: var(--sidebar-primary);
   --color-sidebar-foreground: var(--sidebar-foreground);
   --color-sidebar: var(--sidebar);
-  --color-chart-5: var(--chart-5);
-  --color-chart-4: var(--chart-4);
-  --color-chart-3: var(--chart-3);
-  --color-chart-2: var(--chart-2);
-  --color-chart-1: var(--chart-1);
   --color-ring: var(--ring);
   --color-input: var(--input);
   --color-border: var(--border);
@@ -42,6 +39,8 @@
   --color-ok: var(--ok);
   --color-warn: var(--warn);
   --color-edge: var(--edge);
+  --color-warn-wash: var(--warn-wash);
+  --color-bad-wash: var(--bad-wash);
   --radius-sm: calc(var(--radius) * 0.6);
   --radius-md: calc(var(--radius) * 0.8);
   --radius-lg: var(--radius);
@@ -51,87 +50,82 @@
   --radius-4xl: calc(var(--radius) * 2.6);
 }
 
+/* The colours of Agentry, with lines and small text strong enough to read (WCAG AA). */
 :root {
-  --background: oklch(1 0 0);
-  --foreground: oklch(0.145 0 0);
-  --card: oklch(1 0 0);
-  --card-foreground: oklch(0.145 0 0);
-  --popover: oklch(1 0 0);
-  --popover-foreground: oklch(0.145 0 0);
-  --primary: oklch(0.45 0.17 264);
-  --primary-foreground: oklch(0.99 0 0);
-  --secondary: oklch(0.97 0 0);
-  --secondary-foreground: oklch(0.205 0 0);
-  --muted: oklch(0.97 0 0);
-  --muted-foreground: oklch(0.556 0 0);
-  --accent: oklch(0.97 0 0);
-  --accent-foreground: oklch(0.205 0 0);
-  --destructive: oklch(0.577 0.245 27.325);
-  --border: oklch(0.922 0 0);
-  --input: oklch(0.922 0 0);
-  --ring: oklch(0.708 0 0);
-  --chart-1: oklch(0.87 0 0);
-  --chart-2: oklch(0.556 0 0);
-  --chart-3: oklch(0.439 0 0);
-  --chart-4: oklch(0.371 0 0);
-  --chart-5: oklch(0.269 0 0);
   color-scheme: light dark;
-  --ok: oklch(0.5 0.13 150);
-  --warn: oklch(0.55 0.13 65);
-  --edge: oklch(0.78 0.02 260);
-  --radius: 0.625rem;
-  --sidebar: oklch(0.985 0 0);
-  --sidebar-foreground: oklch(0.145 0 0);
-  --sidebar-primary: oklch(0.205 0 0);
-  --sidebar-primary-foreground: oklch(0.985 0 0);
-  --sidebar-accent: oklch(0.97 0 0);
-  --sidebar-accent-foreground: oklch(0.205 0 0);
-  --sidebar-border: oklch(0.922 0 0);
-  --sidebar-ring: oklch(0.708 0 0);
+  --radius: 0.5rem;
+  --background: #f3f5fb;
+  --foreground: #0a0a0a;
+  --card: #ffffff;
+  --popover: #ffffff;
+  --primary: #19398d;
+  --primary-foreground: #f3f5f9;
+  --secondary: #e8ecf6;
+  --secondary-foreground: #0a0a0a;
+  --muted: #eaedf6;
+  --muted-foreground: #454545;
+  --accent: #e3e8f6;
+  --accent-foreground: #0a0a0a;
+  --destructive: #9b0033;
+  --border: #dcdfe8;
+  --input: #858b99;
+  --ring: #19398d;
+  --ok: #17692f;
+  --warn: #84480a;
+  --edge: #7885a0;
+  --warn-wash: #fdf3df;
+  --bad-wash: #fbe9ee;
+  --sidebar: #ffffff;
+  --sidebar-accent: #e3e8f6;
+  --card-foreground: #0a0a0a;
+  --popover-foreground: #0a0a0a;
+  --sidebar-foreground: #0a0a0a;
+  --sidebar-accent-foreground: #0a0a0a;
+  --sidebar-primary: #19398d;
+  --sidebar-primary-foreground: #f3f5f9;
+  --sidebar-border: #dcdfe8;
+  --sidebar-ring: #19398d;
 }
 
 @media (prefers-color-scheme: dark) {
   :root {
-    --ok: oklch(0.76 0.14 155);
-    --warn: oklch(0.78 0.13 75);
-    --edge: oklch(0.45 0.02 260);
-    --background: oklch(0.145 0 0);
-    --foreground: oklch(0.985 0 0);
-    --card: oklch(0.205 0 0);
-    --card-foreground: oklch(0.985 0 0);
-    --popover: oklch(0.205 0 0);
-    --popover-foreground: oklch(0.985 0 0);
-    --primary: oklch(0.75 0.12 264);
-    --primary-foreground: oklch(0.2 0.05 264);
-    --secondary: oklch(0.269 0 0);
-    --secondary-foreground: oklch(0.985 0 0);
-    --muted: oklch(0.269 0 0);
-    --muted-foreground: oklch(0.708 0 0);
-    --accent: oklch(0.269 0 0);
-    --accent-foreground: oklch(0.985 0 0);
-    --destructive: oklch(0.704 0.191 22.216);
-    --border: oklch(1 0 0 / 10%);
-    --input: oklch(1 0 0 / 15%);
-    --ring: oklch(0.556 0 0);
-    --chart-1: oklch(0.87 0 0);
-    --chart-2: oklch(0.556 0 0);
-    --chart-3: oklch(0.439 0 0);
-    --chart-4: oklch(0.371 0 0);
-    --chart-5: oklch(0.269 0 0);
-    --sidebar: oklch(0.205 0 0);
-    --sidebar-foreground: oklch(0.985 0 0);
-    --sidebar-primary: oklch(0.488 0.243 264.376);
-    --sidebar-primary-foreground: oklch(0.985 0 0);
-    --sidebar-accent: oklch(0.269 0 0);
-    --sidebar-accent-foreground: oklch(0.985 0 0);
-    --sidebar-border: oklch(1 0 0 / 10%);
-    --sidebar-ring: oklch(0.556 0 0);
+    --background: #050505;
+    --foreground: #fafafa;
+    --card: #0f0f0f;
+    --popover: #171717;
+    --primary: #7d9ce0;
+    --primary-foreground: #0a0a0a;
+    --secondary: #262626;
+    --secondary-foreground: #fafafa;
+    --muted: #1f1f1f;
+    --muted-foreground: #a6a6a6;
+    --accent: #1c2742;
+    --accent-foreground: #fafafa;
+    --destructive: #e58491;
+    --border: #2b2b2b;
+    --input: #6f6f6f;
+    --ring: #7d9ce0;
+    --ok: #6cc98a;
+    --warn: #e0a95a;
+    --edge: #63708c;
+    --warn-wash: #261c0e;
+    --bad-wash: #2c1418;
+    --sidebar: #0a0a0a;
+    --sidebar-accent: #1c2742;
+    --card-foreground: #fafafa;
+    --popover-foreground: #fafafa;
+    --sidebar-foreground: #fafafa;
+    --sidebar-accent-foreground: #fafafa;
+    --sidebar-primary: #7d9ce0;
+    --sidebar-primary-foreground: #0a0a0a;
+    --sidebar-border: #2b2b2b;
+    --sidebar-ring: #7d9ce0;
   }
 }
 
 @layer base {
   * {
-    @apply border-border outline-ring/50;
+    @apply border-border outline-ring;
   }
   body {
     @apply bg-background text-foreground;
@@ -186,6 +180,13 @@
 .react-flow {
   --xy-background-color: transparent;
 }
+.react-flow__node:focus-visible {
+  outline: none;
+}
+.react-flow__node:focus-visible > div {
+  outline: 2px solid var(--ring);
+  outline-offset: 3px;
+}
 .react-flow__handle {
   opacity: 0;
   pointer-events: none;
@@ -206,4 +207,59 @@
 }
 .ink-name {
   color: var(--primary);
+}
+
+/* Raised, as in Agentry. */
+[data-slot="button"].bg-primary {
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 0.14),
+    0 1px 2px rgb(16 24 48 / 0.28);
+}
+
+/* Motion only says that something changed or goes on. */
+@media (prefers-reduced-motion: no-preference) {
+  .flows {
+    animation: flows 0.7s linear infinite;
+  }
+  .pops {
+    animation: pops 0.22s cubic-bezier(0.16, 1, 0.3, 1);
+  }
+  .from-right {
+    animation: from-right 0.22s cubic-bezier(0.16, 1, 0.3, 1);
+  }
+  .from-below {
+    animation: from-below 0.22s cubic-bezier(0.16, 1, 0.3, 1);
+  }
+}
+.fades {
+  animation: fades 0.4s ease-in 2.5s forwards;
+}
+@keyframes flows {
+  to {
+    stroke-dashoffset: -22;
+  }
+}
+@keyframes pops {
+  from {
+    transform: scale(0.4);
+    opacity: 0;
+  }
+}
+@keyframes from-right {
+  from {
+    transform: translateX(16px);
+    opacity: 0;
+  }
+}
+@keyframes from-below {
+  from {
+    transform: translateY(8px);
+    opacity: 0;
+  }
+}
+@keyframes fades {
+  to {
+    opacity: 0;
+    visibility: hidden;
+  }
 }

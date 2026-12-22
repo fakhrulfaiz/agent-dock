@@ -125,6 +125,8 @@ async def run(adapter, command: dict, send) -> None:
     run_id = command["run"]
 
     def emit(event: dict) -> None:
+        if tries := event.get("tries"):
+            event = {**event, "tries": [hide(text, command)[:300] for text in tries]}
         send({"run": run_id, **event})
 
     try:
@@ -157,12 +159,15 @@ def describe(error: BaseException, command: dict) -> str:
         if isinstance(key, str) and key.isupper() and "_" in key and key not in os.environ:
             return f"{name} needs {key}"
     lines = str(error).strip().splitlines()
-    text = lines[0] if lines else type(error).__name__
+    return hide(lines[0] if lines else type(error).__name__, command)[:500]
+
+
+def hide(text: str, command: dict) -> str:
     for variable in command.get("env", []):
         value = os.environ.get(variable, "")
         if len(value) >= 6:
             text = text.replace(value, "***")
-    return text[:500]
+    return text
 
 
 def where(error: BaseException, directory: str) -> dict | None:

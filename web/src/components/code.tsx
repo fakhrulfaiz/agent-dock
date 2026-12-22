@@ -30,15 +30,32 @@ function Gutter({ from, count }: { from: number; count: number }) {
 
 const FONT = "font-mono text-xs leading-5 [tab-size:4]"
 
-export function Listing(props: { text: string; path: string; line?: number }) {
+export function Listing(props: {
+  text: string
+  path: string
+  line?: number
+  mark?: number // the line that failed
+}) {
   const text = props.text.replace(/\n$/, "")
   return (
     <div
       role="region"
       aria-label="Source"
       tabIndex={0}
-      className={cn("flex overflow-x-auto rounded-md border py-1", FONT)}
+      className={cn(
+        "relative flex overflow-x-auto rounded-md border py-1",
+        FONT
+      )}
     >
+      {props.mark !== undefined && (
+        <div
+          aria-hidden
+          className="absolute inset-x-0 h-5 bg-destructive/15"
+          style={{
+            top: `${(props.mark - (props.line ?? 1)) * 1.25 + 0.25}rem`,
+          }}
+        />
+      )}
       <Gutter from={props.line ?? 1} count={text.split("\n").length} />
       <pre className="px-3">
         <Ink text={text} path={props.path} />
@@ -126,7 +143,10 @@ export function Editor(props: {
   return (
     <div
       ref={box}
-      className={cn("flex min-h-0 flex-1 overflow-auto py-1", FONT)}
+      className={cn(
+        "flex min-h-0 flex-1 overflow-auto bg-card py-1 has-[textarea:focus-visible]:outline-2 has-[textarea:focus-visible]:-outline-offset-2 has-[textarea:focus-visible]:outline-ring",
+        FONT
+      )}
     >
       <Gutter from={1} count={text.split("\n").length} />
       <div className="relative h-max min-h-full min-w-max flex-1">

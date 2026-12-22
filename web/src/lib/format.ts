@@ -5,14 +5,16 @@ export const STATES: Record<string, string> = {
   needs_key: "Needs a key",
   failed: "Failed",
   running: "Running",
-  waiting: "Waiting for an answer",
+  waiting: "Asked you",
   queued: "Queued",
+  starting: "Starting",
   stopping: "Stopping",
   done: "Done",
   stopped: "Stopped",
   refused: "Refused",
   completed: "Done",
-  input_required: "Asked",
+  input_required: "Waiting for you",
+  answered: "Answered",
   cancelled: "Stopped",
 }
 

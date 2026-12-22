@@ -17,9 +17,7 @@ import { cn } from "@/lib/utils"
 const lineColor = (line: string) =>
   line.startsWith("@@")
     ? "text-muted-foreground"
-    : { "+": "bg-ok/12 text-ok", "-": "bg-destructive/10 text-destructive" }[
-        line[0]
-      ]
+    : { "+": "bg-ok/12 text-ok", "-": "bg-bad-wash text-destructive" }[line[0]]
 
 function Counts({ added, removed }: { added: number; removed: number }) {
   return (
@@ -76,6 +74,24 @@ const Cut = ({ children }: { children: React.ReactNode }) => (
   <p className="px-2 py-1 text-xs text-muted-foreground">{children}</p>
 )
 
+/** "research · Paris, food": the name, and what tells it from others at the same time. */
+const fullName = (s: Step) => (s.about ? `${s.name} · ${s.about}` : s.name)
+
+/** The tries before the last one. Why the last one failed is the error of the run. */
+const earlier = (step: Step) =>
+  (step.tries ?? []).slice(0, step.state === "failed" ? -1 : undefined)
+
+export const Tries = ({ step }: { step: Step }) =>
+  earlier(step).length ? (
+    <ol className="grid gap-1 text-xs">
+      {earlier(step).map((words, i) => (
+        <li key={i} className="wrap-anywhere text-muted-foreground">
+          Try {i + 1} failed: {words}
+        </li>
+      ))}
+    </ol>
+  ) : null
+
 export function Changes({ step }: { step?: Step }) {
   const { changes = [], more } = step?.work ?? {}
   return (
@@ -111,7 +127,7 @@ function StepRow({ step, name }: { step: Step; name: string }) {
       }
     >
       <TraceIcon>
-        <StateIcon state={step.state} />
+        <StateIcon key={step.state} state={step.state} pops />
       </TraceIcon>
       <TraceTitle className={cn(work?.command && "font-mono text-xs")}>
         {name}
@@ -122,14 +138,26 @@ function StepRow({ step, name }: { step: Step; name: string }) {
           {duration(step.seconds)}
         </TraceDescription>
       )}
+      {earlier(step).length > 0 && (
+        <TraceDescription className="text-xs text-warn">
+          try {earlier(step).length + 1}
+        </TraceDescription>
+      )}
     </TraceLine>
   )
-  if (!command && !work?.output && !work?.changes?.length && !work?.more)
+  if (
+    !command &&
+    !work?.output &&
+    !work?.changes?.length &&
+    !work?.more &&
+    !earlier(step).length
+  )
     return <div>{line}</div>
   return (
     <TraceCollapsible>
       <TraceCollapsibleTrigger>{line}</TraceCollapsibleTrigger>
       <TraceCollapsibleContent className="grid gap-2">
+        <Tries step={step} />
         {command && <Block>{work.command!}</Block>}
         <Changes step={step} />
         {work?.output && <Block>{work.output}</Block>}
@@ -149,12 +177,12 @@ export function Steps({ steps }: { steps: Step[] }) {
       {steps.map((s) => {
         const number = (count.get(s.name) ?? 0) + 1
         count.set(s.name, number)
-        const many = names.get(s.name)! > 1 && !s.work
+        const many = names.get(s.name)! > 1 && !s.work && !s.about
         return (
           <StepRow
             key={s.id}
             step={s}
-            name={many ? `${s.name} ${number}` : s.name}
+            name={many ? `${s.name} ${number}` : fullName(s)}
           />
         )
       })}

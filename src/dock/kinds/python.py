@@ -23,5 +23,5 @@ def blank(agent_id: str, data: dict) -> dict[str, str]:
 
 KIND = Kind(
     name="Python", adapter="_dock_python", file="agent.py", check=check,
-    starters=(Starter("python", "Python function", blank, blank=True),),
+    starters=(Starter("python", "Python function", blank, blank=True, about="One function that gets the message and returns the reply. It opens in Code."),),
 )

@@ -1,9 +1,13 @@
 import { XIcon } from "lucide-react"
+import { useEffect, useRef } from "react"
 
 import { Listing } from "@/components/code"
+import { State } from "@/components/state"
+import { Tries } from "@/components/steps"
 import { Button } from "@/components/ui/button"
+import { duration } from "@/lib/format"
 import { linkTo } from "@/lib/route"
-import type { Agent, Crew, GraphNode, Tool } from "@/lib/types"
+import type { Agent, Crew, GraphNode, Step, Tool, Where } from "@/lib/types"
 
 const KINDS: Record<string, string> = {
   function: "Function",
@@ -47,21 +51,122 @@ function Tools({ tools }: { tools: Tool[] }) {
   ))
 }
 
+/** What this node did in the run that is shown: each time it ran, and why it failed. */
+function InRun(props: {
+  agent: Agent
+  steps: Step[]
+  problem: string
+  where: Where | null
+}) {
+  const { agent, steps, problem, where } = props
+  const place = where && `${where.file}:${Math.round(where.line)}`
+  const several = steps.length > 1
+  return (
+    <section>
+      <h4 className="mb-1 text-xs font-medium text-muted-foreground">
+        This run
+      </h4>
+      <ul className="grid gap-1.5 text-sm">
+        {steps.slice(0, 50).map((s, i) => (
+          <li key={s.id} className="grid gap-1">
+            <span className="flex items-center gap-3">
+              {(several || s.about) && (
+                <span className="min-w-0 truncate">{s.about ?? i + 1}</span>
+              )}
+              <State state={s.state} />
+              {s.seconds !== undefined && (
+                <span className="text-xs text-muted-foreground tabular-nums">
+                  {duration(s.seconds)}
+                </span>
+              )}
+            </span>
+            <Tries step={s} />
+          </li>
+        ))}
+        {!steps.length && (
+          <li className="text-muted-foreground">It did not run</li>
+        )}
+      </ul>
+      {problem && steps.some((s) => s.state === "failed") && (
+        <p className="mt-2 rounded-md bg-bad-wash p-2 text-sm wrap-anywhere text-destructive">
+          {problem}{" "}
+          {place && (
+            <a
+              className="underline underline-offset-3"
+              href={linkTo(agent.id, "code", place)}
+            >
+              {place}
+            </a>
+          )}
+        </p>
+      )}
+    </section>
+  )
+}
+
+/** The nodes of a graph inside the graph, with what each did. */
+function Inner(props: { node: GraphNode; path: string; steps: Step[] }) {
+  const { node, path, steps } = props
+  const inner = (node.graph?.nodes ?? []).filter(
+    (n) => n.kind !== "start" && n.kind !== "end"
+  )
+  if (!inner.length) return null
+  return (
+    <section>
+      <h4 className="mb-1 text-xs font-medium text-muted-foreground">
+        Its steps
+      </h4>
+      <ul className="grid gap-1 text-sm">
+        {inner.map((n) => {
+          const ran = steps.filter((s) => s.path === `${path}:${n.id}`)
+          return (
+            <li key={n.id} className="flex items-center gap-3">
+              {n.title ?? n.id}
+              {ran.length > 0 && <State state={ran.at(-1)!.state} />}
+              {ran.length > 1 && (
+                <span className="text-xs text-muted-foreground">
+                  × {ran.length}
+                </span>
+              )}
+            </li>
+          )
+        })}
+      </ul>
+    </section>
+  )
+}
+
 export function NodeDetails(props: {
   agent: Agent
   node: GraphNode
   crew?: Crew
+  path: string
+  steps: Step[] // of the run that is shown
+  problem: string
+  where: Where | null
   onClose: () => void
 }) {
-  const { node, crew } = props
+  const { node, crew, path, steps, where } = props
+  const panel = useRef<HTMLElement>(null)
+  // Whoever opened it with the keyboard goes on from here; Escape leads back.
+  useEffect(() => panel.current?.focus({ preventScroll: true }), [])
+  const lines = node.source?.replace(/\n$/, "").split("\n").length ?? 0
+  const mark =
+    where && where.file === node.file && node.line !== undefined
+      ? where.line >= node.line && where.line < node.line + lines
+        ? where.line
+        : undefined
+      : undefined
   const at = Number(node.id.split("-")[1])
   const member = node.kind === "person" ? crew?.members[at] : undefined
   const task = node.kind === "task" ? crew?.tasks[at] : undefined
   const place = node.file ? `${node.file}:${node.line}` : ""
   return (
     <aside
-      aria-label="Details"
-      className="absolute inset-y-0 right-0 z-10 flex w-[min(26rem,90%)] flex-col border-l bg-card shadow-lg"
+      ref={panel}
+      tabIndex={-1}
+      aria-label={`Details of ${node.title ?? node.id}`}
+      className="from-right flex w-[min(24rem,42%)] shrink-0 flex-col border-l bg-card outline-none max-[860px]:absolute max-[860px]:inset-0 max-[860px]:z-10 max-[860px]:w-full"
     >
       <header className="flex items-start gap-2 border-b p-3">
         <div className="min-w-0 flex-1">
@@ -91,6 +196,15 @@ export function NodeDetails(props: {
         </Button>
       </header>
       <div className="grid min-h-0 grid-cols-[minmax(0,1fr)] content-start gap-4 overflow-y-auto p-3">
+        {steps.length > 0 && !member && (
+          <InRun
+            agent={props.agent}
+            steps={steps.filter((s) => s.path === path)}
+            problem={props.problem}
+            where={where}
+          />
+        )}
+        <Inner node={node} path={path} steps={steps} />
         {member && (
           <>
             <Text label="Goal" text={member.goal} />
@@ -130,6 +244,7 @@ export function NodeDetails(props: {
               text={node.source}
               path={node.file ?? ""}
               line={node.line}
+              mark={mark}
             />
           </section>
         )}

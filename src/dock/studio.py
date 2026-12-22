@@ -147,6 +147,12 @@ class Studio:
             raise FileProblem("There is no such run", 404)
         return found
 
+    async def conversation(self, request: Request, agent: Agent) -> dict:
+        """What was said in one conversation, so the page can go on with it after a reload."""
+        ledger, context_id = (await self.host(agent)).ledger, request.path_params["context_id"]
+        known = ledger.context(context_id)
+        return {"runs": ledger.runs_in(context_id), "waiting": bool(known and known["waiting_task"])}
+
     # ---------- changing ----------
 
     async def save_file(self, request: Request, body: dict) -> dict:
@@ -286,6 +292,7 @@ class Studio:
             Route(f"{one}/inside", self.reads(self.look)),
             Route(f"{one}/runs", self.reads(self.history)),
             Route(f"{one}/runs/{{run_id}}", self.reads(self.run)),
+            Route(f"{one}/conversations/{{context_id:path}}", self.reads(self.conversation)),
             Route(f"{one}/files", self.reads(self.list_files)),
             Route(f"{one}/files/{{path:path}}", self.reads(self.read_file), methods=["GET"]),
             Route(f"{one}/files/{{path:path}}", self.writes(self.save_file), methods=["PUT"]),

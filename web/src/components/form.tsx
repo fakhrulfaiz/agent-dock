@@ -30,10 +30,10 @@ export function Check(props: {
   children: React.ReactNode
 }) {
   return (
-    <label className="flex items-center gap-2 text-sm">
+    <label className="flex min-h-6 items-center gap-2 text-sm">
       <input
         type="checkbox"
-        className="size-4 accent-primary"
+        className="size-4.5 accent-primary"
         checked={props.checked}
         required={props.required}
         onChange={(e) => props.onChange(e.target.checked)}

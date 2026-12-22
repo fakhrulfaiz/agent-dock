@@ -41,8 +41,8 @@ export function CodeTab({ agent, rest }: { agent: Agent; rest: string }) {
   if (problem) return <Quiet>{problem}</Quiet>
   if (!files) return <Quiet>Loading…</Quiet>
   return (
-    <div className="flex h-full min-h-0">
-      <div className="flex w-48 shrink-0 flex-col gap-1 overflow-y-auto border-r p-2">
+    <div className="flex h-full min-h-0 max-[560px]:flex-col">
+      <div className="flex w-48 shrink-0 flex-col gap-1 overflow-y-auto border-r p-2 max-[560px]:max-h-36 max-[560px]:w-full max-[560px]:border-r-0 max-[560px]:border-b">
         <ul>
           {files.map((path) => {
             const draft = dock.drafts.get(`${id} ${path}`)
@@ -53,8 +53,8 @@ export function CodeTab({ agent, rest }: { agent: Agent; rest: string }) {
                   href={linkTo(id, "code", path)}
                   aria-current={path === open ? "true" : undefined}
                   className={cn(
-                    "flex justify-between gap-1 rounded-md px-2 py-1 text-xs hover:bg-muted",
-                    path === open && "bg-muted font-medium"
+                    "flex min-h-6 items-center justify-between gap-1 rounded-md px-2 py-1 text-xs hover:bg-muted",
+                    path === open && "bg-accent font-medium"
                   )}
                 >
                   <span className="wrap-anywhere">{path}</span>
@@ -230,6 +230,11 @@ function File(props: {
         <span className="min-w-0 flex-1 truncate font-mono text-xs">
           {path}
         </span>
+        {note?.kind === "saved" && !changed && (
+          <span role="status" className="fades text-xs text-ok">
+            Saved
+          </span>
+        )}
         {!canEdit && (
           <span className="text-xs text-muted-foreground">Read only</span>
         )}
@@ -254,12 +259,11 @@ function File(props: {
           </Button>
         )}
       </div>
-      {note && !(note.kind === "saved" && changed) && (
+      {note && note.kind !== "saved" && (
         <div
-          role={note.kind === "saved" ? "status" : "alert"}
-          className="flex flex-wrap items-center gap-2 border-b bg-muted px-3 py-1.5 text-sm"
+          role="alert"
+          className="from-below flex flex-wrap items-center gap-2 border-b bg-muted px-3 py-1.5 text-sm"
         >
-          {note.kind === "saved" && "Saved"}
           {note.kind === "delete" && (
             <>
               <span>Move {path} to the trash folder?</span>

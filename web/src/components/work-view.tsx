@@ -13,6 +13,7 @@ export function WorkView({ agent }: { agent: Agent }) {
   const others = runs.filter(
     (r) => r.agent === agent.id && r.task !== chat.task
   )
+  const own = runs.find((r) => r.task === chat.task)
   const real = (steps: Step[]) => steps.filter((s) => s.path !== "plan")
   const turns = wholeTurns(chat.turns)
   const all: {
@@ -22,11 +23,13 @@ export function WorkView({ agent }: { agent: Agent }) {
     steps: Step[]
     plan?: PlanEntry[] | null
   }[] = [
-    ...turns,
+    ...turns.map((t, i) =>
+      own && i === turns.length - 1 ? { ...t, state: dock.paceOf(own) } : t
+    ),
     ...others.map((r) => ({
       id: r.task,
       said: `${r.message || "(empty)"} · from another client`,
-      state: r.state === "waiting" ? "queued" : r.state,
+      state: dock.paceOf(r),
       steps: r.steps,
     })),
   ]
@@ -46,12 +49,17 @@ export function WorkView({ agent }: { agent: Agent }) {
     <div className="grid h-full content-start gap-6 overflow-y-auto p-4">
       <ChangedFiles steps={all.flatMap((t) => real(t.steps))} />
       {all.reverse().map((t) => (
-        <section key={t.id} className="grid gap-2">
+        <section key={t.id} className="from-below grid gap-2">
           <div className="flex items-baseline gap-3">
             <h3 className="min-w-0 text-sm font-semibold wrap-break-word">
               {t.said}
             </h3>
             <State state={t.state} />
+            {t.steps.some((s) => s.state === "refused") && (
+              <span className="text-xs whitespace-nowrap text-muted-foreground">
+                {t.steps.filter((s) => s.state === "refused").length} refused
+              </span>
+            )}
           </div>
           {t.plan && t.plan.length > 0 && <Plan entries={t.plan} />}
           {real(t.steps).length ? (

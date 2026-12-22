@@ -9,9 +9,9 @@ export function SignIn() {
   const { refused } = useWatched(dock)
   const [value, setValue] = useState("")
   return (
-    <main className="grid min-h-svh place-items-center bg-sidebar p-4">
+    <main className="grid min-h-svh place-items-center p-4">
       <form
-        className="grid w-full max-w-xs gap-3"
+        className="grid w-full max-w-xs gap-3 rounded-xl border bg-card p-5 shadow-xs"
         onSubmit={(e) => {
           e.preventDefault()
           if (value.trim()) void dock.signIn(value.trim())
@@ -33,6 +33,9 @@ export function SignIn() {
             {refused}
           </p>
         )}
+        <p className="text-xs text-muted-foreground">
+          The value of DOCK_TOKEN, which you set before you started agent-dock.
+        </p>
         <Button type="submit">Open</Button>
       </form>
     </main>

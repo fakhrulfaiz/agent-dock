@@ -26,6 +26,9 @@ export type Step = {
   started: number
   seconds?: number
   work?: Work
+  about?: string // what tells it from others side by side
+  parent?: string // the step it is inside of
+  tries?: string[] // why earlier tries failed
   since?: number // when it started, by the clock of this page
 }
 export type PlanEntry = { text: string; state: string }
@@ -50,11 +53,22 @@ export type Agent = {
 export type OtherRun = {
   agent: string
   task: string
+  context: string
   message: string
   state: string
   step: string | null
   started: number
   steps: Step[]
+}
+
+/** A question that keeps an agent from other work until it is answered or stopped. */
+export type OpenQuestion = {
+  agent: string
+  task: string
+  context: string
+  question: string
+  message: string
+  started: number
 }
 
 export type Tool = {
@@ -131,16 +145,24 @@ export type Kind = {
   code?: boolean
   input_label?: string
   output?: boolean
-  settings?: { name: string; label: string; hint: string }[]
+  settings?: {
+    name: string
+    label: string
+    hint: string
+    choices: { id: string; name: string }[]
+  }[]
 }
 export type Starter = {
   id: string
   name: string
   blank: boolean
+  about: string
   choices: { id: string; name: string; asks: boolean }[]
 }
 export type PastRun = {
   id: string
+  context: string
+  where: Where | null
   status: string
   started: number
   ended: number | null
@@ -148,4 +170,10 @@ export type PastRun = {
   output: string | null
   model: string | null
   usage: { input_tokens: number; output_tokens: number } | null
+}
+/** A run with all that is kept of it. */
+export type WholeRun = PastRun & {
+  task: string
+  steps: Step[]
+  ask: Ask | null
 }

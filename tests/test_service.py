@@ -151,7 +151,7 @@ def test_a_message_waits_for_the_stop_before_it(server, tmp_path):
         wait_until(lambda: [r["state"] for r in dock.http.get("/runs").json()["runs"]] == ["stopping"])
         assert reply_of(dock.send("rec", "c1", "next")) == "next"
         assert state_of(stopped.result()["result"]) == "CANCELED"
-    assert dock.http.get("/runs").json() == {"runs": []}
+    assert dock.http.get("/runs").json() == {"runs": [], "questions": []}
 
 
 def test_failure_shows_one_line_without_secrets_and_the_thread_recovers(server, tmp_path):
@@ -163,6 +163,45 @@ def test_failure_shows_one_line_without_secrets_and_the_thread_recovers(server, 
     assert lines().count("start boom") == 1
     [error] = dock.http.get("/errors").json()["errors"]
     assert (error["agent"], error["message"]) == ("rec", "bad ***")
+    # The page brings a conversation back after a reload, and an error leads to its run and its line.
+    dock.send("rec", "c1", "ask")
+    found = dock.http.get("/agents/rec/conversations/c1").json()
+    assert [(r["message"], r["status"]) for r in found["runs"]] == [("boom", "failed"), ("fine", "completed"), ("ask", "input_required")]
+    assert found["waiting"] and found["runs"][0]["where"] == error["where"] and error["where"]["file"] == "graph.py"
+    assert dock.http.get(f"/agents/rec/runs/{error['run']}").json()["message"] == "boom"
+
+
+def test_steps_side_by_side_say_what_they_got_and_a_second_try_is_seen(server, tmp_path):
+    write_agent(tmp_path / "agents", "fan", """
+        import os
+        from typing import TypedDict
+        from langgraph.graph import END, START, StateGraph
+        from langgraph.types import RetryPolicy, Send
+
+        class State(TypedDict):
+            text: str
+
+        tried = []
+
+        def shaky(state):
+            tried.append(1)
+            if len(tried) == 1:
+                raise ConnectionError(f"no answer for {os.environ['SECRET_KEY']}")
+
+        builder = StateGraph(State)
+        builder.add_node("part", lambda state: {})
+        builder.add_node("shaky", shaky, retry_policy=RetryPolicy(initial_interval=0.01))
+        builder.add_conditional_edges(START, lambda s: [Send("part", {"city": "Paris", "topic": t}) for t in ("food", "music")] + ["shaky"])
+        builder.add_edge("part", END)
+        builder.add_edge("shaky", END)
+    """, "env: [SECRET_KEY]\n")
+    dock = server(SECRET)
+    assert state_of(dock.send("fan", "c", "go")) == "COMPLETED"
+    [run] = dock.http.get("/agents/fan/conversations/c").json()["runs"]
+    assert sorted(s["about"] for s in run["steps"] if s["name"] == "part") == ["Paris, food", "Paris, music"]
+    assert not any("parent" in s for s in run["steps"])
+    [shaky] = [s for s in run["steps"] if s["name"] == "shaky"]
+    assert (shaky["state"], shaky["tries"]) == ("done", ["ConnectionError: no answer for ***"])
 
 
 def test_environment_does_not_leak(server, tmp_path):

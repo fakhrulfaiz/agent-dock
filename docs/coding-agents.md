@@ -95,7 +95,7 @@ The chat has a list of the models the program knows, with a search. Until you ch
 **Default model** from Settings (`model` in `agent.yaml`).
 
 - To offer only a few, write them in `models`, for example `models: [deepseek/deepseek-chat]`. In Agentry only these can be chosen.
-- After you sign in to another provider, press **Check** to read the list again.
+- After you sign in to another provider, press **Load again** to read the list again.
 - Gemini CLI does not tell its models, so there is no list for it, and its model is chosen in its own settings.
 
 ## What is not supported

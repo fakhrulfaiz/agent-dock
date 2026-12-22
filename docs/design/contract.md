@@ -47,6 +47,9 @@ Each has `run` and `type`. A run ends in exactly one of `done`, `interrupt` or `
 `step` and `node` may have `work`, for people who want to look: `kind`, `command`, `output`, `output_cut`, `changes` and `more` (files left
 out). A change has `path`, `new`, `text` (lines of a diff, or null when the file is too large), `added`, `removed` and `cut` (lines left out).
 
+`step` and `node` may also have `about`, a few words that tell steps side by side from each other, an inner step `parent`, the
+`id` of the step it belongs to, and at the end `tries`, one sentence for each earlier try that failed.
+
 `usage` is null, or `input_tokens`, `output_tokens` and `cached_tokens`.
 
 ## Abilities

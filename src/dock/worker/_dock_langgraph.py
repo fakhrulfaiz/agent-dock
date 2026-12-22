@@ -14,6 +14,7 @@ from pathlib import Path
 from langchain_core.callbacks import BaseCallbackHandler
 from langchain_core.messages import AIMessage, AIMessageChunk, HumanMessage
 from langgraph.checkpoint.sqlite.aio import AsyncSqliteSaver
+from langgraph.errors import GraphBubbleUp
 from langgraph.graph import END, StateGraph
 from langgraph.types import Command
 
@@ -116,6 +117,34 @@ def as_text(value) -> str:
     return json.dumps(value, default=str, ensure_ascii=False)
 
 
+def short(value) -> str:
+    """What tells one of several side by side from the others: the short values it was sent."""
+    values = value.values() if isinstance(value, dict) else [value]
+    words = [str(v).strip() for v in values if isinstance(v, (str, int, float)) and not isinstance(v, bool)]
+    return ", ".join(w for w in words if w and len(w) <= 40 and "\n" not in w)[:80]
+
+
+class Tries(BaseCallbackHandler):
+    """The tries of a node that failed. LangGraph itself says nothing when a later one goes well."""
+
+    run_inline = True
+
+    def __init__(self) -> None:
+        self.nodes: dict[object, str] = {}  # run id -> task id
+        self.failed: dict[str, list[str]] = {}  # by task id
+
+    def on_chain_start(self, serialized, inputs, *, run_id, metadata=None, **kwargs) -> None:
+        space = (metadata or {}).get("langgraph_checkpoint_ns", "")
+        if kwargs.get("name") == (metadata or {}).get("langgraph_node") and ":" in space:
+            self.nodes[run_id] = space.rsplit(":", 1)[1]
+
+    def on_chain_error(self, error, *, run_id, **kwargs) -> None:
+        task = self.nodes.get(run_id)
+        if task and not isinstance(error, GraphBubbleUp):
+            text = f"{type(error).__name__}: {error}".splitlines()[0]
+            self.failed.setdefault(task, []).append(text)
+
+
 class Usage(BaseCallbackHandler):
     """Token counts by message id, so a message is never counted twice."""
 
@@ -187,11 +216,11 @@ class Adapter:
         return {"graph": describe_graph(self.builder, self.directory)}
 
     async def run(self, request: dict, emit) -> None:
-        usage = Usage()
+        usage, tries = Usage(), Tries()
         configurable = {"thread_id": request["context"]}
         if request.get("model"):
             configurable["model"] = request["model"]
-        config = {"configurable": configurable, "callbacks": [usage]}
+        config = {"configurable": configurable, "callbacks": [usage, tries]}
         state = await self.graph.aget_state(config)
         pending = [i for task in state.tasks for i in task.interrupts]
         messages = request["messages"]
@@ -228,12 +257,16 @@ class Adapter:
                     if not name.startswith("__"):
                         # The path a node has in the picture: the graphs it is in, then its name.
                         path = ":".join([*(part.rsplit(":", 1)[0] for part in space), name])
-                        emit({"type": "node" if space else "step", "node": name, "id": key, "path": path, "state": "running"})
+                        about = short(data["input"]) if "__pregel_push" in data.get("triggers", ()) else ""
+                        emit({"type": "node" if space else "step", "node": name, "id": key, "path": path, "state": "running",
+                              **({"about": about} if about else {}),
+                              **({"parent": space[-1].rsplit(":", 1)[1]} if space else {})})
                 else:
                     active.pop(key, None)
                     inside.discard(key)
                     state = "failed" if data.get("error") else "waiting" if data.get("interrupts") else "done"
-                    emit({"type": "node", "id": key, "state": state})
+                    failed = tries.failed.get(key)
+                    emit({"type": "node", "id": key, "state": state, **({"tries": failed} if failed else {})})
                 continue
             message, meta = data
             node = meta.get("langgraph_node")

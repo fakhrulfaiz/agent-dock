@@ -13,6 +13,7 @@ export default defineConfig({
   build: {
     outDir: resolve(import.meta.dirname, "../src/dock/page"),
     emptyOutDir: true,
+    assetsInlineLimit: 0, // the content policy takes no data: addresses
     license: { fileName: "licenses.md" },
     chunkSizeWarningLimit: 1500,
     rolldownOptions: {

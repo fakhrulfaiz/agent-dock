@@ -30,7 +30,10 @@ export function Naming<T extends Names>(props: {
           />
         )}
       </Field>
-      <Field label="Folder">
+      <Field
+        label="Folder in agents"
+        note="Follows the name until you type here"
+      >
         {(id) => (
           <Input
             id={id}

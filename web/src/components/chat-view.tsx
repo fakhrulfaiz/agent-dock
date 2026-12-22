@@ -65,6 +65,19 @@ export function ChatView(props: { agent: Agent; onHide?: () => void }) {
   const chosen = models.some((m) => m.id === chat.model) ? chat.model! : usual
   const model = models.length > 1 ? chosen : null
   const send = () => void chat.send(undefined, model)
+  const run = dock.runs.find((r) => r.task === chat.task)
+  const pace = run && dock.paceOf(run)
+  const blocker = dock.questions.find(
+    (q) => q.agent === agent.id && q.context !== chat.context
+  )
+  const queued =
+    pace === "starting"
+      ? "Starting the agent"
+      : pace !== "queued"
+        ? ""
+        : blocker
+          ? `Queued: “${blocker.message}” waits for an answer`
+          : "Queued: the agent works on another message"
   return (
     <section aria-label="Chat" className="flex h-full min-h-0 flex-col">
       <header className="flex h-11 shrink-0 items-center justify-between border-b px-3">
@@ -74,7 +87,7 @@ export function ChatView(props: { agent: Agent; onHide?: () => void }) {
           size="icon-sm"
           aria-label="New conversation"
           title="New conversation"
-          disabled={chat.busy}
+          disabled={chat.busy || (!chat.turns.length && !chat.loading)}
           onClick={() => {
             chat.restart()
             box.current?.focus()
@@ -98,9 +111,26 @@ export function ChatView(props: { agent: Agent; onHide?: () => void }) {
         <MessageScroller className="flex-1">
           <MessageScrollerViewport>
             <MessageScrollerContent className="gap-4 p-4">
+              {chat.problem && (
+                <p role="alert" className="text-sm text-destructive">
+                  {chat.problem}
+                </p>
+              )}
+              {!chat.turns.length && !chat.problem && (
+                <p className="text-sm text-muted-foreground">
+                  {chat.loading
+                    ? "Loading…"
+                    : `Send a message to try ${agent.name}. ${
+                        dock.kindOf(agent).picture
+                          ? "Its steps light up on the graph."
+                          : "Its steps show under Work."
+                      }`}
+                </p>
+              )}
               {chat.turns.flatMap((turn) => [
                 <MessageScrollerItem
                   key={turn.id}
+                  className="from-below"
                   messageId={turn.id}
                   scrollAnchor
                 >
@@ -120,6 +150,7 @@ export function ChatView(props: { agent: Agent; onHide?: () => void }) {
                 >
                   <Answer
                     turn={turn}
+                    queued={turn === chat.last ? queued : ""}
                     agent={agent}
                     chat={chat}
                     onAnswer={(i) => {
@@ -142,9 +173,22 @@ export function ChatView(props: { agent: Agent; onHide?: () => void }) {
           send()
         }}
       >
-        <InputGroup>
+        {dock.unsaved(agent.id) && (
+          <p className="from-below mb-2 text-xs text-warn">
+            Runs the saved files.{" "}
+            <a
+              className="underline underline-offset-3"
+              href={linkTo(agent.id, "code")}
+            >
+              Your changes
+            </a>{" "}
+            are not saved.
+          </p>
+        )}
+        <InputGroup className="bg-card">
           <InputGroupTextarea
             ref={box}
+            id="message"
             rows={2}
             aria-label="Message"
             placeholder={`Message ${agent.name}`}
@@ -183,8 +227,9 @@ export function ChatView(props: { agent: Agent; onHide?: () => void }) {
                 type="submit"
                 variant="default"
                 size="icon-sm"
-                className="ml-auto"
+                className="ml-auto aria-disabled:opacity-50"
                 aria-label="Send"
+                aria-disabled={!chat.draft.trim() || chat.loading}
                 title="Send"
               >
                 <ArrowUpIcon />
@@ -199,6 +244,7 @@ export function ChatView(props: { agent: Agent; onHide?: () => void }) {
 
 function Answer(props: {
   turn: Turn
+  queued: string
   agent: Agent
   chat: Chat
   onAnswer: (index: number) => void
@@ -216,14 +262,14 @@ function Answer(props: {
         {!told.length && running && !turn.answer && (
           <Marker role="status">
             <MarkerContent className="shimmer motion-reduce:shimmer-none">
-              Working
+              {props.queued || "Working"}
             </MarkerContent>
           </Marker>
         )}
         {turn.plan && turn.plan.length > 0 && <Plan entries={turn.plan} />}
         {turn.answer && <Reply text={turn.answer} />}
         {turn.question && (
-          <div className="grid gap-3 rounded-lg border border-warn/40 bg-warn/8 p-3">
+          <div className="from-below grid gap-3 rounded-lg border border-warn/60 bg-warn-wash p-3">
             <Reply text={turn.question} />
             {turn.ask && (
               <>

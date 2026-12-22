@@ -1,6 +1,14 @@
 // The conversation with one agent. It goes on while another agent is open.
 import { cancelTask, get, messageOf, newId, of, rpc } from "./api"
-import type { Ask, PlanEntry, RunState, Step, Where } from "./types"
+import type {
+  Ask,
+  OtherRun,
+  PlanEntry,
+  RunState,
+  Step,
+  WholeRun,
+  Where,
+} from "./types"
 import { Watched } from "./watched"
 
 export type Turn = {
@@ -63,6 +71,57 @@ const textOf = (parts?: Part[]) =>
   (parts ?? []).map((p) => p.text ?? "").join("")
 const now = () => Date.now() / 1000
 
+// The id of the open conversation with each agent, so a reload goes on with it. What was said stays in the service.
+const KEY = "agent-dock-chat-"
+export const remembered = {
+  get(agent: string) {
+    try {
+      return sessionStorage.getItem(KEY + agent)
+    } catch {
+      return null
+    }
+  },
+  set(agent: string, context: string | null) {
+    try {
+      if (context) sessionStorage.setItem(KEY + agent, context)
+      else sessionStorage.removeItem(KEY + agent)
+    } catch {
+      // Then a reload starts a new conversation.
+    }
+  },
+  clear() {
+    try {
+      for (const key of Object.keys(sessionStorage))
+        if (key.startsWith(KEY)) sessionStorage.removeItem(key)
+    } catch {
+      // Nothing was kept.
+    }
+  },
+}
+
+/** A turn as it was, from what the service keeps of its run. */
+function turnOf(run: WholeRun, open: boolean): Turn {
+  const state = run.status as RunState
+  const text = run.output ?? ""
+  return {
+    id: run.id,
+    said: run.message,
+    steps: run.steps,
+    told: run.steps.filter((s) => !s.path.includes(":")).map((s) => s.id),
+    plan: null,
+    answer: state === "completed" ? text : "",
+    question: state === "input_required" ? (run.ask?.text ?? text) : "",
+    ask: run.ask,
+    asked: run.ask ? (open ? "open" : "closed") : null,
+    problem: state === "failed" ? text || "Failed" : "",
+    where: run.where,
+    state,
+    started: run.started,
+    seconds: run.ended === null ? undefined : run.ended - run.started,
+    usage: run.usage ?? undefined,
+  }
+}
+
 export class Chat extends Watched {
   turns: Turn[] = []
   draft = ""
@@ -70,14 +129,66 @@ export class Chat extends Watched {
   busy = false
   stopping = false
   task: string | null = null
-  private context = newId()
+  loading = false
+  problem = "" // why an earlier conversation could not be opened
+  context = newId()
   private readonly agent: string
-  private readonly ended: () => void
+  private readonly refresh: () => void
 
-  constructor(agent: string, ended: () => void) {
+  constructor(agent: string, refresh: () => void) {
     super()
     this.agent = agent
-    this.ended = ended
+    this.refresh = refresh
+    const before = remembered.get(agent)
+    if (before) void this.resume(before)
+  }
+
+  /** Goes on with an earlier conversation, one of another client too. */
+  async resume(context: string) {
+    if (this.busy) return
+    const turns = this.turns
+    this.context = context
+    Object.assign(this, { loading: true, problem: "" })
+    this.changed()
+    try {
+      let going = true
+      while (going && this.context === context) {
+        const { runs, waiting } = await get<{
+          runs: WholeRun[]
+          waiting: boolean
+        }>(of(this.agent, `/conversations/${encodeURIComponent(context)}`))
+        if (this.context !== context) return
+        const last = runs.at(-1)
+        going = last?.status === "running"
+        // While it runs, its steps are only in the list of what runs now.
+        const live = going
+          ? (await get<{ runs: OtherRun[] }>("/runs")).runs.find(
+              (r) => r.task === last!.task
+            )
+          : undefined
+        this.turns = runs.map((run) =>
+          turnOf(
+            run === last && live ? { ...run, steps: live.steps } : run,
+            run === last && waiting
+          )
+        )
+        const done = this.busy && !going
+        this.loading = false
+        this.busy = going
+        this.task = going ? last!.task : null
+        if (!going) this.stopping = false
+        this.changed()
+        if (runs.length) remembered.set(this.agent, context)
+        if (done) this.refresh()
+        if (going) await new Promise((next) => setTimeout(next, 1000))
+      }
+    } catch (error) {
+      if (this.context !== context) return
+      if (!this.turns.length) this.turns = turns
+      this.problem = messageOf(error)
+      Object.assign(this, { loading: false, busy: false, task: null })
+      this.changed()
+    }
   }
 
   get last() {
@@ -98,6 +209,8 @@ export class Chat extends Watched {
     if (this.busy) return
     this.context = newId()
     this.turns = []
+    this.problem = ""
+    remembered.set(this.agent, null)
     this.changed()
   }
 
@@ -142,7 +255,8 @@ export class Chat extends Watched {
 
   async send(given?: string, model: string | null = this.model) {
     const said = given ?? this.draft.trim()
-    if (!said || this.busy) return
+    if (!said || this.busy || this.loading) return
+    remembered.set(this.agent, this.context)
     const before = this.last
     if (before?.asked) before.asked = "closed"
     if (given === undefined) this.draft = ""
@@ -164,6 +278,7 @@ export class Chat extends Watched {
     this.turns = [...this.turns, turn]
     Object.assign(this, { busy: true, stopping: false, task: null })
     this.changed()
+    this.refresh() // so the list and the header know it too
     try {
       const message = {
         messageId: newId(),
@@ -189,7 +304,7 @@ export class Chat extends Watched {
     this.close(turn)
     Object.assign(this, { busy: false, stopping: false, task: null })
     this.changed()
-    this.ended()
+    this.refresh()
   }
 
   /** Takes in one event; says whether more will come. */

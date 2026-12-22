@@ -8,7 +8,7 @@ import logging
 import time
 import uuid
 from collections.abc import Awaitable, Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from a2a.server.agent_execution import AgentExecutor, RequestContext
 from a2a.server.context import ServerCallContext
@@ -64,7 +64,7 @@ class Run:
     def note(self, event: dict) -> dict:
         """Takes in the start or the end of a step; returns it as clients see it."""
         now = time.time()
-        step, work = self.steps.get(event["id"]), {"work": event["work"]} if event.get("work") else {}
+        step, work = self.steps.get(event["id"]), {k: event[k] for k in ("work", "about", "parent", "tries") if event.get(k)}
         if event["state"] == "running":
             started = step["started"] if step and step["state"] == "running" else now
             step = {"id": event["id"], "path": event["path"], "name": event["node"], "state": "running", "started": started, **work}
@@ -94,6 +94,9 @@ class Question:
 
     task_id: str
     worker: Worker
+    text: str
+    message: str
+    started: float = field(default_factory=time.time)
     timer: asyncio.Task | None = None
 
 
@@ -159,7 +162,7 @@ def user_messages(message: Message) -> tuple[list[dict], str | None, str | None]
 
 class DockExecutor(AgentExecutor):
     def __init__(self, agent_id: str, settings: Settings, pool: Pool, ledger: Ledger,
-                 on_error: Callable[[str, str], None], fail_task: Callable[[str, str], Awaitable[None]]) -> None:
+                 on_error: Callable[[str, dict], None], fail_task: Callable[[str, str], Awaitable[None]]) -> None:
         self.agent_id, self.settings, self.pool, self.ledger = agent_id, settings, pool, ledger
         self.on_error, self.fail_task = on_error, fail_task
         self.runs: dict[str, Run] = {}  # task id -> run, those waiting for an earlier one to stop included
@@ -204,9 +207,9 @@ class DockExecutor(AgentExecutor):
 
     # ---------- questions that hold a process ----------
 
-    def _hold(self, run: Run) -> None:
+    def _hold(self, run: Run, text: str) -> None:
         run.worker.forget(run.id)
-        question = self.questions[run.context_id] = Question(run.task_id, run.worker)
+        question = self.questions[run.context_id] = Question(run.task_id, run.worker, text, run.message)
         question.timer = asyncio.create_task(self._nobody_answers(run.context_id))
         run.worker = None  # not to be released with the run
 
@@ -242,6 +245,11 @@ class DockExecutor(AgentExecutor):
         if text:
             await self.fail_task(question.task_id, text)
 
+    async def stop_question(self, task_id: str) -> None:
+        for context_id, question in list(self.questions.items()):
+            if question.task_id == task_id:
+                await self.close_question(context_id, None)
+
     async def close_questions(self, text: str) -> None:
         for context_id in list(self.questions):
             await self.close_question(context_id, text)
@@ -259,11 +267,11 @@ class DockExecutor(AgentExecutor):
 
     async def _fail(self, run: Run, reply: Reply, text: str, where: dict | None = None) -> None:
         if run.accepted:
-            self.ledger.finish(run.id, "failed", text, steps=run.end_steps("failed"))
+            self.ledger.finish(run.id, "failed", text, steps=run.end_steps("failed"), where=where)
         elif run.message:
-            self.ledger.refuse(run.id, run.context_id, run.task_id, run.message, text)
+            self.ledger.refuse(run.id, run.context_id, run.task_id, run.message, text, where)
         log.warning("Message to %s failed: %s", self.agent_id, text)
-        self.on_error(self.agent_id, text)
+        self.on_error(self.agent_id, {"message": text, "where": where, "run": run.id if run.message else None})
         self._release(run)  # free before the client can see the end
         await reply.status(TaskState.TASK_STATE_FAILED, text, {"where": where} if where else None)
 
@@ -330,10 +338,10 @@ class DockExecutor(AgentExecutor):
         metadata = {"usage": event["usage"]} if event.get("usage") else None
         if kind == "interrupt":
             self.ledger.finish(
-                run.id, "input_required", event["question"], event.get("usage"), run.end_steps("waiting")
+                run.id, "input_required", event["question"], event.get("usage"), run.end_steps("waiting"), ask=event.get("ask")
             )
             if run.worker.agent.kind.waits:
-                self._hold(run)
+                self._hold(run, event["question"])
             self._release(run)
             ask = {"ask": event["ask"]} if event.get("ask") else {}
             await reply.status(TaskState.TASK_STATE_INPUT_REQUIRED, event["question"], {**(metadata or {}), **ask} or None)
@@ -365,9 +373,7 @@ class DockExecutor(AgentExecutor):
         reply = Reply(event_queue, context.task_id, context.context_id)
         run = self.runs.get(context.task_id)
         if run is None:
-            for context_id, question in list(self.questions.items()):
-                if question.task_id == context.task_id:
-                    await self.close_question(context_id, None)
+            await self.stop_question(context.task_id)
             await reply.status(TaskState.TASK_STATE_CANCELED)
             return
         run.cancelled = True
@@ -383,7 +389,9 @@ class DockExecutor(AgentExecutor):
 
 class DockHandler(DefaultRequestHandler):
     def __init__(self, executor: DockExecutor, task_store, agent_card) -> None:
-        super().__init__(executor, task_store, agent_card, interrupted_task_timeout=60)
+        # After this the SDK keeps a task with an open question only in its store.
+        rest = min(60, executor.settings.answer_seconds / 2)
+        super().__init__(executor, task_store, agent_card, interrupted_task_timeout=rest)
         self.executor = executor
 
     def _refuse_running(self, params) -> None:
@@ -403,5 +411,7 @@ class DockHandler(DefaultRequestHandler):
 
     async def on_cancel_task(self, params, context: ServerCallContext):
         task = await super().on_cancel_task(params, context)
+        # The SDK does not call cancel() for a task that it keeps only in its store.
+        await self.executor.stop_question(params.id)
         self.executor.ledger.stop_waiting(params.id)
         return task

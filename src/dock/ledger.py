@@ -9,8 +9,22 @@ from pathlib import Path
 
 HISTORY = 200  # runs of an agent shown with their message and steps
 MAX_MESSAGE = 4000
+TURNS = 30  # messages of one conversation that the page can bring back
 # Added to the table since the first version; a run without `started` is from before that.
-DETAILS = {"started": "REAL", "ended": "REAL", "message": "TEXT", "model": "TEXT", "usage": "TEXT", "steps": "TEXT"}
+DETAILS = {
+    "started": "REAL", "ended": "REAL", "message": "TEXT", "model": "TEXT", "usage": "TEXT", "steps": "TEXT",
+    "place": "TEXT",  # the file and line that failed
+    "ask": "TEXT",  # the choices of its question
+}
+
+
+def opened(row: sqlite3.Row) -> dict:
+    """A run as the page gets it."""
+    run = dict(row)
+    run["usage"], run["where"] = json.loads(run["usage"] or "null"), json.loads(run.pop("place") or "null")
+    if "steps" in run:
+        run["steps"], run["ask"] = json.loads(run["steps"] or "[]"), json.loads(run["ask"] or "null")
+    return run
 
 
 class Ledger:
@@ -60,29 +74,35 @@ class Ledger:
                 "INSERT INTO messages VALUES (?,?,?)", [(context_id, m, run_id) for m in message_ids]
             )
 
-    def refuse(self, run_id: str, context_id: str, task_id: str, message: str, problem: str) -> None:
+    def refuse(self, run_id: str, context_id: str, task_id: str, message: str, problem: str,
+               where: dict | None = None) -> None:
         """A run that failed before the agent saw the message. The message may be sent again."""
         now = time.time()
         self.db.execute(
-            "INSERT INTO runs (id, context, task, status, output, started, ended, message) "
-            "VALUES (?,?,?,'failed',?,?,?,?)",
-            (run_id, context_id, task_id, problem, now, now, message[:MAX_MESSAGE]),
+            "INSERT INTO runs (id, context, task, status, output, started, ended, message, place) "
+            "VALUES (?,?,?,'failed',?,?,?,?,?)",
+            (run_id, context_id, task_id, problem, now, now, message[:MAX_MESSAGE], json.dumps(where) if where else None),
         )
 
     def history(self) -> list[dict]:
         """The latest runs, newest first, without their steps and full reply."""
         rows = self.db.execute(
             "SELECT id, context, status, started, ended, substr(message, 1, 200) AS message, "
-            "substr(output, 1, 200) AS output, model, usage FROM runs WHERE started IS NOT NULL "
+            "substr(output, 1, 200) AS output, model, usage, place FROM runs WHERE started IS NOT NULL "
             "ORDER BY started DESC LIMIT ?", (HISTORY,),
         )
-        return [{**dict(row), "usage": json.loads(row["usage"] or "null")} for row in rows]
+        return [opened(row) for row in rows]
 
     def details(self, run_id: str) -> dict | None:
         row = self.db.execute("SELECT * FROM runs WHERE id=? AND started IS NOT NULL", (run_id,)).fetchone()
-        if row is None:
-            return None
-        return {**dict(row), "usage": json.loads(row["usage"] or "null"), "steps": json.loads(row["steps"] or "[]")}
+        return opened(row) if row else None
+
+    def runs_in(self, context_id: str) -> list[dict]:
+        """The latest runs of one conversation, oldest first."""
+        rows = self.db.execute(
+            "SELECT * FROM runs WHERE context=? AND started IS NOT NULL ORDER BY started DESC LIMIT ?", (context_id, TURNS)
+        ).fetchall()
+        return [opened(row) for row in reversed(rows)]
 
     def remember(self, context_id: str, role: str, content: str) -> None:
         """Adds to the conversation of an agent that saves none itself. Kept whole, unlike `runs`."""
@@ -96,13 +116,14 @@ class Ledger:
         return [dict(row) for row in reversed(rows)]
 
     def finish(self, run_id: str, status: str, output: str | None = None, usage: dict | None = None,
-               steps: list[dict] | None = None, said: str | None = None) -> None:
+               steps: list[dict] | None = None, said: str | None = None,
+               where: dict | None = None, ask: dict | None = None) -> None:
         """`said`: the message, when it and the reply belong in the conversation kept here."""
         with self.db:
             self.db.execute("BEGIN")
             self.db.execute(
-                "UPDATE runs SET status=?, output=?, ended=?, usage=?, steps=? WHERE id=?",
-                (status, output, time.time(), json.dumps(usage) if usage else None, json.dumps(steps) if steps else None, run_id),
+                "UPDATE runs SET status=?, output=?, ended=?, usage=?, steps=?, place=?, ask=? WHERE id=?",
+                (status, output, time.time(), *(json.dumps(v) if v else None for v in (usage, steps, where, ask)), run_id),
             )
             if said is not None:
                 [context_id] = self.db.execute("SELECT context FROM runs WHERE id=?", (run_id,)).fetchone()
@@ -110,7 +131,7 @@ class Ledger:
                 self.remember(context_id, "assistant", output or "")
             # Older rows stay, so that a repeated message is still known, but not what was said.
             self.db.execute(
-                "UPDATE runs SET started=NULL, message=NULL, steps=NULL, usage=NULL WHERE started IS NOT NULL AND id NOT IN "
+                "UPDATE runs SET started=NULL, message=NULL, steps=NULL, usage=NULL, place=NULL, ask=NULL WHERE started IS NOT NULL AND id NOT IN "
                 "(SELECT id FROM runs WHERE started IS NOT NULL ORDER BY started DESC LIMIT ?)", (HISTORY,),
             )
             if status == "input_required":

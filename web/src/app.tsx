@@ -1,5 +1,5 @@
 import { MessageSquareIcon } from "lucide-react"
-import { useEffect, useState, useSyncExternalStore } from "react"
+import { useEffect, useRef, useState, useSyncExternalStore } from "react"
 import { useDefaultLayout } from "react-resizable-panels"
 
 import { Activity } from "@/components/activity"
@@ -19,7 +19,9 @@ import {
   ResizablePanelGroup,
 } from "@/components/ui/resizable"
 import { WorkView } from "@/components/work-view"
-import { dock } from "@/lib/dock"
+import { cancelTask, messageOf } from "@/lib/api"
+import { dock, kept } from "@/lib/dock"
+import { clock, STATES } from "@/lib/format"
 import { linkTo, useRoute, type Tab } from "@/lib/route"
 import type { Agent } from "@/lib/types"
 import { cn } from "@/lib/utils"
@@ -31,22 +33,9 @@ const onNarrow = (change: () => void) => {
   return () => narrow.removeEventListener("change", change)
 }
 
-/** Small preferences of this browser. */
-const kept = {
-  getItem(name: string) {
-    try {
-      return localStorage.getItem(`agent-dock-${name}`)
-    } catch {
-      return null
-    }
-  },
-  setItem(name: string, value: string) {
-    try {
-      localStorage.setItem(`agent-dock-${name}`, value)
-    } catch {
-      // Then it is only for this visit.
-    }
-  },
+const panels = {
+  getItem: kept.get,
+  setItem: kept.set,
 }
 
 export function App() {
@@ -57,9 +46,12 @@ export function App() {
     route.page === "activity" || (route.page === "new" && canEdit)
       ? route.page
       : ""
-  const agent = page
-    ? undefined
-    : (agents.find((a) => a.id === route.id) ?? agents[0])
+  const gone =
+    route.page === "a" && loaded && !agents.some((a) => a.id === route.id)
+  const agent =
+    page || gone
+      ? undefined
+      : (agents.find((a) => a.id === route.id) ?? agents[0])
 
   useEffect(() => {
     if (!signedIn) return
@@ -89,7 +81,7 @@ export function App() {
 
   if (!signedIn) return <SignIn />
   const list = <AgentList open={agent?.id} page={page} />
-  const main = agent ? (
+  const inside = agent ? (
     <Main key={agent.id} agent={agent} tab={route.tab} rest={route.rest} />
   ) : page === "new" ? (
     <NewAgentForm />
@@ -97,15 +89,23 @@ export function App() {
     <Activity />
   ) : (
     <p className="p-4 text-sm text-muted-foreground">
-      {loaded ? "No agents" : lost || "Loading…"}
+      {gone && agents.length
+        ? "This agent is not here. It may have another name now. Choose one from the list."
+        : loaded
+          ? canEdit
+            ? "No agents yet. Make one with New."
+            : "No agents yet. Put a folder with an agent.yaml in the agents folder."
+          : lost || "Loading…"}
     </p>
   )
+  const main = <main className="h-full min-h-0">{inside}</main>
   return (
     <div className="flex h-svh flex-col">
+      {agent && <Spoken key={agent.id} agent={agent} />}
       {lost && loaded && (
         <p
           role="alert"
-          className="bg-destructive/10 px-3 py-1.5 text-sm text-destructive"
+          className="bg-bad-wash px-3 py-1.5 text-sm text-destructive"
         >
           {lost}
         </p>
@@ -126,24 +126,27 @@ type Parts = {
 }
 
 function Wide({ agent, list, main }: Parts) {
-  const [shut, setShut] = useState(() => kept.getItem("chat") === "shut")
-  const layout = useDefaultLayout({ id: "layout", storage: kept })
-  const hide = (on: boolean) => {
-    setShut(on)
-    kept.setItem("chat", on ? "shut" : "open")
-  }
+  const { chatOpen } = useWatched(dock)
+  const layout = useDefaultLayout({ id: "parts", storage: panels })
+  const button = useRef<HTMLButtonElement>(null)
   return (
     <div className="flex min-h-0 flex-1">
       <div className="w-56 shrink-0 border-r">{list}</div>
-      {!agent || shut ? (
+      {!agent || !chatOpen ? (
         <div className="relative min-w-0 flex-1">
           {main}
           {agent && (
             <Button
+              ref={button}
               variant="outline"
               size="sm"
               className="absolute top-2 right-3 z-20"
-              onClick={() => hide(false)}
+              onClick={() => {
+                dock.showChat(true)
+                requestAnimationFrame(() =>
+                  document.querySelector<HTMLElement>("#message")?.focus()
+                )
+              }}
             >
               <MessageSquareIcon /> Chat
             </Button>
@@ -155,12 +158,24 @@ function Wide({ agent, list, main }: Parts) {
           defaultLayout={layout.defaultLayout}
           onLayoutChanged={layout.onLayoutChanged}
         >
-          <ResizablePanel id="main" defaultSize="62%" minSize="30%">
+          <ResizablePanel id="main" minSize="40%">
             {main}
           </ResizablePanel>
           <ResizableHandle withHandle aria-label="Chat width" />
-          <ResizablePanel id="chat" defaultSize="38%" minSize="300px">
-            <ChatView key={agent.id} agent={agent} onHide={() => hide(true)} />
+          <ResizablePanel
+            id="chat"
+            defaultSize="340px"
+            minSize="280px"
+            groupResizeBehavior="preserve-pixel-size"
+          >
+            <ChatView
+              key={agent.id}
+              agent={agent}
+              onHide={() => {
+                dock.showChat(false)
+                requestAnimationFrame(() => button.current?.focus())
+              }}
+            />
           </ResizablePanel>
         </ResizablePanelGroup>
       )}
@@ -168,11 +183,24 @@ function Wide({ agent, list, main }: Parts) {
   )
 }
 
+/** Says to a screen reader what a person sees happen in the open agent. */
+function Spoken({ agent }: { agent: Agent }) {
+  const { last } = useWatched(dock.chat(agent.id))
+  const failed = last?.steps.filter((s) => s.state === "failed") ?? []
+  return (
+    <p role="status" className="sr-only">
+      {last &&
+        [
+          `${agent.name}: ${STATES[last.state]}`,
+          ...failed.map((s) => `${s.name} failed`),
+        ].join(". ")}
+    </p>
+  )
+}
+
 /** One part at a time, for a small window. */
 function Small({ agent, list, main }: Parts) {
-  const [part, setPart] = useState<"agents" | "main" | "chat">(
-    agent ? "chat" : "main"
-  )
+  const [part, setPart] = useState<"agents" | "main" | "chat">("main")
   const shown = part === "chat" && !agent ? "main" : part
   const parts = [
     ["agents", "Agents"],
@@ -219,14 +247,53 @@ function Strip(props: { bad?: boolean; children: React.ReactNode }) {
     <p
       role={props.bad ? "alert" : undefined}
       className={cn(
-        "border-b px-3 py-1.5 text-sm",
-        props.bad
-          ? "bg-destructive/10 text-destructive"
-          : "bg-warn/10 text-warn"
+        "from-below border-b px-3 py-1.5 text-sm wrap-anywhere",
+        props.bad ? "bg-bad-wash text-destructive" : "bg-warn-wash text-warn"
       )}
     >
       {props.children}
     </p>
+  )
+}
+
+/** A question in another conversation: until somebody answers, this one may have to wait. */
+function Elsewhere({ agent }: { agent: Agent }) {
+  const chat = useWatched(dock.chat(agent.id))
+  const [problem, setProblem] = useState("")
+  const open = dock.questions.find(
+    (q) => q.agent === agent.id && q.context !== chat.context
+  )
+  if (!open) return null
+  const held = chat.busy || chat.loading
+  return (
+    <div className="from-below flex flex-wrap items-center gap-2 border-b bg-warn-wash px-3 py-1.5 text-sm">
+      <span role="status" className="min-w-0 flex-1 text-warn">
+        {agent.name} waits for an answer in another conversation: “
+        {open.message}”{problem && `. ${problem}`}
+      </span>
+      <Button
+        size="sm"
+        disabled={held}
+        title={held ? "Stop the message in this chat first" : undefined}
+        onClick={() => dock.resume(agent.id, open.context)}
+      >
+        Open it
+      </Button>
+      <Button
+        variant="outline"
+        size="sm"
+        onClick={async () => {
+          try {
+            await cancelTask(agent.id, open.task)
+          } catch (error) {
+            setProblem(messageOf(error))
+          }
+          await dock.refresh()
+        }}
+      >
+        Stop it
+      </Button>
+    </div>
   )
 }
 
@@ -251,7 +318,7 @@ function Main(props: { agent: Agent; tab: string; rest: string }) {
   const place =
     inside?.where && `${inside.where.file}:${Math.round(inside.where.line)}`
   return (
-    <main className="flex h-full min-h-0 flex-col">
+    <div className="flex h-full min-h-0 flex-col">
       <header className="shrink-0 border-b px-3">
         <div className="flex h-11 items-center gap-3 pr-20">
           <h2 className="truncate text-sm font-semibold">{agent.name}</h2>
@@ -276,18 +343,30 @@ function Main(props: { agent: Agent; tab: string; rest: string }) {
               {name === "code" && dock.unsaved(id) && (
                 <span className="text-warn"> · unsaved</span>
               )}
+              {name === "settings" && dock.forms.has(id) && (
+                <span className="text-warn"> · unsaved</span>
+              )}
             </a>
           ))}
           <span className="flex-1" />
+          <span
+            role="status"
+            className="mb-1.5 truncate text-xs text-muted-foreground"
+          >
+            {look?.checked &&
+              !look.busy &&
+              inside &&
+              `${inside.ok ? "Loaded" : "Does not load"} · ${clock(look.checked)}`}
+          </span>
           <Button
             variant="ghost"
             size="xs"
             className="mb-1.5"
-            title="Loads the agent again"
+            title="Reads its files again and tries to load it"
             disabled={look?.busy}
             onClick={() => void dock.open(id, true)}
           >
-            {look?.busy ? "Checking…" : "Check"}
+            {look?.busy ? "Loading…" : "Load again"}
           </Button>
         </nav>
       </header>
@@ -305,10 +384,15 @@ function Main(props: { agent: Agent; tab: string; rest: string }) {
           )}
         </Strip>
       )}
-      {missing.length > 0 && <Strip>Not set: {missing.join(", ")}</Strip>}
-      {inside?.warnings?.map((words) => (
-        <Strip key={words}>{words}</Strip>
-      ))}
+      {missing.length > 0 && (
+        <Strip>
+          Needs {missing.join(", ")}. Set {missing.length > 1 ? "them" : "it"}{" "}
+          where you start agent-dock, then start it again.
+        </Strip>
+      )}
+      {(tab === first[0] || tab === "settings") &&
+        inside?.warnings?.map((words) => <Strip key={words}>{words}</Strip>)}
+      <Elsewhere agent={agent} />
       <div className="min-h-0 flex-1">
         {tab === "graph" && <GraphView agent={agent} />}
         {tab === "work" && <WorkView agent={agent} />}
@@ -316,6 +400,6 @@ function Main(props: { agent: Agent; tab: string; rest: string }) {
         {tab === "runs" && <RunsTab agent={agent} chosen={rest} />}
         {tab === "settings" && <SettingsTab agent={agent} />}
       </div>
-    </main>
+    </div>
   )
 }

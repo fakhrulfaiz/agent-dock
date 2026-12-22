@@ -6,8 +6,8 @@ const GAP = 28
 const HEIGHT = 46
 const PAD = 16
 const HEAD = 34
-const NAME = "600 13px system-ui, sans-serif"
-const SUB = "12px system-ui, sans-serif"
+const NAME = '600 13px "Inter Variable", system-ui, sans-serif'
+const SUB = '12px "Inter Variable", system-ui, sans-serif'
 
 const ruler = document.createElement("canvas").getContext("2d")
 function wide(text: string, font: string) {
@@ -280,7 +280,15 @@ function arrange(graph: Graph): Part {
       to: edge.to,
       points,
       tip: { x: tipX, y: tipY, to: turned ? "up" : "down" },
-      label: edge.label ? { text: edge.label, x: x1, y: side } : null,
+      label: edge.label
+        ? {
+            text: edge.label,
+            // A line back over other nodes has its name beside them, away from the lines that end there.
+            ...(turned && via.length > 2
+              ? { x: via[1].x, y: via[1].y + HEIGHT / 2 }
+              : { x: Math.abs(x1 - x0) > 40 ? (x0 + x1) / 2 : x1, y: side }),
+          }
+        : null,
       maybe: Boolean(edge.conditional),
       link: false,
     }

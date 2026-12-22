@@ -117,7 +117,7 @@ def page_file(path: Path) -> Response:
 class Hosted:
     """The A2A handler of one agent, with its stores."""
 
-    def __init__(self, settings: Settings, pool: Pool, agent: Agent, on_error: Callable[[str, str], None]) -> None:
+    def __init__(self, settings: Settings, pool: Pool, agent: Agent, on_error: Callable[[str, dict], None]) -> None:
         state = settings.state_dir
         self.ledger = Ledger(state / f"{agent.id}.dock.sqlite3")
         self.engine = create_async_engine(URL.create("sqlite+aiosqlite", database=str(state / f"{agent.id}.tasks.sqlite3")))
@@ -165,8 +165,8 @@ def create_app(settings: Settings, token: str):
     creating = asyncio.Lock()
     recent_errors: deque[dict] = deque(maxlen=MAX_ERRORS)
 
-    def on_error(agent_id: str, message: str) -> None:
-        recent_errors.appendleft({"time": time.time(), "agent": agent_id, "message": message})
+    def on_error(agent_id: str, error: dict) -> None:
+        recent_errors.appendleft({"time": time.time(), "agent": agent_id, **error})
 
     def agent_of(request: Request) -> Agent | None:
         return load_agent(settings.agents_dir, request.path_params["agent_id"])
@@ -194,7 +194,12 @@ def create_app(settings: Settings, token: str):
              "steps": [{k: v for k, v in step.items() if k != "work"} for step in run.steps.values()]}
             for agent_id, entry in hosted.items() for run in entry.executor.runs.values()
         ]
-        return JSONResponse({"runs": sorted(rows, key=lambda row: row["started"])})
+        # Questions that hold a process: until one is answered or stopped, other messages to that agent may wait.
+        questions = [
+            {"agent": agent_id, "task": q.task_id, "context": context_id, "question": q.text[:200], "message": q.message[:200], "started": q.started}
+            for agent_id, entry in hosted.items() for context_id, q in entry.executor.questions.items()
+        ]
+        return JSONResponse({"runs": sorted(rows, key=lambda row: row["started"]), "questions": questions})
 
     async def errors(request):
         return JSONResponse({"errors": list(recent_errors)})

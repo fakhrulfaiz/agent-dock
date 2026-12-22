@@ -1,18 +1,20 @@
 import { ActivityIcon, LogOutIcon, PlusIcon } from "lucide-react"
 import { useState } from "react"
 
-import { State } from "@/components/state"
+import { StateIcon } from "@/components/state"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { dock } from "@/lib/dock"
+import { STATES } from "@/lib/format"
 import { linkTo } from "@/lib/route"
 import { cn } from "@/lib/utils"
 import { useWatched } from "@/lib/watched"
 
 export function AgentList(props: { open?: string; page: string }) {
   const { open, page } = props
-  const { agents, runs, canEdit } = useWatched(dock)
+  const { agents, runs, questions, canEdit } = useWatched(dock)
   const [words, setWords] = useState("")
+  const [leaving, setLeaving] = useState(false)
   const wanted = words.trim().toLowerCase()
   const shown = agents.filter((a) =>
     `${a.name} ${a.id}`.toLowerCase().includes(wanted)
@@ -59,13 +61,23 @@ export function AgentList(props: { open?: string; page: string }) {
                 <span className="block truncate text-sm font-medium">
                   {a.name}
                 </span>
-                {state === "ready" ? (
-                  <span className="text-xs text-muted-foreground">
-                    {dock.kindOf(a).name}
-                  </span>
-                ) : (
-                  <State state={state} />
-                )}
+                <span className="flex items-center gap-1.5 text-xs text-muted-foreground">
+                  <span className="truncate">{dock.kindOf(a).name}</span>
+                  {state !== "ready" && (
+                    <span
+                      className={cn(
+                        "ml-auto flex shrink-0 items-center gap-1",
+                        state === "failed" && "text-destructive",
+                        ["needs_key", "input_required"].includes(state) &&
+                          "text-warn",
+                        state === "running" && "text-primary"
+                      )}
+                    >
+                      <StateIcon state={state} />
+                      {STATES[state]}
+                    </span>
+                  )}
+                </span>
               </a>
             </li>
           )
@@ -87,17 +99,52 @@ export function AgentList(props: { open?: string; page: string }) {
         {runs.length > 0 && (
           <span className="ml-auto rounded-full bg-primary px-1.5 text-xs text-primary-foreground tabular-nums">
             {runs.length}
+            <span className="sr-only"> running</span>
+          </span>
+        )}
+        {questions.length > 0 && (
+          <span
+            className={cn(
+              "rounded-full bg-warn px-1.5 text-xs text-background tabular-nums",
+              !runs.length && "ml-auto"
+            )}
+          >
+            {questions.length}
+            <span className="sr-only"> waiting for you</span>
           </span>
         )}
       </Button>
-      <Button
-        variant="ghost"
-        size="sm"
-        className="justify-start"
-        onClick={() => dock.signOut()}
-      >
-        <LogOutIcon /> Sign out
-      </Button>
+      {leaving ? (
+        <div role="alert" className="from-below grid gap-2 p-2 text-sm">
+          What you typed and did not save will be lost.
+          <span className="flex gap-2">
+            <Button
+              variant="destructive"
+              size="sm"
+              onClick={() => dock.signOut()}
+            >
+              Sign out
+            </Button>
+            <Button
+              variant="outline"
+              size="sm"
+              autoFocus
+              onClick={() => setLeaving(false)}
+            >
+              Stay
+            </Button>
+          </span>
+        </div>
+      ) : (
+        <Button
+          variant="ghost"
+          size="sm"
+          className="justify-start"
+          onClick={() => (dock.anyUnsaved ? setLeaving(true) : dock.signOut())}
+        >
+          <LogOutIcon /> Sign out
+        </Button>
+      )}
     </nav>
   )
 }

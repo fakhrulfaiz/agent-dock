@@ -10,7 +10,9 @@ Your agents are on the left, the open agent is in the middle, and the chat is on
 line beside the chat to make it wider, or hide it. On a small screen you see one of the three at a time.
 
 Each agent has a state. **Needs a key** means that an environment variable from its `env` list has no
-value. **Failed** means that its code does not load.
+value. **Failed** means that its code does not load. **Waiting for you** means that it asked a question.
+
+**Load again** reads the agent's files again and tries to load it.
 
 ## Chat
 
@@ -18,21 +20,26 @@ Enter sends a message, Shift+Enter starts a new line. You see each step as it ha
 and the number of tokens, if the agent reports it. Replies can use Markdown. Pictures in them are not loaded. When an agent asks a question, your next message is
 the answer. If the agent offers several models, choose one under the message box.
 
-**Stop** ends the work. **+** starts a new conversation. A reload also starts a new one.
+**Stop** ends the work. **+** starts a new conversation. A reload keeps the conversation until you close the tab. Work goes
+on meanwhile.
+
+A [coding agent](coding-agents.md) that waits for an answer takes no other message until then. The page tells you when the question is in another conversation:
+**Open it** to answer, or **Stop it**.
 
 ## Graph
 
-For a LangGraph agent this is its real graph, read from your code. A dashed arrow is a choice, with its
-name on it. A graph inside the graph is drawn as a box around its own nodes. For a crew you see the
+For a LangGraph agent this is its real graph, read from your code. A dashed arrow is taken only sometimes, with the
+name of the choice on it. A graph inside the graph is drawn as a box around its own nodes. For a crew you see the
 members and their tasks, in order. Other agents have no graph, and show [Work](#work) in its place.
 
-Turn the wheel to zoom and drag to move. A small map then shows where you are, and the button with four corners shows the whole graph
-again.
+Turn the wheel to zoom and drag to move. A small map then shows where you are, and the button with four corners shows the whole graph.
+Until you move it, a large graph follows the nodes that work.
 
 During a run the nodes light up, and show how long they took and which one failed or waits for an answer.
 Work started by another app is shown too.
 
-Click a node to look inside:
+Click a node to look inside, or go to it with Tab and press Enter. Escape closes it. First you see what it did in this run:
+how long it took, tries that failed, and the line of an error. A node that runs several times at once shows each one, with what it was given. Below that:
 
 - a function: its code, and the prompts it uses
 - a tools node: each tool with its description and arguments
@@ -55,7 +62,13 @@ names that start with a dot, and files over 512 KB are left out.
 ## Runs
 
 The last 200 messages to this agent, from any app: when, the result, how long it took, tokens and model.
-Open one to see its steps and the reply. **Show on graph** paints the run onto the graph.
+Messages of one conversation are together. You can show only those that failed or wait for you, and search.
+
+Open one to see its steps and the reply. Click a step to see it on the graph.
+
+- **Show on graph** paints the run onto the graph.
+- **Open conversation**, or **Answer**, shows its messages in the chat, so you can go on from there.
+- **Run again** sends the same message in a new conversation.
 
 ## Settings
 
@@ -63,8 +76,8 @@ The fields of [`agent.yaml`](agent-yaml.md), which keys are set (never their val
 
 ## Activity
 
-Everything the service works on now, for all agents, with a Stop button for each. Below it are the last
-50 errors since the service started. Full details of an error are in the terminal where the service runs.
+Questions of coding agents that wait for you, and everything the service works on now, for all agents. You can stop each. Below are the last
+50 errors since the service started, with links to the line and the run. Full details of an error are in the terminal where the service runs.
 
 ## Editing
 
@@ -107,7 +120,9 @@ next message uses the new code. Work that is already running finishes with the o
 
 If the file was changed in another editor meanwhile, nothing is overwritten. You choose which one to keep.
 
-**Check** loads the agent again. In **Settings** you can duplicate or delete it. Deleting moves the folder
+What you typed and did not save stays while you look at other parts of the page, but not after a reload.
+
+In **Settings** you can duplicate or delete it. Deleting moves the folder
 and its conversations to `trash` in the state folder. To get an agent back, move its `agent` folder
 back into `agents`.
 

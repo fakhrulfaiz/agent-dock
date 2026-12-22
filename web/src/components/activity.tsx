@@ -15,10 +15,17 @@ import {
 import { cancelTask, get, messageOf } from "@/lib/api"
 import { dock } from "@/lib/dock"
 import { clock, duration, useNow } from "@/lib/format"
-import { linkTo } from "@/lib/route"
+import { go, linkTo } from "@/lib/route"
+import type { Where } from "@/lib/types"
 import { useWatched } from "@/lib/watched"
 
-type Wrong = { time: number; agent: string; message: string }
+type Wrong = {
+  time: number
+  agent: string
+  message: string
+  where: Where | null
+  run: string | null
+}
 
 function Who({ id }: { id: string }) {
   const agent = dock.agent(id)
@@ -49,10 +56,19 @@ const Nothing = ({ words, width }: { words: string; width: number }) => (
 )
 
 export function Activity() {
-  const { runs, tick } = useWatched(dock)
+  const { runs, questions, tick } = useWatched(dock)
   const [errors, setErrors] = useState<Wrong[]>([])
   const [problem, setProblem] = useState("")
-  const now = useNow(runs.length > 0)
+  const now = useNow(runs.length + questions.length > 0)
+  const stop = async (agent: string, task: string) => {
+    try {
+      await cancelTask(agent, task)
+      setProblem("")
+    } catch (error) {
+      setProblem(messageOf(error))
+    }
+    await dock.refresh()
+  }
   useEffect(() => {
     let current = true
     get<{ errors: Wrong[] }>("/errors").then(
@@ -67,6 +83,67 @@ export function Activity() {
     <div className="h-full overflow-y-auto">
       <div className="grid gap-6 p-4">
         <h2 className="text-lg font-semibold">Activity</h2>
+        {questions.length > 0 && (
+          <section>
+            <h3 className="mb-2 text-sm font-semibold">Waiting for you</h3>
+            <Table>
+              <Heads names={["Agent", "Message", "Question", "Time", ""]} />
+              <TableBody>
+                {questions.map((q) => {
+                  const chat = dock.chat(q.agent)
+                  const name = dock.agent(q.agent)?.name ?? q.agent
+                  return (
+                    <TableRow key={q.task}>
+                      <TableCell>
+                        <Who id={q.agent} />
+                      </TableCell>
+                      <TableCell
+                        className="max-w-40 truncate"
+                        title={q.message}
+                      >
+                        {q.message}
+                      </TableCell>
+                      <TableCell className="w-full min-w-40 wrap-anywhere whitespace-normal">
+                        {q.question.split("\n\n")[0].replaceAll("\n", " ")}
+                      </TableCell>
+                      <TableCell className="tabular-nums">
+                        {duration(Math.max(0, now - q.started))}
+                      </TableCell>
+                      <TableCell className="flex gap-2">
+                        <Button
+                          size="sm"
+                          aria-label={`Answer ${name}`}
+                          disabled={chat.busy && chat.context !== q.context}
+                          title={
+                            chat.busy && chat.context !== q.context
+                              ? "Stop the message in its chat first"
+                              : undefined
+                          }
+                          onClick={() => {
+                            if (chat.context !== q.context)
+                              dock.resume(q.agent, q.context)
+                            else dock.showChat(true)
+                            go(linkTo(q.agent))
+                          }}
+                        >
+                          Answer
+                        </Button>
+                        <Button
+                          variant="destructive"
+                          size="sm"
+                          aria-label={`Stop ${name}`}
+                          onClick={() => void stop(q.agent, q.task)}
+                        >
+                          Stop
+                        </Button>
+                      </TableCell>
+                    </TableRow>
+                  )
+                })}
+              </TableBody>
+            </Table>
+          </section>
+        )}
         <section>
           <h3 className="mb-2 text-sm font-semibold">Running</h3>
           <Table>
@@ -77,11 +154,14 @@ export function Activity() {
                   <TableCell>
                     <Who id={r.agent} />
                   </TableCell>
-                  <TableCell className="w-full max-w-0 min-w-40 truncate">
+                  <TableCell
+                    className="w-full max-w-0 min-w-40 truncate"
+                    title={r.message}
+                  >
                     {r.message}
                   </TableCell>
                   <TableCell>
-                    <State state={r.state === "waiting" ? "queued" : r.state} />
+                    <State state={dock.paceOf(r)} />
                   </TableCell>
                   <TableCell>{r.step ?? "–"}</TableCell>
                   <TableCell className="tabular-nums">
@@ -93,15 +173,7 @@ export function Activity() {
                         variant="destructive"
                         size="sm"
                         aria-label={`Stop ${dock.agent(r.agent)?.name ?? r.agent}`}
-                        onClick={async () => {
-                          try {
-                            await cancelTask(r.agent, r.task)
-                            setProblem("")
-                          } catch (error) {
-                            setProblem(messageOf(error))
-                          }
-                          await dock.refresh()
-                        }}
+                        onClick={() => void stop(r.agent, r.task)}
                       >
                         Stop
                       </Button>
@@ -117,7 +189,7 @@ export function Activity() {
         <section>
           <h3 className="mb-2 text-sm font-semibold">Errors</h3>
           <Table>
-            <Heads names={["Time", "Agent", "Error"]} />
+            <Heads names={["Time", "Agent", "Error", ""]} />
             <TableBody>
               {errors.map((e, i) => (
                 <TableRow key={i}>
@@ -128,11 +200,38 @@ export function Activity() {
                     <Who id={e.agent} />
                   </TableCell>
                   <TableCell className="w-full min-w-60 wrap-anywhere whitespace-normal">
-                    {e.message}
+                    {e.message}{" "}
+                    {e.where && (
+                      <a
+                        className="text-primary hover:underline"
+                        href={linkTo(
+                          e.agent,
+                          "code",
+                          `${e.where.file}:${Math.round(e.where.line)}`
+                        )}
+                      >
+                        {e.where.file}:{Math.round(e.where.line)}
+                      </a>
+                    )}
+                  </TableCell>
+                  <TableCell className="align-top">
+                    {e.run && (
+                      <a
+                        className="text-primary hover:underline"
+                        href={linkTo(e.agent, "runs", e.run)}
+                      >
+                        See the run
+                      </a>
+                    )}
                   </TableCell>
                 </TableRow>
               ))}
-              {!errors.length && <Nothing words="No errors" width={3} />}
+              {!errors.length && (
+                <Nothing
+                  words="No errors since the service started"
+                  width={4}
+                />
+              )}
             </TableBody>
           </Table>
         </section>

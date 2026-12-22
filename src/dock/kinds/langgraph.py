@@ -75,5 +75,8 @@ def blank(agent_id: str, data: dict) -> dict[str, str]:
 KIND = Kind(
     name="LangGraph", picture=True, adapter="_dock_langgraph", file="graph.py", shared=True,
     input_label="Field the message goes in", output=True,
-    starters=(Starter("chat", "Chat agent", chat_agent), Starter("langgraph", "Blank LangGraph", blank, blank=True)),
+    starters=(
+        Starter("chat", "Chat agent", chat_agent, about="A model with your prompt and a few tools. You describe it here, without code."),
+        Starter("langgraph", "Blank LangGraph", blank, blank=True, about="A very small graph in Python that opens in Code."),
+    ),
 )

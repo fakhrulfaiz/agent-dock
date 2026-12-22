@@ -77,6 +77,9 @@ export function NewAgentForm() {
             </Button>
           ))}
         </div>
+        <p key={form.kind} className="-mt-2 text-sm text-muted-foreground">
+          {starter?.about}
+        </p>
         <Naming value={form} onChange={set} />
         <Field label="Description">
           {(id) => (
@@ -238,7 +241,10 @@ function CodingPart({ form, set }: Part) {
             </NativeSelect>
           )}
         </Field>
-        <Field label="Folder it works in" note="Empty: a new folder of its own">
+        <Field
+          label="Folder it works in"
+          note="The full path of your project. Empty: a new folder of its own"
+        >
           {(id) => (
             <Input
               id={id}

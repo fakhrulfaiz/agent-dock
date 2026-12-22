@@ -21,6 +21,7 @@ class Starter:
     make: Callable[[str, dict], dict[str, str]]  # (id of the agent, the form) -> text by file name
     blank: bool = False  # nothing to fill in: it opens in the editor
     choices: Sequence[dict] = ()  # what its form on the page offers
+    about: str = ""  # one sentence for a person who has to choose
 
 
 @dataclass(frozen=True)
@@ -30,6 +31,7 @@ class Setting:
     name: str
     label: str
     hint: str = ""
+    choices: Sequence[dict] = ()  # `id` and `name`, when only these are possible
 
 
 def has_entry(agent: Agent) -> None:

@@ -1,11 +1,12 @@
-import { XIcon } from "lucide-react"
-import { useEffect, useState } from "react"
+import { CornerDownRightIcon, XIcon } from "lucide-react"
+import { useEffect, useRef, useState } from "react"
 
 import { Quiet } from "@/components/form"
 import { Reply } from "@/components/markdown"
 import { State } from "@/components/state"
-import { ChangedFiles, Steps } from "@/components/steps"
+import { ChangedFiles, Steps, Tries } from "@/components/steps"
 import { Button } from "@/components/ui/button"
+import { Input } from "@/components/ui/input"
 import {
   Table,
   TableBody,
@@ -18,15 +19,36 @@ import { get, messageOf, of } from "@/lib/api"
 import { dock } from "@/lib/dock"
 import { clock, duration } from "@/lib/format"
 import { go, linkTo } from "@/lib/route"
-import type { Agent, PastRun, RunState, Step } from "@/lib/types"
+import type { Agent, PastRun, Step, WholeRun } from "@/lib/types"
 import { cn } from "@/lib/utils"
 import { useWatched } from "@/lib/watched"
+
+const SHOWN = {
+  all: "All",
+  failed: "Failed",
+  input_required: "Waiting for you",
+} as const
+
+/** The runs by conversation: the latest conversation first, and in each the first message first. */
+function talks(runs: PastRun[]) {
+  const found = new Map<string, PastRun[]>()
+  for (const run of runs)
+    found.set(run.context, [run, ...(found.get(run.context) ?? [])])
+  return [...found.values()]
+}
+
+/** What became of a run. A question with a later message in its conversation has its answer. */
+const resultOf = (run: PastRun, later: boolean) =>
+  run.status === "input_required" && later ? "answered" : run.status
 
 export function RunsTab({ agent, chosen }: { agent: Agent; chosen: string }) {
   const { tick } = useWatched(dock)
   const { id } = agent
   const [runs, setRuns] = useState<PastRun[] | null>(null)
   const [problem, setProblem] = useState("")
+  const [only, setOnly] = useState<keyof typeof SHOWN>("all")
+  const [words, setWords] = useState("")
+  const table = useRef<HTMLDivElement>(null)
   useEffect(() => {
     let current = true
     get<{ runs: PastRun[] }>(of(id, "/runs")).then(
@@ -42,75 +64,173 @@ export function RunsTab({ agent, chosen }: { agent: Agent; chosen: string }) {
     }
   }, [id, tick])
   if (!runs) return <Quiet>{problem || "Loading…"}</Quiet>
-  if (!runs.length) return <Quiet>No runs yet</Quiet>
+  if (!runs.length)
+    return <Quiet>No runs yet. Each message to {agent.name} shows here.</Quiet>
+
+  const wanted = words.trim().toLowerCase()
+  const whole = only === "all" && !wanted
+  const groups = talks(runs)
+    .map((group) =>
+      group
+        .map((run, i) => ({
+          run,
+          result: resultOf(run, i < group.length - 1),
+          follows: i > 0,
+        }))
+        .filter(
+          ({ run, result }) =>
+            (only === "all" || result === only) &&
+            run.message.toLowerCase().includes(wanted)
+        )
+    )
+    .filter((group) => group.length)
+  const tokens = runs.some((r) => r.usage)
+  const models = runs.some((r) => r.model)
+  const heads = [
+    "Time",
+    "Message",
+    "Result",
+    "Took",
+    ...(tokens ? ["Tokens"] : []),
+    ...(models ? ["Model"] : []),
+  ]
+  const latest = groups[0]?.at(-1)?.run
   return (
-    <div className="flex h-full min-h-0 flex-col">
-      <div className="min-h-0 flex-1 overflow-auto">
+    <div
+      className="flex h-full min-h-0 flex-col"
+      onKeyDown={(e) => {
+        if (e.key !== "Escape" || !chosen) return
+        go(linkTo(id, "runs"))
+        table.current
+          ?.querySelector<HTMLElement>('[data-state="selected"] a')
+          ?.focus()
+      }}
+    >
+      <div className="flex shrink-0 flex-wrap items-center gap-2 border-b px-3 py-2">
+        <div role="group" aria-label="Result" className="flex gap-1">
+          {Object.entries(SHOWN).map(([key, label]) => (
+            <Button
+              key={key}
+              size="xs"
+              variant={key === only ? "secondary" : "ghost"}
+              aria-pressed={key === only}
+              onClick={() => setOnly(key as keyof typeof SHOWN)}
+            >
+              {label}
+            </Button>
+          ))}
+        </div>
+        <Input
+          aria-label="Search messages"
+          placeholder="Search messages"
+          className="ml-auto h-7 max-w-52 bg-card"
+          value={words}
+          onChange={(e) => setWords(e.target.value)}
+        />
+      </div>
+      <div ref={table} className="min-h-0 flex-1 overflow-auto">
         <Table>
           <TableHeader>
             <TableRow>
-              {["Time", "Message", "Result", "Took", "Tokens", "Model"].map(
-                (name) => (
-                  <TableHead key={name}>{name}</TableHead>
-                )
-              )}
+              {heads.map((name) => (
+                <TableHead key={name}>{name}</TableHead>
+              ))}
             </TableRow>
           </TableHeader>
-          <TableBody>
-            {runs.map((r) => (
-              <TableRow
-                key={r.id}
-                data-state={r.id === chosen ? "selected" : undefined}
-                className="cursor-pointer"
-                onClick={() => go(linkTo(id, "runs", r.id))}
-              >
-                <TableCell className="tabular-nums">
-                  {clock(r.started)}
-                </TableCell>
-                <TableCell className="w-full max-w-0 min-w-40">
-                  <a
-                    href={linkTo(id, "runs", r.id)}
-                    className="block truncate hover:underline"
-                    onClick={(e) => e.stopPropagation()}
-                  >
-                    {r.message.trim() || "(empty)"}
-                  </a>
-                </TableCell>
-                <TableCell>
-                  <State state={r.status} />
-                </TableCell>
-                <TableCell className="tabular-nums">
-                  {r.ended ? duration(r.ended - r.started) : "…"}
-                </TableCell>
-                <TableCell className="tabular-nums">
-                  {r.usage
-                    ? `${r.usage.input_tokens} / ${r.usage.output_tokens}`
-                    : "–"}
-                </TableCell>
-                <TableCell className="font-mono text-xs">
-                  {r.model ?? "–"}
-                </TableCell>
-              </TableRow>
-            ))}
-          </TableBody>
+          {groups.map((group) => (
+            <TableBody
+              key={group[0].run.context}
+              className="border-b last:border-b-0 [&_tr]:border-0"
+            >
+              {group.map(({ run: r, result, follows }) => (
+                <TableRow
+                  key={r.id}
+                  data-state={r.id === chosen ? "selected" : undefined}
+                  className="cursor-pointer"
+                  onClick={() => go(linkTo(id, "runs", r.id))}
+                >
+                  <TableCell className="tabular-nums">
+                    {clock(r.started)}
+                  </TableCell>
+                  <TableCell className="w-full max-w-0 min-w-40">
+                    <a
+                      href={linkTo(id, "runs", r.id)}
+                      title={r.message}
+                      className={cn(
+                        "flex min-h-6 items-center gap-1.5 hover:underline",
+                        follows && whole && "pl-4"
+                      )}
+                      onClick={(e) => e.stopPropagation()}
+                    >
+                      {follows && (
+                        <CornerDownRightIcon
+                          aria-label="In the same conversation"
+                          className="size-3.5 shrink-0 text-muted-foreground"
+                        />
+                      )}
+                      <span className="truncate">
+                        {r.message.trim() || "(empty)"}
+                      </span>
+                    </a>
+                  </TableCell>
+                  <TableCell>
+                    <State state={result} />
+                  </TableCell>
+                  <TableCell className="tabular-nums">
+                    {r.ended ? duration(r.ended - r.started) : "…"}
+                  </TableCell>
+                  {tokens && (
+                    <TableCell className="tabular-nums">
+                      {r.usage
+                        ? `${r.usage.input_tokens} / ${r.usage.output_tokens}`
+                        : "–"}
+                    </TableCell>
+                  )}
+                  {models && (
+                    <TableCell className="font-mono text-xs">
+                      {r.model ?? "–"}
+                    </TableCell>
+                  )}
+                </TableRow>
+              ))}
+            </TableBody>
+          ))}
         </Table>
+        {!latest && <Quiet>No run matches</Quiet>}
       </div>
-      {chosen && <Run key={chosen} agent={agent} run={chosen} tick={tick} />}
+      {chosen && (
+        <Run
+          key={chosen}
+          agent={agent}
+          run={chosen}
+          tick={tick}
+          answered={groups.some((g) =>
+            g.some(
+              ({ run, result }) => run.id === chosen && result === "answered"
+            )
+          )}
+        />
+      )}
     </div>
   )
 }
 
-function Run(props: { agent: Agent; run: string; tick: number }) {
+function Run(props: {
+  agent: Agent
+  run: string
+  tick: number
+  answered: boolean
+}) {
   const { agent, run } = props
-  const [found, setFound] = useState<(PastRun & { steps: Step[] }) | null>(null)
+  const { runs } = useWatched(dock)
+  const chat = useWatched(dock.chat(agent.id))
+  const [found, setFound] = useState<WholeRun | null>(null)
   const [problem, setProblem] = useState("")
   // Asked again only while it goes on.
   const turn = found && found.status !== "running" ? -1 : props.tick
   useEffect(() => {
     let current = true
-    get<PastRun & { steps: Step[] }>(
-      of(agent.id, `/runs/${encodeURIComponent(run)}`)
-    ).then(
+    get<WholeRun>(of(agent.id, `/runs/${encodeURIComponent(run)}`)).then(
       (one) => current && setFound(one),
       (error) => current && setProblem(messageOf(error))
     )
@@ -119,41 +239,67 @@ function Run(props: { agent: Agent; run: string; tick: number }) {
     }
   }, [agent.id, run, turn])
   const close = () => go(linkTo(agent.id, "runs"))
-  const told = found?.steps.filter((s) => s.work) ?? []
-  const latest = Math.max(
-    0,
-    ...(found?.steps ?? []).map((s) => s.started + (s.seconds ?? 0))
-  )
+  // The steps of a run that goes on are only in the list of what runs now.
+  const steps =
+    (found?.status === "running" &&
+      runs.find((r) => r.task === found.task)?.steps) ||
+    (found?.steps ?? [])
+  const told = steps.filter((s) => s.work)
+  const latest = Math.max(0, ...steps.map((s) => s.started + (s.seconds ?? 0)))
   const took = found
     ? Math.max(0.001, (found.ended ?? latest) - found.started)
     : 1
+  const picture = dock.kindOf(agent).picture
+  const show = (picked: string | null) => {
+    dock.pin(agent.id, { ...found!, steps }, took, picked)
+    go(linkTo(agent.id, "graph"))
+  }
+  const held = chat.busy || chat.loading
+  const where =
+    found?.where && `${found.where.file}:${Math.round(found.where.line)}`
   return (
     <section
       aria-label="Run"
-      className="flex max-h-[60%] shrink-0 flex-col border-t"
+      className="from-below flex max-h-[60%] shrink-0 flex-col border-t bg-card"
     >
-      <header className="flex items-center gap-3 px-3 py-2">
+      <header className="flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2">
         <h3 className="text-sm font-semibold">
           {found ? clock(found.started) : "Run"}
         </h3>
-        {found && <State state={found.status} />}
+        {found && <State state={props.answered ? "answered" : found.status} />}
         <span className="flex-1" />
-        {found && found.steps.length > 0 && dock.kindOf(agent).picture && (
+        {found && steps.length > 0 && picture && (
+          <Button variant="outline" size="sm" onClick={() => show(null)}>
+            Show on graph
+          </Button>
+        )}
+        {found && found.context !== chat.context && (
           <Button
             variant="outline"
             size="sm"
+            disabled={held}
+            title="Opens its messages in the chat, to go on from there"
+            onClick={() => dock.resume(agent.id, found.context)}
+          >
+            {found.status === "input_required" && !props.answered
+              ? "Answer"
+              : "Open conversation"}
+          </Button>
+        )}
+        {found && found.status !== "running" && (
+          <Button
+            variant="outline"
+            size="sm"
+            disabled={held}
+            title="Sends the same message in a new conversation"
             onClick={() => {
-              dock.pinned.set(agent.id, {
-                steps: found.steps,
-                state: found.status as RunState,
-                started: found.started,
-                seconds: took,
-                turns: dock.chat(agent.id).turns.length,
-              })
-              go(linkTo(agent.id, "graph"))
+              chat.restart()
+              void chat.send(found.message, found.model)
+              dock.showChat(true)
+              go(linkTo(agent.id))
             }}
           >
-            Show on graph
+            Run again
           </Button>
         )}
         <Button
@@ -168,16 +314,36 @@ function Run(props: { agent: Agent; run: string; tick: number }) {
       {problem && !found && <Quiet>{problem}</Quiet>}
       {found && (
         <div className="grid min-h-0 grid-cols-[minmax(0,1fr)] gap-4 overflow-y-auto px-3 pb-4">
+          {found.status === "failed" && found.output && (
+            <p className="rounded-md bg-bad-wash p-2 text-sm wrap-anywhere text-destructive">
+              {found.output}{" "}
+              {where && (
+                <a
+                  className="underline underline-offset-3"
+                  href={linkTo(agent.id, "code", where)}
+                >
+                  {where}
+                </a>
+              )}
+            </p>
+          )}
           <Part title="Message">
             <p className="text-sm wrap-break-word whitespace-pre-wrap">
               {found.message}
             </p>
           </Part>
-          {found.steps.length > 0 && (
+          {steps.length > 0 && (
             <Part title="Steps">
-              <ol className="grid gap-1 text-xs">
-                {found.steps.map((s) => (
-                  <Bar key={s.id} step={s} from={found.started} took={took} />
+              <ol className="@container grid gap-0.5 text-xs">
+                {inOrder(steps).map(({ step, depth }) => (
+                  <Bar
+                    key={step.id}
+                    step={step}
+                    depth={depth}
+                    from={found.started}
+                    took={took}
+                    onOpen={picture ? () => show(step.path) : undefined}
+                  />
                 ))}
               </ol>
             </Part>
@@ -188,22 +354,39 @@ function Run(props: { agent: Agent; run: string; tick: number }) {
               <Steps steps={told} />
             </Part>
           )}
-          {found.status !== "running" && found.output && (
-            <Part
-              title={
-                { failed: "Error", input_required: "Question" }[found.status] ??
-                "Reply"
-              }
-            >
-              <div className="text-sm">
-                <Reply text={found.output} />
-              </div>
-            </Part>
-          )}
+          {["completed", "input_required"].includes(found.status) &&
+            found.output && (
+              <Part
+                title={found.status === "input_required" ? "Question" : "Reply"}
+              >
+                <div className="text-sm">
+                  <Reply text={found.output} />
+                </div>
+              </Part>
+            )}
         </div>
       )}
     </section>
   )
+}
+
+/** Each step with those inside it below it. */
+function inOrder(steps: Step[]) {
+  const ids = new Set(steps.map((s) => s.id))
+  const inside = new Map<string, Step[]>()
+  for (const s of steps) {
+    const above = s.parent && ids.has(s.parent) ? s.parent : ""
+    inside.set(above, [...(inside.get(above) ?? []), s])
+  }
+  const all: { step: Step; depth: number }[] = []
+  const put = (above: string, depth: number) => {
+    for (const step of inside.get(above) ?? []) {
+      all.push({ step, depth })
+      put(step.id, depth + 1)
+    }
+  }
+  put("", 0)
+  return all
 }
 
 const Part = (props: { title: string; children: React.ReactNode }) => (
@@ -222,31 +405,63 @@ const COLORS: Record<string, string> = {
   failed: "bg-destructive",
 }
 
-function Bar(props: { step: Step; from: number; took: number }) {
+function Bar(props: {
+  step: Step
+  depth: number
+  from: number
+  took: number
+  onOpen?: () => void
+}) {
   const { step, from, took } = props
   const share = (n: number) => `${Math.min(100, Math.max(0, n * 100))}%`
-  const depth = step.path.split(":").length - 1
+  const name = (
+    <span className="truncate">
+      {step.name}
+      {step.about && (
+        <span className="text-muted-foreground"> · {step.about}</span>
+      )}
+    </span>
+  )
   return (
-    <li className="grid grid-cols-[minmax(0,11rem)_minmax(0,1fr)_4.5rem_9.5rem] items-center gap-2">
-      <span className="truncate" style={{ paddingLeft: depth * 14 }}>
-        {step.name}
-      </span>
-      <span className="h-2 rounded-full bg-muted">
+    <li>
+      <div className="grid min-h-6 grid-cols-[minmax(0,1fr)_4rem_6rem] items-center gap-2 @lg:grid-cols-[minmax(0,14rem)_minmax(0,1fr)_4rem_6rem]">
         <span
-          className={cn(
-            "block h-full min-w-0.5 rounded-full",
-            COLORS[step.state] ?? "bg-muted-foreground"
+          className="flex min-w-0"
+          style={{ paddingLeft: props.depth * 14 }}
+          title={[step.name, step.about].filter(Boolean).join(" · ")}
+        >
+          {props.onOpen ? (
+            <button
+              type="button"
+              className="flex min-h-6 min-w-0 items-center text-left hover:underline"
+              onClick={props.onOpen}
+            >
+              {name}
+            </button>
+          ) : (
+            name
           )}
-          style={{
-            marginLeft: share((step.started - from) / took),
-            width: share((step.seconds ?? 0) / took),
-          }}
-        />
-      </span>
-      <span className="text-right tabular-nums">
-        {step.seconds === undefined ? "…" : duration(step.seconds)}
-      </span>
-      <State state={step.state} />
+        </span>
+        <span className="hidden h-2 rounded-full bg-muted @lg:block">
+          <span
+            className={cn(
+              "block h-full min-w-0.5 rounded-full",
+              COLORS[step.state] ?? "bg-muted-foreground"
+            )}
+            style={{
+              marginLeft: share((step.started - from) / took),
+              width: share((step.seconds ?? 0) / took),
+            }}
+          />
+        </span>
+        <span className="text-right tabular-nums">
+          {step.seconds === undefined ? "…" : duration(step.seconds)}
+        </span>
+        <State state={step.state} />
+      </div>
+      <div style={{ paddingLeft: props.depth * 14 }}>
+        <Tries step={step} />
+      </div>
     </li>
   )
 }
