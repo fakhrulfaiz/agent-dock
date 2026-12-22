@@ -32,6 +32,8 @@ Changing the place must not mean changing the agent. A new kind must not mean ch
 
 ## The contract
 
+It is written down in [contract.md](contract.md). The tables here are the reasons for it.
+
 The service starts one process per agent and exchanges one JSON object per line with it: commands on standard input,
 events on standard output. This exists today (`process.py` and `worker/_dock_worker.py`). Part 1 writes it down, gives it a
 version, and moves everything that depends on the kind behind it.
@@ -67,7 +69,8 @@ When its input closes, the process ends itself. The service also ends the whole 
 | `steps` | It reports steps |
 | `ask` | It can stop with a question and continue from that very point |
 | `models` | The caller's model has an effect |
-| `keeps` | A conversation continues after its process has ended. Without it, the service passes on earlier messages |
+| `keeps` | It saves its conversations itself, and they continue after its process has ended |
+| `history` | It saves nothing, so the service keeps the conversation and passes it on |
 | `shared` | One process serves several runs at once. Without it, each running message has its own process |
 | `picture` | It answers `describe` with a graph or a crew |
 | `usage` | It reports tokens |
@@ -109,11 +112,16 @@ program that is not installed or a sign-in.
 4. The kind `python`. `entry: agent:run`, with
    `def run(message, context)`, also `async`. It returns text, or yields text to stream. `context` has `history`, `model`,
    `conversation_id` and `step(name)`. No new dependency: the function's own packages are in its `pyproject.toml`.
-   A blocking function gets a process per run, like a crew, so that Stop always works.
+   Every running message has a process of its own, up to 4 for one agent, so that Stop always works. Whether a function
+   blocks is only known after loading it, which is too late to decide this.
+   The service stores these conversations whole, apart from the list of runs, which keeps 200 and shortens messages. The
+   function gets the latest 50 exchanges. Messages that failed or were stopped are left out.
+   It cannot stop with a question, and has no picture.
 5. A starter for it on the page, one example that needs no key, a page in `docs/`, and `agent.yaml` in the docs.
 
 Done when both old kinds and the new one pass the shared tests on Linux and Windows, the plugin's tests pass unchanged, and
 no code outside the registry and the adapters names a framework.
+The tests run on Windows on GitHub, after a push.
 
 ### 2. Coding agents (`acp`)
 

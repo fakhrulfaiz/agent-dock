@@ -1,0 +1,71 @@
+# The contract, version 1
+
+How the service and the process of an agent talk. For people who build agent-dock. Why it is like this is in [core.md](core.md).
+It is not public yet: it may change until agents can be programs in any language.
+
+The service starts a process in the agent's folder. Both sides write one JSON object per line, in UTF-8: the service to the
+process's standard input, the process to its standard output. What the process writes to standard error goes to the service log.
+Unknown fields are ignored. When its input closes, the process ends itself and everything it started.
+
+## Commands
+
+| `op` | Fields | Answer |
+|---|---|---|
+| `load` | `protocol`, `framework`, `name`, `agent_dir`, `entry`, `input`, `output`, `model`, `env` (names only), `checkpoint` (a file for its saved state), `adapter` (for the Python worker only) | `loaded` |
+| `describe` | none. Only sent to a kind with `picture` | `described` |
+| `run` | `run`, `context` (the conversation), `messages` (a list of `id` and `text`), `model`, `resume`, `history`, `earlier` | the events of the run |
+| `cancel` | `run`. Only sent to a kind with `shared`; the process of any other kind is ended instead | `cancelled` |
+
+- `resume` is true when the conversation waits for an answer.
+- `history` is what a client says about the conversation before its first message here, as text, or null.
+- `earlier` is only sent to a kind with `history`: a list of `role` (`user` or `assistant`) and `content`, oldest first.
+
+## Answers
+
+| `type` | Fields |
+|---|---|
+| `loaded` | `ok`, `protocol`. When it loaded: `abilities`, `input`, `output`, `inputs`, `outputs`, `warnings`. When not: `problem`, one sentence, and `where`, a `file` and `line` or null |
+| `described` | `view` with `graph` or `crew`, or `problem` |
+| `cancelled` | `run`, `clean`: whether everything the run started has ended |
+
+A process that speaks another version says so in `problem`. The service refuses a `loaded` with another version.
+
+## Events of a run
+
+Each has `run` and `type`. A run ends in exactly one of `done`, `interrupt` or `error`.
+
+| `type` | Fields |
+|---|---|
+| `step` | `node` (its name), `id`, `path`, `state: running`. A step a person sees |
+| `node` | `id`, `state`: `running`, `done`, `failed` or `waiting`. When an inner step starts, also `node` and `path` |
+| `token` | `text`, the next piece of the reply |
+| `interrupt` | `question`, `usage` |
+| `done` | `reply`, `streamed` (all pieces together), `usage` |
+| `error` | `message`, one sentence without the values of keys, and `where` |
+
+`usage` is null, or `input_tokens`, `output_tokens` and `cached_tokens`.
+
+## Abilities
+
+| Ability | Meaning |
+|---|---|
+| `stream` | The reply comes in pieces |
+| `steps` | It reports steps |
+| `ask` | It can stop with a question and continue from that very point |
+| `models` | The caller's model has an effect |
+| `keeps` | It saves its conversations itself, and they continue after its process has ended |
+| `history` | It saves nothing, so the service keeps the conversation and passes it on in `earlier` |
+| `shared` | One process serves several runs at once. Without it, each running message has its own process |
+| `picture` | It answers `describe` with a graph or a crew |
+| `usage` | It reports tokens |
+
+A kind with neither `keeps` nor `history` starts afresh with every message, as crews do.
+
+## In the service
+
+`src/dock/kinds/` has one entry per kind, which is all the service knows about it before a process runs: its name, its adapter,
+whether it is `shared`, its part of `agent.yaml`, extra environment variables, and the agents it can start with. `check` raises one
+sentence when a setting is wrong or something the kind needs is missing on this computer.
+
+A new kind is an entry there, an adapter in `src/dock/worker/`, and a sample in `tests/samples.py`, which `tests/test_contract.py`
+then puts through the same tests as the others.
