@@ -41,6 +41,11 @@ class Provider:
                 self.send_header("Transfer-Encoding", "chunked")
                 self.end_headers()
 
+            def do_GET(self) -> None:
+                key = (self.headers.get("Authorization") or "").removeprefix("Bearer ")
+                provider.asked.append({"path": self.path, "key": key, "body": None})
+                self.answer(200, {"data": [{"id": "m"}]}) if key == KEY else self.answer(401, {"error": {"message": f"wrong key {key}"}})
+
             def do_POST(self) -> None:
                 body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
                 key = self.headers.get("x-goog-api-key") or (self.headers.get("Authorization") or "").removeprefix("Bearer ")

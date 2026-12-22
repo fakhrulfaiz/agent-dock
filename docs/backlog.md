@@ -28,6 +28,9 @@ Things that work for one and not yet for the others. A line goes away when it wo
 | **Tried with the real program, up to a finished sign-in** | None | Claude and Codex: a first and a second account. So far only their sign-in page was opened | S |
 | **A connection, so that the key stays in agent-dock** | All frameworks, Python functions and programs, with DeepSeek, OpenAI and Gemini | Anthropic and others. Coding agents that use an API key (Claude, Gemini CLI): first find out whether each takes another address. A choice in the form for a new agent | S each |
 | **A connection, tried** | LangGraph, CrewAI, Pydantic AI, a function and JavaScript with DeepSeek, Google ADK with Gemini, each with a stand-in for the provider | With a real provider. Libraries with OpenAI. ADK through LiteLLM. Go | S |
+| **Connect other apps** | Claude Code, Codex, OpenCode, Gemini CLI, Agentry | Pi has no MCP of its own. The copied lines are for bash; PowerShell needs `$env:DOCK_TOKEN` | S |
+| **Connect other apps, tried** | Codex and Gemini CLI take the line and save it | Use agent-dock from a signed-in Codex and Gemini CLI | S |
+| **Check a key** | DeepSeek, OpenAI, Anthropic, Gemini, with a stand-in for DeepSeek | With real providers. Tokens of MCP servers and keys of other services have no **Check** | S |
 | **Tried on a real Windows computer** | None | Sign in (the program opens the browser itself there), **Choose…** with several drives, the width of the chat, installing a coding agent. Part of **Windows, on a real computer** | S |
 
 ## Next

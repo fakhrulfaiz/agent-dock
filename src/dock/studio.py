@@ -18,7 +18,7 @@ from starlette.requests import Request
 from starlette.responses import JSONResponse
 from starlette.routing import Route
 
-from dock import files, folders, keys, kinds, making, programs, signing, starters, system
+from dock import files, folders, keys, kinds, makers, making, programs, signing, starters, system
 from dock.agents import Agent, list_agents, load_agent
 from dock.bring import bring, found_folder
 from dock.config import Settings
@@ -32,6 +32,7 @@ from dock.servers import read as read_servers
 log = logging.getLogger("dock")
 
 MAX_BODY = 4 * 1024 * 1024
+RECENT = 50  # runs of all agents together
 SETTINGS = {"name": str, "description": str, "model": str, "models": list, "env": list, "input": str, "output": str,
             "program": str, "folder": str, "account": str, "asks": str, "command": str, "build": str, "connection": str}
 HIDDEN = shutil.ignore_patterns(".*", "__pycache__", "node_modules")
@@ -152,6 +153,15 @@ class Studio:
     async def history(self, request: Request, agent: Agent) -> dict:
         return {"runs": (await self.host(agent)).ledger.history()}
 
+    async def recent(self, request: Request) -> JSONResponse:
+        """The latest runs of all agents, newest first."""
+        found = [
+            {**run, "agent": agent.id}
+            for agent in list_agents(self.settings.agents_dir) if (self.settings.state_dir / f"{agent.id}.dock.sqlite3").exists()
+            for run in (await self.host(agent)).ledger.history(RECENT)
+        ]
+        return JSONResponse({"runs": sorted(found, key=lambda run: run["started"], reverse=True)[:RECENT]})
+
     async def run(self, request: Request, agent: Agent) -> dict:
         found = (await self.host(agent)).ledger.details(request.path_params["run_id"])
         if found is None:
@@ -205,7 +215,7 @@ class Studio:
         for agent in list_agents(self.settings.agents_dir):
             for name in agent.variables:
                 users.setdefault(name, []).append({"id": agent.id, "name": agent.name, "for": agent.variables_for(name)})
-        return JSONResponse({"locked": keys.keys.locked, "keys": [{"name": name, "from": keys.keys.origin(name), "agents": users[name]} for name in sorted(users)]})
+        return JSONResponse({"locked": keys.keys.locked, "makers": makers.listed(), "keys": [{"name": name, "maker": makers.maker_of(name), "from": keys.keys.origin(name), "agents": users[name]} for name in sorted(users)]})
 
     async def set_key(self, request: Request, body: dict) -> dict:
         await self.change(keys.keys.put, request.path_params["name"], body.get("value"))
@@ -216,6 +226,9 @@ class Studio:
         await self.change(keys.keys.remove, request.path_params["name"])
         self.key_changed(request.path_params["name"])
         return {}
+
+    async def try_key(self, request: Request, body: dict) -> dict:
+        return await makers.attempt(request.path_params["name"])
 
     def key_changed(self, name: str) -> None:
         """New messages get the new key. What is running keeps the one it has."""
@@ -461,6 +474,8 @@ class Studio:
             Route("/keys", self.list_keys, methods=["GET"]),
             Route("/keys/{name}", self.writes(self.set_key), methods=["PUT"]),
             Route("/keys/{name}", self.writes(self.remove_key), methods=["DELETE"]),
+            Route("/keys/{name}/try", self.writes(self.try_key), methods=["POST"]),
+            Route("/recent", self.recent),
             Route("/folders", self.list_folders, methods=["GET"]),
             Route("/programs", self.list_programs, methods=["GET"]),
             Route("/programs/{program}/install", self.writes(self.install_program), methods=["POST"]),

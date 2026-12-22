@@ -16,7 +16,10 @@ need you, work or are ready. Click the name of a group to fold it.
 Each agent has a state. **Needs a key** means that an environment variable from its `env` list has no
 value. **Failed** means that its code does not load. **Waiting for you** means that it asked a question.
 
-The page is light or dark as your computer is. The sun or moon at the bottom of the list changes that for this browser.
+Below the list are [**Activity**](#activity), [**Keys and accounts**](keys.md#on-the-page) and [**Connect other apps**](connect-a-coding-agent.md). The number
+beside **Keys and accounts** says how many agents need a key.
+
+The page is light or dark as your computer is. **Dark** or **Light** at the bottom changes that for this browser.
 
 **Load again** reads the agent's files again and tries to load it.
 
@@ -91,8 +94,13 @@ The fields of [`agent.yaml`](agent-yaml.md) and the packages.
 
 ## Activity
 
-Questions that wait for you, and everything the service works on now, for all agents. You can stop each. Below are the last
-50 errors since the service started, with links to the line and the run. Full details of an error are in the terminal where the service runs.
+What all your agents do. On top is what they work on now and the questions that wait for you. You can stop each.
+
+**Recent messages** has the last 50 messages to any agent: the result, how long it took and the tokens. **Failed** shows only those that went
+wrong, with the reason. Click a message to see its steps.
+
+**Other errors** are those that belong to no message, such as code that does not load, since the service started. Full details of an error are in
+the terminal where the service runs.
 
 ## Editing
 

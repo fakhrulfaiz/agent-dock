@@ -29,7 +29,7 @@ npm, in a version it was written for, and keeps it in `programs` in its state fo
 
 ### Signing in
 
-For Claude and Codex, press **Sign in** when you make the agent, or above an agent that nobody has signed in for. agent-dock starts the
+For Claude and Codex, press **Sign in** when you make the agent, in **Keys and accounts**, or above an agent that nobody has signed in for. agent-dock starts the
 sign-in of the program itself, and its own page opens in a new tab. When you finish there, the page of agent-dock says **Signed in**. If you already use
 Claude Code or Codex on this computer, you are signed in and see no button.
 

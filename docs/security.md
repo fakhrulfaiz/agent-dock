@@ -108,6 +108,7 @@ anything else on the server.
 - agent-dock itself sends nothing anywhere by itself. It has no usage tracking.
 - When you or a connected program look something up, agent-dock reads pages of the framework's official documentation. The site sees the
   address of the page, not your words. With `DOCK_CONTEXT7=1`, Context7 receives the questions that are asked with it.
+- **Check** beside a key sends that key to its own provider, to ask whether it is accepted. This happens only when you press it.
 - An MCP server gets what the agent passes to its tools. agent-dock connects to it when the agent works or you open its settings.
 - Your messages go to the model and the services your agent's code calls.
 - The first run of an agent downloads its packages from PyPI, unless its `pyproject.toml` names another

@@ -1,7 +1,8 @@
 // How another program uses the agents here: lines to copy, without the token.
-import { CheckIcon, CopyIcon } from "lucide-react"
+import { CheckIcon, CopyIcon, PlugIcon } from "lucide-react"
 import { useState } from "react"
 
+import { BrandIcon } from "@/components/brand-icon"
 import { Card } from "@/components/form"
 import { Button } from "@/components/ui/button"
 import { dock } from "@/lib/dock"
@@ -36,14 +37,66 @@ export function Line({ text }: { text: string }) {
   )
 }
 
+type App = {
+  id: string
+  name: string
+  note: string
+  line: (address: string) => string
+  skills?: string // where it looks for them
+}
+const TERMINAL = "Run this once in a terminal where DOCK_TOKEN is set."
+const APPS: App[] = [
+  {
+    id: "claude",
+    name: "Claude Code",
+    note: TERMINAL,
+    line: (to) =>
+      `claude mcp add --transport http agent-dock ${to} --header "Authorization: Bearer $DOCK_TOKEN"`,
+    skills: "~/.claude/skills",
+  },
+  {
+    id: "codex",
+    name: "Codex",
+    note: "Run this once in a terminal. DOCK_TOKEN must be set each time you start Codex.",
+    line: (to) =>
+      `codex mcp add agent-dock --url ${to} --bearer-token-env-var DOCK_TOKEN`,
+    skills: "~/.agents/skills",
+  },
+  {
+    id: "opencode",
+    name: "OpenCode",
+    note: TERMINAL,
+    line: (to) =>
+      `opencode mcp add agent-dock --global --url ${to} --header "Authorization=Bearer $DOCK_TOKEN"`,
+    skills: "~/.claude/skills",
+  },
+  {
+    id: "gemini",
+    name: "Gemini CLI",
+    note: TERMINAL,
+    line: (to) =>
+      `gemini mcp add --scope user --transport http agent-dock ${to} --header "Authorization: Bearer $DOCK_TOKEN"`,
+    skills: "~/.agents/skills",
+  },
+  {
+    id: "other",
+    name: "Agentry or another app",
+    note: "Add an MCP server over HTTP with this address, and the header Authorization: Bearer with your token.",
+    line: (to) => to,
+  },
+]
+
 export function Connect() {
   const { canEdit } = useWatched(dock)
-  const address = `${location.origin}/mcp`
+  const [chosen, setChosen] = useState(APPS[0].id)
+  const app = APPS.find((a) => a.id === chosen)!
   return (
     <div className="h-full overflow-y-auto">
       <div className="grid max-w-3xl gap-6 p-6">
         <div>
-          <h2 className="text-xl font-semibold tracking-tight">Connect</h2>
+          <h2 className="text-xl font-semibold tracking-tight">
+            Connect other apps
+          </h2>
           <p className="text-sm text-muted-foreground">
             Your own coding agent, or Agentry, can{" "}
             {canEdit
@@ -51,34 +104,49 @@ export function Connect() {
               : "look at the agents here and use them. To let it change them, start agent-dock with DOCK_EDIT=1."}
           </p>
         </div>
+        <fieldset>
+          <legend className="mb-2 text-sm font-medium">
+            Which app do you use?
+          </legend>
+          <div className="flex flex-wrap gap-2">
+            {APPS.map((a) => (
+              <label
+                key={a.id}
+                className="flex h-10 cursor-pointer items-center gap-2 rounded-lg border bg-card px-3 text-sm transition-colors hover:bg-muted has-checked:border-primary has-checked:bg-accent has-checked:font-medium has-focus-visible:ring-2 has-focus-visible:ring-ring"
+              >
+                <input
+                  type="radio"
+                  name="app"
+                  className="sr-only"
+                  checked={a.id === chosen}
+                  onChange={() => setChosen(a.id)}
+                />
+                {a.id === "other" ? (
+                  <PlugIcon aria-hidden className="size-4" />
+                ) : (
+                  <BrandIcon name={a.id} />
+                )}
+                {a.name}
+              </label>
+            ))}
+          </div>
+        </fieldset>
         <Card
-          title="Agentry and other MCP clients"
-          note="Add an MCP server over HTTP with this address, and the header Authorization: Bearer with your token."
+          key={app.id}
+          title={`Connect ${app.id === "other" ? "it" : app.name}`}
+          note={app.note}
         >
-          <Line text={address} />
+          <Line text={app.line(`${location.origin}/mcp`)} />
         </Card>
-        <Card
-          title="Claude Code"
-          note="Type these in a terminal where DOCK_TOKEN is set."
-        >
-          <Line
-            text={`claude mcp add --transport http agent-dock ${address} --header "Authorization: Bearer $DOCK_TOKEN"`}
-          />
-        </Card>
-        <Card
-          title="OpenCode"
-          note="Type this in a terminal where DOCK_TOKEN is set."
-        >
-          <Line
-            text={`opencode mcp add agent-dock --global --url ${address} --header "Authorization=Bearer $DOCK_TOKEN"`}
-          />
-        </Card>
-        <Card
-          title="Skills"
-          note="They teach a coding agent how agents are made here, one for each framework. Type this in the agent-dock folder; Claude Code and OpenCode both read this place."
-        >
-          <Line text="uv run dock skills ~/.claude/skills" />
-        </Card>
+        {app.skills && (
+          <Card
+            key={`${app.id} skills`}
+            title={`Teach ${app.name} how agents are made`}
+            note="Optional. Run this in the agent-dock folder, and again after an update of agent-dock."
+          >
+            <Line text={`uv run dock skills ${app.skills}`} />
+          </Card>
+        )}
         <p className="text-sm text-muted-foreground">
           Whoever has the token can use every agent
           {canEdit && ", and can write code that runs as you"}. Keep it to

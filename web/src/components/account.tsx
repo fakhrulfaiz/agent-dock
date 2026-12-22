@@ -138,7 +138,7 @@ export function SignInTo(props: {
 const OTHER = "+"
 
 /** Which of a person's own accounts. They sign in to each with the program itself. */
-function Accounts(props: {
+export function Accounts(props: {
   program: Program
   value: string
   onChange: (account: string) => void

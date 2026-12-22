@@ -5,8 +5,17 @@ An agent that asks a model, or uses an [MCP server](mcp-servers.md), needs a key
 
 ## On the page
 
-Open the agent, then **Settings**, **Keys**, **Set**. It works from the next message on, without a restart. The key symbol at the bottom
-of the list shows all keys and which agents use them.
+Open the agent, then **Settings**, **Keys**, **Set**. It works from the next message on, without a restart.
+
+**Keys and accounts**, below the list of agents, has all keys and says which agents use them:
+
+- **Add key** saves a key before an agent needs it. Choose DeepSeek, OpenAI, Anthropic, Gemini or something else, and paste the key. When you
+  already have one for that provider, give the new one a word at the end, such as `DEEPSEEK_API_KEY_WORK`.
+- **Check** asks the provider whether it accepts the key. It only asks for the list of models, so it uses no tokens. It is there for keys whose
+  name starts like the usual one of these four providers.
+- **Coding agents** shows which [coding agents](coding-agents.md) are installed and signed in. Open one to install it or to sign in.
+
+Good to know:
 
 - A key belongs to its name. Every agent that lists the name gets it, unless it uses [another key](#different-keys-for-different-agents).
 - **Replace** and **Remove** work the same way. Messages that are being answered finish with the key they started with.

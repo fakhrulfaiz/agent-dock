@@ -343,3 +343,20 @@ def test_a_folder_is_chosen_from_a_list(server, tmp_path):
     assert look(agents).json()["ours"] and look(str(tmp_path)).json()["ours"]
     assert look("code").status_code == 422 and look(str(home / "none")).status_code == 404 and look("a\0b").status_code == 422
     assert server({}).http.get("/folders").status_code == 403
+
+
+def test_the_latest_runs_of_all_agents(server, tmp_path):
+    for name in ("one", "two"):
+        folder = tmp_path / "agents" / name
+        folder.mkdir()
+        (folder / "agent.yaml").write_text(f"name: {name}\nframework: python\nentry: agent:run\n", encoding="utf-8")
+        (folder / "agent.py").write_text("def run(message, context):\n    return message[::-1]\n", encoding="utf-8")
+    dock = server()
+    assert dock.http.get("/recent").json() == {"runs": []}
+    for name, text in (("one", "first"), ("two", "second"), ("one", "third")):
+        dock.send(name, "c", text)
+    dock.stop()
+    dock = server()  # also those of agents nobody opened since the start
+    found = dock.http.get("/recent").json()["runs"]
+    assert [(r["agent"], r["message"], r["output"], r["status"]) for r in found] == [
+        ("one", "third", "driht", "completed"), ("two", "second", "dnoces", "completed"), ("one", "first", "tsrif", "completed")]

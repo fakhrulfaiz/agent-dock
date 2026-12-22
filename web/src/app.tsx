@@ -56,8 +56,8 @@ const panels = {
 const TITLES = {
   new: "New agent",
   activity: "Activity",
-  connect: "Connect",
-  keys: "Keys",
+  connect: "Connect other apps",
+  keys: "Keys and accounts",
 }
 
 export function App() {

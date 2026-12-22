@@ -1,9 +1,9 @@
 # Connect a coding agent
 
-Claude Code, OpenCode, Agentry and every other program that speaks MCP can use agent-dock. They can look at your agents, build and
+Claude Code, Codex, OpenCode, Gemini CLI, Agentry and every other program that speaks MCP can use agent-dock. They can look at your agents, build and
 repair them, and send them messages.
 
-The page has these lines ready to copy: the plug at the bottom of the list of agents.
+The page has these lines ready to copy: **Connect other apps**, below the list of agents. Choose your app there.
 
 ## Set it up
 
@@ -15,11 +15,25 @@ The address is `http://127.0.0.1:8790/mcp`, over HTTP, with the header `Authoriz
 claude mcp add --transport http agent-dock http://127.0.0.1:8790/mcp --header "Authorization: Bearer $DOCK_TOKEN"
 ```
 
+**Codex**. `DOCK_TOKEN` has to be set each time you start Codex:
+
+```sh
+codex mcp add agent-dock --url http://127.0.0.1:8790/mcp --bearer-token-env-var DOCK_TOKEN
+```
+
 **OpenCode**:
 
 ```sh
 opencode mcp add agent-dock --global --url http://127.0.0.1:8790/mcp --header "Authorization=Bearer $DOCK_TOKEN"
 ```
+
+**Gemini CLI**:
+
+```sh
+gemini mcp add --scope user --transport http agent-dock http://127.0.0.1:8790/mcp --header "Authorization: Bearer $DOCK_TOKEN"
+```
+
+In PowerShell, write `$env:DOCK_TOKEN` in the place of `$DOCK_TOKEN`.
 
 **Agentry**: add an MCP server with that address and header where it lets you connect apps. This lets agents in Agentry build and use
 agents here. To chat with your agents in Agentry you need the [plugin](connect-to-agentry.md) instead.
@@ -49,7 +63,7 @@ and Python functions. Copy them to where your coding agent looks for skills:
 
 ```sh
 uv run dock skills ~/.claude/skills    # Claude Code and OpenCode
-uv run dock skills ~/.agents/skills    # programs that use the shared folder
+uv run dock skills ~/.agents/skills    # Codex and Gemini CLI
 ```
 
 Do it again after an update of agent-dock. Only its own skills are replaced.

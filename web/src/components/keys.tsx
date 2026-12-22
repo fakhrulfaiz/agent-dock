@@ -1,15 +1,19 @@
+import { PlusIcon } from "lucide-react"
 import { useCallback, useEffect, useState } from "react"
 
+import { AddKey } from "@/components/add-key"
 import { KeyChoice } from "@/components/key-choice"
 import { Card, Problem, Quiet } from "@/components/form"
+import { Programs } from "@/components/programs"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { filePath, get, messageOf, of, send } from "@/lib/api"
 import { dock } from "@/lib/dock"
 import { linkTo } from "@/lib/route"
-import type { Inside, Key } from "@/lib/types"
+import type { Inside, Key, Maker } from "@/lib/types"
+import { cn } from "@/lib/utils"
 
-type Listed = { locked: boolean; keys: Key[] }
+type Listed = { locked: boolean; keys: Key[]; makers: Maker[] }
 
 const FROM = {
   page: "Set here",
@@ -204,26 +208,53 @@ function Choose(props: {
 
 export function KeysPage() {
   const { listed, problem, load } = useKeys("")
+  const [adding, setAdding] = useState(false)
   if (!listed) return <Quiet>{problem || "Loading…"}</Quiet>
+  const again = async () => {
+    await load()
+    await dock.refresh()
+  }
   return (
     <div className="h-full overflow-y-auto">
-      <div className="grid max-w-4xl gap-4 p-4">
+      <div className="grid max-w-4xl gap-6 p-6">
+        <div className="flex flex-wrap items-start gap-3">
+          <div className="min-w-0 flex-1 basis-72">
+            <h2 className="text-xl font-semibold tracking-tight">
+              Keys and accounts
+            </h2>
+            <p className="text-sm text-muted-foreground">
+              What your agents need to use a model or a service.
+            </p>
+          </div>
+          {dock.canEdit && !adding && (
+            <Button onClick={() => setAdding(true)}>
+              <PlusIcon /> Add key
+            </Button>
+          )}
+        </div>
+        {adding && (
+          <AddKey
+            keys={listed.keys}
+            makers={listed.makers}
+            onAdded={async () => {
+              await again()
+              setAdding(false)
+            }}
+            onClose={() => setAdding(false)}
+          />
+        )}
         <Card title="Keys" note={NOTE}>
           <Problem>{problem || (listed.locked ? LOCKED : "")}</Problem>
           {listed.keys.length ? (
-            <Rows
-              keys={listed.keys}
-              onChange={async () => {
-                await load()
-                await dock.refresh()
-              }}
-            />
+            <Rows keys={listed.keys} onChange={again} />
           ) : (
             <p className="text-sm text-muted-foreground">
-              No agent needs a key yet. An agent names its keys in Settings.
+              No keys yet. Add one here, or let an agent name the keys it needs
+              in its Settings.
             </p>
           )}
         </Card>
+        <Programs />
       </div>
     </div>
   )
@@ -248,13 +279,16 @@ const Rows = (props: {
   </ul>
 )
 
+type Tried = { works: boolean | null; says: string }
+
 function Row(props: {
   of: Key
   besides?: string
   onChange: () => Promise<void>
   choose?: React.ReactNode
 }) {
-  const { name, from, agents } = props.of
+  const { name, from, agents, maker } = props.of
+  const [tried, setTried] = useState<Tried | null>(null)
   const [doing, setDoing] = useState<"" | "set" | "remove">("")
   const [value, setValue] = useState("")
   const [busy, setBusy] = useState(false)
@@ -265,8 +299,19 @@ function Row(props: {
     setValue("")
     setProblem("")
   }
+  const attempt = async () => {
+    setBusy(true)
+    setProblem("")
+    try {
+      setTried(await send("POST", `/keys/${encodeURIComponent(name)}/try`, {}))
+    } catch (error) {
+      setProblem(messageOf(error))
+    }
+    setBusy(false)
+  }
   const save = async (method: "PUT" | "DELETE", body: object) => {
     setBusy(true)
+    setTried(null)
     try {
       await send(method, `/keys/${encodeURIComponent(name)}`, body)
       close()
@@ -303,12 +348,38 @@ function Row(props: {
                 ))}
               </>
             )}
-            {!agents.length && ". No agent uses it"}
+            {!agents.length &&
+              ". No agent uses it yet. Choose it in the Settings of an agent"}
+          </p>
+          <p
+            role="status"
+            className={cn(
+              "text-xs empty:hidden",
+              tried?.works
+                ? "text-ok"
+                : tried?.works === false
+                  ? "text-destructive"
+                  : "text-warn"
+            )}
+          >
+            {tried?.says}
           </p>
         </div>
         {dock.canEdit && !doing && (
           <div className="flex gap-2">
-            {agents.length > 0 && (
+            {maker && from && (
+              <Button
+                variant="ghost"
+                size="sm"
+                disabled={busy}
+                aria-label={`Check ${name}`}
+                title="Asks the provider for its list of models. It costs nothing"
+                onClick={() => void attempt()}
+              >
+                {busy ? "Checking…" : "Check"}
+              </Button>
+            )}
+            {(agents.length > 0 || from === "page") && (
               <Button
                 variant={from ? "outline" : "default"}
                 size="sm"

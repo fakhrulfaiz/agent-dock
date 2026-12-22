@@ -2,7 +2,6 @@ import {
   ArrowDownIcon,
   ArrowUpIcon,
   FolderInputIcon,
-  LoaderCircleIcon,
   PlusIcon,
   XIcon,
 } from "lucide-react"
@@ -13,6 +12,7 @@ import { BrandIcon, BrandIcons } from "@/components/brand-icon"
 import { FolderField, Path } from "@/components/folder-field"
 import { Naming } from "@/components/naming"
 import { SignInTo } from "@/components/account"
+import { Install } from "@/components/programs"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select"
@@ -509,59 +509,6 @@ function CodingPart(
         </Check>
       )}
     </>
-  )
-}
-
-function Install(props: {
-  program: Program
-  onInstalled: (programs: Program[]) => void
-}) {
-  const { id, name, can_install } = props.program
-  const [busy, setBusy] = useState(false)
-  const [problem, setProblem] = useState("")
-  return (
-    <div className="grid gap-3 rounded-lg border bg-card p-3">
-      <div>
-        <p className="text-sm font-medium">
-          {name} is not installed for agent-dock yet
-        </p>
-        <p className="text-xs text-muted-foreground">
-          {can_install
-            ? "agent-dock gets it from npm and keeps it in its own folder. It can take 500 MB, and nothing else on the computer changes."
-            : "This needs Node.js on the computer that agent-dock runs on. Install it from nodejs.org, then start agent-dock again."}
-        </p>
-      </div>
-      {can_install && (
-        <Button
-          className="justify-self-start"
-          disabled={busy}
-          onClick={async () => {
-            setBusy(true)
-            setProblem("")
-            try {
-              const found = await send<{ programs: Program[] }>(
-                "POST",
-                `/programs/${id}/install`,
-                {}
-              )
-              props.onInstalled(found.programs)
-            } catch (error) {
-              setProblem(messageOf(error))
-              setBusy(false)
-            }
-          }}
-        >
-          {busy && (
-            <LoaderCircleIcon className="animate-spin motion-reduce:animate-none" />
-          )}
-          {busy ? `Installing ${name}…` : `Install ${name}`}
-        </Button>
-      )}
-      <p role="status" className="text-xs text-muted-foreground empty:hidden">
-        {busy && "This can take a few minutes."}
-      </p>
-      <Problem>{problem}</Problem>
-    </div>
   )
 }
 

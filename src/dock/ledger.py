@@ -86,12 +86,12 @@ class Ledger:
             (run_id, context_id, task_id, problem, now, now, message[:MAX_MESSAGE], json.dumps(where) if where else None),
         )
 
-    def history(self) -> list[dict]:
+    def history(self, most: int = HISTORY) -> list[dict]:
         """The latest runs, newest first, without their steps and full reply."""
         rows = self.db.execute(
             "SELECT id, context, status, started, ended, substr(message, 1, 200) AS message, "
             "substr(output, 1, 200) AS output, model, usage, spent, place FROM runs WHERE started IS NOT NULL "
-            "ORDER BY started DESC LIMIT ?", (HISTORY,),
+            "ORDER BY started DESC LIMIT ?", (most,),
         )
         return [opened(row) for row in rows]
 

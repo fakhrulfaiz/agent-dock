@@ -169,8 +169,11 @@ export type Kind = {
 }
 /** A provider whose key agent-dock can keep to itself. */
 export type Provider = { id: string; name: string; variable: string }
+/** Who gives out a key, and its usual name. */
+export type Maker = { id: string; name: string; variable: string; page: string }
 export type Key = {
   name: string
+  maker: string | null
   from: "page" | "start" | null
   agents: { id: string; name: string; for: string[] }[] // `for`: the variables that get it
 }
@@ -220,6 +223,7 @@ export type PastRun = {
   usage: Usage | null
   spent: Spent | null
 }
+export type RecentRun = PastRun & { agent: string }
 /** A run with all that is kept of it. */
 export type WholeRun = PastRun & {
   task: string

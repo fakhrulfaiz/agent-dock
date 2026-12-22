@@ -9,6 +9,7 @@ import {
   PlusIcon,
   SearchIcon,
   WorkflowIcon,
+  type LucideIcon,
 } from "lucide-react"
 import { useId, useState } from "react"
 
@@ -125,6 +126,7 @@ export function AgentList(props: { open?: string; page: string }) {
   )
   const filtered = Boolean(wanted || only || how)
   const groups = groupsOf(shown, by)
+  const keyless = agents.filter((a) => a.state === "needs_key").length
   const clear = () => {
     setWords("")
     setKind("")
@@ -281,17 +283,13 @@ export function AgentList(props: { open?: string; page: string }) {
           </span>
         </div>
       ) : (
-        <div className="flex shrink-0 items-center gap-1 border-t border-sidebar-border p-2">
-          <a
-            href="#/activity"
-            aria-current={page === "activity" ? "page" : undefined}
-            className="flex h-8 min-w-0 flex-1 items-center gap-2 rounded-lg px-2 text-sm font-medium transition-colors outline-none hover:bg-sidebar-accent focus-visible:ring-2 focus-visible:ring-ring aria-[current]:bg-sidebar-accent"
+        <div className="grid shrink-0 gap-0.5 border-t border-sidebar-border p-2">
+          <Place
+            name="activity"
+            page={page}
+            icon={ActivityIcon}
+            label="Activity"
           >
-            <ActivityIcon
-              aria-hidden
-              className={cn("size-4", runs.length > 0 && "text-primary")}
-            />
-            Activity
             {runs.length > 0 && (
               <span className="text-xs font-normal text-primary tabular-nums">
                 {runs.length} running
@@ -303,40 +301,67 @@ export function AgentList(props: { open?: string; page: string }) {
                 <span className="sr-only"> waiting for you</span>
               </span>
             )}
-          </a>
-          <a
-            href="#/keys"
-            aria-label="Keys"
-            title="Keys of your agents"
-            aria-current={page === "keys" ? "page" : undefined}
-            className="grid size-8 shrink-0 place-items-center rounded-lg transition-colors outline-none hover:bg-sidebar-accent focus-visible:ring-2 focus-visible:ring-ring aria-[current]:bg-sidebar-accent"
+          </Place>
+          <Place
+            name="keys"
+            page={page}
+            icon={KeyRoundIcon}
+            label="Keys and accounts"
           >
-            <KeyRoundIcon aria-hidden className="size-4" />
-          </a>
-          <a
-            href="#/connect"
-            aria-label="Connect"
-            title="Connect Agentry or your own coding agent"
-            aria-current={page === "connect" ? "page" : undefined}
-            className="grid size-8 shrink-0 place-items-center rounded-lg transition-colors outline-none hover:bg-sidebar-accent focus-visible:ring-2 focus-visible:ring-ring aria-[current]:bg-sidebar-accent"
-          >
-            <PlugIcon aria-hidden className="size-4" />
-          </a>
-          <ThemeButton />
-          <Button
-            variant="ghost"
-            size="icon"
-            aria-label="Sign out"
-            title="Sign out"
-            onClick={() =>
-              dock.anyUnsaved ? setLeaving(true) : dock.signOut()
-            }
-          >
-            <LogOutIcon />
-          </Button>
+            {keyless > 0 && (
+              <span
+                className="ml-auto rounded-full bg-warn px-1.5 text-xs text-background tabular-nums"
+                title="Agents that need a key"
+              >
+                {keyless}
+                <span className="sr-only"> agents need a key</span>
+              </span>
+            )}
+          </Place>
+          <Place
+            name="connect"
+            page={page}
+            icon={PlugIcon}
+            label="Connect other apps"
+          />
+          <div className="mt-1 grid grid-cols-2 gap-1 border-t border-sidebar-border pt-1.5 text-muted-foreground">
+            <ThemeButton className="justify-start px-2 font-normal" />
+            <Button
+              variant="ghost"
+              size="sm"
+              className="justify-start px-2 font-normal"
+              onClick={() =>
+                dock.anyUnsaved ? setLeaving(true) : dock.signOut()
+              }
+            >
+              <LogOutIcon /> Sign out
+            </Button>
+          </div>
         </div>
       )}
     </nav>
+  )
+}
+
+/** A page about all agents. */
+function Place(props: {
+  name: string
+  page: string // the open one
+  icon: LucideIcon
+  label: string
+  children?: React.ReactNode
+}) {
+  const { icon: Icon } = props
+  return (
+    <a
+      href={`#/${props.name}`}
+      aria-current={props.page === props.name ? "page" : undefined}
+      className="flex h-8 min-w-0 items-center gap-2 rounded-lg px-2 text-sm font-medium transition-colors outline-none hover:bg-sidebar-accent focus-visible:ring-2 focus-visible:ring-ring aria-[current]:bg-sidebar-accent"
+    >
+      <Icon aria-hidden className="size-4 shrink-0" />
+      <span className="truncate">{props.label}</span>
+      {props.children}
+    </a>
   )
 }
 

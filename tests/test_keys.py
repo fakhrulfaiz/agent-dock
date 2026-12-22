@@ -4,6 +4,7 @@ import json
 import sys
 from pathlib import Path
 
+from fake_provider import KEY, Provider
 from helpers import reply_of, said, state_of
 
 CODE = """
@@ -92,3 +93,23 @@ def test_agents_with_a_key_of_their_own(server, tmp_path):
         "SHOP_API_KEY": [("shop", ["SHOP_API_KEY"])], "SHOP_API_KEY_WORK": [("work", ["SHOP_API_KEY"])]}
     choose(["SHOP_API_KEY=DOCK_TOKEN"])
     assert "cannot be listed in env" in {a["id"]: a for a in dock.http.get("/agents").json()["agents"]}["work"]["problem"]
+
+
+def test_a_key_can_be_added_and_tried(server, tmp_path):
+    """Before an agent asks for it. Trying it asks its provider only for the list of models."""
+    provider = Provider()
+    dock = server({"DOCK_EDIT": "1", "DOCK_DEEPSEEK_URL": provider.url})
+    makers = {m["id"]: m for m in dock.http.get("/keys").json()["makers"]}
+    assert makers["deepseek"]["variable"] == "DEEPSEEK_API_KEY" and makers["anthropic"]["page"].startswith("https://")
+    attempt = lambda name: dock.http.post(f"/keys/{name}/try", json={}).json()
+    for name, value, works in (("DEEPSEEK_API_KEY", "wrong", False), ("DEEPSEEK_API_KEY_WORK", KEY, True)):
+        assert dock.http.put(f"/keys/{name}", json={"value": value}).status_code == 200
+        assert attempt(name)["works"] is works
+    listed = dock.http.get("/keys")
+    assert [(k["name"], k["maker"], k["agents"]) for k in listed.json()["keys"]] == [("DEEPSEEK_API_KEY", "deepseek", []), ("DEEPSEEK_API_KEY_WORK", "deepseek", [])]
+    assert KEY not in listed.text + dock.log() and [one["path"] for one in provider.asked] == ["/models", "/models"]
+    dock.http.put("/keys/SHOP_KEY", json={"value": "x"})
+    assert attempt("SHOP_KEY") == {"error": "agent-dock does not know who made this key, so it cannot try it"}
+    assert attempt("NO_KEY") == {"error": "This key is not set"}
+    provider.close()
+    assert attempt("DEEPSEEK_API_KEY")["works"] is None
