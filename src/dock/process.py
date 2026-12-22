@@ -549,6 +549,10 @@ class Pool:
         self._sweep(agent.id)
         return next((w for w in workers if not w.retired and (w.agent.kind.shared or w.users == 0)), None)
 
+    def refresh(self, agent: Agent) -> None:
+        """Ends idle processes that have older files of the agent, also when it was changed outside of the page."""
+        self._living(agent)
+
     def retire(self, agent_id: str) -> None:
         """Files of the agent changed. Work in progress is left to finish."""
         for worker in self.workers.get(agent_id, []):

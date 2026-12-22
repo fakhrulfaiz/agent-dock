@@ -131,6 +131,32 @@ def test_the_starter_works_and_a_mistake_names_its_line(server, tmp_path, langua
     assert dock.http.get("/agents").json()["agents"][0]["state"] == "failed"
 
 
+ECHO = """
+import json, sys
+for line in sys.stdin:
+    asked = json.loads(line)
+    if asked["op"] == "load":
+        print(json.dumps({"type": "loaded", "ok": True, "protocol": 1}), flush=True)
+    elif asked["op"] == "run":
+        print(json.dumps({"type": "done", "run": asked["run"], "reply": "first"}), flush=True)
+"""
+
+
+def test_a_look_after_a_change_does_not_wait_for_an_idle_process(server, tmp_path):
+    """On Windows a build waits for the processes of the agent, as it cannot replace a program that runs."""
+    directory = tmp_path / "agents/sample"
+    directory.mkdir(parents=True)
+    (directory / "agent.yaml").write_text(f"name: Sample\nframework: program\ncommand: '\"{sys.executable}\" agent.py'\nbuild: '\"{sys.executable}\" -c pass'\n", encoding="utf-8")
+    (directory / "agent.py").write_text(ECHO, encoding="utf-8")
+    dock = server()
+    dock.http.timeout = 90
+    assert reply_of(dock.send("sample", "c", "hi")) == "first"
+    (directory / "agent.py").write_text(ECHO.replace("first", "second"), encoding="utf-8")
+    inside = dock.http.get("/agents/sample/inside").json()
+    assert inside["ok"], inside
+    assert reply_of(dock.send("sample", "c", "hi")) == "second"
+
+
 WRONG = """
 import json, sys
 for line in sys.stdin:

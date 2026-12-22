@@ -136,6 +136,7 @@ class Studio:
             about |= {s.name: getattr(agent, s.name) for s in agent.kind.settings}
         if agent.problem:
             return {**about, "ok": False, "problem": agent.problem, "where": {"file": "agent.yaml", "line": 1}}
+        self.pool.refresh(agent)  # on Windows a build, or a change of its packages, waits until they are gone
         return {**about, **await self.inspector.look(agent, "fresh" in request.query_params, "settled" in request.query_params)}
 
     async def text(self, agent: Agent, path: str) -> str:
