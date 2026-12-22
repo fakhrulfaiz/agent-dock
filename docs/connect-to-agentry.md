@@ -9,10 +9,11 @@ it were a model. agent-dock works fine without Agentry.
   is answered with your next message.
 - **Bots** that answer with your agent.
 - **Schedules** that send your agent a message at set times.
+- **Agents page.** Each agent with its graph or crew, its prompts, tools and code.
 - **Delegation.** Another agent in Agentry can hand a task to yours.
 
-What is not there yet: choosing one of these agents in Agentry's own screens. For now you set
-them up with a request to Agentry's API, as shown below.
+You choose these agents under **Brain** in Agentry's own screens, or set them up with a request to
+Agentry's API, as shown below.
 
 Your agents also do not get Agentry's tools, files or connected apps. They use what is in their own code.
 
@@ -44,6 +45,14 @@ AGENT_DOCK_TOKEN=the-value-of-DOCK_TOKEN
 ```
 
 Without both of these the plugin does nothing.
+
+Agentry's Agents page lists your agents and shows the graph or crew of each. Its **Edit in Agent dock**
+button opens this service's page. On one computer that works by itself. When people reach the page at
+another address, for example through a reverse proxy, set that too:
+
+```sh
+AGENT_DOCK_PAGE_URL=https://dock.example.com
+```
 
 **4. Restart Agentry's API.** It reads the list of agents at once and looks for new ones every 30
 seconds.

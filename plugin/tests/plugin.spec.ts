@@ -11,6 +11,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { DockAdapter } from '../src/adapter.ts'
 import { Catalog } from '../src/catalog.ts'
 import { DockClient } from '../src/client.ts'
+import { InsideAgents, pageBase } from '../src/inside.ts'
 import { outgoing } from '../src/messages.ts'
 // @ts-expect-error plain module
 import { proxy } from './proxy.mjs'
@@ -144,6 +145,27 @@ describe('against a real service', () => {
     await away.refresh()
     expect((await new DockAdapter(client, away).listModels('dock'))[0]).toMatchObject({ id: 'dock/echo', badge: { text: 'Agent dock is not reachable', tone: 'warning' } })
   }, 30_000)
+
+  it('shows what an agent is made of, with the address of its page, and says why it cannot', async () => {
+    const signal = AbortSignal.timeout(20_000)
+    const client = new DockClient(`http://127.0.0.1:${port}`, TOKEN, timing)
+    const catalog = new Catalog(client, join(root, 'inside.json'), { changed: () => {}, warn: () => {} })
+    const agents = new InsideAgents(client, catalog, pageBase(`http://127.0.0.1:${port}`, undefined))
+    expect(await agents.list()).toContainEqual({ id: 'echo', framework: 'langgraph', model: '' })
+    const echo = await agents.describe('echo', { signal }) as { view: any; page: unknown }
+    expect(echo.view.graph.nodes.map((n: any) => n.id)).toEqual(expect.arrayContaining(['think', 'answer']))
+    expect(echo.page).toEqual({ url: `http://127.0.0.1:${port}/#/a/echo`, local: true })
+    expect(await agents.describe('gone', { signal })).toEqual({ error: 'Agent dock no longer has this agent', gone: true })
+    const away = new InsideAgents(new DockClient('http://127.0.0.1:1', TOKEN, timing), catalog)
+    expect(await away.describe('echo', { signal })).toEqual({ error: 'Agent dock is not reachable' })
+    expect(await agents.describe('echo', { signal: AbortSignal.abort() })).toEqual({ error: expect.stringContaining('Try again') })
+  }, 30_000)
+
+  it('gives a page address only when a browser could open it', () => {
+    expect(pageBase('http://10.0.0.5:8790', undefined)).toBeUndefined()
+    expect(pageBase('http://10.0.0.5:8790', 'https://user:secret@dock.example.com/page/')).toEqual({ url: 'https://dock.example.com/page/', local: false })
+    expect(pageBase('http://127.0.0.1:8790', 'javascript:alert(1)')).toBeUndefined()
+  })
 })
 
 describe('a connection lost before the task id', () => {

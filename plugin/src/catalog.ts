@@ -8,6 +8,10 @@ export interface AgentRow {
   name: string
   description: string
   models: string[]
+  /** What it is written with, such as `langgraph`; empty when not said. */
+  framework: string
+  /** Its model when none is chosen; empty when not said. */
+  model: string
   /** Why it cannot answer now; empty when it can. */
   problem: string
 }
@@ -22,6 +26,8 @@ export function agentRows(value: unknown): AgentRow[] {
       name: typeof row.name === 'string' && row.name !== '' ? row.name : row.id,
       description: typeof row.description === 'string' ? row.description : '',
       models: Array.isArray(row.models) ? row.models.filter((m: unknown): m is string => typeof m === 'string' && m !== '') : [],
+      framework: typeof row.framework === 'string' ? row.framework : '',
+      model: typeof row.model === 'string' ? row.model : '',
       problem: typeof row.problem === 'string' ? row.problem : '',
     }]
   })

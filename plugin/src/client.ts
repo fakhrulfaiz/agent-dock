@@ -57,17 +57,22 @@ export class DockClient {
     this.timing = { ...TIMING, ...timing }
   }
 
+  /** Text from the service without the token. */
+  clean(text: string): string {
+    return text.split(this.token).join('[token]')
+  }
+
   /** A sentence from the service, never carrying the token. */
   sentence(value: unknown, fallback: string): string {
-    const text = typeof value === 'string' ? value.split(this.token).join('[token]').trim() : ''
+    const text = typeof value === 'string' ? this.clean(value).trim() : ''
     return text === '' ? fallback : text.slice(0, 500)
   }
 
   /**
    * One request. A refused connection is tried again for a few seconds. Throws `LlmError` when the request
-   * never left or was refused, and `Dropped` when it may have arrived.
+   * never left or was refused, and `Dropped` when it may have arrived. A status in `expected` is returned.
    */
-  async fetch(path: string, signal: AbortSignal, body?: unknown, retryRefused = true): Promise<Response> {
+  async fetch(path: string, signal: AbortSignal, body?: unknown, retryRefused = true, expected: readonly number[] = []): Promise<Response> {
     const deadline = Date.now() + this.timing.refusedMs
     for (;;) {
       let response: Response
@@ -92,6 +97,7 @@ export class DockClient {
         if (!signal.aborted && (code === undefined || NEVER_SENT.has(code))) throw new LlmError(UNREACHABLE, 'TRANSPORT')
         throw new Dropped(UNREACHABLE)
       }
+      if (expected.includes(response.status)) return response
       if (response.status === 401 || response.status === 403) throw new LlmError('Agent dock refused the token', 'AUTH')
       if (response.status === 404) throw new LlmError('Agent dock no longer has this agent', 'SERVER')
       if (!response.ok) throw new LlmError(`Agent dock answered with an error (HTTP ${response.status})`, 'SERVER')

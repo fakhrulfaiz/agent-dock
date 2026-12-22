@@ -5,3 +5,4 @@
       config:
         url: !!js process.env.AGENT_DOCK_URL
         token: !!js process.env.AGENT_DOCK_TOKEN
+        pageUrl: !!js process.env.AGENT_DOCK_PAGE_URL

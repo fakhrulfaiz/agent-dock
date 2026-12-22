@@ -7,6 +7,7 @@ import type { StreamChunk } from '@deepseek-ai/dsh-llm'
 import { DockAdapter, MODEL_PREFIX, PROVIDER } from './adapter.ts'
 import { Catalog } from './catalog.ts'
 import { DockClient, UNREACHABLE } from './client.ts'
+import { InsideAgents, pageBase, SERVICE } from './inside.ts'
 
 export const name = 'agent-dock'
 export const inject = ['llm']
@@ -16,6 +17,8 @@ const REFRESH_MS = 30_000
 export interface Config {
   url?: string
   token?: string
+  /** The address of the service's page as a browser reaches it. */
+  pageUrl?: string
 }
 
 export function apply(ctx: Context, config: Config = {}): void {
@@ -30,6 +33,7 @@ export function apply(ctx: Context, config: Config = {}): void {
     warn: (message) => { ctx.get('logger')?.warn(`agent-dock: ${message}`) },
   })
   ctx.llm.registerAdapter([PROVIDER], new DockAdapter(client, catalog))
+  ctx.provide(SERVICE, new InsideAgents(client, catalog, pageBase(url, config.pageUrl ?? process.env['AGENT_DOCK_PAGE_URL'])))
 
   // A dock model never runs elsewhere: a caller that fell back to another provider (the agent is not listed) gets the failure.
   ctx.on('llm/stream', (options, next) => {
