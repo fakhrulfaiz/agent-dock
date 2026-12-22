@@ -209,23 +209,25 @@ function codeTab(mine, id, body, rest) {
     const d = drafts.get(key(id, f.path)), changed = d && d.text !== d.saved
     return el('li', {}, el('a', { href: link(id, 'code', f.path), 'aria-current': f.path === open?.path ? 'true' : null }, f.path, changed ? el('span', { class: 'unsaved', title: 'Not saved' }, '•') : null))
   }))
+  // The editor knows only \n. A file whose lines all end the Windows way is saved that way again.
+  const loaded = ({ text, version }) => { const plain = text.replaceAll('\r\n', '\n'), windows = plain !== text && !/(?<!\r)\n/.test(text); return { text: plain, saved: plain, version, windows } }
   const list = async () => { listed = (await get(of(id, '/files'))).files; if (view === mine) drawFiles() }
   const show = async (target) => {
     const [, path, line] = target.match(/^(.*?)(?::(\d+))?$/)
     if (open?.path === path) { if (line) open.code.goto(Number(line)); return }
     let d = drafts.get(key(id, path))
     try {
-      if (!d || d.text === d.saved) { const f = await get(filePath(id, path)); d = { text: f.text, saved: f.text, version: f.version }; drafts.set(key(id, path), d) }
+      if (!d || d.text === d.saved) { d = loaded(await get(filePath(id, path))); drafts.set(key(id, path), d) }
     } catch (e) { if (view === mine) { open = null; pane.replaceChildren(el('p', { class: 'empty' }, e.message)); drawFiles() } return }
     if (view !== mine) return
     const note = el('div'), save = el('button', { type: 'button', class: 'primary', disabled: true, onclick: () => store() }, 'Save')
     const sync = () => { const changed = d.text !== d.saved; save.disabled = !changed; const item = files.querySelector('[aria-current] .unsaved'); if (Boolean(item) !== changed) drawFiles() }
-    const reload = async () => { const f = await get(filePath(id, path)); Object.assign(d, { text: f.text, saved: f.text, version: f.version }); open = null; show(target) }
+    const reload = async () => { Object.assign(d, loaded(await get(filePath(id, path)))); open = null; show(target) }
     const store = async (version = d.version) => {
       if (d.text === d.saved) return
       const text = d.text; save.disabled = true
       try {
-        const saved = await send('PUT', filePath(id, path), { text, version })
+        const saved = await send('PUT', filePath(id, path), { text: d.windows ? text.replaceAll('\n', '\r\n') : text, version })
         d.saved = text; d.version = saved.version; note.replaceChildren(); announce('Saved')
         await refresh(); mine.changed()
       } catch (e) {

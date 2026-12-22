@@ -7,18 +7,18 @@ import json
 import logging
 import os
 import shutil
-import signal
 import sys
 import tempfile
 import time
 from pathlib import Path
 
-from dock.agents import Agent, remember_load
+from dock import system
+from dock.agents import Agent, allowed_variable, remember_load
 
 log = logging.getLogger("dock")
 
 WORKER = Path(__file__).parent / "worker" / "_dock_worker.py"
-PASSED_ON = ("PATH", "HOME", "USER", "LOGNAME", "LANG", "LANGUAGE", "TZ", "TMPDIR", "UV_CACHE_DIR")
+PASSED_ON = (*system.ENVIRONMENT, "UV_CACHE_DIR", "UV_PYTHON_INSTALL_DIR")
 # CrewAI: no telemetry, tracing, prompts or version check, and no reading of .env files.
 CREWAI_ENV = {
     "CREWAI_DISABLE_TELEMETRY": "true", "OTEL_SDK_DISABLED": "true",
@@ -26,6 +26,7 @@ CREWAI_ENV = {
     "PYTHON_DOTENV_DISABLED": "true",
 }
 CANCEL_TIMEOUT = 5.5  # the agent's process waits 5 s itself
+PACKAGES_TIMEOUT = 60  # for running work to end, where its packages cannot be replaced
 
 
 class AgentError(Exception):
@@ -37,13 +38,13 @@ class AgentError(Exception):
 
 
 def base_env() -> dict[str, str]:
-    return {k: v for k, v in os.environ.items() if k in PASSED_ON or k.startswith("LC_")}
+    return {k: v for k, v in os.environ.items() if k in PASSED_ON or k.startswith("LC_")} | system.EXTRA
 
 
 def agent_env(agent: Agent, storage: Path) -> dict[str, str]:
     env = base_env()
     for name in agent.env:
-        if name in os.environ and not name.startswith("DOCK_"):
+        if name in os.environ and allowed_variable(name):
             env[name] = os.environ[name]
     if agent.framework == "crewai":
         env |= CREWAI_ENV | {"CREWAI_STORAGE_DIR": str(storage)}
@@ -51,36 +52,57 @@ def agent_env(agent: Agent, storage: Path) -> dict[str, str]:
 
 
 def uv_path() -> str:
-    return shutil.which("uv") or str(Path.home() / ".local/bin/uv")
+    return shutil.which("uv") or shutil.which("uv", path=str(Path.home() / ".local/bin")) or "uv"
+
+
+async def uv(agent: Agent, *options: str) -> int:
+    """Runs `uv sync` for the agent; returns its exit code."""
+    try:
+        process, group = await system.start(
+            uv_path(), "sync", "--quiet", *options, "--project", str(agent.directory),
+            env=base_env(), stdin=asyncio.subprocess.DEVNULL, stdout=asyncio.subprocess.DEVNULL,
+        )
+    except OSError as error:
+        log.error("Could not start uv (%s): %s", uv_path(), error)
+        raise AgentError("uv is not installed" if isinstance(error, FileNotFoundError) else "uv could not be started; see the service log") from None
+    try:
+        return await process.wait()
+    finally:
+        if process.returncode is None:
+            group.kill()
+        await group.gone()
 
 
 async def interpreter(agent: Agent) -> str:
     """The Python of the agent's own uv environment (ours when it has no pyproject.toml)."""
     if not (agent.directory / "pyproject.toml").is_file():
         return sys.executable
-    try:
-        sync = await asyncio.create_subprocess_exec(
-            uv_path(), "sync", "--quiet", "--project", str(agent.directory),
-            env=base_env(), stdin=asyncio.subprocess.DEVNULL, stdout=sys.stderr, stderr=sys.stderr,
-            start_new_session=True,
-        )
-    except OSError:
-        raise AgentError("uv is not installed") from None
-    try:
-        code = await sync.wait()
-    finally:
-        if sync.returncode is None:
-            kill_group(sync.pid)
+    python = agent.directory / ".venv" / system.VENV_PYTHON
+    if system.LOCKS_FILES and any(w.agent.directory == agent.directory for w in LIVING):
+        if await uv(agent, "--quiet", "--check") == 0:  # it says nothing at all
+            return str(python)
+        await packages_unused(agent)
+    code = await uv(agent)
     if code != 0:
+        log.error("uv sync for agent %s ended with code %s", agent.id, code)
         raise AgentError(f"Could not install the packages of {agent.name}; see the service log")
-    return str(agent.directory / ".venv" / "bin" / "python")
+    if not python.is_file():
+        log.error("uv sync for agent %s left no %s", agent.id, python)
+        raise AgentError(f"The Python of {agent.name} is missing; see the service log")
+    return str(python)
 
 
-def kill_group(pid: int) -> None:
-    try:
-        os.killpg(pid, signal.SIGKILL)
-    except (ProcessLookupError, PermissionError):
-        pass
+async def packages_unused(agent: Agent) -> None:
+    """Waits for processes that have the agent's packages loaded, as uv could then replace only some of them."""
+    log.info("The packages of agent %s changed; waiting for its running work to end", agent.id)
+    deadline = time.monotonic() + PACKAGES_TIMEOUT
+    while any(w.agent.directory == agent.directory for w in LIVING):
+        if time.monotonic() > deadline:
+            raise AgentError(f"The packages of {agent.name} changed while it is working. Try again when that work has ended")
+        await asyncio.sleep(0.05)
+
+
+LIVING: set[Worker] = set()  # those whose process may still run
 
 
 class Worker:
@@ -92,6 +114,7 @@ class Worker:
         self.users = 0
         self.last_used = time.monotonic()
         self.process: asyncio.subprocess.Process | None = None
+        self.group: system.Group | None = None
         self._runs: dict[str, asyncio.Queue] = {}
         self._cancels: dict[str, asyncio.Future] = {}
         self._loaded: asyncio.Future | None = None
@@ -104,13 +127,17 @@ class Worker:
 
     async def start(self, checkpoint: Path, state_dir: Path | None = None, extra_env: dict | None = None) -> None:
         python = await interpreter(self.agent)
-        self.process = await asyncio.create_subprocess_exec(
-            python, str(WORKER),
-            env=agent_env(self.agent, checkpoint.with_name(f"{self.agent.id}.crewai")) | (extra_env or {}),
-            cwd=self.agent.directory,
-            stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE, stderr=sys.stderr,
-            start_new_session=True, limit=64 * 1024 * 1024,
-        )
+        try:
+            self.process, self.group = await system.start(
+                python, str(WORKER),
+                env=agent_env(self.agent, checkpoint.with_name(f"{self.agent.id}.crewai")) | (extra_env or {}),
+                cwd=self.agent.directory,
+                stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE, limit=64 * 1024 * 1024,
+            )
+        except OSError as error:
+            log.error("Could not start the process of agent %s with %s: %s", self.agent.id, python, error)
+            raise AgentError(f"{self.agent.name} could not be started; see the service log") from error
+        LIVING.add(self)
         self._loaded = asyncio.get_running_loop().create_future()
         self._reader = asyncio.create_task(self._read())
         self._send({
@@ -148,10 +175,12 @@ class Worker:
                         future.set_result(event["clean"])
                 elif queue := self._runs.get(event["run"]):
                     queue.put_nowait(event)
+        except ConnectionError:  # how Windows may say that the process has ended
+            pass
         except Exception:
             log.exception("Lost contact with agent %s", self.agent.id)
         finally:
-            kill_group(self.process.pid)
+            self.group.kill()
             if not self._loaded.done():
                 self._loaded.set_result({"ok": False})
             if self._described is not None and not self._described.done():
@@ -161,6 +190,8 @@ class Worker:
             for future in self._cancels.values():
                 if not future.done():
                     future.set_result(True)
+            await self.group.gone()
+            LIVING.discard(self)
 
     def _send(self, command: dict) -> None:
         self.process.stdin.write((json.dumps(command) + "\n").encode())
@@ -197,7 +228,7 @@ class Worker:
     async def kill(self) -> None:
         if self.process is None:
             return
-        kill_group(self.process.pid)
+        self.group.kill()
         await self.process.wait()
         await asyncio.wait([self._reader])
 
@@ -216,7 +247,7 @@ async def inspect(agent: Agent, state_dir: Path) -> dict:
     """Loads the agent in a process of its own, takes no message, and says what is in it."""
     # Code that wants a key while loading gets a stand-in, so an agent can be seen before its keys are set.
     missing = {name: "not-set" for name in agent.env if not os.environ.get(name)}
-    with tempfile.TemporaryDirectory() as scratch:
+    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as scratch:
         worker = Worker(agent)
         try:
             await worker.start(Path(scratch) / "checkpoints.sqlite3", state_dir, missing)
@@ -248,7 +279,12 @@ class Inspector:
         if task is None:
             task = asyncio.create_task(self._look(agent, version))
             self.working[f"{agent.id} {version}"] = task
-        return await asyncio.shield(task)
+        try:
+            return await asyncio.shield(task)
+        except asyncio.CancelledError:
+            if task.cancelled():
+                return {"ok": False, "problem": "The agent was closed", "where": None}
+            raise
 
     async def _look(self, agent: Agent, version: str) -> dict:
         try:
@@ -258,8 +294,9 @@ class Inspector:
         finally:
             self.working.pop(f"{agent.id} {version}", None)
 
-    async def close(self) -> None:
-        tasks = list(self.working.values())
+    async def close(self, agent_id: str | None = None) -> None:
+        """Ends the looks into one agent, or into all."""
+        tasks = [task for key, task in self.working.items() if agent_id in (None, key.split()[0])]
         for task in tasks:
             task.cancel()
         await asyncio.gather(*tasks, return_exceptions=True)
@@ -280,10 +317,13 @@ class Pool:
         self._starting: set[asyncio.Task] = set()
         self._shared_start: dict[str, tuple[str, asyncio.Task]] = {}
         self._stopping: set[asyncio.Task] = set()
+        self.leaving: set[str] = set()  # being deleted: nothing of them starts any more
         self._locks: dict[str, asyncio.Lock] = {}
         self._slots: dict[str, asyncio.Semaphore] = {}
 
     async def acquire(self, agent: Agent) -> Worker:
+        if agent.id in self.leaving:
+            raise AgentError("This agent no longer exists")
         return await (self._acquire_own(agent) if agent.own_process else self._acquire_shared(agent))
 
     async def _acquire_shared(self, agent: Agent) -> Worker:
@@ -338,8 +378,11 @@ class Pool:
             task.add_done_callback(self._stopping.discard)
 
     async def settled(self, agent_id: str) -> None:
-        """Waits until nothing of the agent is starting or stopping."""
+        """Ends what is starting, waits for what is stopping. The agent has no run."""
         self.retire(agent_id)
+        for task in self._starting:
+            if task.get_name() == agent_id:
+                task.cancel()
         while tasks := [t for t in (*self._starting, *self._stopping) if t.get_name() == agent_id]:
             await asyncio.wait(tasks)
             self.retire(agent_id)

@@ -17,6 +17,11 @@ SKIPPED = {".venv", "__pycache__", ".git"}
 CODE = (".py", ".yaml", ".yml", ".toml")  # an agent may write other files into its own folder
 
 
+def allowed_variable(name: str) -> bool:
+    """Whether agent.yaml may ask for it. Windows does not tell upper from lower case."""
+    return bool(VARIABLE_PATTERN.fullmatch(name)) and not name.upper().startswith("DOCK_")
+
+
 @dataclass
 class Agent:
     id: str
@@ -82,7 +87,7 @@ def load_agent(agents_dir: Path, agent_id: str) -> Agent | None:
         if not re.fullmatch(r"[\w.]+:\w+", agent.entry):
             raise ValueError("entry in agent.yaml must look like module:object")
         for variable in agent.env:
-            if not VARIABLE_PATTERN.fullmatch(variable) or variable.startswith("DOCK_"):
+            if not allowed_variable(variable):
                 raise ValueError(f"'{variable}' cannot be listed in env")
     except (OSError, ValueError, yaml.YAMLError) as error:
         agent.problem = str(error).splitlines()[0]

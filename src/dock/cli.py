@@ -8,6 +8,7 @@ import logging
 import os
 import sys
 import tempfile
+import threading
 import uuid
 from pathlib import Path
 
@@ -28,7 +29,7 @@ def find(settings: Settings, agent_id: str) -> Agent:
 async def check(settings: Settings, agent: Agent) -> int:
     missing = agent.missing_variable()
     settings.prepare_state()
-    with tempfile.TemporaryDirectory() as scratch:
+    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as scratch:
         worker = Worker(agent)
         try:
             await worker.start(Path(scratch) / "checkpoints.sqlite3", settings.state_dir)
@@ -59,7 +60,7 @@ async def run(settings: Settings, agent: Agent, message: str, model: str | None)
     if missing := agent.missing_variable():
         print(f"{agent.name} needs {missing}", file=sys.stderr)
         return 1
-    with tempfile.TemporaryDirectory() as scratch:
+    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as scratch:
         worker = Worker(agent)
         try:
             await worker.start(Path(scratch) / "checkpoints.sqlite3")
@@ -90,7 +91,10 @@ async def run(settings: Settings, agent: Agent, message: str, model: str | None)
                 print(event["question"])
                 if not sys.stdin.isatty():
                     return 0
-                message, resume = input("> "), True
+                try:
+                    message, resume = input("> "), True
+                except EOFError:  # nobody is there to answer
+                    return 0
         except AgentError as error:
             print(error, file=sys.stderr)
             return 1
@@ -98,29 +102,58 @@ async def run(settings: Settings, agent: Agent, message: str, model: str | None)
             await worker.stop()
 
 
-def serve(settings: Settings) -> None:
+def stop_at_end_of_input(server) -> None:
+    """A clean stop for a program that started the service, which needs no signals and also works when it crashes."""
+
+    def wait() -> None:
+        try:
+            while os.read(0, 4096):
+                pass
+        except OSError:
+            pass
+        logging.getLogger("dock").info("The input has ended, stopping")
+        server.should_exit = True
+
+    threading.Thread(target=wait, daemon=True).start()
+
+
+def serve(settings: Settings, until_input_ends: bool = False) -> None:
     import uvicorn
 
     from dock.server import check_token, create_app
 
     token = check_token(os.environ.pop("DOCK_TOKEN", None))
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
-    uvicorn.run(create_app(settings, token), host=settings.host, port=settings.port, timeout_graceful_shutdown=5)
+    app = create_app(settings, token)
+    server = uvicorn.Server(uvicorn.Config(app, host=settings.host, port=settings.port, timeout_graceful_shutdown=5))
+    if until_input_ends:
+        stop_at_end_of_input(server)
+    try:
+        server.run()
+    except KeyboardInterrupt:
+        pass
+    if not server.started:
+        raise SystemExit(3)
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(prog="dock")
     commands = parser.add_subparsers(dest="command", required=True)
-    commands.add_parser("serve", help="run the service")
+    commands.add_parser("serve", help="run the service").add_argument(
+        "--until-input-ends", action="store_true", help="stop when the standard input is closed, for a program that starts the service"
+    )
     commands.add_parser("check", help="load an agent and report problems").add_argument("id")
     once = commands.add_parser("run", help="send one message to an agent")
     once.add_argument("id")
     once.add_argument("message")
     once.add_argument("--model")
+    for stream in (sys.stdout, sys.stderr):  # Windows would use an old character set for a pipe or a file
+        if hasattr(stream, "reconfigure"):
+            stream.reconfigure(encoding="utf-8", errors="backslashreplace")
     options = parser.parse_args()
     settings = Settings.from_env()
     if options.command == "serve":
-        serve(settings)
+        serve(settings, options.until_input_ends)
         return
     agent = find(settings, options.id)
     if options.command == "check":

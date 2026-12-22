@@ -200,6 +200,7 @@ class DockExecutor(AgentExecutor):
             self.ledger.finish(run.id, "failed", text, steps=run.end_steps("failed"))
         elif run.message:
             self.ledger.refuse(run.id, run.context_id, run.task_id, run.message, text)
+        log.warning("Message to %s failed: %s", self.agent_id, text)
         self.on_error(self.agent_id, text)
         self._release(run)  # free before the client can see the end
         await reply.status(TaskState.TASK_STATE_FAILED, text, {"where": where} if where else None)

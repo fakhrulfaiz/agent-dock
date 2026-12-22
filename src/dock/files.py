@@ -1,7 +1,6 @@
 """Reading and writing the text files of one agent, and nothing outside its folder.
 
-Every folder on the way is opened without following links, and the file is opened from there. So a
-link cannot lead out, also when one is put in place at the last moment.
+How a file is reached without following a link is in `dock.system`, as it differs between Linux and Windows.
 """
 
 from __future__ import annotations
@@ -13,6 +12,8 @@ import re
 import secrets
 import stat
 from pathlib import Path
+
+from dock import system
 
 MAX_SIZE = 512 * 1024
 MAX_FILES = 500
@@ -32,7 +33,7 @@ class FileProblem(Exception):
 
 
 def allowed(name: str) -> bool:
-    return not name.startswith(".") and name not in SKIPPED and not REFUSED.search(name)
+    return not name.startswith(".") and name not in SKIPPED and not REFUSED.search(name) and system.good_name(name)
 
 
 def parts_of(path: str) -> list[str]:
@@ -51,42 +52,37 @@ def version_of(data: bytes) -> str:
 
 @contextlib.contextmanager
 def folder(root: Path, parts: list[str], create: bool = False):
-    """A descriptor of the folder that holds the file."""
-    flags = os.O_RDONLY | os.O_DIRECTORY
-    current = os.open(root, flags)
+    """The folder that holds the file. Links on the way are refused, see `dock.system`."""
+    current = None
     try:
-        for part in parts:
-            if create:
-                with contextlib.suppress(FileExistsError):
-                    os.mkdir(part, dir_fd=current)
-            below = os.open(part, flags | os.O_NOFOLLOW, dir_fd=current)
-            os.close(current)
-            current = below
+        current = system.Folder(root, parts, create)
         yield current
     except FileNotFoundError:
         raise FileProblem("There is no such file", 404) from None
+    except system.InUse as error:
+        raise FileProblem("Another program is using this file, or it is read-only. Close it there and try again", 423) from error
     except OSError as error:  # a link, or a file where a folder should be
         raise FileProblem("This file cannot be opened here", 403) from error
     finally:
-        os.close(current)
+        if current is not None:
+            current.close()
 
 
-def _read(fd: int, name: str) -> bytes:
-    # Not blocking, as opening a pipe would wait for its other end.
-    file = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=fd)
-    with os.fdopen(file, "rb") as opened:
-        about = os.fstat(file)
+def _read(place: system.Folder, name: str) -> tuple[bytes, int]:
+    """What is in the file, and its mode."""
+    with place.open(name) as opened:
+        about = os.fstat(opened.fileno())
         if not stat.S_ISREG(about.st_mode):
             raise FileProblem("This file cannot be opened here", 403)
         if about.st_size > MAX_SIZE:
             raise FileProblem("This file is too large to open here", 413)
-        return opened.read(MAX_SIZE + 1)
+        return opened.read(MAX_SIZE + 1), stat.S_IMODE(about.st_mode)
 
 
 def read(root: Path, path: str) -> dict:
     *folders, name = parts_of(path)
-    with folder(root, folders) as fd:
-        data = _read(fd, name)
+    with folder(root, folders) as place:
+        data, _ = _read(place, name)
     try:
         text = data.decode("utf-8")
         if "\0" in text:
@@ -100,20 +96,20 @@ def write(root: Path, path: str, text: str, version: str | None) -> dict:
     """Saves the file if it still is as the writer saw it. `version` None: it must not exist yet."""
     *folders, name = parts_of(path)
     data = encode(text)
-    with folder(root, folders, create=version is None) as fd:
-        mode = _same_version(fd, name, version)
+    with folder(root, folders, create=version is None) as place:
+        _, mode = _same_version(place, name, version)
         partial = f".dock-{secrets.token_hex(8)}.tmp"
-        file = os.open(partial, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, mode, dir_fd=fd)
+        file = place.create(partial, mode)
         try:
-            with os.fdopen(file, "wb") as opened:
+            with file as opened:
                 opened.write(data)
                 opened.flush()
-                os.fsync(file)
-            _same_version(fd, name, version)
-            os.replace(partial, name, src_dir_fd=fd, dst_dir_fd=fd)
+                os.fsync(opened.fileno())
+            _same_version(place, name, version)
+            place.replace(partial, name)
         except BaseException:
-            with contextlib.suppress(FileNotFoundError):
-                os.unlink(partial, dir_fd=fd)
+            with contextlib.suppress(OSError):
+                place.unlink(partial)
             raise
     return {"path": path, "version": version_of(data)}
 
@@ -121,12 +117,11 @@ def write(root: Path, path: str, text: str, version: str | None) -> dict:
 def remove(root: Path, path: str, version: str, trash: Path) -> None:
     """Moves one file into the trash folder."""
     *folders, name = parts_of(path)
-    with folder(root, folders) as fd:
-        _same_version(fd, name, version)
-        data = _read(fd, name)
+    with folder(root, folders) as place:
+        data, _ = _same_version(place, name, version)
         trash.mkdir(parents=True, mode=0o700)
         (trash / name).write_bytes(data)
-        os.unlink(name, dir_fd=fd)
+        place.unlink(name)
 
 
 def encode(text: str) -> bytes:
@@ -141,20 +136,19 @@ def encode(text: str) -> bytes:
     return data
 
 
-def _same_version(fd: int, name: str, version: str | None) -> int:
-    """The file's mode, after checking that nobody changed it."""
+def _same_version(place: system.Folder, name: str, version: str | None) -> tuple[bytes, int]:
+    """What is in the file and its mode, after checking that nobody changed it."""
     try:
-        data = _read(fd, name)
-        mode = stat.S_IMODE(os.stat(name, dir_fd=fd, follow_symlinks=False).st_mode)
+        data, mode = _read(place, name)
     except FileNotFoundError:
         if version is None:
-            return 0o644
+            return b"", 0o644
         raise FileProblem("The file was removed meanwhile", 409, version=None) from None
     if version is None:
         raise FileProblem("There is already a file with this name", 409, version=version_of(data))
     if version_of(data) != version:
         raise FileProblem("The file was changed meanwhile", 409, version=version_of(data))
-    return mode
+    return data, mode
 
 
 def listing(root: Path) -> list[dict]:

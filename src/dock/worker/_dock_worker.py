@@ -39,20 +39,23 @@ class TrackingExecutor(concurrent.futures.ThreadPoolExecutor):
 
 def die() -> None:
     """Ends this process and everything it started."""
-    try:
-        os.killpg(os.getpid(), signal.SIGKILL)  # we lead our own group
-    except OSError:
-        pass
+    if hasattr(os, "killpg"):
+        try:
+            os.killpg(os.getpid(), signal.SIGKILL)  # we lead our own group
+        except OSError:
+            pass
+    # On Windows the service ends the rest, and Windows does when the service is gone.
     os._exit(1)
 
 
 def main() -> None:
     # Keep the protocol pipes private: agent code may print() or read stdin.
     commands = os.fdopen(os.dup(0), "r", encoding="utf-8")
-    replies = os.fdopen(os.dup(1), "w", encoding="utf-8")
+    replies = os.fdopen(os.dup(1), "w", encoding="utf-8", newline="\n")
     null = os.open(os.devnull, os.O_RDONLY)
     os.dup2(null, 0)
     os.dup2(2, 1)
+    sys.stdout.reconfigure(line_buffering=True)  # what the agent prints is in the log at once, not lost at the end
     write_lock = threading.Lock()
 
     def send(message: dict) -> None:
@@ -167,7 +170,7 @@ def where(error: BaseException, directory: str) -> dict | None:
     for name, line in reversed(places):
         path = os.path.realpath(name)
         if path.startswith(root) and ".venv" not in path[len(root):].split(os.sep):
-            return {"file": path[len(root):], "line": line or 1}
+            return {"file": path[len(root):].replace(os.sep, "/"), "line": line or 1}
     return None
 
 

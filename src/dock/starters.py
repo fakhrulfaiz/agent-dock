@@ -12,7 +12,7 @@ from pathlib import Path
 
 import yaml
 
-from dock.agents import VARIABLE_PATTERN
+from dock.agents import allowed_variable
 from dock.files import FileProblem, encode
 
 HERE = Path(__file__).parent / "starters"
@@ -24,6 +24,7 @@ MAX_ITEMS = 20
 
 LANGGRAPH = ["langgraph==1.3.5", "langgraph-checkpoint-sqlite==3.2.0"]
 CREWAI = ["crewai==1.15.54"]
+TIME_ZONES = "tzdata==2026.6; sys_platform == 'win32'"  # Linux has its own, Windows none
 PROVIDERS = {
     "deepseek": {"package": "langchain-deepseek==1.2.1", "class": "ChatDeepSeek", "module": "langchain_deepseek", "crew": "deepseek"},
     "openai": {"package": "langchain-openai==1.8.11", "class": "ChatOpenAI", "module": "langchain_openai", "crew": "openai"},
@@ -88,7 +89,7 @@ class Model:
         if not MODEL_NAME.fullmatch(self.name):
             raise FileProblem("The model name has characters that are not allowed")
         self.key = text_field(data, "key", "Key variable", required=self.provider != "compatible", one_line=True)
-        if self.key and (not VARIABLE_PATTERN.fullmatch(self.key) or self.key.startswith("DOCK_")):
+        if self.key and not allowed_variable(self.key):
             raise FileProblem("The key variable is a name such as DEEPSEEK_API_KEY, not the key itself")
         self.address = text_field(data, "address", "Address", self.provider == "compatible", True)
         if self.address and not re.fullmatch(r"https?://[^\s]+", self.address):
@@ -184,7 +185,7 @@ builder.add_node("model", model)
             framework="langgraph", entry="graph:builder", model=model.name, env=[model.key] if model.key else None,
         ),
         "graph.py": graph,
-        "pyproject.toml": project(agent_id, [about["package"], *LANGGRAPH]),
+        "pyproject.toml": project(agent_id, [about["package"], *LANGGRAPH, *([TIME_ZONES] if "current_time" in tools else [])]),
     }
     if tools:
         files["tools.py"] = tools_file(tools, "langgraph")
@@ -260,7 +261,7 @@ def crew(agent_id: str, data: dict) -> dict[str, str]:
             + f"        tasks=[{', '.join(f'task_{i}' for i in range(1, len(tasks) + 1))}],\n{keep}"
             + "        process=Process.sequential,\n    )\n"
         ),
-        "pyproject.toml": project(agent_id, CREWAI),
+        "pyproject.toml": project(agent_id, [*CREWAI, *([TIME_ZONES] if "current_time" in used else [])]),
     }
     if used:
         files["tools.py"] = tools_file([t for t in TOOLS if t in used], "crewai")

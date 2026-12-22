@@ -13,8 +13,9 @@ from collections.abc import Callable
 
 # Importing CrewAI writes a login key and a settings folder into the home folder, and reads a saved
 # `crewai login` from there. Show it another one while it does; the agent's code gets the real one.
-home = os.environ.get("HOME")
-os.environ["HOME"] = os.environ["CREWAI_STORAGE_DIR"]
+HOME = ("HOME", "USERPROFILE", "LOCALAPPDATA") if os.name == "nt" else ("HOME",)
+home = {name: os.environ.get(name) for name in HOME}
+os.environ.update(dict.fromkeys(HOME, os.environ["CREWAI_STORAGE_DIR"]))
 
 from crewai import Crew
 from crewai.events import (
@@ -27,10 +28,11 @@ from crewai.events import (
 from crewai.events.listeners.tracing.utils import set_tracing_enabled
 from crewai.types.usage_metrics import UsageMetrics
 
-if home is None:
-    del os.environ["HOME"]
-else:
-    os.environ["HOME"] = home
+for name, value in home.items():
+    if value is None:
+        del os.environ[name]
+    else:
+        os.environ[name] = value
 
 PLACEHOLDER = re.compile(r"\{([A-Za-z_][A-Za-z0-9_\-]*)}")  # what CrewAI itself fills in
 

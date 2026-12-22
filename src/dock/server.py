@@ -25,6 +25,7 @@ from a2a.types import (
     SecurityScheme,
     TaskState,
 )
+from sqlalchemy.engine import URL
 from sqlalchemy.ext.asyncio import create_async_engine
 from starlette.applications import Starlette
 from starlette.requests import Request
@@ -114,7 +115,7 @@ class Hosted:
     def __init__(self, settings: Settings, pool: Pool, agent: Agent, on_error: Callable[[str, str], None]) -> None:
         state = settings.state_dir
         self.ledger = Ledger(state / f"{agent.id}.dock.sqlite3")
-        self.engine = create_async_engine(f"sqlite+aiosqlite:///{state / f'{agent.id}.tasks.sqlite3'}")
+        self.engine = create_async_engine(URL.create("sqlite+aiosqlite", database=str(state / f"{agent.id}.tasks.sqlite3")))
         self.store = DatabaseTaskStore(self.engine)
         self.executor = DockExecutor(agent.id, settings, pool, self.ledger, on_error)
         self.handler = DockHandler(self.executor, self.store, card_for(agent, f"/agents/{agent.id}/a2a"))
