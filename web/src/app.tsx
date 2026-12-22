@@ -164,7 +164,7 @@ function Wide({ agent, list, main }: Parts) {
               ref={button}
               variant="outline"
               size="sm"
-              className="absolute top-3.5 right-4 z-20"
+              className="absolute top-5 right-4 z-20"
               onClick={() => {
                 dock.showChat(true)
                 requestAnimationFrame(() =>

@@ -60,6 +60,9 @@ export function shownFields(action: EditAction, values: Values) {
       (type !== "choice" || choices.some(([value]) => value === typed))
     const first = type === "choice" ? (choices[0]?.[0] ?? "") : ""
     now[name] = fits ? typed : field.value.length ? field.value : first
+    // A new router begins with one way to fill in.
+    if (type === "ways" && !now[name].length)
+      now[name] = [{ name: "", to: choices[0]?.[0] ?? "" }]
     if (type === "tools")
       now[name] = [...((fits ? typed : field.value) || [])] as string[]
     shown.push({ ...field, now: now[name] })

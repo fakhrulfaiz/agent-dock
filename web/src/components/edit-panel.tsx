@@ -406,6 +406,7 @@ function Ways(props: {
               <div className="flex gap-2">
                 {ask === "test" && (
                   <NativeSelect
+                    className="w-28 shrink-0"
                     aria-label={`Rule for ${called}`}
                     value={way.test ?? "contains"}
                     onChange={(e) => set(i, { test: e.target.value })}

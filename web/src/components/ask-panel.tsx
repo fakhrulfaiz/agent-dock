@@ -77,7 +77,9 @@ export function AskPanel({ agent }: { agent: Agent }) {
     at?.setSelectionRange(at.value.length, at.value.length)
   }, [])
   const size = `${chat.turns.length} ${chat.last?.answer.length} ${chat.last?.steps.length} ${chat.last?.state}`
-  useEffect(() => end.current?.scrollIntoView({ block: "nearest" }), [size])
+  useEffect(() => {
+    end.current?.scrollIntoView({ block: "nearest" }) // some browsers return a promise
+  }, [size])
 
   const program = who?.choices.find((c) => c.id === who.choice)
   const { changes, clash } = found
