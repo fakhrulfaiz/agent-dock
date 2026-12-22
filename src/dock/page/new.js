@@ -21,7 +21,7 @@ export function forget() { draft.kind = 'chat'; draft.forms = {} }
 export function newAgent(starters, done) {
   const show = (kind) => {
     draft.kind = kind
-    draft.forms[kind] ??= form(kind, (id) => { delete draft.forms[kind]; done(id, starters.find((s) => s.id === kind).blank) })
+    draft.forms[kind] ??= form(kind, (id) => { delete draft.forms[kind]; done(id, starters.find((s) => s.id === kind).blank) }, starters.find((s) => s.id === kind).choices)
     body.replaceChildren(draft.forms[kind])
     for (const b of kinds.children) b.setAttribute('aria-pressed', String(b.dataset.kind === kind))
   }
@@ -32,9 +32,9 @@ export function newAgent(starters, done) {
   return node
 }
 
-function form(kind, done) {
+function form(kind, done, choices) {
   const name = naming(), about = el('input', { maxlength: 500 })
-  const parts = { chat, crew }[kind]?.() ?? { nodes: [], data: () => ({}) }
+  const parts = { chat, crew, coding }[kind]?.(choices) ?? { nodes: [], data: () => ({}) }
   const problem = el('p', { class: 'note bad', role: 'alert', hidden: true }), submit = el('button', { class: 'primary', type: 'submit' }, 'Create')
   const node = el('form', { class: 'fields', autocomplete: 'off' }, name.node, field('Description', about), parts.nodes, problem, el('div', { class: 'row' }, submit))
   node.addEventListener('submit', async (e) => {
@@ -75,6 +75,21 @@ function tools() {
 function chat() {
   const prompt = el('textarea', { rows: 9, required: true }), engine = model(), kit = tools()
   return { nodes: [field('Prompt', prompt), engine.nodes, kit.node], data: () => ({ prompt: prompt.value, tools: kit.data(), ...engine.data() }) }
+}
+
+function coding(programs) {
+  const program = el('select', {}, programs.map(({ id, name }) => el('option', { value: id }, name))), folder = el('input', { class: 'mono', maxlength: 1000 })
+  const accept = el('input', { type: 'checkbox' }), asked = el('span'), risk = el('fieldset', { class: 'checks' }, el('label', {}, accept, asked))
+  const change = () => {
+    const { name, asks } = programs[program.selectedIndex]
+    asked.textContent = `${name} changes files and runs commands without asking. I accept that`
+    risk.hidden = asks; accept.required = !asks; accept.checked = false
+  }
+  program.addEventListener('change', change); change()
+  return {
+    nodes: [el('div', { class: 'pair' }, field('Program', program), field('Folder it works in', folder, 'Empty: a new folder of its own')), risk],
+    data: () => ({ program: program.value, folder: folder.value, accept: accept.checked }),
+  }
 }
 
 // Rows that can be added, removed and moved. make(changed) gives { nodes, data, first }.

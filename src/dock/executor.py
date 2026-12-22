@@ -6,7 +6,8 @@ import asyncio
 import logging
 import time
 import uuid
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
+from dataclasses import dataclass
 
 from a2a.server.agent_execution import AgentExecutor, RequestContext
 from a2a.server.context import ServerCallContext
@@ -29,7 +30,7 @@ from google.protobuf.json_format import MessageToDict
 from dock.agents import load_agent
 from dock.config import Settings
 from dock.ledger import Ledger
-from dock.process import AgentError, Pool
+from dock.process import AgentError, Pool, Worker
 
 log = logging.getLogger("dock")
 
@@ -78,6 +79,15 @@ class Run:
             if step["state"] == "running":
                 step |= {"state": state, "seconds": round(time.time() - step["started"], 3)}
         return list(self.steps.values())
+
+
+@dataclass
+class Question:
+    """A question that holds the process of its run, for kinds that wait."""
+
+    task_id: str
+    worker: Worker
+    timer: asyncio.Task | None = None
 
 
 class Reply:
@@ -142,11 +152,12 @@ def user_messages(message: Message) -> tuple[list[dict], str | None, str | None]
 
 class DockExecutor(AgentExecutor):
     def __init__(self, agent_id: str, settings: Settings, pool: Pool, ledger: Ledger,
-                 on_error: Callable[[str, str], None]) -> None:
+                 on_error: Callable[[str, str], None], fail_task: Callable[[str, str], Awaitable[None]]) -> None:
         self.agent_id, self.settings, self.pool, self.ledger = agent_id, settings, pool, ledger
-        self.on_error = on_error
+        self.on_error, self.fail_task = on_error, fail_task
         self.runs: dict[str, Run] = {}  # task id -> run, those waiting for an earlier one to stop included
         self.busy: dict[str, Run] = {}  # context id -> its one run
+        self.questions: dict[str, Question] = {}  # by context id
 
     async def execute(self, context: RequestContext, event_queue: EventQueue) -> None:
         reply = Reply(event_queue, context.task_id, context.context_id)
@@ -183,6 +194,50 @@ class DockExecutor(AgentExecutor):
             if run.cancelled:
                 # cancel() publishes the end; returning first would close the stream without it.
                 await run.cancel_sent.wait()
+
+    # ---------- questions that hold a process ----------
+
+    def _hold(self, run: Run) -> None:
+        run.worker.forget(run.id)
+        question = self.questions[run.context_id] = Question(run.task_id, run.worker)
+        question.timer = asyncio.create_task(self._nobody_answers(run.context_id))
+        run.worker = None  # not to be released with the run
+
+    async def _nobody_answers(self, context_id: str) -> None:
+        await asyncio.sleep(self.settings.answer_seconds)
+        await self.close_question(context_id, "Nobody answered")
+
+    def _held(self, context_id: str) -> Worker | None:
+        """The process that waits for this message."""
+        question = self.questions.pop(context_id, None)
+        if question is None:
+            return None
+        question.timer.cancel()
+        if question.worker.alive:
+            return question.worker
+        self.pool.release(question.worker)
+        text = f"{question.worker.agent.name} ended while it waited for an answer. Send a new message"
+        self.ledger.close_question(question.task_id, "failed", text)
+        raise AgentError(text)
+
+    async def close_question(self, context_id: str, text: str | None) -> None:
+        """Ends the process without an answer, so what it asked for does not happen. Without `text` it was stopped."""
+        question = self.questions.pop(context_id, None)
+        if question is None:
+            return
+        if question.timer is not asyncio.current_task():
+            question.timer.cancel()
+        self.ledger.close_question(question.task_id, "failed" if text else "cancelled", text)
+        try:
+            await question.worker.kill()
+        finally:
+            self.pool.release(question.worker)
+        if text:
+            await self.fail_task(question.task_id, text)
+
+    async def close_questions(self, text: str) -> None:
+        for context_id in list(self.questions):
+            await self.close_question(context_id, text)
 
     def _release(self, run: Run) -> None:
         if run.worker is not None:
@@ -227,7 +282,7 @@ class DockExecutor(AgentExecutor):
             choices = ", ".join(agent.models) or "none"
             raise AgentError(f"{agent.name} does not offer the model '{model[:100]}' (choices: {choices})")
 
-        run.worker = await self.pool.acquire(agent)
+        run.worker = self._held(run.context_id) or await self.pool.acquire(agent)
         if run.cancelled:  # stopped while the agent was starting
             return
         known = self.ledger.context(run.context_id)
@@ -268,6 +323,8 @@ class DockExecutor(AgentExecutor):
             self.ledger.finish(
                 run.id, "input_required", event["question"], event.get("usage"), run.end_steps("waiting")
             )
+            if run.worker.agent.kind.waits:
+                self._hold(run)
             self._release(run)
             await reply.status(TaskState.TASK_STATE_INPUT_REQUIRED, event["question"], metadata)
             return
@@ -298,6 +355,9 @@ class DockExecutor(AgentExecutor):
         reply = Reply(event_queue, context.task_id, context.context_id)
         run = self.runs.get(context.task_id)
         if run is None:
+            for context_id, question in list(self.questions.items()):
+                if question.task_id == context.task_id:
+                    await self.close_question(context_id, None)
             await reply.status(TaskState.TASK_STATE_CANCELED)
             return
         run.cancelled = True

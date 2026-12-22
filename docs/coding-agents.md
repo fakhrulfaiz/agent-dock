@@ -1,0 +1,98 @@
+# Coding agents
+
+A coding agent you already use, such as OpenCode or Claude, tied to one folder. You talk to it on the page, from your app or from
+Agentry, like any other agent. It reads and changes files in its folder and runs commands, and asks you first.
+
+```yaml
+name: Repo helper
+framework: acp
+program: opencode
+folder: ~/code/my-app
+```
+
+That is the whole agent: an `agent.yaml` in a folder under `agents`, without code. You can also make it on the page, under
+**New** and **Coding agent**.
+
+## The programs
+
+Install the program and sign in to it yourself, once, in a terminal. agent-dock does neither.
+
+| `program` | Install | Sign in |
+|---|---|---|
+| `opencode` | `curl -fsSL https://opencode.ai/install \| bash` | `opencode auth login` |
+| `codex` | `npm install -g @agentclientprotocol/codex-acp` | `codex login`, with [Codex](https://developers.openai.com/codex) itself |
+| `claude` | `npm install -g @agentclientprotocol/claude-agent-acp` | Set `ANTHROPIC_API_KEY` and write `env: [ANTHROPIC_API_KEY]` in `agent.yaml` |
+| `gemini` | `npm install -g @google/gemini-cli` | Start `gemini` once, or set `GEMINI_API_KEY` and list it in `env` |
+| `pi` | `npm install -g @earendil-works/pi-coding-agent pi-acp` | Start `pi` and type `/login` |
+
+agent-dock looks for them on the `PATH` it was started with. If one is missing, the page says which and how to install it.
+
+For Claude, use an API key. Anthropic has [rules](https://code.claude.com/docs/en/legal-and-compliance) about where the sign-in of a
+Claude plan may be used.
+
+The programs are made by others and change often. `pi-acp` is an early version, by its author's own words.
+
+## The folder
+
+- The agent starts in `folder`. It must exist. `~` is your home folder, and other paths start at the agent's own folder.
+- Without `folder`, the agent gets an empty folder `work` in its own folder.
+- It cannot be the `agents` or `state` folder, or a folder that contains one of them.
+
+**There is no sandbox.** The agent starts in this folder, but it can reach everything you can. Read what it asks before you say yes.
+
+## Permission
+
+Before it changes a file or runs a command, the agent stops and asks:
+
+```
+OpenCode asks for permission:
+npm test
+
+1. Allow once
+2. Always allow
+3. Reject
+```
+
+Answer with the number or the name. `yes` allows it once and `no` refuses it. Anything else asks again and allows nothing.
+
+agent-dock switches each program to its mode that asks, also when you use another mode in your terminal. What is still not asked:
+
+- Reading and searching in the folder. Codex also runs commands in its own read-only sandbox without asking.
+- What you allowed earlier with "Always allow", or in the program's own settings. OpenCode's own rules do not count here: it
+  asks anyway.
+
+If nobody answers within 30 minutes, nothing happens and the message ends with "Nobody answered". Change the time with
+[`DOCK_ANSWER_MINUTES`](settings.md). The same happens when agent-dock stops while a question is open.
+
+### Pi does not ask
+
+Pi has no permission questions. It changes files and runs commands at once. To use it, say that you accept this:
+
+```yaml
+framework: acp
+program: pi
+asks: never
+folder: ~/code/scratch
+```
+
+Without `asks: never` the agent does not run. The page always shows that it does not ask.
+
+## Conversations
+
+- The program saves each conversation itself, and it goes on after a restart. If it no longer has one, or you changed `folder`,
+  the agent says so, and you start a new conversation.
+- An agent works on one message at a time, so that two conversations do not change the same files at once. This also holds while a
+  question is open. Other messages wait.
+- Two agents with the same folder can get in each other's way. The page and `dock check` warn about it.
+- The agent's plan and each thing it does show as steps.
+- **Stop** ends the work and everything the agent started. Changes it already made stay.
+
+## Models
+
+Without `model` the program uses its own choice. Otherwise use the names the program knows, for OpenCode for example
+`anthropic/claude-sonnet-5-6`. Gemini's model cannot be chosen from here.
+
+## What is not supported
+
+- **Files and pictures** in messages. Text in, text out. The agent can read files in its folder.
+- **Installing, updating or signing in** to the programs.

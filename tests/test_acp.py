@@ -1,0 +1,146 @@
+"""Coding agents, with a stand-in program (fake_acp.py): permissions, conversations, and what is refused."""
+
+import shutil
+
+import psutil
+import pytest
+
+from helpers import reply_of, running, said, state_of, wait_until
+from samples import fake_programs, write_coding
+
+QUESTION = "OpenCode asks for permission:\nRun a command\nrm -r build\n\n1. Allow once\n2. Always allow\n3. Reject"
+
+
+@pytest.fixture
+def coding(server, tmp_path):
+    """(starts the service, the agent's folder, the commands it ran)"""
+    directory = write_coding(tmp_path / "agents", "repo", "model: small\nmodels: [big, unknown]\n")
+    programs = fake_programs(tmp_path / "bin", "opencode")
+    ran = directory / "work/ran"
+    return lambda **more: server(programs | more), directory, lambda: ran.read_text().splitlines() if ran.exists() else []
+
+
+def test_nothing_happens_without_a_clear_yes(coding):
+    start, directory, ran = coding
+    dock = start()
+    asked = dock.send("repo", "c", "ask twice")
+    assert state_of(asked) == "INPUT_REQUIRED" and said(asked) == QUESTION
+    for unclear in ("yes please", "ok", "4", "0", "allow", ""):
+        again = dock.send("repo", "c", unclear)
+        assert state_of(again) == "INPUT_REQUIRED" and said(again).endswith(QUESTION), unclear
+    assert ran() == [] and dock.context("repo", "c")["waiting"]
+    second = dock.send("repo", "c", "Yes.")
+    assert state_of(second) == "INPUT_REQUIRED" and "\nmake\n" in said(second) and ran() == ["rm -r build"]
+    done = dock.send("repo", "c", "reject")
+    assert (state_of(done), reply_of(done)) == ("COMPLETED", "a") and ran() == ["rm -r build"]
+    assert done["status"].get("message") is None and not dock.context("repo", "c")["waiting"]
+
+    dock.send("repo", "c", "ask")
+    assert reply_of(dock.send("repo", "c", "no")) == "c"
+    dock.send("repo", "c", "ask")
+    assert reply_of(dock.send("repo", "c", "2")) == "b" and ran() == ["rm -r build"] * 2
+
+    # While a question is open the agent takes no other conversation. Stopping it frees the agent and refuses the request.
+    open_question = dock.send("repo", "c", "ask")
+    [process] = dock.agent_processes()
+    waiting = dock.stream("repo", "other", "hi")
+    next(waiting)
+    wait_until(lambda: [r["state"] for r in dock.http.get("/runs").json()["runs"]] == ["waiting"])
+    assert state_of(dock.rpc("repo", "CancelTask", {"id": open_question["id"]})["result"]) == "CANCELED"
+    assert state_of(list(waiting)[-1]["statusUpdate"]) == "COMPLETED"
+    assert not running(process) and len(ran()) == 2
+
+
+def test_a_question_nobody_answers(coding):
+    start, _, ran = coding
+    dock = start(DOCK_ANSWER_MINUTES="0.02")
+    asked = dock.send("repo", "c", "ask")
+    wait_until(lambda: not dock.context("repo", "c")["waiting"])
+    task = wait_until(lambda: (t := dock.rpc("repo", "GetTask", {"id": asked["id"]})["result"]) and state_of(t) == "FAILED" and t)
+    assert said(task) == "Nobody answered" and ran() == []
+    assert dock.http.get("/agents/repo/runs").json()["runs"][0]["status"] == "failed"
+    dock.stop()
+
+    dock = start()
+    asked = dock.send("repo", "c", "ask")
+    dock.stop()
+    dock = start()
+    assert dock.context("repo", "c") == {"known": True, "waiting": False}
+    assert said(dock.rpc("repo", "GetTask", {"id": asked["id"]})["result"]) == "agent-dock stopped before anybody answered"
+    assert ran() == []
+
+    # The program is gone while it waits: the answer goes nowhere, and says so.
+    dock.send("repo", "c", "ask")
+    [process] = dock.agent_processes()
+    psutil.Process(process).kill()
+    wait_until(lambda: not running(process))
+    failed = dock.send("repo", "c", "yes")
+    assert state_of(failed) == "FAILED" and "ended while it waited" in said(failed)
+    assert reply_of(dock.send("repo", "c", "hi")) == "got hi" and ran() == []
+
+
+def test_conversations_models_and_words_of_the_program(coding):
+    start, directory, _ = coding
+    lines = lambda: (directory / "lines").read_text().splitlines()
+    dock = start()
+    first = dock.send("repo", "c", "one", history="We spoke before")
+    assert reply_of(first).endswith("New message:\none") and "SECRET" not in str(first)
+    dock.send("repo", "other", "elsewhere")
+    usage = list(dock.stream("repo", "c", "two", model="big"))[-1]["statusUpdate"]["metadata"]["usage"]
+    assert usage == {"input_tokens": 3, "output_tokens": 4, "cached_tokens": 1}
+    assert lines().count("model big") == 1 and "model small" not in lines()
+    for message, more, problem in (
+        ("x", {"model": "unknown"}, "OpenCode has no model 'unknown'"), ("refuse", {}, "OpenCode refused this message"),
+        ("signed out", {}, "Sign in to OpenCode first: run opencode auth login in a terminal"),
+    ):
+        assert said(dock.send("repo", "c", message, **more)) == problem
+    dock.stop()
+
+    dock = start()
+    told = reply_of(dock.send("repo", "c", "remember"))
+    assert "|two|" in told and "elsewhere" not in told and "REPLAYED" not in told
+    dock.stop()
+    shutil.rmtree(directory / "sessions")
+    dock = start()
+    assert said(dock.send("repo", "c", "remember")) == "OpenCode cannot continue this conversation. Start a new one"
+
+
+def test_what_is_refused(server, tmp_path):
+    agents, home = tmp_path / "agents", tmp_path / "code"
+    home.mkdir()
+    programs = fake_programs(tmp_path / "bin", "opencode", "pi")
+    cases = {
+        "nofolder": ("folder: /not/there\n", "opencode", "There is no folder"),
+        "agents": (f"folder: '{agents}'\n", "opencode", "holds agents or saved conversations"),
+        "above": (f"folder: '{tmp_path}'\n", "opencode", "holds agents or saved conversations"),
+        "neighbour": ("folder: ../above\n", "opencode", "holds agents or saved conversations"),
+        "own": ("folder: .\n", "opencode", "holds agents or saved conversations"),
+        "state": (f"folder: '{tmp_path / 'state'}'\n", "opencode", "holds agents or saved conversations"),
+        "silent": ("", "pi", "Pi changes files and runs commands without asking. To accept that, write asks: never"),
+        "halfpi": ("asks: never\n", "pi", "pi-acp is not installed. Install it with: npm install -g pi-acp"),
+        "loud": ("asks: never\n", "opencode", "OpenCode asks before it acts"),
+        "strange": ("", "bash", "program in agent.yaml must be one of"),
+        "nomode": ("", "opencode", None),
+        "good": (f"folder: '{home}'\n", "opencode", None),
+        "twin": (f"folder: '{home}'\n", "opencode", None),
+    }
+    for name, (extra, program, _) in cases.items():
+        write_coding(agents, name, extra, program)
+    dock = server(programs | {"DOCK_EDIT": "1"})
+    listed = {a["id"]: a for a in dock.http.get("/agents").json()["agents"]}
+    for name, (_, _, problem) in cases.items():
+        assert (problem is None and listed[name]["state"] == "ready") or problem in listed[name]["problem"], listed[name]
+    inside = dock.http.get("/agents/good/inside").json()
+    assert (inside["program"], inside["folder"], inside["asks"]) == ("opencode", str(home), None)
+    assert "no sandbox" in inside["warnings"][0] and inside["warnings"][1].startswith("Twin works in the same folder")
+
+    fake_programs(tmp_path / "bin", "pi-acp")
+    form = {"kind": "coding", "id": "mypi", "name": "My Pi", "program": "pi", "folder": str(home)}
+    assert "acts without asking" in dock.http.post("/agents", json=form).json()["error"]
+    assert dock.http.post("/agents", json=form | {"accept": True}).status_code == 200
+    assert dock.http.get("/agents/mypi/inside").json()["warnings"][0].startswith("Does not ask before it acts")
+    assert reply_of(dock.send("mypi", "c", "hi")) == "got hi"
+    assert "could not be set to ask" in said(dock.send("nomode", "c", "hi"))
+    dock.send("good", "c", "ask")
+    assert dock.http.request("DELETE", "/agents/good", json={"confirm": "Good"}).status_code == 200
+    assert not [p for p in agents.iterdir() if p.name == "good"] and home.exists()

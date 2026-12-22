@@ -69,7 +69,7 @@ async def uv(agent: Agent, *options: str) -> int:
 
 async def interpreter(agent: Agent) -> str:
     """The Python of the agent's own uv environment (ours when it has no pyproject.toml)."""
-    if not (agent.directory / "pyproject.toml").is_file():
+    if not agent.kind.code or not (agent.directory / "pyproject.toml").is_file():
         return sys.executable
     python = agent.directory / ".venv" / system.VENV_PYTHON
     if system.LOCKS_FILES and any(w.agent.directory == agent.directory for w in LIVING):
@@ -122,6 +122,10 @@ class Worker:
     async def start(self, checkpoint: Path, state_dir: Path | None = None, extra_env: dict | None = None) -> None:
         python = await interpreter(self.agent)
         try:
+            options = self.agent.kind.options(self.agent)
+        except OSError as error:
+            raise AgentError(f"{self.agent.name} could not be prepared: {error.strerror or error}") from error
+        try:
             self.process, self.group = await system.start(
                 python, str(WORKER),
                 env=agent_env(self.agent, checkpoint.parent) | (extra_env or {}),
@@ -139,6 +143,7 @@ class Worker:
             "agent_dir": str(self.agent.directory),
             "name": self.agent.name, "env": self.agent.env, "entry": self.agent.entry,
             "input": self.agent.input, "output": self.agent.output, "model": self.agent.model, "checkpoint": str(checkpoint),
+            "options": options,
         })
         reply = await self._loaded
         same = reply.get("protocol") == PROTOCOL
@@ -208,7 +213,7 @@ class Worker:
         """Stops a run; kills the whole process when the run does not stop."""
         if not self.alive:
             return
-        if not self.agent.kind.shared:  # nothing else runs in it, and not every kind can stop by itself
+        if not (self.agent.kind.shared or self.agent.kind.stops):  # nothing else runs in it, and not every kind can stop by itself
             await self.kill()
             return
         future = self._cancels[run_id] = asyncio.get_running_loop().create_future()
@@ -339,7 +344,7 @@ class Pool:
             return worker
 
     async def _acquire_own(self, agent: Agent) -> Worker:
-        slot = self._slots.setdefault(agent.id, asyncio.Semaphore(self.crew_processes))
+        slot = self._slots.setdefault(agent.id, asyncio.Semaphore(agent.kind.processes or self.crew_processes))
         await slot.acquire()  # first come, first served
         worker = self._living(agent)
         if worker is None:

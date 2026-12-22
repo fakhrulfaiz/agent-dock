@@ -7,9 +7,9 @@ import pytest
 
 from dock.kinds import KINDS
 from helpers import reply_of, said, state_of, wait_until
-from samples import WRITE, write_sample
+from samples import WRITE, fake_programs, write_sample
 
-ABILITIES = {"stream", "steps", "ask", "models", "keeps", "history", "shared", "picture", "usage"}
+ABILITIES = {"stream", "steps", "ask", "models", "keeps", "history", "waits", "shared", "picture", "usage"}
 
 
 @pytest.fixture(params=sorted(KINDS))
@@ -19,6 +19,9 @@ def sample(request, server, tmp_path):
         request.getfixturevalue("crew_environment")
     directory = write_sample(request.param, tmp_path / "agents")
     lines = directory / "lines"
+    if request.param == "acp":
+        make, programs = server, fake_programs(tmp_path / "bin", "opencode")
+        server = lambda: make(programs)
     return request.param, server, directory, lambda: lines.read_text().splitlines() if lines.exists() else []
 
 
@@ -33,11 +36,14 @@ def test_it_loads_and_a_broken_one_is_explained(sample):
     assert inside["ok"], inside
     abilities = set(inside["abilities"])
     assert abilities <= ABILITIES and not {"keeps", "history"} <= abilities
-    assert ("shared" in abilities) == KINDS[kind].shared  # needed before a process runs, so it is said twice
+    for name in ("shared", "waits"):  # needed before a process runs, so they are said twice
+        assert (name in abilities) == getattr(KINDS[kind], name)
     assert ("picture" in abilities) == bool(inside.get("graph") or inside.get("crew"))
     listed = dock.http.get("/agents").json()
     assert listed["agents"][0]["framework"] == kind and listed["kinds"][kind]["name"] == KINDS[kind].name
 
+    if not KINDS[kind].code:
+        return  # nothing of it can be broken; tests/test_acp.py has what can be missing
     [code] = [f for f in directory.glob("*.py") if f.name == KINDS[kind].file]
     code.write_text("\nimport nothing_like_it\n", encoding="utf-8")
     inside = dock.http.get("/agents/sample/inside").json()
@@ -75,7 +81,8 @@ def test_stop_ends_one_run_and_leaves_the_others(sample):
     hanging, other = dock.stream("sample", "c1", "hang"), dock.stream("sample", "c2", "slow other")
     task_id = next(hanging)["task"]["id"]
     next(other)
-    wait_until(lambda: {"start hang", "start slow other"} <= set(lines()), 60)
+    expected = {"start hang"} if KINDS[kind].processes == 1 else {"start hang", "start slow other"}
+    wait_until(lambda: expected <= set(lines()), 60)
     started = time.monotonic()
     assert state_of(dock.rpc("sample", "CancelTask", {"id": task_id})["result"]) == "CANCELED"
     assert time.monotonic() - started < 4

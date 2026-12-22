@@ -314,6 +314,7 @@ function settingsTab(mine, id, body) {
     const inputs = {
       name: text(agent.name === id ? '' : agent.name, { placeholder: id }), description: text(agent.description), model: text(agent.model, { class: 'mono' }), models: text(agent.models.join(', '), { class: 'mono' }),
       input: text(inside.input_setting, { class: 'mono', placeholder: inside.input ?? '' }), output: text(inside.output_setting, { class: 'mono', placeholder: inside.output ?? '', disabled: !canEdit || !kind.output }),
+      ...Object.fromEntries(kind.settings.map(({ name, hint }) => [name, text(inside[name], { class: 'mono', placeholder: hint })])),
       env: text(inside.env.map((e) => e.name).join(', '), { class: 'mono' }),
     }
     const lists = ['models', 'env'], before = Object.fromEntries(Object.entries(inputs).map(([k, i]) => [k, i.value]))
@@ -324,11 +325,11 @@ function settingsTab(mine, id, body) {
       const values = Object.fromEntries(changed().map((k) => [k, lists.includes(k) ? inputs[k].value.split(',').map((v) => v.trim()).filter(Boolean) : inputs[k].value]))
       try { await send('PUT', of(id, '/settings'), { version: file.version, values }); announce('Saved'); mine.form = null; await refresh(); mine.changed() } catch (error) { problem.textContent = error.message; problem.hidden = false; save.disabled = false }
     } }, el('div', { class: 'pair' }, field('Name', inputs.name), field('Description', inputs.description)), el('div', { class: 'pair' }, field('Default model', inputs.model), field('Models to choose from', inputs.models)),
-    kind.input_label ? el('div', { class: 'pair' }, field(kind.input_label, inputs.input), field('Field the reply comes from', inputs.output)) : null, field('Key variables', inputs.env), problem, canEdit ? el('div', { class: 'row' }, save) : null)
+    kind.input_label ? el('div', { class: 'pair' }, field(kind.input_label, inputs.input), field('Field the reply comes from', inputs.output)) : null, kind.settings.map(({ name, label }) => field(label, inputs[name])), field('Key variables', inputs.env), problem, canEdit ? el('div', { class: 'row' }, save) : null)
     mine.form = () => changed().length > 0
     sheet.replaceChildren(form,
       el('dl', { class: 'facts' }, el('dt', {}, 'Keys'), el('dd', {}, inside.env.length ? inside.env.map((e) => el('span', { class: `chip ${e.set ? 'set' : 'missing'}` }, el('span', { class: 'mono' }, e.name), e.set ? ' set' : ' not set')) : 'none'),
-        el('dt', {}, 'Folder'), el('dd', { class: 'mono' }, `agents/${id}`), el('dt', {}, 'Entry'), el('dd', { class: 'mono' }, inside.entry || '–'), el('dt', {}, 'Packages'), el('dd', { class: 'mono' }, inside.packages ? inside.packages.map((p) => el('div', {}, p)) : 'those of agent-dock')),
+        el('dt', {}, 'Folder'), el('dd', { class: 'mono' }, `agents/${id}`), ...(kind.code ? [el('dt', {}, 'Entry'), el('dd', { class: 'mono' }, inside.entry || '–'), el('dt', {}, 'Packages'), el('dd', { class: 'mono' }, inside.packages ? inside.packages.map((p) => el('div', {}, p)) : 'those of agent-dock')] : [])),
       ...(canEdit ? [copying(agent), deleting(agent)] : []))
   }
   const copying = (agent) => {

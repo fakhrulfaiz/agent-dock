@@ -1,11 +1,11 @@
 """The kinds of agents. No other code of the service or the page knows their names. See docs/design/contract.md."""
 
 from dock.files import FileProblem
-from dock.kinds import crewai, langgraph, python
+from dock.kinds import acp, crewai, langgraph, python
 from dock.kinds.kind import Kind, Starter
 
 # By `framework` in agent.yaml.
-KINDS: dict[str, Kind] = {"langgraph": langgraph.KIND, "crewai": crewai.KIND, "python": python.KIND}
+KINDS: dict[str, Kind] = {"langgraph": langgraph.KIND, "crewai": crewai.KIND, "python": python.KIND, "acp": acp.KIND}
 DEFAULT = "langgraph"
 # Forms first, then those that open in the editor.
 STARTERS: list[Starter] = sorted((s for kind in KINDS.values() for s in kind.starters), key=lambda s: s.blank)
@@ -22,7 +22,8 @@ def files_for(starter: str, agent_id: str, data: dict) -> dict[str, str]:
 def for_page() -> dict:
     return {
         "kinds": {
-            key: {"name": k.name, "file": k.file, "input_label": k.input_label, "output": k.output} for key, k in KINDS.items()
+            key: {"name": k.name, "file": k.file, "input_label": k.input_label, "output": k.output, "code": k.code,
+                  "settings": [{"name": s.name, "label": s.label, "hint": s.hint} for s in k.settings]} for key, k in KINDS.items()
         },
-        "starters": [{"id": s.id, "name": s.name, "blank": s.blank} for s in STARTERS],
+        "starters": [{"id": s.id, "name": s.name, "blank": s.blank, "choices": s.choices} for s in STARTERS],
     }

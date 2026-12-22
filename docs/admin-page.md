@@ -79,6 +79,7 @@ Read [Security](security.md#editing-on-the-page) first. Whoever has the token ca
 
 - **Chat agent**: a prompt, a model and tools. It becomes a LangGraph agent.
 - **Crew**: members and tasks. Write `{message}` where the person's message belongs.
+- **Coding agent**: a [program](coding-agents.md) such as OpenCode, and the folder it works in.
 - **Blank LangGraph**, **Blank CrewAI** and [**Python function**](python-agents.md): a very small agent that opens in Code.
 
 **Key variable** is the name of an environment variable, not the key itself. Set the variable where you

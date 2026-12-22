@@ -7,6 +7,7 @@ import contextlib
 import hmac
 import logging
 import time
+import uuid
 from collections import deque
 from collections.abc import Callable
 from pathlib import Path
@@ -21,6 +22,9 @@ from a2a.types import (
     AgentInterface,
     AgentSkill,
     HTTPAuthSecurityScheme,
+    Message,
+    Part,
+    Role,
     SecurityRequirement,
     SecurityScheme,
     TaskState,
@@ -35,7 +39,7 @@ from starlette.routing import Route
 from dock.agents import Agent, list_agents, load_agent, status_of
 from dock.config import Settings
 from dock.executor import DockExecutor, DockHandler
-from dock.kinds import for_page
+from dock.kinds import KINDS, for_page
 from dock.ledger import Ledger
 from dock.process import Pool
 from dock.studio import Studio
@@ -45,9 +49,9 @@ log = logging.getLogger("dock")
 MIN_TOKEN = 32
 MAX_ERRORS = 50
 PAGE = Path(__file__).parent / "page"
-KINDS = {".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8"}
+TYPES = {".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8"}
 # The page itself holds no data; everything it shows needs the token.
-PAGE_PATHS = {"/": PAGE / "index.html"} | {f"/page/{f.name}": f for f in PAGE.iterdir() if f.suffix in KINDS}
+PAGE_PATHS = {"/": PAGE / "index.html"} | {f"/page/{f.name}": f for f in PAGE.iterdir() if f.suffix in TYPES}
 OPEN_PATHS = {"/healthz", *PAGE_PATHS}
 
 # A resumed task has to lead its stream again; the SDK calls that an error.
@@ -98,7 +102,7 @@ def card_for(agent: Agent, url: str) -> AgentCard:
 
 def page_file(path: Path) -> Response:
     """Only the page's own files may run in it."""
-    return Response(path.read_bytes(), media_type=KINDS[path.suffix], headers={
+    return Response(path.read_bytes(), media_type=TYPES[path.suffix], headers={
         "Cache-Control": "no-store",
         "X-Frame-Options": "DENY",
         "X-Content-Type-Options": "nosniff",
@@ -118,22 +122,36 @@ class Hosted:
         self.ledger = Ledger(state / f"{agent.id}.dock.sqlite3")
         self.engine = create_async_engine(URL.create("sqlite+aiosqlite", database=str(state / f"{agent.id}.tasks.sqlite3")))
         self.store = DatabaseTaskStore(self.engine)
-        self.executor = DockExecutor(agent.id, settings, pool, self.ledger, on_error)
+        self.executor = DockExecutor(agent.id, settings, pool, self.ledger, on_error, self.fail_task)
         self.handler = DockHandler(self.executor, self.store, card_for(agent, f"/agents/{agent.id}/a2a"))
         self.dispatcher = JsonRpcDispatcher(request_handler=self.handler)
+        self.waits = agent.framework in KINDS and agent.kind.waits
 
     async def prepare(self) -> None:
         """Creates the task table, and marks runs an earlier service process never finished as failed."""
         await self.store.initialize()  # here, or two first messages at once both try it
-        context = ServerCallContext()
         for task_id in self.ledger.fail_unfinished():
-            task = await self.store.get(task_id, context)
-            if task is not None:
-                task.status.Clear()
-                task.status.state = TaskState.TASK_STATE_FAILED
-                await self.store.save(task, context)
+            await self.fail_task(task_id)
+        if self.waits:  # the process that asked is gone
+            for task_id in self.ledger.questions():
+                text = "agent-dock stopped before anybody answered"
+                self.ledger.close_question(task_id, "failed", text)
+                await self.fail_task(task_id, text)
+
+    async def fail_task(self, task_id: str, text: str = "") -> None:
+        context = ServerCallContext()
+        task = await self.store.get(task_id, context)
+        if task is not None:
+            task.status.Clear()
+            task.status.state = TaskState.TASK_STATE_FAILED
+            if text:
+                task.status.message.CopyFrom(Message(message_id=str(uuid.uuid4()), role=Role.ROLE_AGENT, parts=[Part(text=text)],
+                                                     task_id=task_id, context_id=task.context_id))
+            await self.store.save(task, context)
 
     async def close(self) -> None:
+        for question in self.executor.questions.values():
+            question.timer.cancel()
         await self.handler.aclose()
         await self.engine.dispose()
         self.ledger.close()

@@ -123,6 +123,17 @@ class Ledger:
     def stop_waiting(self, task_id: str) -> None:
         self.db.execute("UPDATE contexts SET waiting_task=NULL, question=NULL WHERE waiting_task=?", (task_id,))
 
+    def close_question(self, task_id: str, status: str, text: str | None) -> None:
+        """Nobody can answer it any more."""
+        with self.db:
+            self.db.execute("BEGIN")
+            self.db.execute("UPDATE runs SET status=?, output=? WHERE task=? AND status='input_required'", (status, text, task_id))
+            self.stop_waiting(task_id)
+
+    def questions(self) -> list[str]:
+        """The tasks that wait for an answer."""
+        return [r["waiting_task"] for r in self.db.execute("SELECT waiting_task FROM contexts WHERE waiting_task IS NOT NULL")]
+
     def fail_unfinished(self) -> list[str]:
         """Runs a previous service process left behind. Returns their task ids."""
         tasks = [r["task"] for r in self.db.execute("SELECT task FROM runs WHERE status='running'")]

@@ -1,6 +1,6 @@
 # agent-dock
 
-Run your own AI agents, built with LangGraph, CrewAI or plain Python, and talk to all of them the same way.
+Run your own AI agents, built with LangGraph, CrewAI or plain Python, or coding agents such as OpenCode, and talk to all of them the same way.
 
 An agent usually starts life as a Python script on your laptop. Put it in an agent-dock folder, and
 it gets a chat page, a command to try it, and an address your apps can call. Every agent has its own
@@ -104,6 +104,7 @@ Read [what that allows](docs/security.md#editing-on-the-page) first.
 ## Features
 
 - LangGraph graphs, CrewAI crews and plain Python functions, side by side, each with its own packages
+- OpenCode, Codex, Claude, Gemini CLI and Pi, each in a folder you choose, asking before they act (Pi does not ask)
 - A web page that draws each agent's graph or crew, and lights it up while it works
 - Prompts, tools and code of every agent, one click away
 - New agents from a form, and an editor for their files
@@ -120,6 +121,7 @@ Read [what that allows](docs/security.md#editing-on-the-page) first.
 | [LangGraph agents](docs/langgraph-agents.md) | Input, reply, questions, streaming, stopping |
 | [CrewAI agents](docs/crewai-agents.md) | Placeholders, models, steps, limits |
 | [Python functions](docs/python-agents.md) | An agent without a framework: history, steps, streaming |
+| [Coding agents](docs/coding-agents.md) | OpenCode, Codex, Claude, Gemini CLI and Pi in a folder of yours |
 | [agent.yaml](docs/agent-yaml.md) | Every field |
 | [The web page](docs/admin-page.md) | Graph, code, runs, and making agents without code |
 | [Use it from your app](docs/use-from-your-app.md) | curl, Python and JavaScript |
@@ -132,7 +134,7 @@ Read [what that allows](docs/security.md#editing-on-the-page) first.
 
 ## Status
 
-Early, and things may still change. LangGraph, CrewAI and Python functions, tested on Linux.
+Early, and things may still change. LangGraph, CrewAI, Python functions and coding agents, tested on Linux.
 
 Windows: new, please [report problems](https://github.com/fakhrulfaiz/agent-dock/issues). See
 [what to send](docs/troubleshooting.md#reporting-a-problem).

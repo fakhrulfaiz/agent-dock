@@ -19,7 +19,6 @@ The order of the core, and what each part means, is in [design/core.md](design/c
 
 | Item | Size | Notes |
 |---|---|---|
-| **Coding agents** | M | Claude Code, Codex, Gemini CLI, OpenCode and others, with one adapter for the Agent Client Protocol |
 | **Your own program** | M | Any language that speaks the contract, with a JavaScript example. LangGraph.js can run this way |
 | **An agent at an address (A2A)** | M | It runs elsewhere, so there is no code, graph or package list to show |
 | **Google ADK** | M | Its agents, tools and sub-agents, with a picture of the agent tree |

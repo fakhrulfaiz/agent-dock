@@ -1,0 +1,373 @@
+"""Coding agents: starts a program that speaks the Agent Client Protocol, version 1, and passes messages on to it.
+
+A request for permission ends the run with a question while the program goes on waiting. The next run brings the answer,
+so this process must be kept until then (`waits` in docs/design/contract.md).
+"""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import os
+import re
+import sqlite3
+import sys
+
+LIMIT = 64 * 1024 * 1024  # one line of the program
+SIGN_IN = -32000
+
+
+class Problem(Exception):
+    """Something the person has to fix, or the program's own words."""
+
+
+class Refused(Exception):
+    """The program answered a request with an error."""
+
+    def __init__(self, error: dict) -> None:
+        self.code = error.get("code")
+        text, data = str(error.get("message") or "It failed"), error.get("data")
+        if text.lower() == "internal error" and data:  # the reason is beside it
+            text = str((data.get("details") or data.get("message") or text) if isinstance(data, dict) else data)
+        super().__init__(text)
+
+
+class Turn:
+    """One prompt, from the message to its end. It may take several runs, with a question between them."""
+
+    def __init__(self) -> None:
+        self.events: asyncio.Queue = asyncio.Queue()
+        self.tools: dict[str, dict] = {}  # what the program said about each piece of work
+        self.steps: dict[str, bool] = {}  # by id: still open
+        self.asked: tuple[object, dict] | None = None  # (id of the request, its parameters)
+        self.refused = False
+        self.message: str | None = None  # id of the message the text belongs to
+        self.worked = False  # since the latest text
+
+
+def one_line(text) -> str:
+    return " ".join(str(text or "").split())
+
+
+def described(tool: dict) -> str:
+    """What the program wants to do. Commands and paths are shown whole, as the title is only its own summary."""
+    lines = [one_line(tool.get("title")) or tool.get("kind") or "Something it does not describe"]
+    given = tool.get("rawInput")
+    command = given.get("command") if isinstance(given, dict) else None
+    if isinstance(command, list):
+        command = " ".join(map(str, command))
+    paths = [c.get("path") for c in tool.get("content") or [] if isinstance(c, dict) and c.get("type") == "diff"]
+    paths += [place.get("path") for place in tool.get("locations") or [] if isinstance(place, dict)]
+    for more in [command, *dict.fromkeys(paths)]:
+        if isinstance(more, str) and more and more not in lines:
+            lines.append(more)
+    return "\n".join(lines)
+
+
+def question(name: str, tool: dict, options: list[dict]) -> str:
+    choices = "\n".join(f"{i}. {one_line(o.get('name'))}" for i, o in enumerate(options, 1))
+    return f"{name} asks for permission:\n{described(tool)}\n\n{choices}"
+
+
+def chosen(answer: str, options: list[dict]) -> dict | None:
+    """The one choice the answer names. None when it is not clear."""
+    answer = one_line(answer).casefold().rstrip(".!")
+    if re.fullmatch(r"[0-9]{1,3}", answer):
+        return options[int(answer) - 1] if 1 <= int(answer) <= len(options) else None
+    found = [o for o in options if one_line(o.get("name")).casefold().rstrip(".!") == answer]
+    if not found and answer in ("yes", "no"):
+        found = [o for o in options if o.get("kind") == ("allow_once" if answer == "yes" else "reject_once")]
+    return found[0] if len(found) == 1 else None
+
+
+class Adapter:
+    async def load(self, config: dict) -> dict:
+        options = config["options"]
+        self.name, self.sign_in, self.folder = options["name"], options["sign_in"], options["folder"]
+        self.mode = options["mode"]
+        self.db = sqlite3.connect(config["checkpoint"], isolation_level=None)
+        self.db.execute("CREATE TABLE IF NOT EXISTS sessions (context TEXT PRIMARY KEY, session TEXT)")
+        self.waiting: dict[int, asyncio.Future] = {}  # our requests
+        self.number = 0
+        self.turns: dict[str, Turn] = {}  # by session
+        self.open: dict[str, dict] = {}  # sessions this program has loaded, with their `configOptions` and `modes`
+        self.ready = False
+        try:
+            self.process = await asyncio.create_subprocess_exec(
+                *options["command"], cwd=self.folder, limit=LIMIT, env=os.environ | options["env"],
+                stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE,
+            )
+        except OSError as error:
+            raise Problem(f"{self.name} could not be started: {error.strerror or error}") from error
+        self.reader = asyncio.create_task(self.read())
+        about = await self.ask("initialize", {
+            "protocolVersion": 1, "clientInfo": {"name": "agent-dock", "version": "1"},
+            "clientCapabilities": {"fs": {"readTextFile": False, "writeTextFile": False}, "terminal": False},
+        })
+        if about.get("protocolVersion") != 1:
+            raise Problem(f"{self.name} speaks another version of the Agent Client Protocol than agent-dock")
+        self.ready = True
+        can = about.get("agentCapabilities") or {}
+        self.resume = (
+            "session/resume" if (can.get("sessionCapabilities") or {}).get("resume") is not None
+            else "session/load" if can.get("loadSession") else None
+        )
+        return {
+            "input": "message", "output": "what the program says", "inputs": ["message"], "outputs": ["text"],
+            "warnings": options["warnings"],
+            "abilities": ["stream", "steps", "ask", "waits", "models", "usage", *(["keeps"] if self.resume else [])],
+        }
+
+    # ---------- the wire ----------
+
+    def send(self, message: dict) -> None:
+        self.process.stdin.write((json.dumps({"jsonrpc": "2.0", **message}) + "\n").encode())
+
+    def request(self, method: str, params: dict) -> asyncio.Future:
+        self.number += 1
+        future = self.waiting[self.number] = asyncio.get_running_loop().create_future()
+        self.send({"id": self.number, "method": method, "params": params})
+        return future
+
+    async def ask(self, method: str, params: dict) -> dict:
+        return await self.request(method, params) or {}
+
+    async def read(self) -> None:
+        try:
+            while line := await self.process.stdout.readline():
+                try:
+                    message = json.loads(line)
+                except ValueError:
+                    message = None
+                if isinstance(message, dict):
+                    self.take(message)
+                elif line.strip():
+                    print(line.decode(errors="replace").rstrip(), file=sys.stderr)  # not the protocol: to the log
+        except Exception as error:
+            print(f"Lost contact with {self.name}: {error}", file=sys.stderr)
+        if self.ready:
+            # Nothing can go on without it. The service sees this process end, and starts another for the next message.
+            print(f"{self.name} ended", file=sys.stderr, flush=True)
+            sys.modules["__main__"].die()
+        for future in self.waiting.values():
+            if not future.done():
+                future.set_exception(Problem(f"{self.name} ended while it started; see the service log"))
+
+    def take(self, message: dict) -> None:
+        method, params = message.get("method"), message.get("params") or {}
+        if method is None:
+            future = self.waiting.pop(message.get("id"), None)
+            if future is not None and not future.done():
+                if error := message.get("error"):
+                    future.set_exception(Refused(error))
+                else:
+                    future.set_result(message.get("result"))
+            return
+        session = params.get("sessionId")
+        turn = self.turns.get(session)
+        if method == "session/update":
+            update = params.get("update") or {}
+            if update.get("sessionUpdate") == "config_option_update" and session in self.open:
+                self.open[session]["configOptions"] = update.get("configOptions")
+            elif update.get("sessionUpdate") == "current_mode_update" and session in self.open:
+                self.open[session]["modes"] = (self.open[session].get("modes") or {}) | {"currentModeId": update.get("currentModeId")}
+            elif turn is not None:
+                turn.events.put_nowait(("update", update))
+        elif method == "session/request_permission":
+            if turn is None or not params.get("options"):
+                self.answer(message["id"], None)
+            else:
+                turn.events.put_nowait(("permission", (message["id"], params)))
+        elif "id" in message:
+            self.send({"id": message["id"], "error": {"code": -32601, "message": "Method not found"}})
+
+    def answer(self, request, option: dict | None) -> None:
+        outcome = {"outcome": "selected", "optionId": option["optionId"]} if option else {"outcome": "cancelled"}
+        self.send({"id": request, "result": {"outcome": outcome}})
+
+    # ---------- conversations ----------
+
+    async def session(self, context: str) -> tuple[str, bool]:
+        """The program's session for a conversation, and whether it is new."""
+        place = {"cwd": self.folder, "mcpServers": []}
+        row = self.db.execute("SELECT session FROM sessions WHERE context=?", (context,)).fetchone()
+        if row is None:
+            made = await self.ask("session/new", place)
+            session = made["sessionId"]
+            self.db.execute("INSERT INTO sessions VALUES (?,?)", (context, session))
+            self.open[session] = made
+            return session, True
+        session = row[0]
+        if session not in self.open:
+            lost = f"{self.name} cannot continue this conversation. Start a new one"
+            if self.resume is None:
+                raise Problem(lost)
+            try:
+                found = await self.ask(self.resume, {"sessionId": session, **place})
+            except Refused as error:
+                if error.code == SIGN_IN:
+                    raise
+                print(f"{self.name}: {error}", file=sys.stderr)
+                raise Problem(lost) from error
+            self.open[session] = found
+        return session, False
+
+    async def choose_model(self, session: str, model: str) -> None:
+        option = self.option(session, "model")
+        if option is None:
+            raise Problem(f"{self.name} does not let agent-dock choose its model. Remove model from agent.yaml")
+        values = [v.get("value") for o in option.get("options") or [] for v in (o.get("options") or [o])]
+        if model not in values:
+            raise Problem(f"{self.name} has no model '{model}'")
+        await self.set_option(session, option, model)
+
+    def option(self, session: str, category: str) -> dict | None:
+        options = self.open[session].get("configOptions") or []
+        return next((o for o in options if category in (o.get("category"), o.get("id"))), None)
+
+    async def set_option(self, session: str, option: dict, value: str) -> None:
+        if option.get("currentValue") != value:
+            changed = await self.ask("session/set_config_option", {"sessionId": session, "configId": option["id"], "value": value})
+            if changed.get("configOptions"):
+                self.open[session]["configOptions"] = changed["configOptions"]
+
+    async def make_it_ask(self, session: str) -> None:
+        """Most programs start in a mode that decides for the person. Without the mode that asks, nothing is run."""
+        if self.mode is None:
+            return
+        modes = self.open[session].get("modes") or {}
+        try:
+            if option := self.option(session, "mode"):
+                await self.set_option(session, option, self.mode)
+            elif modes.get("currentModeId") != self.mode:
+                await self.ask("session/set_mode", {"sessionId": session, "modeId": self.mode})
+                self.open[session]["modes"] = modes | {"currentModeId": self.mode}
+        except Refused as error:
+            print(f"{self.name}: {error}", file=sys.stderr)
+            raise Problem(f"{self.name} could not be set to ask before it acts, so agent-dock does not use it") from error
+
+    # ---------- runs ----------
+
+    async def run(self, request: dict, emit) -> None:
+        text = "\n\n".join(m["text"] for m in request["messages"])
+        try:
+            row = self.db.execute("SELECT session FROM sessions WHERE context=?", (request["context"],)).fetchone()
+            turn = self.turns.get(row[0]) if row else None
+            if turn is not None and turn.asked:
+                session = row[0]
+                number, asked = turn.asked
+                option = chosen(text, asked["options"])
+                if option is None:
+                    again = question(self.name, self.tool(turn, asked), asked["options"])
+                    emit({"type": "interrupt", "question": f"Answer with the number or the name of a choice.\n\n{again}", "usage": None})
+                    return
+                turn.asked = None
+                turn.refused = str(option.get("kind")).startswith("reject")
+                self.answer(number, option)
+                for key in [k for k, still in turn.steps.items() if still]:  # the service closed them with the question
+                    self.step(turn, key, turn.tools[key].get("title"), emit)
+            else:
+                session, new = await self.session(request["context"])
+                await self.make_it_ask(session)
+                if request.get("model"):
+                    await self.choose_model(session, request["model"])
+                if new and request.get("history"):
+                    text = f"Earlier in this conversation:\n{request['history']}\n\nNew message:\n{text}"
+                turn = self.turns[session] = Turn()
+                prompt = self.request("session/prompt", {"sessionId": session, "prompt": [{"type": "text", "text": text}]})
+                prompt.add_done_callback(lambda done: turn.events.put_nowait(("end", done)))
+            await self.follow(session, turn, emit)
+        except Refused as error:
+            if error.code == SIGN_IN:
+                raise Problem(f"Sign in to {self.name} first: {self.sign_in}") from error
+            raise
+
+    async def follow(self, session: str, turn: Turn, emit) -> None:
+        """Passes on what the program does, until it asks for permission or is done."""
+        said: list[str] = []
+        try:
+            while True:
+                kind, data = await turn.events.get()
+                if kind == "update":
+                    self.update(turn, data, said, emit)
+                elif kind == "permission":
+                    turn.asked = data
+                    tool = self.tool(turn, data[1])
+                    key = tool.get("toolCallId") or "permission"
+                    if not turn.steps.get(key):
+                        self.step(turn, key, tool.get("title"), emit)
+                    emit({"type": "interrupt", "question": question(self.name, tool, data[1]["options"]), "usage": None})
+                    return
+                else:
+                    break
+        except asyncio.CancelledError:
+            # Stop. The worker ends this whole process when the program does not come to an end soon.
+            self.send({"method": "session/cancel", "params": {"sessionId": session}})
+            while (event := await turn.events.get())[0] != "end":
+                if event[0] == "permission":
+                    self.answer(event[1][0], None)
+            event[1].exception()  # looked at, as nobody else does
+            self.turns.pop(session, None)
+            raise
+        self.turns.pop(session, None)
+        result = data.result() or {}
+        for key in [k for k, still in turn.steps.items() if still]:
+            emit({"type": "node", "id": key, "state": "done"})
+        reason, reply = result.get("stopReason"), "".join(said)
+        if reason == "refusal":
+            raise Problem(f"{self.name} refused this message")
+        if reason in ("max_tokens", "max_turn_requests"):
+            raise Problem(f"{self.name} reached its limit before it was done")
+        if reason == "cancelled" and not turn.refused:
+            raise Problem(f"{self.name} stopped before it was done")
+        if turn.refused and not reply:
+            reply = f"{self.name} stopped, because you said no."
+            emit({"type": "token", "text": reply})
+        used = result.get("usage")
+        emit({"type": "done", "reply": reply, "streamed": reply, "usage": {
+            "input_tokens": sum(used.get(k) or 0 for k in ("inputTokens", "cachedReadTokens", "cachedWriteTokens")),
+            "output_tokens": used.get("outputTokens") or 0, "cached_tokens": used.get("cachedReadTokens") or 0,
+        } if isinstance(used, dict) else None})
+
+    def tool(self, turn: Turn, asked: dict) -> dict:
+        about = {k: v for k, v in (asked.get("toolCall") or {}).items() if v is not None}
+        key = about.get("toolCallId") or "permission"
+        turn.tools[key] = turn.tools.get(key, {}) | about
+        return turn.tools[key]
+
+    def step(self, turn: Turn, key: str, name, emit) -> None:
+        turn.steps[key] = True
+        turn.tools.setdefault(key, {"title": name})
+        emit({"type": "step", "node": one_line(name)[:200] or "Working", "id": key, "path": "tool", "state": "running"})
+
+    def update(self, turn: Turn, update: dict, said: list[str], emit) -> None:
+        kind = update.get("sessionUpdate")
+        if kind == "agent_message_chunk":
+            content = update.get("content") or {}
+            if content.get("type") != "text" or not content.get("text"):
+                return
+            text, message = content["text"], update.get("messageId")
+            # Text before and after some work, or of two messages, would run together.
+            if said and (turn.worked or message and turn.message and message != turn.message):
+                text = "\n\n" + text
+            turn.message, turn.worked = message or turn.message, False
+            said.append(text)
+            emit({"type": "token", "text": text})
+        elif kind in ("tool_call", "tool_call_update"):
+            turn.worked = True
+            key = update["toolCallId"]
+            tool = turn.tools[key] = turn.tools.get(key, {}) | {k: v for k, v in update.items() if v is not None}
+            state = tool.get("status") or "pending"
+            if state != "pending" and key not in turn.steps:  # its title is often only complete when it starts
+                self.step(turn, key, tool.get("title"), emit)
+            if state in ("completed", "failed") and turn.steps.get(key):
+                turn.steps[key] = False
+                emit({"type": "node", "id": key, "state": "done" if state == "completed" else "failed"})
+        elif kind == "plan":
+            for i, entry in enumerate(update.get("entries") or []):
+                key, state = f"plan-{i}", entry.get("status")
+                if state == "in_progress" and not turn.steps.get(key):
+                    self.step(turn, key, entry.get("content"), emit)
+                elif state == "completed" and turn.steps.get(key):
+                    turn.steps[key] = False
+                    emit({"type": "node", "id": key, "state": "done"})

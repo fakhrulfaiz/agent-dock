@@ -123,7 +123,9 @@ Done when both old kinds and the new one pass the shared tests on Linux and Wind
 no code outside the registry and the adapters names a framework.
 The tests run on Windows on GitHub, after a push.
 
-### 2. Coding agents (`acp`)
+### 2. Coding agents (`acp`, built)
+
+The design is in [coding-agents.md](coding-agents.md).
 
 One adapter for all of them. The agent's own program runs with the person's own sign-in, and agent-dock never reads or stores
 it. Each has a working folder. A request for permission becomes a question that continues the exact action after the answer.

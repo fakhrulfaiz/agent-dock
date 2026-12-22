@@ -32,6 +32,9 @@ class Agent:
     model: str | None = None
     models: list[str] = field(default_factory=list)
     env: list[str] = field(default_factory=list)
+    program: str | None = None
+    folder: str | None = None
+    asks: str | None = None
     problem: str | None = None  # agent.yaml itself is wrong
 
     @property
@@ -44,6 +47,11 @@ class Agent:
     def fingerprint(self) -> str:
         """Changes when the agent's code changes."""
         newest, count = 0, 0
+        if self.framework in KINDS and not self.kind.code:  # what changes in its folder is its work
+            try:
+                return f"{os.stat(self.directory / 'agent.yaml').st_mtime_ns}:1"
+            except OSError:
+                return "0:0"
         for root, directories, files in os.walk(self.directory):
             directories[:] = [d for d in directories if d not in SKIPPED and not leads_out(os.path.join(root, d))]
             for name in files:
@@ -68,7 +76,7 @@ def load_agent(agents_dir: Path, agent_id: str) -> Agent | None:
         data = yaml.safe_load((directory / "agent.yaml").read_text(encoding="utf-8"))
         if not isinstance(data, dict):
             raise ValueError("agent.yaml must be a list of settings")
-        for key in ("name", "description", "framework", "entry", "input", "output", "model"):
+        for key in ("name", "description", "framework", "entry", "input", "output", "model", "program", "folder", "asks"):
             if data.get(key) is not None:
                 if not isinstance(data[key], str):
                     raise ValueError(f"{key} in agent.yaml must be text")

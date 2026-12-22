@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import re
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -20,6 +20,16 @@ class Starter:
     name: str
     make: Callable[[str, dict], dict[str, str]]  # (id of the agent, the form) -> text by file name
     blank: bool = False  # nothing to fill in: it opens in the editor
+    choices: Sequence[dict] = ()  # what its form on the page offers
+
+
+@dataclass(frozen=True)
+class Setting:
+    """A field of agent.yaml that only some kinds have."""
+
+    name: str
+    label: str
+    hint: str = ""
 
 
 def has_entry(agent: Agent) -> None:
@@ -34,9 +44,16 @@ class Kind:
     file: str  # where its code usually is
     starters: tuple[Starter, ...]
     shared: bool = False  # one process serves several runs at once; the ability `shared` says the same
+    processes: int | None = None  # most at once for one agent; None is DOCK_CREW_PROCESSES
+    stops: bool = False  # a run can be stopped without ending the process; true of every kind that is `shared`
+    waits: bool = False  # a question holds the process; the ability `waits` says the same
+    code: bool = True  # the agent's folder has its code and packages
+    settings: tuple[Setting, ...] = ()
     input_label: str | None = None  # what `input` in agent.yaml names; None when it is not used
     output: bool = False  # whether `output` in agent.yaml is used
     # Raises ValueError with one sentence: a wrong setting, or something missing on this computer.
     check: Callable[[Agent], None] = has_entry
+    # What its adapter needs beside the usual, in `load`.
+    options: Callable[[Agent], dict] = lambda agent: {}
     # Extra variables for its process, given the folder with its saved state.
     environment: Callable[[Agent, Path], dict[str, str]] = lambda agent, state: {}

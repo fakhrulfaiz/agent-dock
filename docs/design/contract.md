@@ -11,10 +11,10 @@ Unknown fields are ignored. When its input closes, the process ends itself and e
 
 | `op` | Fields | Answer |
 |---|---|---|
-| `load` | `protocol`, `framework`, `name`, `agent_dir`, `entry`, `input`, `output`, `model`, `env` (names only), `checkpoint` (a file for its saved state), `adapter` (for the Python worker only) | `loaded` |
+| `load` | `protocol`, `framework`, `name`, `agent_dir`, `entry`, `input`, `output`, `model`, `env` (names only), `checkpoint` (a file for its saved state), `options` (what only this kind needs), `adapter` (for the Python worker only) | `loaded` |
 | `describe` | none. Only sent to a kind with `picture` | `described` |
 | `run` | `run`, `context` (the conversation), `messages` (a list of `id` and `text`), `model`, `resume`, `history`, `earlier` | the events of the run |
-| `cancel` | `run`. Only sent to a kind with `shared`; the process of any other kind is ended instead | `cancelled` |
+| `cancel` | `run`. Only sent to a kind that can stop a run itself; the process of any other kind is ended instead | `cancelled` |
 
 - `resume` is true when the conversation waits for an answer.
 - `history` is what a client says about the conversation before its first message here, as text, or null.
@@ -52,6 +52,7 @@ Each has `run` and `type`. A run ends in exactly one of `done`, `interrupt` or `
 | `stream` | The reply comes in pieces |
 | `steps` | It reports steps |
 | `ask` | It can stop with a question and continue from that very point |
+| `waits` | A question holds its process. The service keeps the process and sends the answer to it as the next `run`. Without an answer in time, or on Stop, the process is ended. With `ask` only |
 | `models` | The caller's model has an effect |
 | `keeps` | It saves its conversations itself, and they continue after its process has ended |
 | `history` | It saves nothing, so the service keeps the conversation and passes it on in `earlier` |
@@ -64,7 +65,7 @@ A kind with neither `keeps` nor `history` starts afresh with every message, as c
 ## In the service
 
 `src/dock/kinds/` has one entry per kind, which is all the service knows about it before a process runs: its name, its adapter,
-whether it is `shared`, its part of `agent.yaml`, extra environment variables, and the agents it can start with. `check` raises one
+whether it is `shared`, `waits` or `stops` a run itself, how many processes it may have, its part of `agent.yaml`, extra environment variables, and the agents it can start with. `check` raises one
 sentence when a setting is wrong or something the kind needs is missing on this computer.
 
 A new kind is an entry there, an adapter in `src/dock/worker/`, and a sample in `tests/samples.py`, which `tests/test_contract.py`

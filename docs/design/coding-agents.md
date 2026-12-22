@@ -1,6 +1,6 @@
 # Coding agents
 
-Status: proposed. Part 2 of [core.md](core.md). For people who build agent-dock.
+Status: built. Part 2 of [core.md](core.md). For people who build agent-dock.
 
 **Goal:** a coding agent the person already has, such as OpenCode, tied to one folder, with the same chat, history, Stop button and
 address as every other agent. It works without Agentry. Behind Agentry it is one more agent under its own name.
@@ -55,7 +55,11 @@ Claude the guide recommends an API key, and links to
   choice. Anything else asks again. Nothing unclear counts as yes.
 - The process has to stay alive while it waits. After 30 minutes the request is refused and the run fails with "Nobody answered".
   When the service stops, the same happens, and the message says so at the next start.
-- What the person allowed in the program's own settings is not asked. The guide says so.
+- These programs start in a mode that decides for the person: OpenCode allows everything, Claude and Codex judge for themselves. So
+  agent-dock sets the mode that asks, before every message: `default` for Claude and Gemini, `read-only` for Codex. OpenCode has no
+  such mode and gets rules in `OPENCODE_CONFIG_CONTENT`, also for its agent `build`, as rules of a project would win otherwise.
+  When the mode cannot be set, the message fails: agent-dock does not go on without it.
+- What the person allowed in the program's own settings is not asked, except for OpenCode. The guide says so.
 
 **Pi has no permission requests.** It changes files and runs commands without asking. An agent with `program: pi` therefore needs
 `asks: never` in `agent.yaml`, and is not ready without it. The page always shows "Does not ask before it acts" on such an agent.

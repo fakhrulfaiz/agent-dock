@@ -6,6 +6,8 @@ process. It notes `start <message>` in the file `lines`, does one step called Wo
 
 from __future__ import annotations
 
+import os
+import sys
 import textwrap
 from pathlib import Path
 
@@ -87,7 +89,31 @@ def write_python(agents: Path) -> Path:
     return directory
 
 
-WRITE = {"langgraph": write_langgraph, "crewai": write_crewai, "python": write_python}
+def write_acp(agents: Path) -> Path:
+    return write_coding(agents, "sample")
+
+
+def write_coding(agents: Path, agent_id: str, extra: str = "", program: str = "opencode") -> Path:
+    directory = agents / agent_id
+    directory.mkdir(parents=True)
+    (directory / "agent.yaml").write_text(f"name: {agent_id.title()}\nframework: acp\nprogram: {program}\n{extra}", encoding="utf-8")
+    return directory
+
+
+def fake_programs(folder: Path, *names: str) -> dict[str, str]:
+    """Puts stand-ins for coding agents on the PATH; returns the variables for the service."""
+    folder.mkdir(exist_ok=True)
+    fake = Path(__file__).with_name("fake_acp.py")
+    for name in names:
+        if sys.platform == "win32":
+            (folder / f"{name}.cmd").write_text(f'@"{sys.executable}" "{fake}" %*\n', encoding="utf-8")
+        else:
+            (folder / name).write_text(f'#!/bin/sh\nexec "{sys.executable}" "{fake}" "$@"\n', encoding="utf-8")
+            (folder / name).chmod(0o755)
+    return {"PATH": f"{folder}{os.pathsep}{os.environ['PATH']}"}
+
+
+WRITE = {"acp": write_acp, "langgraph": write_langgraph, "crewai": write_crewai, "python": write_python}
 
 
 def write_sample(kind: str, agents: Path) -> Path:

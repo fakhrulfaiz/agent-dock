@@ -1,0 +1,115 @@
+"""A stand-in for a coding agent: speaks the Agent Client Protocol and does what the message says. No model."""
+
+import json
+import os
+import sys
+import threading
+import time
+from pathlib import Path
+
+SESSIONS = Path("../sessions")  # beside the folder it works in, as a real one keeps them elsewhere
+answers, stopped, lock = {}, threading.Event(), threading.Lock()
+OPTIONS = [{"id": "model", "category": "model", "type": "select", "currentValue": "small",
+           "options": [{"name": "All", "options": [{"value": "small"}, {"value": "big"}]}]}, {"id": "how", "category": "mode", "type": "select", "currentValue": "auto"}]
+
+
+def send(**message):
+    with lock:
+        print(json.dumps({"jsonrpc": "2.0", **message}), flush=True)
+
+
+def update(session, what, **more):
+    send(method="session/update", params={"sessionId": session, "update": {"sessionUpdate": what, **more}})
+
+
+def say(session, text, **more):
+    update(session, "agent_message_chunk", content={"type": "text", "text": text}, **more)
+
+
+def ask(session, number, command):
+    if OPTIONS[1]["currentValue"] != "build" or '"ask"' not in os.environ.get("OPENCODE_CONFIG_CONTENT", ""):
+        os._exit(4)  # it was not told to ask
+    tool = {"toolCallId": f"t{number}", "title": "Run a command", "kind": "execute", "rawInput": {"command": command}}
+    update(session, "tool_call", status="pending", **tool)
+    send(id=f"p{number}", method="session/request_permission", params={"sessionId": session, "toolCall": {"toolCallId": f"t{number}"}, "options": [
+        {"optionId": "a", "name": "Allow once", "kind": "allow_once"}, {"optionId": "b", "name": "Always allow", "kind": "allow_always"},
+        {"optionId": "c", "name": "Reject", "kind": "reject_once"}]})
+    while f"p{number}" not in answers and not stopped.is_set():
+        time.sleep(0.01)
+    outcome = answers.pop(f"p{number}", {})
+    if outcome.get("optionId") in ("a", "b"):
+        with open("ran", "a") as f:
+            f.write(command + "\n")
+        update(session, "tool_call_update", toolCallId=f"t{number}", status="completed")
+    return outcome
+
+
+def prompt(number, session, text):
+    with open("../lines", "a") as f:
+        f.write(f"start {text}\n")
+    with open(SESSIONS / session, "a") as f:
+        f.write(text + "\n")
+    reason = "end_turn"
+    if text.startswith("boom"):
+        return send(id=number, error={"code": -32603, "message": "Internal error", "data": {"details": "it broke"}})
+    if text.startswith("crash"):
+        os._exit(3)
+    if text.startswith("signed out"):
+        return send(id=number, error={"code": -32000, "message": "Authentication required"})
+    if text.startswith("remember"):
+        say(session, (SESSIONS / session).read_text().replace("\n", "|"))
+    elif text.startswith("ask"):
+        say(session, "Let me see.")
+        first = ask(session, 1, "rm -r build")
+        if text == "ask twice":
+            ask(session, 2, "make")
+        say(session, first.get("optionId", "none"))
+        reason = "end_turn" if first.get("optionId") else "cancelled"
+    elif text.startswith("refuse"):
+        reason = "refusal"
+    else:
+        update(session, "agent_thought_chunk", content={"type": "text", "text": "SECRET THOUGHT"})
+        update(session, "tool_call", toolCallId="w", title="tool", status="pending")
+        update(session, "tool_call_update", toolCallId="w", title="Work", status="in_progress")
+        if stopped.wait(1 if text.startswith("slow") else 60 if text.startswith("hang") else 0):
+            reason = "cancelled"
+        else:
+            update(session, "tool_call_update", toolCallId="w", status="completed")
+            say(session, "got ")
+            say(session, text)
+    send(id=number, result={"stopReason": reason, "usage": {"inputTokens": 2, "cachedReadTokens": 1, "outputTokens": 4}})
+
+
+print("a line that is not the protocol", flush=True)
+for line in sys.stdin:
+    message = json.loads(line)
+    number, method, params = message.get("id"), message.get("method"), message.get("params", {})
+    if method == "initialize":
+        send(id=number, result={"protocolVersion": 1, "agentCapabilities": {"loadSession": True}})
+    elif method == "session/new":
+        SESSIONS.mkdir(exist_ok=True)
+        session = f"s{len(list(SESSIONS.iterdir()))}"
+        (SESSIONS / session).touch()
+        send(id=number, result={"sessionId": session, "configOptions": OPTIONS})
+    elif method == "session/load":
+        if not (SESSIONS / params["sessionId"]).exists():
+            send(id=number, error={"code": -32002, "message": "Resource not found"})
+            continue
+        say(params["sessionId"], "REPLAYED")
+        send(id=number, result={"configOptions": OPTIONS})
+    elif method == "session/set_config_option":
+        option = next(o for o in OPTIONS if o["id"] == params["configId"])
+        if "nomode" in os.getcwd() and option["id"] == "how":
+            send(id=number, error={"code": -32602, "message": "Invalid params"})
+            continue
+        option["currentValue"] = params["value"]
+        with open("../lines", "a") as f:
+            f.write(f"{params['configId']} {params['value']}\n")
+        send(id=number, result={"configOptions": OPTIONS})
+    elif method == "session/prompt":
+        stopped.clear()
+        threading.Thread(target=prompt, args=(number, params["sessionId"], params["prompt"][0]["text"]), daemon=True).start()
+    elif method == "session/cancel":
+        stopped.set()
+    elif method is None:
+        answers[number] = message["result"]["outcome"]

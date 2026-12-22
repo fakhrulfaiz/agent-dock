@@ -92,7 +92,7 @@ sequenceDiagram
 flowchart TB
   stop[Stop] --> which{Which framework?}
   which -->|"CrewAI, Python function"| kill["End the process of this run<br/>others go on"]
-  which -->|LangGraph| ask[Ask the run to stop]
+  which -->|"LangGraph, coding agent"| ask[Ask the run to stop]
   ask --> done{Stopped within 5 seconds?}
   done -->|Yes| ok[Other conversations go on]
   done -->|No| killall["End the agent's process<br/>and its other running work"]
@@ -108,6 +108,9 @@ A crew, or a function that blocks, cannot be interrupted from inside. That is wh
 A process starts with an agent's first message and stays for the next ones. After 15 minutes without
 work it is closed. A LangGraph agent has one process for all its conversations. A CrewAI agent or a
 Python function has as many as it has messages to work on, up to 4, and keeps idle ones ready for the next message.
+
+A coding agent has one process for one message at a time. When it asks for permission, that process stays and waits for the answer, for
+up to 30 minutes. A question of a LangGraph agent is saved instead and needs no process.
 
 When a Python, YAML or TOML file of an agent changes, the next message starts a new process with the new code.
 The old one finishes its work and closes.
@@ -128,6 +131,7 @@ agent before you have a key.
 Everything is in the `state` folder, separately for each agent:
 
 - **Conversations** of LangGraph agents: the graph's state after each step.
+- **Conversations** of coding agents: only which one belongs to which. The program saves the rest in its own place.
 - **Conversations** with Python functions: each message that was answered, with its reply.
 - **Tasks**: each message, how it ended and its reply.
 - **Message ids** that were accepted, and how their runs ended.

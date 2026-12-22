@@ -29,7 +29,8 @@ from dock.process import Inspector, Pool
 log = logging.getLogger("dock")
 
 MAX_BODY = 4 * 1024 * 1024
-SETTINGS = {"name": str, "description": str, "model": str, "models": list, "env": list, "input": str, "output": str}
+SETTINGS = {"name": str, "description": str, "model": str, "models": list, "env": list, "input": str, "output": str,
+            "program": str, "folder": str, "asks": str}
 HIDDEN = shutil.ignore_patterns(".*", "__pycache__", "node_modules")
 
 
@@ -122,6 +123,8 @@ class Studio:
             "entry": agent.entry, "input_setting": agent.input, "output_setting": agent.output, "packages": packages,
             "env": [{"name": name, "set": bool(os.environ.get(name))} for name in agent.env],
         }
+        if agent.framework in kinds.KINDS:
+            about |= {s.name: getattr(agent, s.name) for s in agent.kind.settings}
         if agent.problem:
             return {**about, "ok": False, "problem": agent.problem, "where": {"file": "agent.yaml", "line": 1}}
         return {**about, **await self.inspector.look(agent, "fresh" in request.query_params)}
@@ -242,6 +245,8 @@ class Studio:
         try:
             # First its processes: Windows does not move a folder that is in use.
             await self.inspector.close(agent.id)
+            if entry is not None:
+                await entry.executor.close_questions("The agent was deleted")
             await self.pool.settled(agent.id)
             trash = self.trash(agent.id)
             await self.change(self.to_trash, agent, trash)

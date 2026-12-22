@@ -8,6 +8,10 @@ the network and run programs, just like any Python script you start yourself.
 Only add agents you wrote or have read, and be careful with agents that let a model run commands or
 code: what people write to the agent then decides what runs.
 
+[Coding agents](coding-agents.md) do exactly that. They ask before they change files or run commands, except Pi, which never asks.
+Everyone who has the token can write to them and answer their questions. A file or web page the agent reads can also try to talk it
+into something, so read what it asks.
+
 ## Keys
 
 An agent gets only the environment variables its `agent.yaml` lists, plus basic ones such as `PATH` and

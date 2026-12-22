@@ -21,7 +21,7 @@ port with `DOCK_PORT`.
 On Windows, an agent-dock that runs in WSL counts too.
 
 **DOCK_PORT must be a number, not 'x'**
-Correct the value. The same goes for `DOCK_IDLE_MINUTES` and `DOCK_CREW_PROCESSES`.
+Correct the value. The same goes for `DOCK_IDLE_MINUTES`, `DOCK_ANSWER_MINUTES` and `DOCK_CREW_PROCESSES`.
 
 **No agent 'x' in /some/folder**, or an empty list on the page
 agent-dock looks in the `agents` folder of the folder you started it from. Go there, or set
@@ -49,6 +49,22 @@ Windows cannot replace packages in use. Wait for the running work to end, or sto
 
 **X needs DEEPSEEK_API_KEY**
 The variable is in the agent's `env` list but has no value. Set it, then restart the service.
+
+**x is not installed. Install it with: ...**
+A [coding agent](coding-agents.md#the-programs) needs this program. If you have it, the service cannot find it: start the service from
+a terminal where the program works.
+
+**Sign in to X first**
+Sign in to the program in a terminal, or set its key and list it in `env`, then send the message again.
+
+**X could not be set to ask before it acts, so agent-dock does not use it**
+The installed version has no mode that asks, or another name for it. Update the program, or agent-dock.
+
+**X cannot continue this conversation. Start a new one**
+The program no longer has the conversation, or `folder` was changed.
+
+**Nobody answered**
+A coding agent asked for permission and got no answer in time. What it asked for did not happen. Send the message again.
 
 **No module named 'x'**
 The package is missing from the agent's `pyproject.toml`. Add it with
