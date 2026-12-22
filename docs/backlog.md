@@ -1,0 +1,106 @@
+# Backlog
+
+What agent-dock could do next, most useful first. Nothing here is promised, and the order can change.
+Size: **S** is a day or less, **M** a few days, **L** a week or more.
+
+## Now
+
+| Item | Size | Done when |
+|---|---|---|
+| **Windows** | L | Install, run, Stop, crash and edit work on a real Windows computer, and nothing keeps running after the service closes |
+| **Add-on for the Agentry desktop app** | L | A switch in the app downloads, starts, watches and stops agent-dock |
+| **Container for servers** | M | One image runs beside Agentry, with no public port, and agents and conversations survive an update |
+| **Graphs in Agentry** | M | Agentry shows an agent's graph or crew, from the same data as the page here |
+
+## Next
+
+### 1. More kinds of agents
+
+The rest gets cheaper once one small contract is written down: load, describe, run, ask, stop. LangGraph and
+CrewAI move onto it first, and each new kind is then one file and its tests.
+
+| Item | Size | Notes |
+|---|---|---|
+| **The contract** | M | LangGraph and CrewAI pass the same shared tests |
+| **Plain Python function** | S | `def run(message, context)`, normal or streaming, for agents without a framework |
+| **Agents that already speak A2A** | M | Give an address and a token. The agent runs elsewhere, so there is no code, graph or package list to show |
+| **Google ADK** | M | Its agents, tools and sub-agents, with a picture of the agent tree |
+| **OpenAI Agents SDK** | M | Handoffs show as steps |
+| **Pydantic AI** | M | |
+| **Agents in JavaScript** | L | LangGraph.js first. Needs a Node worker and its own package install |
+
+### 2. Run in a sandbox
+
+Today an agent runs as you and can read what you can. That suits your own code, not somebody else's.
+
+- `runs_in: sandbox` in `agent.yaml`, off by default, with a choice on the page. Size **L**.
+- The agent sees only its own folder and the keys it lists. Network access is a separate choice.
+- Limits for memory, processor and time.
+- An optional image per agent, which also solves programs outside Python, such as ffmpeg or a browser.
+- Look first at the sandbox service Agentry already has, before building another one.
+- Done when a test agent that tries to read the home folder, or another agent's keys, cannot.
+
+### 3. Tools and connections
+
+| Item | Size | Notes |
+|---|---|---|
+| **MCP servers** | M | Listed in `agent.yaml` and given to the agent as tools, for every kind of agent |
+| **Agentry's tools and apps** | L | An agent opts in to chosen tools. Agentry keeps the sign-ins and asks for approval as usual |
+| **Agents that call each other** | M | One agent uses another as a tool, with a limit on depth and on loops |
+| **Keys on the page** | M | Set a key without a restart. Stored encrypted, never shown again |
+
+### 4. Files
+
+- Send files and images to an agent, and get files back. Size **L**.
+- `agent.yaml` says what an agent accepts, so an app can refuse the wrong type before sending it.
+- Size limits, and files are removed with their conversation.
+
+## Later
+
+### Easier to build with
+
+| Item | Size | Notes |
+|---|---|---|
+| **Import from Git** | M | Shows the code and packages, and asks, before anything is installed or run |
+| **Templates** | S | Research, support desk, document questions, approval flow |
+| **Edit the graph by hand** | L | Only for graphs made on the page. Drawn changes must not damage code written by a person |
+| **Undo for edits** | S | The last versions of each file, with a comparison |
+| **Restart on change** | S | For people who edit in their own editor |
+
+### Easier to trust
+
+| Item | Size | Notes |
+|---|---|---|
+| **Test cases per agent** | M | Saved messages with what the reply must contain, run on the page or with `dock test` |
+| **Look inside a step** | M | What went in and out of each step, off by default because it stores more of what people write |
+| **Continue from an earlier step** | M | LangGraph keeps the state after each step, so a run can branch from one |
+| **Cost and limits** | M | A price per model, and a daily limit that stops new runs |
+| **Traces for other tools** | S | OpenTelemetry, off by default |
+
+### Running it for more people
+
+| Item | Size | Notes |
+|---|---|---|
+| **Several tokens** | M | Each with its own agents and rights: use, read, edit |
+| **Limits per agent** | S | Runs at once, longest run, waiting line |
+| **Backup and move** | S | One command each way for agents and conversations, without keys |
+| **PostgreSQL** | L | Only when one computer is no longer enough |
+
+## Known limits to fix
+
+| Limit | Size | Idea |
+|---|---|---|
+| A LangGraph node that blocks takes 5 seconds to stop, and ends that agent's other runs | M | Optional process per run, as crews have |
+| After Agentry is ended by force, an agent may answer "busy" until its old run is done | S | The plugin waits, or stops the old run, instead of failing |
+| Crew replies arrive in one piece | M | Stream the last task when the crew allows it |
+| Only a crew made by a function can use the chosen model | S | Say so on the page, or set the model on the members |
+| A crew with `memory=True` shares its memory between all conversations | M | A memory folder per conversation |
+| Scheduled messages from Agentry arrive with extra text around them | S | The plugin sends only what the person wrote |
+| Runs are not counted in Agentry's usage | M | Needs a change in Agentry too |
+| Agents cannot take Kanban cards or be a workflow step in Agentry | L | Needs a change in Agentry too |
+
+## Not planned
+
+- **A framework of our own.** agent-dock runs agents made with others.
+- **Code from LangGraph's own server** (`langgraph-api`). Its licence does not allow this use.
+- **Running unknown code without asking.** Importing never starts an agent by itself.
