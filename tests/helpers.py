@@ -1,0 +1,123 @@
+"""A real `dock serve` process, a small A2A client, and throwaway agents (plain functions, no model)."""
+
+from __future__ import annotations
+
+import json
+import os
+import socket
+import subprocess
+import sys
+import textwrap
+import time
+import uuid
+from pathlib import Path
+
+import httpx
+
+TOKEN = "t" * 40
+
+
+def write_agent(agents: Path, agent_id: str, code: str, extra: str = "") -> Path:
+    # No pyproject.toml: the agent runs in the service's own environment, so no network is needed.
+    directory = agents / agent_id
+    directory.mkdir(parents=True)
+    (directory / "agent.yaml").write_text(f"name: {agent_id.title()}\nentry: graph:builder\n{extra}")
+    (directory / "graph.py").write_text(textwrap.dedent(code))
+    return directory
+
+
+class Server:
+    def __init__(self, root: Path, env: dict | None = None) -> None:
+        self.root, self.extra = root, env or {}
+        self.process = None
+
+    def start(self) -> "Server":
+        with socket.socket() as s:
+            s.bind(("127.0.0.1", 0))
+            port = s.getsockname()[1]
+        env = {
+            **os.environ, "DOCK_TOKEN": TOKEN, "DOCK_PORT": str(port),
+            "DOCK_AGENTS_DIR": str(self.root / "agents"), "DOCK_STATE_DIR": str(self.root / "state"), **self.extra,
+        }
+        with open(self.root / "server.log", "a") as log:
+            self.process = subprocess.Popen(
+                [sys.executable, "-m", "dock", "serve"], env=env, stdout=log, stderr=log
+            )
+        self.url = f"http://127.0.0.1:{port}"
+        self.http = httpx.Client(
+            base_url=self.url, timeout=30, headers={"Authorization": f"Bearer {TOKEN}", "A2A-Version": "1.0"}
+        )
+        deadline = time.monotonic() + 30
+        while time.monotonic() < deadline:
+            try:
+                if self.http.get("/healthz").status_code == 200:
+                    return self
+            except httpx.TransportError:
+                time.sleep(0.05)
+        raise RuntimeError((self.root / "server.log").read_text())
+
+    def stop(self) -> None:
+        if self.process and self.process.poll() is None:
+            self.http.close()
+            self.process.terminate()
+            try:
+                self.process.wait(15)
+            except subprocess.TimeoutExpired:
+                self.process.kill()
+
+    def body(self, method: str, params: dict) -> dict:
+        return {"jsonrpc": "2.0", "id": 1, "method": method, "params": params}
+
+    def params(self, context: str, text: str, message_id=None, task_id=None, **metadata) -> dict:
+        message = {
+            "messageId": message_id or str(uuid.uuid4()), "contextId": context,
+            "role": "ROLE_USER", "parts": [{"text": text}],
+        }
+        if task_id:
+            message["taskId"] = task_id
+        if metadata:
+            message["metadata"] = metadata
+        return {"message": message}
+
+    def rpc(self, agent: str, method: str, params: dict) -> dict:
+        return self.http.post(f"/agents/{agent}/a2a", json=self.body(method, params)).json()
+
+    def send(self, agent: str, context: str, text: str, **more) -> dict:
+        """SendMessage; returns the finished task."""
+        response = self.rpc(agent, "SendMessage", self.params(context, text, **more))
+        assert "result" in response, response
+        return response["result"]["task"]
+
+    def stream(self, agent: str, context: str, text: str, **more):
+        """SendStreamingMessage; yields each event's result."""
+        body = self.body("SendStreamingMessage", self.params(context, text, **more))
+        with self.http.stream("POST", f"/agents/{agent}/a2a", json=body) as response:
+            for line in response.iter_lines():
+                if line.startswith("data:"):
+                    data = json.loads(line[5:])
+                    assert "result" in data, data
+                    yield data["result"]
+
+    def context(self, agent: str, context: str) -> dict:
+        return self.http.get(f"/agents/{agent}/contexts/{context}").json()
+
+
+def state_of(task: dict) -> str:
+    return task["status"]["state"].removeprefix("TASK_STATE_")
+
+
+def reply_of(task: dict) -> str:
+    return "".join(p.get("text", "") for a in task.get("artifacts", []) for p in a["parts"])
+
+
+def said(task: dict) -> str:
+    return task["status"]["message"]["parts"][0]["text"]
+
+
+def wait_until(condition, seconds: float = 15):
+    deadline = time.monotonic() + seconds
+    while time.monotonic() < deadline:
+        if value := condition():
+            return value
+        time.sleep(0.05)
+    raise AssertionError("timed out")

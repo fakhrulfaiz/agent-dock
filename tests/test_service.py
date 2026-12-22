@@ -1,0 +1,168 @@
+"""Conversations over A2A: resume, repeats, stopping, dropped connections, errors, secrets."""
+
+import os
+import time
+
+from helpers import TOKEN, reply_of, said, state_of, wait_until, write_agent
+
+# Writes a line per node run; the message says how the node behaves.
+RECORDER = """
+    import asyncio, os, time
+    from typing import TypedDict
+    from langgraph.graph import END, START, StateGraph
+    from langgraph.types import interrupt
+
+    class State(TypedDict):
+        text: str
+        answer: str
+
+    def note(line):
+        with open("lines", "a") as f:
+            f.write(line + "\\n")
+
+    async def work(state):
+        text = state["text"]
+        note(f"start {text}")
+        if text.startswith("slow"):
+            await asyncio.sleep(2)
+        if text.startswith("hang"):
+            await asyncio.sleep(60)
+        if text.startswith("block"):
+            await asyncio.to_thread(time.sleep, 60)
+        if text == "boom":
+            raise ValueError(f"bad {os.environ['SECRET_KEY']}\\nsecond line")
+        answer = text
+        if text.startswith("ask"):
+            answer = "you said " + interrupt("Sure?")
+        note(f"end {text}")
+        return {"answer": answer}
+
+    builder = StateGraph(State)
+    builder.add_node("work", work)
+    builder.add_edge(START, "work")
+    builder.add_edge("work", END)
+"""
+SECRET = {"SECRET_KEY": "sk-very-secret-value"}
+
+
+def recorder(tmp_path):
+    directory = write_agent(tmp_path / "agents", "rec", RECORDER, "input: text\noutput: answer\nenv: [SECRET_KEY]\n")
+    lines = directory / "lines"
+    return lambda: lines.read_text().splitlines() if lines.exists() else []
+
+
+def test_token_and_health(server, tmp_path):
+    recorder(tmp_path)
+    dock = server()
+    card = "/agents/rec/.well-known/agent-card.json"
+    for headers in ({"Authorization": ""}, {"Authorization": "Bearer " + "x" * 40}, {"Authorization": TOKEN}):
+        for path in ("/agents", card, "/agents/rec/contexts/c"):
+            assert dock.http.get(path, headers=headers).status_code == 401
+        assert dock.http.post("/agents/rec/a2a", headers=headers, json={}).status_code == 401
+    assert dock.http.get("/healthz", headers={"Authorization": ""}).status_code == 200
+    assert dock.http.get(card).json()["supportedInterfaces"][0]["url"] == f"{dock.url}/agents/rec/a2a"
+    assert dock.http.get("/agents").json()["agents"][0]["state"] == "needs_key"
+    assert said(dock.send("rec", "c", "hi")) == "Rec needs SECRET_KEY"
+
+
+def test_interrupt_survives_a_restart_and_a_repeat_runs_nothing(server, tmp_path):
+    lines = recorder(tmp_path)
+    dock = server(SECRET)
+    asked = dock.send("rec", "c1", "ask", message_id="m1")
+    assert state_of(asked) == "INPUT_REQUIRED" and said(asked) == "Sure?"
+    assert dock.context("rec", "c1") == {"known": True, "waiting": True}
+    second = dock.send("rec", "c2", "ask", message_id="m1")
+    dock.stop()
+
+    dock = server(SECRET)
+    done = dock.send("rec", "c1", "yes", message_id="m2", task_id=asked["id"])
+    assert (state_of(done), reply_of(done), done["id"]) == ("COMPLETED", "you said yes", asked["id"])
+    assert state_of(second) == "INPUT_REQUIRED"
+    assert reply_of(dock.send("rec", "c2", "no")) == "you said no"  # without the task id
+
+    before = lines()
+    repeat = dock.send("rec", "c1", "yes", message_id="m2")
+    assert (state_of(repeat), reply_of(repeat)) == ("COMPLETED", "you said yes")
+    assert lines() == before
+    partly = dock.send("rec", "c1", "x", message_id="m3", messages=[{"id": "m2", "text": "yes"}, {"id": "m3", "text": "x"}])
+    assert reply_of(partly) == "x"
+    assert dock.context("rec", "nobody") == {"known": False, "waiting": False}
+
+
+def test_disconnect_does_not_stop_the_run(server, tmp_path):
+    lines = recorder(tmp_path)
+    dock = server(SECRET)
+    for event in dock.stream("rec", "c1", "slow", message_id="m1"):
+        if "statusUpdate" in event:
+            break
+    busy = dock.send("rec", "c1", "other")
+    assert state_of(busy) == "REJECTED" and "busy" in said(busy)
+    assert reply_of(dock.send("rec", "c2", "parallel")) == "parallel"
+    wait_until(lambda: "end slow" in lines())
+    again = wait_until(lambda: (t := dock.send("rec", "c1", "slow", message_id="m1")) and state_of(t) != "REJECTED" and t)
+    assert reply_of(again) == "slow"
+    assert lines().count("start slow") == 1
+
+
+def cancel_midway(dock, lines, text):
+    stream = dock.stream("rec", "c1", text, message_id=f"id-{text}")
+    task_id = next(stream)["task"]["id"]
+    wait_until(lambda: f"start {text}" in lines())
+    started = time.monotonic()
+    cancelled = dock.rpc("rec", "CancelTask", {"id": task_id})["result"]
+    took = time.monotonic() - started
+    rest = list(stream)
+    assert state_of(cancelled) == "CANCELED"
+    assert state_of(rest[-1]["statusUpdate"]) == "CANCELED"
+    return took
+
+
+def agent_processes(dock):
+    with open(f"/proc/{dock.process.pid}/task/{dock.process.pid}/children") as f:
+        return f.read().split()
+
+
+def test_cancel_stops_work_and_the_next_message_works(server, tmp_path):
+    lines = recorder(tmp_path)
+    dock = server(SECRET)
+    assert cancel_midway(dock, lines, "hang") < 4
+    process = agent_processes(dock)
+    after = dock.send("rec", "c1", "next")
+    assert reply_of(after) == "next" and agent_processes(dock) == process
+    assert lines()[-2:] == ["start next", "end next"]  # the stopped work was not run again
+    again = dock.send("rec", "c1", "hang", message_id="id-hang")
+    assert state_of(again) == "FAILED" and "did not finish" in said(again)
+
+    # Blocking code cannot be cancelled: the agent's process is killed after 5 s.
+    assert 4.5 < cancel_midway(dock, lines, "block") < 12
+    assert not os.path.exists(f"/proc/{process[0]}")
+    assert reply_of(dock.send("rec", "c1", "back")) == "back"
+
+
+def test_failure_shows_one_line_without_secrets_and_the_thread_recovers(server, tmp_path):
+    lines = recorder(tmp_path)
+    dock = server(SECRET)
+    failed = dock.send("rec", "c1", "boom")
+    assert state_of(failed) == "FAILED" and said(failed) == "bad ***"
+    assert reply_of(dock.send("rec", "c1", "fine")) == "fine"
+    assert lines().count("start boom") == 1
+
+
+def test_environment_does_not_leak(server, tmp_path):
+    write_agent(tmp_path / "agents", "env", """
+        import os
+        from typing import TypedDict
+        from langgraph.graph import END, START, StateGraph
+
+        class State(TypedDict):
+            text: str
+
+        builder = StateGraph(State)
+        builder.add_node("n", lambda s: {"text": " ".join(sorted(os.environ))})
+        builder.add_edge(START, "n")
+        builder.add_edge("n", END)
+    """, "env: [ALLOWED]\n")
+    dock = server({"ALLOWED": "yes", "OTHER_SECRET": "no"})
+    names = reply_of(dock.send("env", "c1", "show")).split()
+    assert "ALLOWED" in names and "PATH" in names
+    assert "OTHER_SECRET" not in names and not [n for n in names if n.startswith("DOCK_")]
