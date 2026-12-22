@@ -18,11 +18,13 @@ from starlette.requests import Request
 from starlette.responses import JSONResponse
 from starlette.routing import Route
 
-from dock import files, kinds, starters, system
-from dock.agents import ID_PATTERN, Agent, load_agent
+from dock import files, kinds, making, starters, system
+from dock.agents import Agent, load_agent
+from dock.bring import bring, found_folder
 from dock.config import Settings
 from dock.edit import Project
 from dock.files import FileProblem
+from dock.helper import Helper
 from dock.process import Inspector, Pool
 
 log = logging.getLogger("dock")
@@ -44,7 +46,8 @@ def not_copied(folder: str, names: list[str]) -> set[str]:
 
 
 class Studio:
-    def __init__(self, settings: Settings, pool: Pool, hosted: dict, host: Callable) -> None:
+    def __init__(self, settings: Settings, pool: Pool, hosted: dict, host: Callable, helper: Helper) -> None:
+        self.helper = helper
         self.settings, self.pool, self.hosted, self.host = settings, pool, hosted, host
         self.inspector = Inspector(settings.state_dir)
         self.one_at_a_time = asyncio.Lock()
@@ -68,17 +71,20 @@ class Studio:
     def writes(self, handler):
         async def route(request: Request):
             try:
-                if not self.settings.edit:
-                    raise FileProblem("Editing is off. Start the service with DOCK_EDIT=1", 403)
-                if not from_this_page(request):
-                    raise FileProblem("This request comes from another page", 403)
-                if request.headers.get("content-type", "").split(";")[0].strip().lower() != "application/json":
-                    raise FileProblem("Send application/json", 415)
+                self.may_write(request)
                 return JSONResponse(await handler(request, await self.body(request)))
             except FileProblem as problem:
                 return JSONResponse({"error": str(problem), **problem.more}, problem.status)
 
         return route
+
+    def may_write(self, request: Request) -> None:
+        if not self.settings.edit:
+            raise FileProblem("Editing is off. Start the service with DOCK_EDIT=1", 403)
+        if not from_this_page(request):
+            raise FileProblem("This request comes from another page", 403)
+        if request.headers.get("content-type", "").split(";")[0].strip().lower() != "application/json":
+            raise FileProblem("Send application/json", 415)
 
     async def body(self, request: Request) -> dict:
         data = b""
@@ -222,47 +228,62 @@ class Studio:
             self.changed(agent.id)
         return done
 
-    def new_id(self, body: dict) -> str:
-        agent_id = body.get("id")
-        if not isinstance(agent_id, str) or not ID_PATTERN.fullmatch(agent_id):
-            raise FileProblem("The id has lower case letters, digits and -, and starts with a letter or digit")
-        if not system.good_name(agent_id):
-            raise FileProblem(f"Windows does not allow a folder with the name '{agent_id}'")
-        self.must_be_free(agent_id)
-        return agent_id
+    async def bring(self, request: Request, body: dict) -> dict:
+        """A new agent from a folder on this computer. Its files are copied, so the folder itself stays as it is."""
+        agent_id, name = making.free_id(self.settings.agents_dir, body.get("id")), starters.text_field(body, "name", "Name", one_line=True)
+        place = found_folder(starters.text_field(body, "path", "Folder", one_line=True), self.settings)
+        return await self.change(making.put_in_place, self.settings.agents_dir, agent_id, lambda folder: bring(place, folder, agent_id, name))
 
-    def must_be_free(self, agent_id: str) -> None:
-        if os.path.lexists(self.settings.agents_dir / agent_id):
-            raise FileProblem(f"There is already an agent '{agent_id}'", 409)
+    # ---------- asking a coding agent ----------
 
-    def put_in_place(self, agent_id: str, fill: Callable[[Path], None]) -> dict:
-        """Fills a hidden folder first, so the agent appears whole or not at all."""
-        self.must_be_free(agent_id)
-        self.settings.agents_dir.mkdir(parents=True, exist_ok=True)
-        partial = self.settings.agents_dir / f".new-{secrets.token_hex(6)}"
-        partial.mkdir()
+    async def ask_state(self, request: Request, agent: Agent) -> dict:
+        return await asyncio.to_thread(self.helper.state, agent)
+
+    async def ask_choose(self, request: Request, body: dict) -> dict:
+        agent = self.agent_of(request)
+        await self.helper.choose(agent, str(body.get("choice")))
+        return await asyncio.to_thread(self.helper.state, agent)
+
+    async def ask_message(self, request: Request):
+        """A message to the coding agent, as to any agent. It changes files, although only copies."""
         try:
-            fill(partial)
-            system.retry(os.rename, partial, self.settings.agents_dir / agent_id)
-        except OSError as error:
-            log.exception("Could not write agent %s", agent_id)
-            raise FileProblem("The agent could not be written; see the service log", 500) from error
-        finally:
-            shutil.rmtree(partial, ignore_errors=True)
-        return {"id": agent_id}
+            self.may_write(request)
+            entry = await self.helper.host(self.agent_of(request))
+        except FileProblem as problem:
+            return JSONResponse({"error": str(problem)}, problem.status)
+        return await entry.dispatcher.handle_requests(request)
+
+    async def ask_context(self, request: Request, agent: Agent) -> dict:
+        row = (await self.helper.host(agent)).ledger.context(request.path_params["context_id"])
+        return {"known": row is not None, "waiting": bool(row and row["waiting_task"])}
+
+    async def ask_conversation(self, request: Request, agent: Agent) -> dict:
+        ledger, context_id = (await self.helper.host(agent)).ledger, request.path_params["context_id"]
+        known = ledger.context(context_id)
+        return {"runs": ledger.runs_in(context_id), "waiting": bool(known and known["waiting_task"])}
+
+    async def ask_changes(self, request: Request, agent: Agent) -> dict:
+        return await self.change(self.helper.changes, agent)
+
+    async def ask_check(self, request: Request, body: dict) -> dict:
+        return await self.helper.check(self.agent_of(request))
+
+    async def ask_save(self, request: Request, body: dict) -> dict:
+        agent = self.agent_of(request)
+        done = await self.change(self.helper.save, agent, body.get("shown"), self.trash(agent.id))
+        self.changed(agent.id)
+        return done
+
+    async def ask_discard(self, request: Request, body: dict) -> dict:
+        await self.helper.discard(self.agent_of(request))
+        return {}
 
     async def create(self, request: Request, body: dict) -> dict:
-        agent_id = self.new_id(body)
-        made = kinds.files_for(str(body.get("kind")), agent_id, body)
-
-        def fill(folder: Path) -> None:
-            for name, text in made.items():
-                (folder / name).write_bytes(files.encode(text))
-
-        return await self.change(self.put_in_place, agent_id, fill)
+        agent_id = making.free_id(self.settings.agents_dir, body.get("id"))
+        return await self.change(making.create, self.settings.agents_dir, agent_id, str(body.get("kind")), body)
 
     async def duplicate(self, request: Request, body: dict) -> dict:
-        agent, agent_id = self.agent_of(request), self.new_id(body)
+        agent, agent_id = self.agent_of(request), making.free_id(self.settings.agents_dir, body.get("id"))
         name = starters.text_field(body, "name", "Name", one_line=True)
         text = starters.with_setting(await self.text(agent, "agent.yaml"), "name", name)
 
@@ -271,7 +292,7 @@ class Studio:
             (folder / "agent.yaml").unlink()
             (folder / "agent.yaml").write_bytes(files.encode(text))
 
-        return await self.change(self.put_in_place, agent_id, fill)
+        return await self.change(making.put_in_place, self.settings.agents_dir, agent_id, fill)
 
     async def delete(self, request: Request, body: dict) -> dict:
         """Moves the agent and what the service remembers of it to the trash folder."""
@@ -289,6 +310,7 @@ class Studio:
             await self.inspector.close(agent.id)
             if entry is not None:
                 await entry.executor.close_questions("The agent was deleted")
+            await self.helper.discard(agent)
             await self.pool.settled(agent.id)
             trash = self.trash(agent.id)
             await self.change(self.to_trash, agent, trash)
@@ -322,6 +344,16 @@ class Studio:
         one = "/agents/{agent_id}"
         return [
             Route("/agents", self.writes(self.create), methods=["POST"]),
+            Route("/bring", self.writes(self.bring), methods=["POST"]),
+            Route(f"{one}/ask", self.reads(self.ask_state), methods=["GET"]),
+            Route(f"{one}/ask", self.writes(self.ask_choose), methods=["POST"]),
+            Route(f"{one}/ask", self.writes(self.ask_discard), methods=["DELETE"]),
+            Route(f"{one}/ask/a2a", self.ask_message, methods=["POST"]),
+            Route(f"{one}/ask/contexts/{{context_id:path}}", self.reads(self.ask_context)),
+            Route(f"{one}/ask/conversations/{{context_id:path}}", self.reads(self.ask_conversation)),
+            Route(f"{one}/ask/changes", self.reads(self.ask_changes)),
+            Route(f"{one}/ask/check", self.writes(self.ask_check), methods=["POST"]),
+            Route(f"{one}/ask/save", self.writes(self.ask_save), methods=["POST"]),
             Route(one, self.writes(self.delete), methods=["DELETE"]),
             Route(f"{one}/duplicate", self.writes(self.duplicate), methods=["POST"]),
             Route(f"{one}/settings", self.writes(self.save_settings), methods=["PUT"]),

@@ -1,4 +1,10 @@
-import { PencilIcon, SplineIcon, Trash2Icon, XIcon } from "lucide-react"
+import {
+  PencilIcon,
+  SparklesIcon,
+  SplineIcon,
+  Trash2Icon,
+  XIcon,
+} from "lucide-react"
 import { useEffect, useRef } from "react"
 
 import { Listing } from "@/components/code"
@@ -148,6 +154,7 @@ export function NodeDetails(props: {
   where: Where | null
   actions: EditAction[]
   onAction: (action: string) => void
+  onAsk?: () => void // a coding agent, about this node
   onClose: () => void
 }) {
   const { node, crew, path, steps, where } = props
@@ -200,10 +207,11 @@ export function NodeDetails(props: {
           <XIcon />
         </Button>
       </header>
-      {props.actions.length > 0 && (
+      {(props.actions.length > 0 || props.onAsk) && (
         <div className="flex flex-wrap gap-1.5 border-b p-2">
           {props.actions.map((a) => {
-            const Icon = a.fields.length
+            const removes = a.id.startsWith("remove")
+            const Icon = !removes
               ? a.id === "connect"
                 ? SplineIcon
                 : PencilIcon
@@ -212,13 +220,18 @@ export function NodeDetails(props: {
               <Button
                 key={a.id}
                 size="sm"
-                variant={a.fields.length ? "outline" : "ghost"}
+                variant={removes ? "ghost" : "outline"}
                 onClick={() => props.onAction(a.id)}
               >
                 <Icon /> {a.label}
               </Button>
             )
           })}
+          {props.onAsk && (
+            <Button size="sm" variant="outline" onClick={props.onAsk}>
+              <SparklesIcon /> Ask
+            </Button>
+          )}
         </div>
       )}
       <div className="grid min-h-0 grid-cols-[minmax(0,1fr)] content-start gap-4 overflow-y-auto p-3">

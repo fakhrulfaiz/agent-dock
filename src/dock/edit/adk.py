@@ -7,7 +7,8 @@ import re
 
 from dock.edit import Action, Field, Offers, Project, filled, tools_field
 from dock.edit.calls import Scope, all_names, fill, set_tools, shown, variable, written
-from dock.edit.source import called, option, text_in
+from dock.edit.pieces import can_take, new_tool, tool_fields
+from dock.edit.source import called, names_in, option, text_in
 from dock.files import FileProblem
 from dock.starters import literal
 
@@ -74,6 +75,8 @@ class Editor:
         if places and self.model() is not None:
             found.board = [Action("add", "Add agent", [Field("name", "Name", note="Such as fact_checker"), *self.fields(),
                                                        Field("under", "Where", "choice", places[0][0], choices=places)])]
+        if takers := [(n, n) for n, c in self.calls.items() if called(c) in MODELS and can_take(c)]:
+            found.board.append(Action("tool", "New tool", tool_fields(self.project, takers, "For")))
         for name, call in self.calls.items():
             actions = [Action("change", "Change", shown(call, self.fields()))] if called(call) in MODELS else []
             if actions and option(call, "tools") is not None:
@@ -106,6 +109,12 @@ class Editor:
         fill(self.source, self.calls[name], fields, values)
         if "tools" in values:
             set_tools(self.project, self.source, self.calls[name], values["tools"], "")
+
+    def do_tool(self, at: str, values: dict, fields: list) -> None:
+        call = self.calls[values["owner"]]
+        place = self.scope.function or min((s for s, _ in self.scope.of.values()), key=lambda s: s.lineno)
+        name = new_tool(self.project, self.source, values, "", place)
+        self.scope.set_names(call, "tools", [*(names_in(option(call, "tools")) or []), name])
 
     def do_add(self, at: str, values: dict, fields: list) -> None:
         name, under = values["name"], values["under"]

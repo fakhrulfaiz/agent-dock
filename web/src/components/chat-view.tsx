@@ -242,7 +242,7 @@ export function ChatView(props: { agent: Agent; onHide?: () => void }) {
   )
 }
 
-function Answer(props: {
+export function Answer(props: {
   turn: Turn
   queued: string
   agent: Agent

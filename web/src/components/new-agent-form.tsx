@@ -1,4 +1,10 @@
-import { ArrowDownIcon, ArrowUpIcon, PlusIcon, XIcon } from "lucide-react"
+import {
+  ArrowDownIcon,
+  ArrowUpIcon,
+  FolderInputIcon,
+  PlusIcon,
+  XIcon,
+} from "lucide-react"
 import { useState } from "react"
 
 import { Card, Check, Field, Problem } from "@/components/form"
@@ -12,6 +18,7 @@ import { messageOf, send } from "@/lib/api"
 import { dock } from "@/lib/dock"
 import {
   emptyAgent,
+  FOLDER,
   newJob,
   newMember,
   requestOf,
@@ -51,7 +58,7 @@ export function NewAgentForm() {
           try {
             const { id } = await send<{ id: string }>(
               "POST",
-              "/agents",
+              form.kind === FOLDER ? "/bring" : "/agents",
               requestOf(form, starter)
             )
             await dock.refresh()
@@ -73,6 +80,10 @@ export function NewAgentForm() {
         <Kinds
           starters={starters}
           value={form.kind}
+          onFolder={() => {
+            setProblem("")
+            set({ kind: FOLDER })
+          }}
           onChange={(next) => {
             setProblem("")
             // Another kind may not have this provider.
@@ -91,17 +102,44 @@ export function NewAgentForm() {
         />
         <Card title="About">
           <Naming value={form} onChange={set} />
-          <Field label="Description">
-            {(id) => (
-              <Input
-                id={id}
-                maxLength={500}
-                value={form.description}
-                onChange={(e) => set({ description: e.target.value })}
-              />
-            )}
-          </Field>
+          {form.kind !== FOLDER && (
+            <Field label="Description">
+              {(id) => (
+                <Input
+                  id={id}
+                  maxLength={500}
+                  value={form.description}
+                  onChange={(e) => set({ description: e.target.value })}
+                />
+              )}
+            </Field>
+          )}
         </Card>
+        {form.kind === FOLDER && (
+          <Card title="Your code">
+            <Field
+              label="Folder"
+              note="The full path on the computer that agent-dock runs on, such as /home/me/my-agent"
+            >
+              {(id) => (
+                <Input
+                  id={id}
+                  required
+                  maxLength={1000}
+                  className="font-mono text-xs"
+                  value={form.source}
+                  onChange={(e) => set({ source: e.target.value })}
+                />
+              )}
+            </Field>
+            <p className="text-sm text-muted-foreground">
+              Its files are copied; the folder itself stays as it is. Keys, .env
+              files and hidden files are left out. agent-dock then guesses the
+              framework from the code. If the agent does not load, you can ask a
+              coding agent to repair it.
+            </p>
+          </Card>
+        )}
         {starter?.form === "prompt" && (
           <Card title="Prompt, model and tools">
             <ChatPart form={form} starter={starter} set={set} />
@@ -158,6 +196,7 @@ function Kinds(props: {
   starters: Starter[]
   value: string
   onChange: (starter: Starter) => void
+  onFolder: () => void
 }) {
   const { starters, value, onChange } = props
   const groups = [...new Set(starters.map((s) => s.group))]
@@ -169,7 +208,7 @@ function Kinds(props: {
         <legend className="mb-1.5 text-xs font-medium text-muted-foreground">
           Made with
         </legend>
-        <div className="grid grid-cols-3 gap-2 sm:grid-cols-6">
+        <div className="grid grid-cols-3 gap-2 sm:grid-cols-4">
           {groups.map((group) => {
             const first = starters.find((s) => s.group === group)!
             return (
@@ -193,6 +232,15 @@ function Kinds(props: {
               </Pick>
             )
           })}
+          <Pick
+            name="group"
+            checked={value === FOLDER}
+            onChange={props.onFolder}
+            className="flex-col items-start gap-3 p-3"
+          >
+            <FolderInputIcon aria-hidden className="size-7 stroke-[1.5]" />
+            <span className="text-[13px] font-semibold">Code I have</span>
+          </Pick>
         </div>
       </fieldset>
       {chosen && (

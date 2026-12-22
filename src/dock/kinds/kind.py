@@ -60,6 +60,9 @@ class Kind:
     settings: tuple[Setting, ...] = ()
     input_label: str | None = None  # what `input` in agent.yaml names; None when it is not used
     output: bool = False  # whether `output` in agent.yaml is used
+    packages: tuple[str, ...] = ()  # what an agent of this kind always needs
+    made_by: tuple[str, tuple[str, ...]] | None = None  # the package and the names that make its entry, to recognise code from elsewhere
+    docs: str = ""  # the list of pages (llms.txt) of its official documentation
     editor: Callable | None = None  # changes what the picture shows, see dock.edit; made from the agent and its files
     # Raises ValueError with one sentence: a wrong setting, or something missing on this computer.
     check: Callable[[Agent], None] = has_entry

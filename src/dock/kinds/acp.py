@@ -26,6 +26,7 @@ class Program:
     # Its mode that asks the person before it changes files or runs commands. None: it has no such thing.
     mode: str | None
     env: dict[str, str] = field(default_factory=dict)
+    editing: dict[str, str] | None = None  # the same, when it may change files in its folder without asking
 
     @property
     def asks(self) -> bool:
@@ -40,10 +41,17 @@ RULES = [
     {"action": "external_directory", "resource": "*", "effect": "ask"},
     {"action": "question", "resource": "*", "effect": "deny"},  # it asks in its reply instead
 ]
-OPENCODE = {"OPENCODE_CONFIG_CONTENT": json.dumps({"permissions": RULES, "agents": {"build": {"permissions": RULES}}})}
+
+
+def opencode(rules: list[dict]) -> dict[str, str]:
+    return {"OPENCODE_CONFIG_CONTENT": json.dumps({"permissions": rules, "agents": {"build": {"permissions": rules}}})}
+
+
+OPENCODE = opencode(RULES)
+EDITING = opencode([RULES[0], {"action": "edit", "resource": "*", "effect": "allow"}, *RULES[1:]])  # outside its folder it still asks
 PI = "npm install -g @earendil-works/pi-coding-agent"
 PROGRAMS = {
-    "opencode": Program("OpenCode", ("opencode", "acp"), (("opencode", "curl -fsSL https://opencode.ai/install | bash"),), "run opencode auth login in a terminal", "build", OPENCODE),
+    "opencode": Program("OpenCode", ("opencode", "acp"), (("opencode", "curl -fsSL https://opencode.ai/install | bash"),), "run opencode auth login in a terminal", "build", OPENCODE, EDITING),
     "codex": Program("Codex", ("codex-acp",), (("codex-acp", "npm install -g @agentclientprotocol/codex-acp"),), "run codex login in a terminal", "read-only"),
     "claude": Program("Claude Agent", ("claude-agent-acp",), (("claude-agent-acp", "npm install -g @agentclientprotocol/claude-agent-acp"),),
                       "set ANTHROPIC_API_KEY and list it in env, or see the guide", "default"),
@@ -96,13 +104,45 @@ def options(agent) -> dict:
         warnings.append(f"{', '.join(others)} works in the same folder, and may change files at the same time")
     return {
         "name": program.name, "sign_in": program.sign_in, "folder": str(folder), "warnings": warnings,
-        "mode": program.mode, "env": program.env,
+        "mode": program.mode, "env": program.editing or program.env if agent.edits else program.env, "rules": agent.rules,
         "command": [shutil.which(program.command[0]), *program.command[1:]],
     }
 
 
 def environment(agent, state: Path) -> dict[str, str]:
     return {name: os.environ[name] for name in PLACES if name in os.environ}
+
+
+def helpers(agents: list) -> list[dict]:
+    """Coding agents that can change another agent: the person's own, then programs on this computer. Only those that ask before they act."""
+    own = [a for a in agents if a.framework == "acp" and not a.problem and PROGRAMS[a.program].asks]
+    found = [{"id": f"agent:{a.id}", "name": a.name, "icon": a.program, "program": PROGRAMS[a.program].name, "needs": a.missing_variable()} for a in own]
+    return found + [
+        {"id": f"program:{key}", "name": p.name, "icon": key, "program": p.name, "needs": None} for key, p in PROGRAMS.items()
+        if p.asks and key not in {a.program for a in own} and all(shutil.which(needed) for needed, _ in p.needs)
+    ]
+
+
+def helper(choice: str, agents: list, agent_id: str, directory: Path, rules: str):
+    """The coding agent `choice`, set to work in `directory`/work."""
+    from dock.agents import Agent
+
+    if choice not in [one["id"] for one in helpers(agents)]:
+        raise FileProblem("Choose a coding agent")
+    kind, _, name = choice.partition(":")
+    own = next((a for a in agents if kind == "agent" and a.id == name), None)
+    program = own.program if own else name
+    return Agent(
+        id=agent_id, directory=directory, name=own.name if own else PROGRAMS[program].name, framework="acp", program=program,
+        model=own.model if own else None, models=own.models if own else [], env=own.env if own else [], rules=rules, edits=True,
+    )
+
+
+def helper_kind(agent_id: str, directory: Path):
+    """Any coding agent, for what is the same for all of them."""
+    from dock.agents import Agent
+
+    return Agent(id=agent_id, directory=directory, name="Coding agent", framework="acp", program="opencode")
 
 
 def coding(agent_id: str, data: dict) -> dict[str, str]:

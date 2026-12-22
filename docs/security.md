@@ -49,6 +49,17 @@ Opening an agent on the page loads its code, just like `dock check` does.
 - Saving needs a moment in which no other program has the file open. Otherwise it is refused and nothing changes.
 - A copy of an agent leaves out links.
 
+## Asking a coding agent
+
+**Ask** gives a coding agent a copy of the agent's files, without keys and `.env`. The program sends what it reads to its own model service, under your
+account. It starts in the copy, but there is no sandbox: when you allow a command, that command can do whatever you can.
+
+## Other programs
+
+Everything that has the token can use the [MCP address](connect-a-coding-agent.md) `/mcp`. It can do no more than the page. With `DOCK_EDIT=1` that includes
+writing code that runs as you, and copying a folder of this computer into an agent. Give the token only to programs you trust, and
+remember that a coding agent may read texts from others that try to talk it into something.
+
 ## The token
 
 Everyone with the token can use every agent, read its files and past runs, see what is running, stop it and continue any
@@ -83,7 +94,9 @@ anything else on the server.
 
 ## What is sent where
 
-- agent-dock itself sends nothing anywhere. It has no usage tracking.
+- agent-dock itself sends nothing anywhere by itself. It has no usage tracking.
+- When you or a connected program look something up, agent-dock reads pages of the framework's official documentation. The site sees the
+  address of the page, not your words. With `DOCK_CONTEXT7=1`, Context7 receives the questions that are asked with it.
 - Your messages go to the model and the services your agent's code calls.
 - The first run of an agent downloads its packages from PyPI, unless its `pyproject.toml` names another
   place.

@@ -26,6 +26,36 @@ builder.add_edge("end", END)
 """
 
 
+MODEL = """
+import sys
+from langchain_core.language_models import FakeListChatModel
+
+class ChatFake(FakeListChatModel):
+    model: str = ""
+    responses: list = ["Money."]
+
+    async def _astream(self, messages, *args, **kwargs):
+        print(messages[0].text, file=sys.stderr, flush=True)
+        async for piece in super()._astream(messages, *args, **kwargs):
+            yield piece
+"""
+CHAT = """
+from langchain_core.messages import AIMessage
+from langchain_fake import ChatFake
+from langgraph.graph import END, START, MessagesState, StateGraph
+
+MODEL = ChatFake(model="fake")
+
+def talk(state):
+    return {"messages": [AIMessage(f"said {len(state['messages'])}")]}
+
+builder = StateGraph(MessagesState)
+builder.add_node("talk", talk)
+builder.add_edge(START, "talk")
+builder.add_edge("talk", END)
+"""
+
+
 class Bench:
     def __init__(self, dock, agent):
         self.http, self.agent, self.url = dock.http, agent, f"/agents/{agent}/edits"
@@ -87,6 +117,61 @@ def test_nodes_and_lines_of_a_graph(server, tmp_path):
         assert refused.status_code in (400, 409, 422) and words in refused.json()["error"], refused.text
 
 
+def test_code_of_your_own_and_a_router(server, tmp_path):
+    folder = write_agent(tmp_path / "agents", "one", GRAPH, "input: text\noutput: text\n")
+    dock = server({"DOCK_EDIT": "1"})
+    bench = Bench(dock, "one")
+    # Into a new file, with its import. State is made in graph.py, so that file cannot import it.
+    code = 'import re\n\ndef my_step(state: State) -> dict:\n    return {"text": re.sub("A", "4", state["text"])}\n'
+    changes = bench.do("between", "shout → end", name="digits", what="function", code=code, file="steps/more.py")
+    assert {c["path"] for c in changes} == {"graph.py", "steps/more.py"}
+    assert reply_of(dock.send("one", "a", "banana")) == "B4N4N4!"
+    bench.do("code", "digits", code='def digits(state):\n    return {"text": state["text"] + "?"}')
+    assert reply_of(dock.send("one", "b", "a")) == "A?!"
+    (folder / "helpers.py").write_text('def quiet(state):\n    return {"text": state["text"].lower()}\n', encoding="utf-8")
+    bench.do("add", name="hush", what="found", function="helpers.py:quiet", after="end")
+    assert reply_of(dock.send("one", "c", "a")) == "a?!"
+
+    # Back to `digits` until there are three question marks, but not more often than twice in a row.
+    ways = [{"name": "enough", "to": "end", "test": "contains", "text": "???"}, {"name": "again", "to": "digits", "test": "contains", "text": "A"}]
+    bench.do("router_between", "digits → end", name="choose", how="rule", reads="text", ways=ways, otherwise="end", rounds="2")
+    nodes, lines = bench.graph()
+    assert "choose" in nodes and {"digits → choose", "choose → digits", "choose → end"} <= lines
+    assert reply_of(dock.send("one", "d", "a")) == "a???!" and reply_of(dock.send("one", "e", "b")) == "b?!"
+    bench.do("ways", "choose", ways=[{"name": "again", "to": "digits", "test": "contains", "text": "a"}], rounds="4")
+    assert reply_of(dock.send("one", "f", "a")) == "a?????!"
+    for action, at, values, words in (
+        ("ways", "choose", {"otherwise": "digits"}, "round for ever"),
+        ("ways", "choose", {"ways": []}, "at least one way"),
+        ("between", "end → hush", {"name": "x", "what": "function", "code": "def x(state):\n    return nothing"}, "nothing, which is not made"),
+        ("between", "end → hush", {"name": "x", "what": "function", "code": "def x(state)"}, "not correct Python"),
+        ("between", "end → hush", {"name": "x", "what": "function", "file": "../x.py"}, "cannot be opened"),
+    ):
+        refused = bench.ask(action, at, **values)
+        assert refused.status_code in (400, 403, 422) and words in refused.json()["error"], refused.text
+    bench.do("remove", "digits", instead="hush")
+    assert "choose → hush" in bench.graph()[1]
+    bench.do("remove", "choose")
+    assert bench.graph()[0] == {"shout", "end", "hush"} and "choose" not in (folder / "graph.py").read_text(encoding="utf-8").lower()
+    assert reply_of(dock.send("one", "g", "a")) == "a!"
+
+
+def test_a_router_with_code_or_a_model(server, tmp_path):
+    folder = write_agent(tmp_path / "agents", "one", CHAT)
+    (folder / "langchain_fake.py").write_text(MODEL, encoding="utf-8")  # as if it came from a package
+    dock = server({"DOCK_EDIT": "1"})
+    bench = Bench(dock, "one")
+    code = 'def pick(state):\n    return "back" if len(state["messages"]) < 4 else "on"'
+    ways = [{"name": "back", "to": "talk"}, {"name": "on", "to": "__end__"}]
+    bench.do("router", name="more", how="code", ways=ways, code=code, otherwise="__end__", after="talk")  # MessagesState gets a counter
+    assert {"more → talk", "more → __end__"} <= bench.graph()[1]
+    assert reply_of(dock.send("one", "a", "hi")) == "said 3"
+    ways = [{"name": "Money", "to": "talk", "text": "about paying"}]
+    bench.do("router_between", "__start__ → talk", name="topic", how="model", reads="messages", ways=ways, otherwise="__end__")
+    assert reply_of(dock.send("one", "b", "money")) == "said 3"
+    assert "Money: about paying" in dock.log()
+
+
 def test_a_graph_that_is_built_in_another_way_is_left_to_the_code(server, tmp_path):
     write_agent(tmp_path / "agents", "one", GRAPH.replace('builder.add_node("end", end)', 'for name in ["end"]:\n    builder.add_node(name, end)'))
     dock = server({"DOCK_EDIT": "1"})
@@ -128,6 +213,9 @@ def test_agents_of_adk(adk_environment, server, tmp_path):
     bench.do("change", "translator", instruction="Translate\nit", description="Translates", tools=[])
     texts = {n["id"]: n.get("prompts") for n in bench.picture()["graph"]["nodes"]}
     assert texts["translator"][0]["text"] == "Translate\nit"
+    bench.do("tool", code='def rhyme(word: str) -> str:\n    """Finds a rhyme."""\n    return word', file="words.py", owner="poet")
+    tools = next(n for n in bench.picture()["graph"]["nodes"] if n["id"] == "poet tools")["tools"]
+    assert [t["name"] for t in tools] == ["current_time", "rhyme"] and (tmp_path / "agents/language-desk/words.py").exists()
     bench.do("remove", "poet")
     assert bench.graph()[0] == {"front_desk", "translator", "proofreader"}
 

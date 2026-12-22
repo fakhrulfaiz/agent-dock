@@ -1,8 +1,9 @@
 // One change of the picture: what to fill in, then the code it makes, then saved.
-import { ArrowLeftIcon, XIcon } from "lucide-react"
+import { ArrowLeftIcon, PlusIcon, XIcon } from "lucide-react"
 import { useEffect, useRef, useState } from "react"
 
 import { Check, Field, Problem } from "@/components/form"
+import { Editor } from "@/components/code"
 import { Diff } from "@/components/steps"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -20,6 +21,8 @@ import {
   type Edited,
   type EditField,
   type Editing,
+  type Value,
+  type Way,
 } from "@/lib/edits"
 import { linkTo } from "@/lib/route"
 import type { Agent } from "@/lib/types"
@@ -151,7 +154,7 @@ export function EditPanel(props: {
             {edited.changes.map((c) => (
               <Diff
                 key={c.path}
-                change={changeOf(c.path, c.before, c.after, !c.version)}
+                change={changeOf(c.path, c.before, c.after ?? "", !c.version)}
               />
             ))}
             {unsaved && (
@@ -251,8 +254,8 @@ export function EditPanel(props: {
 }
 
 function Control(props: {
-  field: EditField & { now: string | string[] }
-  onChange: (value: string | string[]) => void
+  field: EditField & { now: Value }
+  onChange: (value: Value) => void
 }) {
   const { field, onChange } = props
   const { type, label, note, required, choices, now } = field
@@ -279,7 +282,26 @@ function Control(props: {
       </fieldset>
     )
   }
+  if (type === "ways")
+    return <Ways field={field} value={now as Way[]} onChange={onChange} />
   const value = now as string
+  if (type === "code")
+    return (
+      <div role="group" aria-label={label} className="grid gap-1.5">
+        <p className="text-xs font-medium text-muted-foreground">{label}</p>
+        <div className="flex h-64 resize-y overflow-hidden rounded-md border">
+          <Editor
+            path="new.py"
+            text={value}
+            line={null}
+            readOnly={false}
+            onChange={onChange}
+            onSave={() => {}}
+          />
+        </div>
+        {note && <p className="text-xs text-muted-foreground">{note}</p>}
+      </div>
+    )
   if (type === "choice" && choices.length < 4 && choices.length > 1)
     return (
       <Few
@@ -315,15 +337,132 @@ function Control(props: {
             ))}
           </NativeSelect>
         ) : (
-          <Input
-            id={id}
-            required={required}
-            value={value}
-            onChange={(e) => onChange(e.target.value)}
-          />
+          <>
+            <Input
+              id={id}
+              required={required}
+              list={choices.length ? `${id}-known` : undefined}
+              value={value}
+              onChange={(e) => onChange(e.target.value)}
+            />
+            {choices.length > 0 && (
+              <datalist id={`${id}-known`}>
+                {choices.map(([one]) => (
+                  <option key={one} value={one} />
+                ))}
+              </datalist>
+            )}
+          </>
         )
       }
     </Field>
+  )
+}
+
+/** The ways out of a router, each with what leads there. */
+function Ways(props: {
+  field: EditField
+  value: Way[]
+  onChange: (value: Way[]) => void
+}) {
+  const { field, value, onChange } = props
+  const { ask, choices } = field
+  const set = (at: number, change: Partial<Way>) =>
+    onChange(value.map((way, i) => (i === at ? { ...way, ...change } : way)))
+  return (
+    <fieldset className="grid gap-2">
+      <legend className="mb-1.5 text-xs font-medium text-muted-foreground">
+        {field.label}
+      </legend>
+      {value.map((way, i) => {
+        const called = way.name || `way ${i + 1}`
+        return (
+          <div
+            key={i}
+            role="group"
+            aria-label={called}
+            className="grid gap-2 rounded-md border bg-board p-2"
+          >
+            <div className="flex gap-2">
+              <Input
+                required
+                aria-label={`Name of ${called}`}
+                placeholder="Name, such as refund"
+                value={way.name}
+                onChange={(e) => set(i, { name: e.target.value })}
+              />
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon"
+                aria-label={`Remove ${called}`}
+                disabled={value.length === 1}
+                onClick={() => onChange(value.filter((_, at) => at !== i))}
+              >
+                <XIcon />
+              </Button>
+            </div>
+            {ask && (
+              <div className="flex gap-2">
+                {ask === "test" && (
+                  <NativeSelect
+                    aria-label={`Rule for ${called}`}
+                    value={way.test ?? "contains"}
+                    onChange={(e) => set(i, { test: e.target.value })}
+                  >
+                    <NativeSelectOption value="contains">
+                      contains
+                    </NativeSelectOption>
+                    <NativeSelectOption value="is">is</NativeSelectOption>
+                  </NativeSelect>
+                )}
+                <Input
+                  required
+                  aria-label={
+                    ask === "test"
+                      ? `Words for ${called}`
+                      : `When to take ${called}`
+                  }
+                  placeholder={
+                    ask === "test" ? "Words" : "When to take it, for the model"
+                  }
+                  value={way.text ?? ""}
+                  onChange={(e) => set(i, { text: e.target.value })}
+                />
+              </div>
+            )}
+            <label className="flex items-center gap-2 text-xs text-muted-foreground">
+              <span className="shrink-0">goes to</span>
+              <NativeSelect
+                className="w-full"
+                value={way.to}
+                onChange={(e) => set(i, { to: e.target.value })}
+              >
+                {choices.map(([one, name]) => (
+                  <NativeSelectOption key={one} value={one}>
+                    {name}
+                  </NativeSelectOption>
+                ))}
+              </NativeSelect>
+            </label>
+          </div>
+        )
+      })}
+      <Button
+        type="button"
+        variant="outline"
+        size="sm"
+        className="justify-self-start"
+        onClick={() =>
+          onChange([...value, { name: "", to: choices[0]?.[0] ?? "" }])
+        }
+      >
+        <PlusIcon /> Add a way out
+      </Button>
+      {field.note && (
+        <p className="text-xs text-muted-foreground">{field.note}</p>
+      )}
+    </fieldset>
   )
 }
 

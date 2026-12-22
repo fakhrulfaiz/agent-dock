@@ -15,6 +15,8 @@ For people who build agent-dock. What a person can do is in [the web page](../ad
 - `edit/source.py`, `Source`: one file. It finds places with `ast`, collects changes by position, and makes them together.
 - `edit/__init__.py`, `Project`: the agent's files while a change is worked out. It also adds imports, packages, environment variables and
   the ready tools. Nothing is written to disk there.
+- `edit/pieces.py`: a function from the code box or from a file of the agent. `edit/routers.py`: a router, which is one function that returns `Command`,
+  a table of its ways and, for loops, a counter in the state.
 - `edit/<kind>.py`, `Editor(agent, project)`: `offers()` says what can be done, `apply(action, at, values)` does it and returns a note.
   `edit/calls.py` is shared by the kinds where each thing is one call with named values.
 - After a change to a graph the editor reads its own new text again. When the nodes and lines are not exactly what was asked for, it refuses.
@@ -22,7 +24,7 @@ For people who build agent-dock. What a person can do is in [the web page](../ad
 ## Between the page and the service
 
 `GET /agents/<id>/edits` answers `board`, `nodes` (by node), `lines` (by `"from → to"`), each with a list of actions, and `joins`, the nodes
-a new line can start from. An action has an `id`, a `label`, and `fields` with a `type` (`line`, `text`, `choice` or `tools`), a value,
+a new line can start from. An action has an `id`, a `label`, and `fields` with a `type` (`line`, `text`, `code`, `choice`, `tools` or `ways`), a value,
 and `when`: which other fields need which values for it to be shown. The page draws these and knows nothing about kinds. When only the code
 can change the agent, the answer is 422 with the reason.
 

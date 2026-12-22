@@ -36,6 +36,9 @@ class Agent:
     folder: str | None = None
     asks: str | None = None
     problem: str | None = None  # agent.yaml itself is wrong
+    # Only for a coding agent that changes a copy of another agent (dock.helper), never from agent.yaml.
+    rules: str = ""  # said before the first message of a conversation
+    edits: bool = False  # it may change files in its folder without asking, as nothing there counts until it is saved
 
     @property
     def kind(self) -> Kind:

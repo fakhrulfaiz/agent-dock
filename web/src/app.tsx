@@ -5,16 +5,19 @@ import {
   MessageSquareIcon,
   RefreshCwIcon,
   Settings2Icon,
+  SparklesIcon,
   WorkflowIcon,
 } from "lucide-react"
 import { useEffect, useRef, useState, useSyncExternalStore } from "react"
 import { useDefaultLayout } from "react-resizable-panels"
 
+import { AskPanel } from "@/components/ask-panel"
 import { Activity } from "@/components/activity"
 import { AgentTile } from "@/components/agent-tile"
 import { AgentList } from "@/components/agent-list"
 import { Glider } from "@/components/glider"
 import { ChatView } from "@/components/chat-view"
+import { Connect } from "@/components/connect"
 import { CodeTab } from "@/components/code-tab"
 import { GraphView } from "@/components/graph-view"
 import { NewAgentForm } from "@/components/new-agent-form"
@@ -48,12 +51,20 @@ const panels = {
   setItem: kept.set,
 }
 
+const TITLES = {
+  new: "New agent",
+  activity: "Activity",
+  connect: "Connect",
+}
+
 export function App() {
   const { signedIn, loaded, agents, lost, canEdit } = useWatched(dock)
   const route = useRoute()
   const small = useSyncExternalStore(onNarrow, () => narrow.matches)
   const page =
-    route.page === "activity" || (route.page === "new" && canEdit)
+    route.page === "activity" ||
+    route.page === "connect" ||
+    (route.page === "new" && canEdit)
       ? route.page
       : ""
   const gone =
@@ -76,8 +87,7 @@ export function App() {
   useEffect(() => {
     if (id && version) void dock.open(id)
   }, [id, version])
-  const title =
-    agent?.name ?? (page === "new" ? "New agent" : page ? "Activity" : "Agents")
+  const title = agent?.name ?? (page ? TITLES[page] : "Agents")
   useEffect(() => {
     document.title = `${title} - Agent dock`
   }, [title])
@@ -95,6 +105,8 @@ export function App() {
     <Main key={agent.id} agent={agent} tab={route.tab} rest={route.rest} />
   ) : page === "new" ? (
     <NewAgentForm />
+  ) : page === "connect" ? (
+    <Connect />
   ) : page === "activity" ? (
     <Activity />
   ) : (
@@ -334,6 +346,8 @@ function Main(props: { agent: Agent; tab: string; rest: string }) {
   const look = dock.look(id)
   const inside = look?.inside
   const missing = (inside?.env ?? []).filter((e) => !e.set).map((e) => e.name)
+  const asks = dock.canEdit && dock.kindOf(agent).code !== false
+  const asking = asks && dock.asking.has(id)
   const place =
     inside?.where && `${inside.where.file}:${Math.round(inside.where.line)}`
   return (
@@ -379,6 +393,18 @@ function Main(props: { agent: Agent; tab: string; rest: string }) {
               inside &&
               `${inside.ok ? "Loaded" : "Does not load"} ${clock(look.checked)}`}
           </span>
+          {asks && (
+            <Button
+              variant={asking ? "secondary" : "outline"}
+              size="sm"
+              title="A coding agent changes a copy of this agent"
+              aria-expanded={asking}
+              onClick={() => (asking ? dock.stopAsking(id) : dock.ask(id))}
+            >
+              <SparklesIcon />
+              <span className="max-[560px]:sr-only">Ask</span>
+            </Button>
+          )}
           <Button
             variant="outline"
             size="sm"
@@ -431,6 +457,23 @@ function Main(props: { agent: Agent; tab: string; rest: string }) {
               {place}
             </a>
           )}
+          {asks && !asking && (
+            <>
+              {" "}
+              <button
+                type="button"
+                className="font-medium underline underline-offset-3"
+                onClick={() =>
+                  dock.ask(
+                    id,
+                    `This agent does not load: ${inside.problem}${place ? ` (${place})` : ""}. Repair it, or write a small file that wraps the code.`
+                  )
+                }
+              >
+                Ask a coding agent to repair it
+              </button>
+            </>
+          )}
         </Strip>
       )}
       {missing.length > 0 && (
@@ -442,12 +485,15 @@ function Main(props: { agent: Agent; tab: string; rest: string }) {
       {(tab === first[0] || tab === "settings") &&
         inside?.warnings?.map((words) => <Strip key={words}>{words}</Strip>)}
       <Elsewhere agent={agent} />
-      <div className="min-h-0 flex-1">
-        {tab === "graph" && <GraphView agent={agent} />}
-        {tab === "work" && <WorkView agent={agent} />}
-        {tab === "code" && <CodeTab agent={agent} rest={rest} />}
-        {tab === "runs" && <RunsTab agent={agent} chosen={rest} />}
-        {tab === "settings" && <SettingsTab agent={agent} />}
+      <div className="relative flex min-h-0 flex-1">
+        <div className="min-w-0 flex-1">
+          {tab === "graph" && <GraphView agent={agent} />}
+          {tab === "work" && <WorkView agent={agent} />}
+          {tab === "code" && <CodeTab agent={agent} rest={rest} />}
+          {tab === "runs" && <RunsTab agent={agent} chosen={rest} />}
+          {tab === "settings" && <SettingsTab agent={agent} />}
+        </div>
+        {asking && <AskPanel agent={agent} />}
       </div>
     </div>
   )

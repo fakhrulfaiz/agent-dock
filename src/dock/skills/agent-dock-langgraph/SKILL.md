@@ -1,0 +1,59 @@
+---
+name: agent-dock-langgraph
+description: Use when writing, changing or repairing a LangGraph agent for agent-dock, including nodes, routers, loops, tools, parallel work and questions to the person.
+---
+
+# LangGraph in agent-dock
+
+Packages: `langgraph==1.3.5` and `langgraph-checkpoint-sqlite==3.2.0`, and the package of the model, such as `langchain-deepseek`.
+
+`entry` is a `StateGraph` that is **not compiled**, in a variable at the top level of a file. Not a function, and no checkpointer: agent-dock
+compiles it and saves the conversations.
+
+```python
+from typing import Annotated, TypedDict
+
+from langchain_core.runnables import RunnableConfig
+from langchain_deepseek import ChatDeepSeek
+from langgraph.graph import END, START, StateGraph, add_messages
+
+
+class State(TypedDict):
+    messages: Annotated[list, add_messages]
+
+
+async def answer(state: State, config: RunnableConfig):
+    name = config["configurable"].get("model", "deepseek-chat")  # what the caller chose
+    llm = ChatDeepSeek(model=name, stream_usage=True)
+    return {"messages": [await llm.ainvoke(state["messages"])]}
+
+
+builder = StateGraph(State)
+builder.add_node("answer", answer)
+builder.add_edge(START, "answer")
+builder.add_edge("answer", END)
+```
+
+## The state
+
+- With `messages`, the message is added there and the last assistant message is the reply.
+- Without it, one text field takes the message and one gives the reply. With several, name them with `input` and `output` in agent.yaml.
+- Every other field must be allowed to be missing: `NotRequired[...]`, read with `state.get(...)`. Only the message is filled in at the start.
+- Fields that parallel branches write need a reducer: `Annotated[list, operator.add]`.
+
+## Shapes
+
+- **Choice:** `add_conditional_edges("node", choose, {"yes": "a", "no": "b"})`, or a node that returns `Command(goto=..., update=...)` and is
+  added with `destinations=...`, so that the picture shows its lines.
+- **Loop:** a way back to an earlier node, with a counter in the state that ends it.
+- **Tools:** `llm.bind_tools(TOOLS)`, `ToolNode(TOOLS)` and `tools_condition`.
+- **The same work for each item:** return `[Send("node", {...}) for one in items]` from the function of a conditional edge.
+- **Question to the person:** `reply = interrupt("Send it? (yes or no)")`. The node runs again from its first line after the answer, so do
+  things that must happen once after the `interrupt`.
+
+## Good to know
+
+- Write nodes as `async def` and await slow calls. A node that blocks cannot be stopped on its own.
+- The reply appears word by word when the last node calls the model. A model call that is not the reply: `.with_config(tags=["nostream"])`.
+- Keep `add_node`, `add_edge` and `add_conditional_edges` at the top level with names written out, one statement each. Then a person can go
+  on changing the graph on the picture.

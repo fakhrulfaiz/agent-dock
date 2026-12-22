@@ -73,6 +73,8 @@ def blank(agent_id: str, data: dict) -> dict[str, str]:
 
 
 KIND = Kind(
+    packages=tuple(PACKAGES), made_by=("langgraph", ("StateGraph",)),
+    docs="https://docs.langchain.com/_llms/agent-runtime/build/python.txt",
     name="LangGraph", picture=True, editor=Editor, icon="langgraph", adapter="_dock_langgraph", file="graph.py", shared=True,
     input_label="Field the message goes in", output=True,
     starters=(

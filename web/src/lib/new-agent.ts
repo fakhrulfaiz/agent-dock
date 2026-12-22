@@ -20,6 +20,7 @@ export type Job = {
   expected: string
   member: string // the key of who does it, so it follows a member that is moved or renamed
 }
+export const FOLDER = "folder" // not a starter: the files of a folder are copied
 export type NewAgent = {
   kind: string
   name: string
@@ -36,6 +37,7 @@ export type NewAgent = {
   tasks: Job[]
   program: string
   folder: string
+  source: string // a folder with code that is already there
   accept: boolean
 }
 
@@ -82,6 +84,7 @@ export function emptyAgent(starters: Starter[]): NewAgent {
     tasks: [newJob(member.key, "{message}")],
     program: programs[0]?.id ?? "",
     folder: "",
+    source: "",
     accept: false,
   }
 }
@@ -89,6 +92,7 @@ export function emptyAgent(starters: Starter[]): NewAgent {
 /** The request that makes the agent: only what its kind needs. */
 export function requestOf(form: NewAgent, starter?: Starter) {
   const { kind, id, name, description } = form
+  if (kind === FOLDER) return { id, name, path: form.source }
   const about = { kind, id, name, description }
   const { provider, model, key, address } = form
   const engine = { provider, model, key, address }

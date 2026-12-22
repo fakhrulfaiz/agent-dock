@@ -121,7 +121,7 @@ class Adapter:
     async def load(self, config: dict) -> dict:
         options = config["options"]
         self.name, self.sign_in, self.folder = options["name"], options["sign_in"], options["folder"]
-        self.mode = options["mode"]
+        self.mode, self.rules = options["mode"], options["rules"]
         self.db = sqlite3.connect(config["checkpoint"], isolation_level=None)
         self.db.execute("CREATE TABLE IF NOT EXISTS sessions (context TEXT PRIMARY KEY, session TEXT)")
         self.waiting: dict[int, asyncio.Future] = {}  # our requests
@@ -342,6 +342,8 @@ class Adapter:
                     await self.choose_model(session, request["model"])
                 if new and request.get("history"):
                     text = f"Earlier in this conversation:\n{request['history']}\n\nNew message:\n{text}"
+                if new and self.rules:
+                    text = f"{self.rules}\n\n{text}"
                 turn = self.turns[session] = Turn()
                 prompt = self.request("session/prompt", {"sessionId": session, "prompt": [{"type": "text", "text": text}]})
                 prompt.add_done_callback(lambda done: turn.events.put_nowait(("end", done)))

@@ -13,6 +13,8 @@ Open work is in `docs/backlog.md`; finished items are removed from it. Where it 
 - `src/dock/kinds/`: one entry for each kind of agent. No other code of the service or the page asks which kind an agent is.
   How a process talks to the service is in `docs/design/contract.md`; keep it, `PROTOCOL` and the adapters together.
 - `src/dock/edit/`: changes made on the picture, as new Python text. One editor for each kind that has one. See `docs/design/editing.md`.
+- `helper.py` lets a coding agent change a copy of an agent, `connect.py` is the MCP server, `knowledge.py` reads our skills (`src/dock/skills/`) and the
+  official documentation, `bring.py` makes an agent from a folder. See `docs/design/helping.md`. A change in how agents are made goes into the skills too.
 - `src/dock/system/`: everything that differs between Linux and Windows. Put new differences there, not in `if`s elsewhere.
 - `web/`: the web page (React, TypeScript, Vite, shadcn/ui, React Flow). `pnpm build` writes it to `src/dock/page/`, which is in the
   repository, so users need no Node: build and commit both together, and never edit `src/dock/page/` by hand. No outside resources. The

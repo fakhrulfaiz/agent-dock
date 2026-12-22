@@ -151,7 +151,7 @@ def test_a_message_waits_for_the_stop_before_it(server, tmp_path):
         wait_until(lambda: [r["state"] for r in dock.http.get("/runs").json()["runs"]] == ["stopping"])
         assert reply_of(dock.send("rec", "c1", "next")) == "next"
         assert state_of(stopped.result()["result"]) == "CANCELED"
-    assert dock.http.get("/runs").json() == {"runs": [], "questions": []}
+    assert dock.http.get("/runs").json() == {"runs": [], "questions": [], "asks": []}
 
 
 def test_failure_shows_one_line_without_secrets_and_the_thread_recovers(server, tmp_path):

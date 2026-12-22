@@ -7,7 +7,8 @@ import re
 
 from dock.edit import Action, Field, Offers, Project, filled, tools_field
 from dock.edit.calls import Scope, all_names, fill, set_tools, shown, variable, written
-from dock.edit.source import option, text_in
+from dock.edit.pieces import can_take, new_tool, tool_fields
+from dock.edit.source import names_in, option, text_in
 from dock.files import FileProblem
 from dock.starters import literal
 
@@ -69,6 +70,8 @@ class Editor:
     def offers(self) -> Offers:
         found = Offers(file=self.source.path)
         found.board = [Action("add_task", "Add task", self.task_fields()), Action("add_member", "Add member", self.member_fields())]
+        if takers := [(m, self.title(m)) for m in self.members if can_take(self.call(m))]:
+            found.board.append(Action("tool", "New tool", tool_fields(self.project, takers, "For")))
         for i, name in enumerate(self.members):
             found.nodes[f"member-{i}"] = [Action("change_member", "Change", shown(self.call(name), self.member_fields())), Action("remove_member", "Remove member")]
         for i, name in enumerate(self.tasks):
@@ -82,7 +85,8 @@ class Editor:
     def apply(self, action: str, at: str, values: dict) -> str:
         found = self.offers().of(action, at)
         values = filled(found, values)
-        self.check_words(values)
+        if action != "tool":
+            self.check_words(values)
         self.want = list(self.members), list(self.tasks)
         kind, _, number = at.partition("-")
         name = (self.members if kind == "member" else self.tasks)[int(number)] if at else ""
@@ -113,6 +117,12 @@ class Editor:
             for one in ast.walk(context) if context is not None else ():
                 if isinstance(one, ast.Name) and one.id in self.tasks[i:]:
                     raise FileProblem(f"Task {i + 1} uses the result of task {self.tasks.index(one.id) + 1}, which must come before it", 422)
+
+    def do_tool(self, at: str, values: dict, fields: list) -> str:
+        call = self.call(values["owner"])
+        name = new_tool(self.project, self.source, values, TOOL, self.scope.function or self.scope.of[self.members[0]][0])
+        self.scope.set_names(call, "tools", [*(names_in(option(call, "tools")) or []), name])
+        return ""
 
     def do_add_member(self, at: str, values: dict, fields: list) -> str:
         name = variable(values["role"], f"member_{len(self.members) + 1}", all_names(self.source))

@@ -3,6 +3,9 @@
 Agentry is a chat app for AI agents. A small plugin lets it use the agents in agent-dock, each as if
 it were a model. agent-dock works fine without Agentry.
 
+An agent in Agentry can also build and repair agents here. For that, add agent-dock to Agentry as an
+[MCP server](connect-a-coding-agent.md).
+
 ## What works today
 
 - **Chats.** Replies stream, steps show as thinking, Stop stops the agent, and a question from the agent

@@ -24,6 +24,7 @@ import {
   LinkIcon,
   ListChecksIcon,
   PlusIcon,
+  SplitIcon,
   Undo2Icon,
   UserIcon,
   WorkflowIcon,
@@ -137,7 +138,11 @@ function Box({ data, selected }: NodeProps<BoxNode>) {
       </div>
     )
   const lit = lights.nodes.get(path)
-  const Icon = node.asks ? CircleHelpIcon : (ICONS[node.kind] ?? BoxIcon)
+  const Icon = node.asks
+    ? CircleHelpIcon
+    : node.decides
+      ? SplitIcon
+      : (ICONS[node.kind] ?? BoxIcon)
   const took =
     lit && !lit.quiet
       ? lit.state === "running"
@@ -175,7 +180,11 @@ function Box({ data, selected }: NodeProps<BoxNode>) {
         aria-hidden
         className={cn(
           "grid size-8 shrink-0 place-items-center rounded-md",
-          node.asks ? "hue-4" : (HUE[node.kind] ?? "hue-0"),
+          node.asks
+            ? "hue-4"
+            : node.decides
+              ? "hue-5"
+              : (HUE[node.kind] ?? "hue-0"),
           group && "-mt-1 size-6 [&>svg]:size-3.5"
         )}
       >
@@ -709,6 +718,16 @@ function Board({ agent, inside }: { agent: Agent; inside: Inside }) {
             where={wrong?.where ?? null}
             actions={offers?.nodes[open.path] ?? []}
             onAction={(action) => start(open.path, action)}
+            onAsk={
+              dock.canEdit
+                ? () => {
+                    const { file, line, title, id: name } = open.node
+                    const place = file ? ` (${file}:${line})` : ""
+                    dock.ask(id, `About “${title ?? name}”${place}: `)
+                    pick(null)
+                  }
+                : undefined
+            }
             onClose={close}
           />
         ) : null}
@@ -730,11 +749,13 @@ function Bench(props: {
   const { offers, problem } = props
   if (offers?.board.length)
     return (
-      <div className="absolute top-3 right-3 flex gap-1.5">
-        {offers.board.map((a) => (
+      <div className="absolute top-3 right-3 flex flex-wrap justify-end gap-1.5">
+        {offers.board.map((a, i) => (
           <Button
             key={a.id}
-            variant={a.id === props.open ? "secondary" : "default"}
+            variant={
+              a.id === props.open ? "secondary" : i ? "outline" : "default"
+            }
             aria-expanded={a.id === props.open}
             onClick={() => props.onStart("", a.id)}
           >

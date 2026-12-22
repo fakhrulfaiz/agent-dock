@@ -1,0 +1,119 @@
+"""An agent from a folder on this computer: its files, and an agent.yaml with what its code seems to be."""
+
+from __future__ import annotations
+
+import ast
+import re
+import shutil
+from pathlib import Path
+
+from dock import files, kinds, starters
+from dock.config import Settings, allowed_variable
+from dock.edit import Project
+from dock.edit.source import called, option, text_in
+from dock.files import FileProblem
+from dock.helper import LOCK, copy_file
+
+SECRET = re.compile(r"_(KEY|TOKEN|SECRET)$")
+
+
+def found_folder(path: str, settings: Settings) -> Path:
+    place = Path(path).expanduser()
+    if not place.is_absolute() or not place.is_dir():
+        raise FileProblem("Write the full path of a folder on the computer that agent-dock runs on")
+    place = place.resolve()
+    for own in (settings.agents_dir, settings.state_dir):
+        if own.is_relative_to(place) or place.is_relative_to(own):
+            raise FileProblem("This folder holds the agents or the saved conversations of agent-dock. Choose another one")
+    return place
+
+
+def bring(source: Path, target: Path, agent_id: str, name: str) -> None:
+    listed = files.listing(source)
+    if len(listed) >= files.MAX_FILES:
+        raise FileProblem(f"The folder has {files.MAX_FILES} files or more. Choose the folder with only the agent")
+    if not any(f["path"].endswith(".py") for f in listed):
+        raise FileProblem("There is no Python file in this folder")
+    for one in listed:
+        copy_file(source, target, one["path"])
+    if (source / LOCK).is_file() and not (source / LOCK).is_symlink():
+        shutil.copyfile(source / LOCK, target / LOCK)
+    project = Project(target)
+    if (about := project.read("agent.yaml")) is not None:
+        changed = starters.with_setting(about, "name", name)
+    else:
+        kind, entry, env = recognise(project)
+        changed = starters.settings(name=name, framework=kind, entry=entry, env=env)
+        packages(project, agent_id, kinds.KINDS[kind].packages)
+    (target / "agent.yaml").write_bytes(files.encode(changed))
+    for path, text in project.new.items():
+        (target / path).write_bytes(files.encode(text))
+
+
+def packages(project: Project, agent_id: str, needed: tuple[str, ...]) -> None:
+    if project.read("pyproject.toml") is None:
+        listed = [line.split(" #")[0].strip() for line in (project.read("requirements.txt") or "").splitlines()]
+        listed = [line for line in listed if re.match(r"[A-Za-z0-9]", line)]
+        have = {re.split(r"[^\w.-]", line)[0].lower() for line in listed}
+        listed += [p for p in needed if p.split("==")[0].split("[")[0] not in have]
+        project.known["pyproject.toml"] = None
+        project.new["pyproject.toml"] = starters.project(agent_id, [line.replace('"', "'") for line in listed])
+        return
+    for one in needed:
+        try:
+            project.package(one)
+        except FileProblem:  # written in another way; loading says what is missing
+            return
+
+
+def recognise(project: Project) -> tuple[str, str, list[str]]:
+    """(framework, entry, environment variables) as far as the code shows them. A guess, which loading then proves or not."""
+    trees = {}
+    for one in files.listing(project.root):
+        path = one["path"]
+        module = path.removesuffix(".py").replace("/", ".")
+        if path.endswith(".py") and re.fullmatch(r"\w+(\.\w+)*", module) and not re.search(r"(^|\.)(tests?|test_\w+|conftest|setup)(\.|$)", module):
+            try:
+                trees[module.removesuffix(".__init__")] = ast.parse(project.read(path))
+            except (SyntaxError, ValueError, FileProblem):
+                continue
+    best = (0, "python", "agent:run")
+    for module, tree in trees.items():
+        imported = {n.module or "" for n in ast.walk(tree) if isinstance(n, ast.ImportFrom)} | {a.name for n in ast.walk(tree) if isinstance(n, ast.Import) for a in n.names}
+        for key, kind in kinds.KINDS.items():
+            if kind.made_by is None or not any(i == kind.made_by[0] or i.startswith(f"{kind.made_by[0]}.") for i in imported):
+                continue
+            sure, name = entry_in(tree, kind.made_by[1])
+            sure = sure * 10 - module.count(".")
+            if name and sure > best[0]:
+                best = (sure, key, f"{module}:{name}")
+    if best[1] == "python":
+        found = next((m for m, t in trees.items() for n in t.body if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef)) and n.name == "run"), None)
+        best = (0, "python", f"{found}:run" if found else best[2])
+    return best[1], best[2], variables(trees.values())
+
+
+def entry_in(tree: ast.Module, made: tuple[str, ...]) -> tuple[int, str]:
+    """How sure it is, and the name: a variable of the file, a function that makes it, or anything that does."""
+    variables_ = [n.targets[0].id for n in tree.body if isinstance(n, ast.Assign) and isinstance(n.targets[0], ast.Name) and called(n.value) in made]
+    if variables_:
+        return 4 if "root_agent" in variables_ else 3, "root_agent" if "root_agent" in variables_ else variables_[-1]
+    for node in tree.body:
+        if isinstance(node, ast.FunctionDef) and any(called(n) in made for n in ast.walk(node)):
+            return 2 if len(node.args.args) == len(node.args.defaults) else 1, node.name
+    return (1, "build") if any(called(n) in made for n in ast.walk(tree)) else (0, "")
+
+
+def variables(trees) -> list[str]:
+    """The keys the code cannot do without."""
+    found = {}
+    usual = {about["class"]: starters.FIRST_MODELS[name][1] for name, about in starters.PROVIDERS.items() if about and starters.FIRST_MODELS[name][1]}
+    for node in (n for tree in trees for n in ast.walk(tree)):
+        if isinstance(node, ast.Subscript) and ast.unparse(node.value).endswith("environ"):
+            found[text_in(node.slice)] = True
+        elif isinstance(node, ast.Call) and ast.unparse(node.func).endswith(("environ.get", "getenv")) and len(node.args) == 1:
+            if SECRET.search(text_in(node.args[0]) or ""):
+                found[text_in(node.args[0])] = True
+        elif called(node) in usual and option(node, "api_key") is None and option(node, "base_url") is None:
+            found[usual[called(node)]] = True
+    return [name for name in found if name and allowed_variable(name)][:20]

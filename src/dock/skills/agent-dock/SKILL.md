@@ -1,0 +1,65 @@
+---
+name: agent-dock
+description: Use when making, changing, repairing or bringing in an agent for agent-dock (a folder with agent.yaml), in any framework, or when talking to agents that run there.
+---
+
+# Agents for agent-dock
+
+An agent is a folder with Python code and two files.
+
+`agent.yaml`:
+
+```yaml
+name: Expense helper
+description: Says whether an expense is allowed
+framework: langgraph        # langgraph, crewai, adk, pydantic-ai or python
+entry: graph:builder        # module:object, here `builder` in graph.py; app.main:run is `run` in app/main.py
+model: deepseek-chat        # optional
+models: [deepseek-chat, deepseek-reasoner]  # optional: what a caller may choose
+env: [DEEPSEEK_API_KEY]     # the names of the variables it needs
+```
+
+`pyproject.toml`:
+
+```toml
+[project]
+name = "expense-helper"
+version = "0.1.0"
+requires-python = ">=3.12,<3.13"
+dependencies = ["langgraph==1.3.5"]  # every package with an exact version
+
+[tool.uv]
+package = false
+```
+
+## Rules
+
+- Imports start at the agent's folder: `from tools import search` finds tools.py beside agent.yaml.
+- Loading the entry must not start work, wait for input or call a model.
+- The agent sees only the variables listed in `env`. `.env` files are not read. Never write a key into a file.
+- One message in, text out. No terminal: `input()` and `print` reach nobody.
+- Let errors be raised. agent-dock shows the person one sentence, and the line.
+
+## Which framework
+
+Stay with the one the code uses. Code with none of them, or whose parts cannot be handed over as the entry, gets a small new file with
+`framework: python` that wraps it. Prefer wrapping over rewriting: the original files stay as they are.
+
+## Repairing one that does not load
+
+1. Read the problem and the line it names, then agent.yaml, then the file of `entry`.
+2. Look for the usual reasons: `entry` names something that is not there, a package is missing in pyproject.toml, a variable is missing in
+   `env`, work is started while loading (put it under `if __name__ == "__main__":`), or the object is one the framework's rules do not accept.
+3. Make the smallest change that repairs it, then check again.
+
+## Checking
+
+With the agent-dock MCP server: `check_agent`, then `send_message` if the person agrees, as a message can cost money.
+In a terminal in the agent-dock folder: `uv run dock check <id>`, then `uv run dock run <id> "a message"`.
+With neither, say what the person should check.
+
+## Looking things up
+
+Do not write a framework's API from memory. Use `search_docs` and `read_docs` of the MCP server, or `uv run dock docs <framework> <words>`.
+`list_docs` names what can be searched. When the person turned on Context7, `ask_context7` or `dock docs --context7 <library> <question>` covers
+any library; it gets the question, so leave out names, keys and private code.

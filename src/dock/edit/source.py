@@ -50,6 +50,8 @@ class Source:
         self.changes: list[tuple[int, int, str]] = []
         self.imports: dict[str, set[str]] = {}  # by module, what it still needs
         self.modules: set[str] = set()
+        self.ends: list[str] = []
+        self.others: set[str] = set()  # whole lines of other imports, such as `import numpy as np`
 
     # ---------- places ----------
 
@@ -100,20 +102,38 @@ class Source:
         _, end = self.whole_lines(node)
         self.changes.append((end, end, text if self.text[:end].endswith("\n") else "\n" + text))
 
+    def put_before(self, node: ast.AST, code: str) -> None:
+        """Adds functions or constants before a statement, apart from what is around them."""
+        above = self.text[:self.whole_lines(node)[0]]
+        self.add_before(node, "\n" * (3 - len(above) + len(above.rstrip("\n")) if above.strip() else 0) + code + "\n\n")
+
+    def add_end(self, code: str) -> None:
+        """Adds functions at the end of the file, after everything else that changes."""
+        self.ends.append(code)
+
     def done(self) -> str:
         """The text with all changes. The later ones at one place come after the earlier ones."""
         for name in sorted(self.modules):
             self._import_module(name)
         for module, names in sorted(self.imports.items()):
             self._import(module, sorted(names))
-        self.modules, self.imports = set(), {}
+        for line in sorted(self.others):
+            imports = self._plain_imports()
+            if imports:
+                self.add_after(imports[-1], line + "\n")
+            else:
+                self._first(line + "\n")
+        self.modules, self.imports, self.others = set(), {}, set()
         ordered = sorted(self.changes, key=lambda c: (c[0], c[1]))
         if any(a[1] > b[0] for a, b in zip(ordered, ordered[1:])):
             raise FileProblem(f"{self.path} is written in a way that cannot be changed here. Change it in the code", 422)
         text, last = "", 0
         for start, end, new in ordered:
             text, last = text + self.text[last:start] + new, end
-        return text + self.text[last:]
+        text += self.text[last:]
+        for code in self.ends:
+            text = (text.rstrip("\n") + "\n\n\n" if text.strip() else "") + code
+        return text
 
     # ---------- parts of calls ----------
 
@@ -195,6 +215,25 @@ class Source:
                 raise FileProblem(f"{self.path} uses the name {name} for something else. Change it in the code", 422)
             self.imports.setdefault(module, set()).add(name)
 
+    def bring(self, module: str | None, name: ast.alias, level: int = 0) -> None:
+        """The import of another piece of code, here. `module` None: `import x`."""
+        if module == "__future__":
+            return
+        plain = not name.asname and not level and name.name != "*" and not (module is None and "." in name.name)
+        own = (name.asname or name.name).split(".")[0]
+        if plain and module is None:
+            if own in self.bound() and not any(isinstance(n, ast.Import) and any(a.name == own and not a.asname for a in n.names) for n in self.tree.body):
+                raise FileProblem(f"{self.path} uses the name {own} for something else. Change it in the code", 422)
+            self.need_module(own)
+        elif plain:
+            self.need(module, own)
+        else:
+            line = ast.unparse(ast.Import([name]) if module is None and not level else ast.ImportFrom(module, [name], level))
+            if own in self.bound() and line not in [ast.unparse(n) for n in self.tree.body]:
+                raise FileProblem(f"Write the import {line} in {self.path} first", 422)
+            if own not in self.bound():
+                self.others.add(line)
+
     def need_module(self, name: str) -> None:
         if name not in self.bound():
             self.modules.add(name)
@@ -216,6 +255,10 @@ class Source:
             return
         imports = self._plain_imports()
         # Before the first of its own block that sorts after it, so the imports stay in order.
+        if module.split(".")[0] in STANDARD and imports:
+            mine = [n for n in imports if (n.module or "" if isinstance(n, ast.ImportFrom) else n.names[0].name).split(".")[0] in STANDARD]
+            self.add_after(mine[-1], line) if mine else self.add_before(imports[0], line + "\n")
+            return
         own = module.split(".")[0] not in LOCAL
         block = [n for n in imports if isinstance(n, ast.ImportFrom) and (n.module or "").split(".")[0] not in (*STANDARD, *LOCAL)] if own else []
         later = next((n for n in block if (n.module or "") > module), None)

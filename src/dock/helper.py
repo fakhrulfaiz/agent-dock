@@ -1,0 +1,249 @@
+"""Asking a coding agent to change an agent: it works on a copy, and a person saves what it did. See docs/design/helping.md."""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import shutil
+from collections.abc import Callable
+from dataclasses import replace
+from pathlib import Path
+
+from dock import files, kinds, knowledge, system
+from dock.agents import Agent, list_agents, load_agent
+from dock.config import Settings
+from dock.files import FileProblem
+from dock.process import Pool, inspect
+
+COPY = "work"  # the folder of the copy; where a coding agent works unless told otherwise
+LOCK = "uv.lock"  # copied, so the copy has the same packages, but never part of a change
+RULES = """You are changing an agent that runs in agent-dock. Its files are in the current folder.
+Change files in this folder only. It is a copy: the person looks at your changes and saves them, or not.
+Change as little as the request needs, and keep the style of the code. Say shortly at the end what you changed.
+
+{rules}
+
+The request:"""
+
+
+def copy_file(source: Path, target: Path, path: str) -> str | None:
+    """Copies one file of an agent, and returns the version of its text. None for what is not text."""
+    try:
+        found = files.read(source, path)
+    except FileProblem as problem:
+        if problem.status != 415:
+            raise
+        (target / path).parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(source / path, target / path, follow_symlinks=False)
+        return None
+    (target / path).parent.mkdir(parents=True, exist_ok=True)
+    (target / path).write_bytes(files.encode(found["text"]))
+    return found["version"]
+
+
+def texts(root: Path) -> dict[str, dict]:
+    """The text files that may be shown, by path."""
+    found = {}
+    for one in files.listing(root):
+        try:
+            found[one["path"]] = files.read(root, one["path"])
+        except FileProblem:
+            continue
+    return found
+
+
+class Helper:
+    def __init__(self, settings: Settings, hosted: Callable, on_error: Callable) -> None:
+        self.agents_dir = settings.agents_dir
+        # Beside the agents' own conversations, so an agent and its helper are never mixed up.
+        self.settings = replace(settings, agents_dir=settings.state_dir / "ask", state_dir=settings.state_dir / "ask-state")
+        self.pool = Pool(self.settings.state_dir, settings.idle_seconds, 1)
+        self.make, self.on_error = hosted, on_error
+        self.hosted: dict = {}
+        self.creating = asyncio.Lock()
+
+    def place(self, agent: Agent) -> Path:
+        return self.settings.agents_dir / agent.id
+
+    def note(self, agent: Agent) -> dict:
+        """The chosen coding agent, and the versions the copy was made from."""
+        try:
+            return json.loads((self.place(agent) / "about.json").read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return {}
+
+    def keep(self, agent: Agent, **more) -> None:
+        self.place(agent).mkdir(parents=True, exist_ok=True, mode=0o700)
+        (self.place(agent) / "about.json").write_text(json.dumps(self.note(agent) | more), encoding="utf-8")
+
+    def busy(self, agent: Agent) -> bool:
+        entry = self.hosted.get(agent.id)
+        return entry is not None and bool(entry.executor.runs or entry.executor.questions)
+
+    def working(self) -> list[dict]:
+        return [{"agent": f"{agent_id}/ask", "task": run.task_id, "context": run.context_id, "state": run.state, "step": run.step, "started": run.started,
+                 "message": run.message[:200], "steps": [{k: v for k, v in step.items() if k != "work"} for step in run.steps.values()]}
+                for agent_id, entry in self.hosted.items() for run in entry.executor.runs.values()]
+
+    # ---------- the coding agent ----------
+
+    def state(self, agent: Agent) -> dict:
+        self.must_have_code(agent)
+        choices = kinds.helpers(list_agents(self.agents_dir))
+        chosen = self.note(agent).get("choice")
+        return {"choices": choices, "choice": chosen if chosen in [c["id"] for c in choices] else choices[0]["id"] if choices else None}
+
+    @staticmethod
+    def must_have_code(agent: Agent) -> None:
+        if agent.framework in kinds.KINDS and not agent.kind.code:
+            raise FileProblem("This agent has no code of its own to change", 422)
+
+    async def choose(self, agent: Agent, choice: str) -> None:
+        self.must_have_code(agent)
+        if choice not in [c["id"] for c in kinds.helpers(list_agents(self.agents_dir))]:
+            raise FileProblem("Choose a coding agent")
+        if self.busy(agent):
+            raise FileProblem("The coding agent is working. Stop it first", 409)
+        self.keep(agent, choice=choice)
+        self.pool.retire(agent.id)
+
+    def load(self, _: Path, agent_id: str) -> Agent | None:
+        """The coding agent for one agent, as its executor asks for it with each message."""
+        agent = load_agent(self.agents_dir, agent_id)
+        if agent is None:
+            return None
+        choice = self.state(agent)["choice"]
+        if choice is None:
+            raise FileProblem("There is no coding agent on this computer. Add one under New agent first")
+        self.renew(agent)
+        return kinds.helper(choice, list_agents(self.agents_dir), agent.id, self.place(agent), RULES.format(rules=self.guide(agent)))
+
+    @staticmethod
+    def guide(agent: Agent) -> str:
+        """What it has to know. An agent that does not load may need another framework than it says."""
+        text = knowledge.guide(agent.framework if not agent.problem and agent.framework in knowledge.frameworks() else None)
+        return f"{text}\n\nLists of the official pages, if you can read the web:\n" + "\n".join(f"- {name}: {address}" for name, address in knowledge.sources().items())
+
+    async def host(self, agent: Agent):
+        self.must_have_code(agent)
+        async with self.creating:
+            if agent.id not in self.hosted:
+                self.settings.prepare_state()
+                maker = kinds.helper_kind(agent.id, self.place(agent))
+                entry = self.make(self.settings, self.pool, maker, self.on_error, self.load)
+                await entry.prepare()
+                self.hosted[agent.id] = entry
+            return self.hosted[agent.id]
+
+    # ---------- the copy ----------
+
+    def renew(self, agent: Agent) -> None:
+        """Brings the copy up to date, except for files that differ from what they were made from."""
+        copy, base = self.place(agent) / COPY, self.note(agent).get("base", {})
+        copy.mkdir(parents=True, exist_ok=True)
+        mine, theirs = {f["path"] for f in files.listing(copy)}, [f["path"] for f in files.listing(agent.directory)]
+        if len(theirs) >= files.MAX_FILES:
+            raise FileProblem(f"The agent has more than {files.MAX_FILES} files")
+        for path in theirs:
+            changed = path in mine and path in base and base[path] is not None and self.version(copy, path) != base[path]
+            removed = path in base and path not in mine
+            if not changed and not removed and not (path in mine and path not in base):
+                base[path] = copy_file(agent.directory, copy, path)
+        for path in [p for p in base if p not in theirs and p in mine and self.version(copy, p) == base[p]]:
+            (copy / path).unlink()  # it was removed from the agent
+            del base[path]
+        if (agent.directory / LOCK).is_file():
+            shutil.copyfile(agent.directory / LOCK, copy / LOCK)
+        self.keep(agent, base=base)
+
+    @staticmethod
+    def version(root: Path, path: str) -> str | None:
+        try:
+            return files.read(root, path)["version"]
+        except FileProblem:
+            return None
+
+    def changes(self, agent: Agent) -> dict:
+        """What the coding agent changed, against the agent as it is now."""
+        copy, base = self.place(agent) / COPY, self.note(agent).get("base", {})
+        if not copy.is_dir():
+            return {"changes": [], "clash": None}
+        new, now, found = texts(copy), texts(agent.directory), []
+        for path in sorted({*new, *(p for p, v in base.items() if v is not None)}):
+            after = new.get(path)
+            if (after["version"] if after else None) == base.get(path) or (after is None and path not in now):
+                continue
+            before = now.get(path)
+            if after and before and after["version"] == before["version"]:
+                continue
+            found.append({"path": path, "version": before["version"] if before else None, "before": before["text"] if before else "",
+                          "after": after["text"] if after else None, "becomes": after["version"] if after else None})
+        clash = next((c["path"] for c in found if c["version"] != base.get(c["path"])), None)
+        return {"changes": found, "clash": clash}
+
+    async def check(self, agent: Agent) -> dict:
+        """Loads the copy, which runs its code."""
+        copy = load_agent(self.place(agent), COPY)
+        if copy is None:
+            return {"ok": False, "problem": "There is no agent.yaml", "where": None}
+        if copy.problem:
+            return {"ok": False, "problem": copy.problem, "where": {"file": "agent.yaml", "line": 1}}
+        found = await inspect(replace(copy, name=agent.name), self.settings.state_dir)
+        return {key: found.get(key) for key in ("ok", "problem", "where", "warnings")}
+
+    def save(self, agent: Agent, shown, trash: Path) -> dict:
+        """Puts the changes into the agent, if they are still exactly those that were shown."""
+        if self.busy(agent):
+            raise FileProblem("The coding agent is still working", 409)
+        found = self.changes(agent)
+        if found["clash"]:
+            raise FileProblem(f"{found['clash']} was changed in the agent meanwhile. Start over, so the coding agent sees it", 409)
+        changes = found["changes"]
+        if any(c["path"] == "agent.yaml" and c["after"] is None for c in changes):
+            raise FileProblem("An agent needs its agent.yaml, and the coding agent removed it")
+        if not changes:
+            raise FileProblem("Nothing is different")
+        if shown != {c["path"]: [c["version"], c["becomes"]] for c in changes}:
+            raise FileProblem("The files were changed meanwhile", 409)
+        # agent.yaml names the entry, so what it names comes first.
+        for change in sorted(changes, key=lambda c: c["path"] == "agent.yaml"):
+            if change["after"] is None:
+                files.remove(agent.directory, change["path"], change["version"], trash.with_name(f"{trash.name}-{changes.index(change)}"))
+                change["saved"] = None
+            else:
+                change["saved"] = files.write(agent.directory, change["path"], change["after"], change["version"])["version"]
+        base = self.note(agent).get("base", {})
+        for change in changes:
+            base[change["path"]] = change["saved"]
+            if change["saved"] is None:
+                del base[change["path"]]
+        self.keep(agent, base=base)
+        return {"note": "", "changes": changes}
+
+    async def discard(self, agent: Agent) -> None:
+        """Forgets the copy and what was said about it."""
+        entry = self.hosted.get(agent.id)
+        if entry is not None:
+            if entry.executor.runs:
+                raise FileProblem("The coding agent is working. Stop it first", 409)
+            await entry.executor.close_questions("The changes were dropped")
+            self.hosted.pop(agent.id, None)
+            await self.pool.settled(agent.id)
+            await entry.close()
+        await asyncio.to_thread(self.remove, agent)
+
+    def remove(self, agent: Agent) -> None:
+        choice = self.note(agent).get("choice")
+        if self.place(agent).is_dir():
+            system.retry(shutil.rmtree, self.place(agent))
+        if self.settings.state_dir.is_dir():
+            for path in self.settings.state_dir.iterdir():
+                if path.name.startswith(f"{agent.id}."):
+                    path.unlink(missing_ok=True) if path.is_file() else shutil.rmtree(path, ignore_errors=True)
+        if choice and agent.directory.is_dir():
+            self.keep(agent, choice=choice)
+
+    async def close(self) -> None:
+        for entry in self.hosted.values():
+            await entry.close()
+        await self.pool.close()

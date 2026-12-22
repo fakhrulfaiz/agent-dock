@@ -4,6 +4,7 @@ import {
   ChevronRightIcon,
   ListFilterIcon,
   LogOutIcon,
+  PlugIcon,
   PlusIcon,
   SearchIcon,
   WorkflowIcon,
@@ -300,6 +301,15 @@ export function AgentList(props: { open?: string; page: string }) {
                 <span className="sr-only"> waiting for you</span>
               </span>
             )}
+          </a>
+          <a
+            href="#/connect"
+            aria-label="Connect"
+            title="Connect Agentry or your own coding agent"
+            aria-current={page === "connect" ? "page" : undefined}
+            className="grid size-8 shrink-0 place-items-center rounded-lg transition-colors outline-none hover:bg-sidebar-accent focus-visible:ring-2 focus-visible:ring-ring aria-[current]:bg-sidebar-accent"
+          >
+            <PlugIcon aria-hidden className="size-4" />
           </a>
           <Button
             variant="ghost"

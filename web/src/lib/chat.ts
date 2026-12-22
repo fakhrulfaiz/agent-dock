@@ -162,8 +162,9 @@ export class Chat extends Watched {
         going = last?.status === "running"
         // While it runs, its steps are only in the list of what runs now.
         const live = going
-          ? (await get<{ runs: OtherRun[] }>("/runs")).runs.find(
-              (r) => r.task === last!.task
+          ? await get<{ runs: OtherRun[]; asks: OtherRun[] }>("/runs").then(
+              ({ runs, asks }) =>
+                [...runs, ...asks].find((r) => r.task === last!.task)
             )
           : undefined
         this.turns = runs.map((run) =>

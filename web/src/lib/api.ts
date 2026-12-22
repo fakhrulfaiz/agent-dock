@@ -80,8 +80,9 @@ export const cancelTask = async (id: string, task: string) => {
 }
 export const filePath = (id: string, path: string) =>
   of(id, `/files/${path.split("/").map(encodeURIComponent).join("/")}`)
+/** `id` can also be "<agent>/ask": the coding agent that changes a copy of it. */
 export const of = (id: string, rest = "") =>
-  `/agents/${encodeURIComponent(id)}${rest}`
+  `/agents/${id.split("/").map(encodeURIComponent).join("/")}${rest}`
 export const rpc = (id: string, method: string, params: unknown) =>
   request(of(id, "/a2a"), {
     method: "POST",

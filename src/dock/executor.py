@@ -162,9 +162,10 @@ def user_messages(message: Message) -> tuple[list[dict], str | None, str | None]
 
 class DockExecutor(AgentExecutor):
     def __init__(self, agent_id: str, settings: Settings, pool: Pool, ledger: Ledger,
-                 on_error: Callable[[str, dict], None], fail_task: Callable[[str, str], Awaitable[None]]) -> None:
+                 on_error: Callable[[str, dict], None], fail_task: Callable[[str, str], Awaitable[None]],
+                 load: Callable = load_agent) -> None:
         self.agent_id, self.settings, self.pool, self.ledger = agent_id, settings, pool, ledger
-        self.on_error, self.fail_task = on_error, fail_task
+        self.on_error, self.fail_task, self.load = on_error, fail_task, load
         self.runs: dict[str, Run] = {}  # task id -> run, those waiting for an earlier one to stop included
         self.busy: dict[str, Run] = {}  # context id -> its one run
         self.questions: dict[str, Question] = {}  # by context id
@@ -286,7 +287,7 @@ class DockExecutor(AgentExecutor):
             return
 
         run.message = "\n\n".join(m["text"] for m in new)
-        agent = load_agent(self.settings.agents_dir, self.agent_id)
+        agent = self.load(self.settings.agents_dir, self.agent_id)
         if agent is None:
             raise AgentError("This agent no longer exists")
         if agent.problem:

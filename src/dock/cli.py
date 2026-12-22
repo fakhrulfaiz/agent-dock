@@ -1,4 +1,4 @@
-"""dock serve | check | run"""
+"""dock serve | check | run | new | bring | skills | docs"""
 
 from __future__ import annotations
 
@@ -136,7 +136,64 @@ def serve(settings: Settings, until_input_ends: bool = False) -> None:
         raise SystemExit(3)
 
 
+def new(settings: Settings, options) -> None:
+    from dock import making
+
+    agent_id = making.free_id(settings.agents_dir, options.id)
+    making.create(settings.agents_dir, agent_id, blank(options.framework), {"name": options.name or agent_id})
+    print(settings.agents_dir / agent_id)
+
+
+def blank(framework: str) -> str:
+    from dock.kinds import KINDS, STARTERS
+
+    return next(s.id for s, kind in STARTERS if kind is KINDS[framework] and s.blank)
+
+
+def bring_in(settings: Settings, options) -> None:
+    from dock import bring, making
+
+    agent_id, place = making.free_id(settings.agents_dir, options.id), bring.found_folder(str(Path(options.folder).expanduser().resolve()), settings)
+    making.put_in_place(settings.agents_dir, agent_id, lambda folder: bring.bring(place, folder, agent_id, options.name or agent_id))
+    print(settings.agents_dir / agent_id)
+    print(f"Next: uv run dock check {agent_id}")
+
+
+def docs(options) -> None:
+    from dock import knowledge
+
+    words = " ".join(options.words)
+    if options.context7:
+        print(asyncio.run(knowledge.context7(options.framework, words)))
+        return
+    if words.startswith("https://"):
+        start: int | None = 0
+        while start is not None:
+            part = asyncio.run(knowledge.read(options.framework, words, start))
+            print(part["text"], end="")
+            start = part.get("next")
+        print()
+        return
+    found = asyncio.run(knowledge.search(options.framework, words))
+    for page in found:
+        print(f"{page['title']}\n  {page['page']}" + (f"\n  {page['about']}" if page["about"] else ""))
+    if not found:
+        print("Nothing found. Try other words", file=sys.stderr)
+        raise SystemExit(1)
+
+
 def main() -> None:
+    from dock.files import FileProblem
+
+    try:
+        command()
+    except FileProblem as problem:
+        raise SystemExit(str(problem)) from None
+
+
+def command() -> None:
+    from dock import knowledge
+
     parser = argparse.ArgumentParser(prog="dock")
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("serve", help="run the service").add_argument(
@@ -147,11 +204,34 @@ def main() -> None:
     once.add_argument("id")
     once.add_argument("message")
     once.add_argument("--model")
+    making = commands.add_parser("new", help="make a small working agent to build on")
+    making.add_argument("framework", choices=knowledge.frameworks())
+    making.add_argument("id")
+    making.add_argument("--name")
+    bringing = commands.add_parser("bring", help="copy a folder with an agent's code into the agents folder")
+    bringing.add_argument("folder")
+    bringing.add_argument("id")
+    bringing.add_argument("--name")
+    commands.add_parser("skills", help="copy the skills for coding agents into a folder, such as ~/.claude/skills").add_argument("folder")
+    reading = commands.add_parser("docs", help="search the official documentation of a framework, or read one page")
+    reading.add_argument("framework", metavar="source", help="a framework, or a name from DOCK_DOCS; any library with --context7")
+    reading.add_argument("--context7", action="store_true", help="ask Context7 instead, which gets your words; needs DOCK_CONTEXT7=1")
+    reading.add_argument("words", nargs="+", help="what to look for, or the address of a page")
     for stream in (sys.stdout, sys.stderr):  # Windows would use an old character set for a pipe or a file
         if hasattr(stream, "reconfigure"):
             stream.reconfigure(encoding="utf-8", errors="backslashreplace")
     options = parser.parse_args()
+    if options.command == "docs":
+        return docs(options)
+    if options.command == "skills":
+        for place in knowledge.install(Path(options.folder).expanduser()):
+            print(place)
+        return
     settings = Settings.from_env()
+    if options.command == "new":
+        return new(settings, options)
+    if options.command == "bring":
+        return bring_in(settings, options)
     if options.command == "serve":
         serve(settings, options.until_input_ends)
         return

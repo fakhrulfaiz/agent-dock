@@ -45,6 +45,7 @@ def ask(session, number, command, content=None, **more):
 
 
 def prompt(number, session, text):
+    text = text.rsplit("The request:", 1)[-1].strip()  # what the service says before it is not for this one
     with open("../lines", "a") as f:
         f.write(f"start {text}\n")
     with open(SESSIONS / session, "a") as f:
@@ -71,6 +72,14 @@ def prompt(number, session, text):
         first = ask(session, 1, None, title="notes.txt", kind="edit", rawInput={}, content=[{"type": "diff", "path": path, "oldText": "one\ntwo\n", "newText": "one\nTWO\nthree\n"}])
         update(session, "plan", entries=[{"content": "Change it", "status": "completed"}, {"content": "Test it", "status": "pending"}])
         say(session, "ok")
+    elif text.startswith("write"):
+        _, path, *lines = text.split(" ", 2)
+        Path(path).parent.mkdir(parents=True, exist_ok=True)
+        Path(path).write_bytes(" ".join(lines).encode())
+        say(session, "written")
+    elif text.startswith("delete"):
+        Path(text.split()[1]).unlink()
+        say(session, "deleted")
     elif text.startswith("refuse"):
         reason = "refusal"
     else:

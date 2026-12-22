@@ -112,6 +112,7 @@ Choose what it is made with. LangGraph, CrewAI, Google ADK and Pydantic AI can s
 - **CrewAI**: members and tasks. Write `{message}` where the person's message belongs.
 - **Coding agent**: a [program](coding-agents.md) such as OpenCode, and the folder it works in.
 - [**Python**](python-agents.md): one small function that opens in Code.
+- **Code I have**: [a folder with code](#code-you-already-have) that is already there.
 
 **Key variable** is the name of an environment variable, not the key itself. Set the variable where you
 start the service. With **OpenAI-compatible** you can use any service with the same API, also a model on
@@ -123,23 +124,49 @@ That last one refuses addresses on your computer and your local network.
 The form writes ordinary files in `agents/<folder>`. After that they are yours to change, here or in your
 own editor.
 
+#### Code you already have
+
+Choose **Code I have** and write the full path of the folder, such as a repository you cloned. agent-dock copies its files into `agents`. The folder itself
+stays as it is. `.env` files, keys, databases and hidden files are left out.
+
+If the folder has an `agent.yaml`, it is used. Otherwise agent-dock looks for a graph, a crew or an agent in the code and writes
+`agent.yaml` and, when it is missing, `pyproject.toml`. This is a guess. When the agent does not load, the page says why, and you can
+[ask a coding agent to repair it](#ask-a-coding-agent) or to write a small file that wraps the code.
+
+### Ask a coding agent
+
+**Ask** at the top of an agent, or on a node, lets a coding agent on your computer change it: what a node should do, a new branch, or the whole
+agent. Choose one of your [coding agents](coding-agents.md), or a program that is installed. It uses your own account with that program, which
+can cost money.
+
+It works on a copy. Look at the changes, then **Save** them, or go on asking. Nothing changes in the agent before that, and **Undo** takes a
+saved change back. **Check that it loads** runs the copy's code on your computer, so read the changes first.
+
+The coding agent still asks you before it runs a command or leaves its folder. Codex, Claude Agent and Gemini CLI may also ask before each file.
+Pi is not offered, because it never asks. If you change the same file meanwhile, start over so that nothing is lost.
+
+To use a coding agent outside this page, see [Connect a coding agent](connect-a-coding-agent.md).
+
 ### Change the picture
 
 On the graph you can add, change, connect and remove parts. The page writes the change into your Python code, and shows you
 that code before anything is saved.
 
-- **Add node**, **Add agent**, or **Add task** and **Add member**: fill in what it is and where it belongs. A new function does nothing
-  yet. Write what it does in **Code**.
-- The **+** on a line puts a node there, or removes the line.
+- **Add node**, **Add agent**, or **Add task** and **Add member**: fill in what it is and where it belongs. A node can be
+  your own function, written right there, one from a file of the agent, a model with a prompt, or tools. **File** can be a new one, such as `steps.py`.
+- **Add router**: a node that decides what comes next, by words in the text, by a model, or by your own code. Give each way out a name and say
+  where it goes. A way can lead back to an earlier node; **Most rounds** ends such a loop. Its lines are labelled with the ways.
+- **New tool**: a function that a model can call. The first line between three quotes tells the model what it does.
+- The **+** on a line puts a node or a router there, or removes the line.
 - To connect two nodes, drag from the point under one node to the other. With the keyboard, open the node and choose **Connect to**.
-- Click a node to change its prompt, instructions or tools, or to remove it.
+- Click a node to change its prompt, code, ways, instructions or tools, or to remove it.
 
 After **Save** you can still press **Undo**, until you make the next change.
 
 | Made with | What you can change |
 |---|---|
-| LangGraph | Nodes, lines, prompts, tools. Lines that are taken only sometimes are written in the code |
-| CrewAI | Members and tasks |
+| LangGraph | Nodes, their code, lines, routers, prompts, tools. Conditional edges that were written by hand are changed in the code |
+| CrewAI | Members, tasks and tools |
 | Google ADK | Agents that a main agent hands over to, their instructions and tools |
 | Pydantic AI | Instructions and tools |
 

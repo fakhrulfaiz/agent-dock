@@ -96,6 +96,7 @@ class Dock extends Watched {
   refused = "" // why the token was not accepted
   private benches = new Map<string, Bench>()
   private looks = new Map<string, Look>()
+  asking = new Map<string, string>() // agents with the panel of the coding agent open, and what the request is about
   private chats = new Map<string, Chat>()
 
   constructor() {
@@ -148,6 +149,22 @@ class Dock extends Watched {
       this.chats.set(id, chat)
     }
     return chat
+  }
+
+  /** The conversation with the coding agent that changes a copy of this one. */
+  helper = (id: string) => this.chat(`${id}/ask`)
+
+  /** Opens the panel of the coding agent. `about` begins the request, unless something is typed already. */
+  ask(id: string, about = "") {
+    const helper = this.helper(id)
+    if (about && !helper.draft.trim()) helper.write(about)
+    this.asking.set(id, about)
+    this.changed()
+  }
+
+  stopAsking(id: string) {
+    this.asking.delete(id)
+    this.changed()
   }
 
   showChat(open: boolean) {
@@ -265,7 +282,7 @@ class Dock extends Watched {
       this.lost = ""
       this.loaded = true
       for (const [id, chat] of this.chats)
-        if (!this.agent(id) && !chat.busy) this.chats.delete(id)
+        if (!this.agent(id.split("/")[0]) && !chat.busy) this.chats.delete(id)
     } catch (error) {
       if (!token.get()) return // signed out meanwhile
       this.lost = messageOf(error)
@@ -309,6 +326,9 @@ class Dock extends Watched {
     for (const key of this.drafts.keys())
       if (key.startsWith(`${id} `)) this.drafts.delete(key)
     remembered.set(id, null)
+    remembered.set(`${id}/ask`, null)
+    this.chats.delete(`${id}/ask`)
+    this.asking.delete(id)
     for (const known of [
       this.chats,
       this.looks,

@@ -38,7 +38,9 @@ from starlette.routing import Route
 
 from dock.agents import Agent, list_agents, load_agent, status_of
 from dock.config import Settings
+from dock.connect import Connection
 from dock.executor import DockExecutor, DockHandler
+from dock.helper import Helper
 from dock.kinds import KINDS, for_page
 from dock.ledger import Ledger
 from dock.process import Pool
@@ -117,12 +119,12 @@ def page_file(path: Path) -> Response:
 class Hosted:
     """The A2A handler of one agent, with its stores."""
 
-    def __init__(self, settings: Settings, pool: Pool, agent: Agent, on_error: Callable[[str, dict], None]) -> None:
+    def __init__(self, settings: Settings, pool: Pool, agent: Agent, on_error: Callable[[str, dict], None], load: Callable = load_agent) -> None:
         state = settings.state_dir
         self.ledger = Ledger(state / f"{agent.id}.dock.sqlite3")
         self.engine = create_async_engine(URL.create("sqlite+aiosqlite", database=str(state / f"{agent.id}.tasks.sqlite3")))
         self.store = DatabaseTaskStore(self.engine)
-        self.executor = DockExecutor(agent.id, settings, pool, self.ledger, on_error, self.fail_task)
+        self.executor = DockExecutor(agent.id, settings, pool, self.ledger, on_error, self.fail_task, load)
         self.handler = DockHandler(self.executor, self.store, card_for(agent, f"/agents/{agent.id}/a2a"))
         self.dispatcher = JsonRpcDispatcher(request_handler=self.handler)
         self.waits = agent.framework in KINDS and agent.kind.waits
@@ -182,7 +184,9 @@ def create_app(settings: Settings, token: str):
     def not_found():
         return JSONResponse({"error": "no such agent"}, 404)
 
-    studio = Studio(settings, pool, hosted, host)
+    helper = Helper(settings, Hosted, on_error)
+    studio = Studio(settings, pool, hosted, host, helper)
+    connection = Connection(settings)
 
     async def page(request):
         return page_file(PAGE_PATHS[request.url.path])
@@ -199,7 +203,7 @@ def create_app(settings: Settings, token: str):
             {"agent": agent_id, "task": q.task_id, "context": context_id, "question": q.text[:200], "message": q.message[:200], "started": q.started}
             for agent_id, entry in hosted.items() for context_id, q in entry.executor.questions.items()
         ]
-        return JSONResponse({"runs": sorted(rows, key=lambda row: row["started"]), "questions": questions})
+        return JSONResponse({"runs": sorted(rows, key=lambda row: row["started"]), "questions": questions, "asks": helper.working()})
 
     async def errors(request):
         return JSONResponse({"errors": list(recent_errors)})
@@ -240,11 +244,14 @@ def create_app(settings: Settings, token: str):
 
     @contextlib.asynccontextmanager
     async def lifespan(app):
-        reaper = asyncio.create_task(pool.reap_forever())
+        reapers = [asyncio.create_task(one.reap_forever()) for one in (pool, helper.pool)]
         try:
-            yield
+            async with connection.run(app):
+                yield
         finally:
-            reaper.cancel()
+            for reaper in reapers:
+                reaper.cancel()
+            await helper.close()
             for entry in hosted.values():
                 await entry.close()
             await studio.inspector.close()
@@ -261,6 +268,7 @@ def create_app(settings: Settings, token: str):
             Route("/agents/{agent_id}/a2a", rpc, methods=["POST"]),
             Route("/agents/{agent_id}/contexts/{context_id:path}", context_info),
             *studio.routes(),
+            Route("/mcp", connection),
         ],
         lifespan=lifespan,
     )

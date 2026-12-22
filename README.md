@@ -132,6 +132,7 @@ Read [what that allows](docs/security.md#editing-on-the-page) first.
 | [Pydantic AI agents](docs/pydantic-ai-agents.md) | Tools that need a yes, history, models |
 | [Python functions](docs/python-agents.md) | An agent without a framework: history, steps, streaming |
 | [Coding agents](docs/coding-agents.md) | OpenCode, Codex, Claude, Gemini CLI and Pi in a folder of yours |
+| [Connect a coding agent](docs/connect-a-coding-agent.md) | Claude Code, OpenCode or Agentry builds your agents: MCP, skills, commands |
 | [agent.yaml](docs/agent-yaml.md) | Every field |
 | [The web page](docs/admin-page.md) | Graph, code, runs, and making agents without code |
 | [Use it from your app](docs/use-from-your-app.md) | curl, Python and JavaScript |

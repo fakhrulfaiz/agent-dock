@@ -1,0 +1,405 @@
+// A coding agent changes a copy of the open agent. A person looks at what it did, and saves it or not.
+import {
+  ArrowLeftIcon,
+  ArrowUpIcon,
+  RotateCcwIcon,
+  SquareIcon,
+  Undo2Icon,
+  XIcon,
+} from "lucide-react"
+import { useCallback, useEffect, useRef, useState } from "react"
+
+import { Answer } from "@/components/chat-view"
+import { Problem } from "@/components/form"
+import { Diff } from "@/components/steps"
+import { Bubble, BubbleContent } from "@/components/ui/bubble"
+import { Button } from "@/components/ui/button"
+import { Message, MessageContent } from "@/components/ui/message"
+import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select"
+import { Textarea } from "@/components/ui/textarea"
+import { get, messageOf, of, send } from "@/lib/api"
+import { changeOf } from "@/lib/diff"
+import { dock } from "@/lib/dock"
+import { takeBack, type Edited, type FileChange } from "@/lib/edits"
+import type { Agent, Where } from "@/lib/types"
+import { useWatched } from "@/lib/watched"
+
+type Choices = {
+  choices: { id: string; name: string; program: string; needs: string | null }[]
+  choice: string | null
+}
+type Found = { changes: FileChange[]; clash: string | null }
+type Checked = { ok: boolean; problem?: string; where?: Where | null }
+
+export function AskPanel({ agent }: { agent: Agent }) {
+  useWatched(dock)
+  const { id } = agent
+  const chat = useWatched(dock.helper(id))
+  const [who, setWho] = useState<Choices | null>(null)
+  const [found, setFound] = useState<Found>({ changes: [], clash: null })
+  const [looking, setLooking] = useState(false)
+  const [checked, setChecked] = useState<Checked | null>(null)
+  const [saved, setSaved] = useState<Edited | null>(null)
+  const [doing, setDoing] = useState("") // what is under way, in one word
+  const [problem, setProblem] = useState("")
+  const box = useRef<HTMLTextAreaElement>(null)
+  const end = useRef<HTMLDivElement>(null)
+
+  const act = async (words: string, work: () => Promise<void>) => {
+    setDoing(words)
+    setProblem("")
+    try {
+      await work()
+    } catch (error) {
+      setProblem(messageOf(error))
+    }
+    setDoing("")
+  }
+  const compare = useCallback(
+    () =>
+      get<Found>(of(id, "/ask/changes")).then((now) => {
+        setFound(now)
+        setChecked(null)
+      }),
+    [id]
+  )
+
+  useEffect(() => {
+    get<Choices>(of(id, "/ask")).then(setWho, (e) => setProblem(messageOf(e)))
+  }, [id])
+  // What it changed is known when it is done, or waits for an answer.
+  useEffect(() => {
+    if (!chat.busy) compare().catch((e) => setProblem(messageOf(e)))
+  }, [chat.busy, compare, agent.version])
+  useEffect(() => {
+    const at = box.current
+    at?.focus({ preventScroll: true })
+    at?.setSelectionRange(at.value.length, at.value.length)
+  }, [])
+  const size = `${chat.turns.length} ${chat.last?.answer.length} ${chat.last?.steps.length} ${chat.last?.state}`
+  useEffect(() => end.current?.scrollIntoView({ block: "nearest" }), [size])
+
+  const program = who?.choices.find((c) => c.id === who.choice)
+  const { changes, clash } = found
+  const many = changes.length === 1 ? "1 file" : `${changes.length} files`
+  const unsaved = changes
+    .map((c) => c.path)
+    .find((path) => {
+      const draft = dock.drafts.get(`${id} ${path}`)
+      return draft && draft.text !== draft.saved
+    })
+  const request = () => {
+    setSaved(null)
+    setProblem("")
+    void chat.send()
+  }
+  const startOver = () =>
+    act("start", async () => {
+      await send("DELETE", of(id, "/ask"), {})
+      chat.restart()
+      setLooking(false)
+      setSaved(null)
+      await compare()
+    })
+  const save = () =>
+    act("save", async () => {
+      const shown = Object.fromEntries(
+        changes.map((c) => [c.path, [c.version, c.becomes]])
+      )
+      const done = await send<Edited>("POST", of(id, "/ask/save"), { shown })
+      dock.dropFiles(
+        id,
+        done.changes.map((c) => c.path)
+      )
+      setSaved(done)
+      setLooking(false)
+      await dock.refresh()
+      await compare()
+    })
+
+  return (
+    <aside
+      aria-label="Ask a coding agent"
+      className="from-right flex w-[min(26rem,50%)] shrink-0 flex-col border-l bg-card max-[860px]:absolute max-[860px]:inset-0 max-[860px]:z-10 max-[860px]:w-full"
+      onKeyDown={(e) => {
+        if (e.key !== "Escape") return
+        e.stopPropagation()
+        if (looking) setLooking(false)
+        else dock.stopAsking(id)
+      }}
+    >
+      <header className="flex items-center gap-2 border-b p-3">
+        <h3 className="min-w-0 flex-1 text-sm font-semibold">
+          {looking ? `Changes in ${many}` : "Ask a coding agent"}
+        </h3>
+        {(chat.turns.length > 0 || changes.length > 0) && !looking && (
+          <Button
+            variant="ghost"
+            size="sm"
+            title="Forgets this conversation and its changes that are not saved"
+            disabled={chat.busy || Boolean(doing)}
+            onClick={() => void startOver()}
+          >
+            <RotateCcwIcon /> Start over
+          </Button>
+        )}
+        <Button
+          variant="ghost"
+          size="icon-sm"
+          aria-label="Close"
+          onClick={() => dock.stopAsking(id)}
+        >
+          <XIcon />
+        </Button>
+      </header>
+      {looking ? (
+        <>
+          <div className="grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)] content-start gap-3 overflow-y-auto p-3">
+            <p className="text-sm text-muted-foreground">
+              Nothing is saved yet. Checking runs this code on your computer, so
+              look at it first.
+            </p>
+            {changes.map((c) => (
+              <div key={c.path} className="grid gap-1">
+                {c.after === null && (
+                  <p className="text-xs text-warn">This file is removed</p>
+                )}
+                <Diff
+                  change={changeOf(
+                    c.path,
+                    c.before,
+                    c.after ?? "",
+                    c.version === null
+                  )}
+                />
+              </div>
+            ))}
+            {clash && (
+              <p className="text-sm text-warn">
+                {clash} was changed in the agent meanwhile. Start over, so the
+                coding agent sees it.
+              </p>
+            )}
+            {unsaved && (
+              <p className="text-sm text-warn">
+                {unsaved} has text in Code that is not saved. Save it there
+                first.
+              </p>
+            )}
+          </div>
+          <footer className="grid gap-2 border-t p-3">
+            {checked &&
+              (checked.ok ? (
+                <p role="status" className="text-sm text-ok">
+                  It loads
+                </p>
+              ) : (
+                <div className="grid gap-1.5">
+                  <p role="alert" className="text-sm text-destructive">
+                    It does not load: {checked.problem}
+                  </p>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    className="justify-self-start"
+                    onClick={() => {
+                      const { problem: why, where } = checked
+                      const at = where ? ` (${where.file}:${where.line})` : ""
+                      chat.write(
+                        `It does not load now: ${why}${at}. Repair it.`
+                      )
+                      setLooking(false)
+                      requestAnimationFrame(() => box.current?.focus())
+                    }}
+                  >
+                    Ask to repair it
+                  </Button>
+                </div>
+              ))}
+            <Problem>{problem}</Problem>
+            <div className="flex flex-wrap gap-2">
+              <Button
+                disabled={Boolean(doing || clash || unsaved) || !changes.length}
+                onClick={() => void save()}
+              >
+                {doing === "save" ? "Saving…" : "Save"}
+              </Button>
+              <Button
+                variant="outline"
+                disabled={Boolean(doing)}
+                onClick={() =>
+                  void act("check", async () =>
+                    setChecked(
+                      await send<Checked>("POST", of(id, "/ask/check"), {})
+                    )
+                  )
+                }
+              >
+                {doing === "check" ? "Loading…" : "Check that it loads"}
+              </Button>
+              <Button variant="ghost" onClick={() => setLooking(false)}>
+                <ArrowLeftIcon /> Back
+              </Button>
+            </div>
+          </footer>
+        </>
+      ) : (
+        <>
+          <div className="grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)] content-start gap-4 overflow-y-auto p-3">
+            {who && !who.choices.length ? (
+              <p className="text-sm text-muted-foreground">
+                There is no coding agent on this computer. Install OpenCode,
+                Codex, Claude Agent or Gemini CLI, or{" "}
+                <a
+                  className="text-primary underline underline-offset-3"
+                  href="#/connect"
+                >
+                  connect your own
+                </a>
+                .
+              </p>
+            ) : (
+              <p className="text-sm text-muted-foreground">
+                It works on a copy of {agent.name}. You see the changes and save
+                them, or not. It uses your own account
+                {program && ` with ${program.program}`}, which can cost money.
+              </p>
+            )}
+            {chat.turns.map((turn) => (
+              <div key={turn.id} className="grid gap-4">
+                <Message align="end">
+                  <MessageContent>
+                    <Bubble>
+                      <BubbleContent className="whitespace-pre-wrap">
+                        {turn.said}
+                      </BubbleContent>
+                    </Bubble>
+                  </MessageContent>
+                </Message>
+                <Answer
+                  turn={turn}
+                  queued=""
+                  agent={agent}
+                  chat={chat}
+                  onAnswer={(i) => void chat.answer(i)}
+                />
+              </div>
+            ))}
+            <div ref={end} />
+          </div>
+          <footer className="grid gap-2 border-t p-3">
+            {saved && (
+              <div className="flex items-center gap-2 text-sm">
+                <span role="status" className="flex-1">
+                  Saved. New messages use it.
+                </span>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  disabled={Boolean(doing)}
+                  onClick={() =>
+                    void act("undo", async () => {
+                      await takeBack(id, saved)
+                      setSaved(null)
+                      await dock.refresh()
+                    })
+                  }
+                >
+                  <Undo2Icon /> Undo
+                </Button>
+              </div>
+            )}
+            {changes.length > 0 && !chat.busy && (
+              <div className="flex items-center gap-2 rounded-md bg-accent px-2.5 py-1.5 text-sm">
+                <span role="status" className="flex-1">
+                  {many} changed
+                </span>
+                <Button size="sm" onClick={() => setLooking(true)}>
+                  Look at the changes
+                </Button>
+              </div>
+            )}
+            <Problem>{problem || chat.problem}</Problem>
+            {program?.needs && (
+              <p className="text-sm text-warn">
+                {program.name} needs {program.needs}
+              </p>
+            )}
+            <form
+              className="grid gap-2"
+              onSubmit={(e) => {
+                e.preventDefault()
+                request()
+              }}
+            >
+              <Textarea
+                ref={box}
+                rows={3}
+                className="max-h-48"
+                aria-label="What to change"
+                placeholder="What should change, or what should this node do?"
+                value={chat.draft}
+                onChange={(e) => chat.write(e.target.value)}
+                onKeyDown={(e) => {
+                  if (
+                    e.key !== "Enter" ||
+                    e.shiftKey ||
+                    e.nativeEvent.isComposing
+                  )
+                    return
+                  e.preventDefault()
+                  if (chat.draft.trim() && program) request()
+                }}
+              />
+              <div className="flex items-center gap-2">
+                {who && who.choices.length > 0 && (
+                  <NativeSelect
+                    aria-label="Coding agent"
+                    className="min-w-0 flex-1"
+                    value={who.choice ?? ""}
+                    disabled={chat.busy || Boolean(doing)}
+                    onChange={(e) => {
+                      const choice = e.target.value
+                      void act("choose", async () =>
+                        setWho(
+                          await send<Choices>("POST", of(id, "/ask"), {
+                            choice,
+                          })
+                        )
+                      )
+                    }}
+                  >
+                    {who.choices.map((c) => (
+                      <NativeSelectOption key={c.id} value={c.id}>
+                        {c.name}
+                      </NativeSelectOption>
+                    ))}
+                  </NativeSelect>
+                )}
+                {chat.busy ? (
+                  <Button
+                    type="button"
+                    variant="destructive"
+                    className="ml-auto"
+                    disabled={!chat.task || chat.stopping}
+                    onClick={() => void chat.cancel()}
+                  >
+                    <SquareIcon /> Stop
+                  </Button>
+                ) : (
+                  <Button
+                    type="submit"
+                    className="ml-auto"
+                    disabled={!chat.draft.trim() || !program || chat.loading}
+                  >
+                    <ArrowUpIcon /> Ask
+                  </Button>
+                )}
+              </div>
+            </form>
+          </footer>
+        </>
+      )}
+    </aside>
+  )
+}

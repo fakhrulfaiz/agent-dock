@@ -25,12 +25,13 @@ class Field:
 
     name: str
     label: str
-    type: str = "line"  # line, text, choice or tools
-    value: str | list[str] = ""
+    type: str = "line"  # line, text, code, choice, tools or ways
+    value: str | list = ""
     note: str = ""
     required: bool = True
-    choices: Sequence[tuple[str, str]] = ()
+    choices: Sequence[tuple[str, str]] = ()  # of a line: what to suggest; of ways: where they can go
     when: dict[str, str] | None = None  # only shown while other fields have these values
+    ask: str = ""  # of ways: what else each one needs, `test` (a rule) or `about` (words for a model)
 
 
 @dataclass(frozen=True)
@@ -171,16 +172,45 @@ def model_fields(when: dict | None = None, providers: tuple[str, ...] = starters
     return fields
 
 
+def ways_in(one: Field, value) -> list[dict]:
+    """The ways out of a router: a name and where it goes, with a rule or a description."""
+    if not isinstance(value, list) or not 1 <= len(value) <= starters.MAX_ITEMS or not all(isinstance(v, dict) for v in value):
+        raise FileProblem("Add at least one way out" if not value else f"Send a list of at most {starters.MAX_ITEMS} ways out")
+    found, names = [], {"otherwise"}
+    for way in value:
+        name = starters.text_field(way, "name", "The name of a way out", one_line=True)
+        if not re.fullmatch(r"\w[\w -]{0,39}", name):
+            raise FileProblem("The name of a way out has letters, digits, spaces, - and _")
+        if name.casefold() in names:
+            raise FileProblem(f"There is more than one way out called {name}")
+        names.add(name.casefold())
+        if way.get("to") not in [to for to, _ in one.choices]:
+            raise FileProblem(f"Choose where {name} goes")
+        kept = {"name": name, "to": way["to"]}
+        if one.ask:
+            kept["text"] = starters.text_field(way, "text", f"The words for {name}", one_line=True)
+        if one.ask == "test":
+            kept["test"] = way.get("test") or "contains"
+            if kept["test"] not in ("contains", "is"):
+                raise FileProblem(f"Choose contains or is for {name}")
+        found.append(kept)
+    return found
+
+
 def filled(action: Action, values: dict) -> dict:
-    """What a person filled in, checked against the fields they were shown."""
+    """What a person filled in, checked against the fields they were shown. What is left out stays as it is."""
     found: dict = {}
     for one in action.fields:
         if one.when and any(found.get(k) != v for k, v in one.when.items()):
             continue
+        if one.name not in values and one.value:
+            values = {**values, one.name: one.value}
         if one.type == "tools":
             found[one.name] = starters.tools_field({"tools": values.get(one.name)})
             if one.required and not found[one.name]:
                 raise FileProblem(f"Choose at least one of the {one.label.lower()}")
+        elif one.type == "ways":
+            found[one.name] = ways_in(one, values.get(one.name))
         elif one.type == "choice":
             found[one.name] = values.get(one.name)
             if found[one.name] not in [value for value, _ in one.choices]:

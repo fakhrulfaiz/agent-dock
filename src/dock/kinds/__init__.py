@@ -2,6 +2,7 @@
 
 from dock.files import FileProblem
 from dock.kinds import acp, adk, crewai, langgraph, pydantic_ai, python
+from dock.kinds.acp import helper, helper_kind, helpers  # noqa: F401 - coding agents that change other agents
 from dock.kinds.kind import Kind, Starter
 from dock.starters import FIRST_MODELS, PROVIDER_NAMES
 

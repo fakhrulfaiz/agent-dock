@@ -92,6 +92,7 @@ export type GraphNode = {
   from?: string
   source?: string
   asks?: boolean
+  decides?: boolean // it chooses what comes next
   about?: string
   prompts?: { name: string; text: string }[]
   tools?: Tool[]

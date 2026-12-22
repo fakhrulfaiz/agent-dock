@@ -7,6 +7,10 @@ import keyword
 import re
 
 from dock.edit import Action, Field, Offers, Project, filled, model_fields, tools_field
+from dock.edit.pieces import (
+    Piece, change_function, file_field, found_functions, function_in, good_name, new_tool, put_function, text_of, tool_fields,
+)
+from dock.edit.routers import RULES, Router, chooser, routers_in
 from dock.edit.source import called, names_in, option, text_in
 from dock.files import FileProblem
 from dock.starters import TOOLS, Model, literal
@@ -17,6 +21,7 @@ BUILDS = {"add_node", "add_edge", "add_conditional_edges", "add_sequence", "set_
 TOOL = "from langchain_core.tools import tool"
 TOOL_NODE = {"what": "tools"}
 MODEL = {"what": "model"}
+WRITE, FOUND = {"what": "function"}, {"what": "found"}
 
 
 def unusual(what: str) -> FileProblem:
@@ -41,6 +46,7 @@ class Editor:
         self.decisions: dict[str, list[ast.Expr]] = {}
         self.targets: dict[str, set[str] | None] = {}  # of decisions; None when the code does not list them
         self.joined: set[str] = set()  # nodes in an edge that waits for several
+        self.waits: list[tuple[str, str]] = []  # the same, by pair
         made = [n for n in source.tree.body if isinstance(n, (ast.Assign, ast.AnnAssign)) and called(n.value) == "StateGraph"
                 and [getattr(t, "id", "") for t in (n.targets if isinstance(n, ast.Assign) else [n.target])] == [builder]]
         if len(made) != 1:
@@ -58,6 +64,9 @@ class Editor:
         for function, (statement, call) in calls.items():
             if function.attr in BUILDS:
                 self.take(function.attr, statement, call)
+        self.routers = routers_in(self)
+        for name, router in self.routers.items():
+            self.targets[name] = router.targets()
 
     def take(self, what: str, statement: ast.Expr, call: ast.Call) -> None:
         line = f"line {statement.lineno} of {self.source.path}"
@@ -69,11 +78,15 @@ class Editor:
             if name is None:
                 raise unusual(line)
             self.nodes[name], self.does[name] = statement, second if second is not None else first
+            if isinstance(ends := given.get("destinations"), (ast.Dict, ast.Tuple, ast.List)):  # it says itself where it can go
+                self.decisions.setdefault(name, [])
+                self.targets[name] = {self.name(e, line) for e in (ends.keys if isinstance(ends, ast.Dict) else ends.elts)}
         elif what in ("add_edge", "set_entry_point", "set_finish_point"):
             if what == "add_edge":
                 start, end = arg(0, "start_key"), arg(1, "end_key")
                 if isinstance(start, (ast.List, ast.Tuple)):
-                    self.joined |= {self.name(e, line) for e in start.elts} | {self.name(end, line)}
+                    self.waits += [(self.name(e, line), self.name(end, line)) for e in start.elts]
+                    self.joined |= {n for pair in self.waits for n in pair}
                     return
                 pair = self.name(start, line), self.name(end, line)
             else:
@@ -106,34 +119,99 @@ class Editor:
 
     def offers(self) -> Offers:
         found = Offers(file=self.source.path)
-        everyone = [START, *self.nodes]
-        found.board = [Action("add", "Add node", self.add_fields([(n, NAMES.get(n, n)) for n in everyone]))]
+        everyone = [START, *(n for n in self.nodes if n not in self.routers)]
+        places = [(n, NAMES.get(n, n)) for n in everyone]
+        found.board = [Action("add", "Add node", self.add_fields(places)),
+                       Action("router", "Add router", self.router_fields(places), "It decides which node comes next.")]
+        if holders := [(n, n) for n in self.nodes if called(self.does[n]) == "ToolNode" and self.tool_list(self.does[n]) is not None]:
+            found.board.append(Action("tool", "New tool", tool_fields(self.project, holders, "For")))
         if first := [(n, n) for n in self.nodes if (START, n) not in self.edges]:
             found.nodes[START] = [Action("connect", "Connect to", [Field("to", "Then goes to", "choice", choices=first)])]
         for name in self.nodes:
+            mine = found.nodes[name] = []
             others = [(n, NAMES.get(n, n)) for n in [*self.nodes, END] if n != name and (name, n) not in self.edges]
-            found.nodes[name] = [Action("connect", "Connect to", [Field("to", "Then goes to", "choice", choices=others)])] if others else []
-            if fields := self.own_fields(name):
-                found.nodes[name].insert(0, Action("change", "Change", fields))
-            found.nodes[name].append(Action("remove", "Remove node"))
+            if name in self.routers:
+                mine.append(Action("ways", "Change router", self.way_fields(name)))
+            elif fields := self.own_fields(name):
+                mine.append(Action("change", "Change", fields))
+            if name not in self.routers and (there := self.written(name)):
+                mine.append(Action("code", "Change code", [Field("code", f"In {there[0].path}", "code", text_of(*there))]))
+            if others and name not in self.routers:
+                mine.append(Action("connect", "Connect to", [Field("to", "Then goes to", "choice", choices=others)]))
+            mine.append(Action("remove", "Remove node", self.instead_fields(name)))
+        inside = [Action("between", "Add node here", self.add_fields([])), Action("router_between", "Add router here", self.router_fields([]))]
         for a, b in self.edges:
-            found.lines[f"{a} → {b}"] = [Action("between", "Add node here", self.add_fields([])), Action("disconnect", "Remove line")]
+            found.lines[f"{a} → {b}"] = [*inside, Action("disconnect", "Remove line")]
         for name in self.nodes:
             if part := self.tool_part(name):
-                found.lines[f"{name} → {part[2]}"] = [Action("between", "Add node here", self.add_fields([]))]
-        found.joins = [START, *self.nodes]
+                found.lines[f"{name} → {part[2]}"] = inside
+        for name, router in self.routers.items():
+            for to in router.targets():
+                found.lines[f"{name} → {to}"] = inside
+        found.joins = everyone
         return found
+
+    def instead_fields(self, name: str) -> list[Field]:
+        """Where the ways of a router go that lead to a node which is removed."""
+        led = [r for n, r in self.routers.items() if n != name and name in r.targets()]
+        if not led:
+            return []
+        choices = [(n, NAMES.get(n, n)) for n in [*self.nodes, END] if n != name and n not in {r.name for r in led}]
+        after = self.after(name)
+        return [Field("instead", "What led here now goes to", "choice", after[0] if after and after[0] in dict(choices) else END, choices=choices)]
+
+    def router_fields(self, places: list[tuple[str, str]]) -> list[Field]:
+        state = self.state()
+        reads = [*((n, n) for n in state["texts"]), *([("messages", "The last message")] if state["messages"] else [])] if state else []
+        hows = [("rule", "A rule"), ("model", "A model")] if reads else []
+        goes = [(n, NAMES.get(n, n)) for n in [*self.nodes, END]]
+        fields = [Field("name", "Name", value=self.free("choose")), Field("how", "Decided by", "choice", (hows or [("code", "")])[0][0], choices=[*hows, ("code", "Your code")])]
+        for how, _ in hows:
+            fields.append(Field("reads", "Looks at", "choice", reads[-1][0], choices=reads, when={"how": how}))
+        if hows and self.llm() is None:
+            fields += model_fields({"how": "model"})
+        fields += self.ways("ways", goes, [], {"rule": "test", "model": "about", "code": ""})
+        fields.append(Field("code", "Function", "code", chooser("choose_way", "code", state, ""), "It returns the name of a way out", when={"how": "code"}))
+        fields += self.end_fields(goes, END, RULES["rounds"])
+        if places:
+            ends = [a for a, b in self.edges if b == END and a in dict(places)]
+            fields.append(Field("after", "Comes after", "choice", ends[-1] if ends else places[-1][0], choices=places))
+        return fields
+
+    @staticmethod
+    def ways(name: str, goes: list, value: list, asks: dict[str, str]) -> list[Field]:
+        notes = {"test": "The first one that fits is taken", "about": "Say in words when each one is right", "": "The names your function returns"}
+        return [Field(name, "Ways out", "ways", value, notes[ask], choices=goes, when={"how": how} if how else None, ask=ask) for how, ask in asks.items()]
+
+    @staticmethod
+    def end_fields(goes: list, otherwise: str, rounds: int) -> list[Field]:
+        return [Field("otherwise", "Otherwise", "choice", otherwise, "When nothing fits, or after too many rounds", choices=goes),
+                Field("rounds", "Most rounds", value=str(rounds), note="How often in a row it may go back to an earlier node")]
+
+    def way_fields(self, name: str) -> list[Field]:
+        router = self.routers[name]
+        goes = [(n, NAMES.get(n, n)) for n in [*self.nodes, END] if n != name]
+        fields = self.ways("ways", goes, router.for_page(), {"": router.ask})
+        if router.ask == "":
+            fields.append(Field("code", "Function", "code", text_of(self.source, router.choose), "It returns the name of a way out"))
+        return fields + self.end_fields(goes, router.otherwise, router.rounds)
 
     def add_fields(self, places: list[tuple[str, str]]) -> list[Field]:
         state = self.state()
-        kinds = [("function", "Function")]
+        there = found_functions(self.project, self.source, self.taken())
+        kinds = [("function", "A function you write"), *([("found", "A function you have")] if there else [])]
         if state and (state["messages"] or state["texts"]):
-            kinds.append(("model", "Model with a prompt"))
+            kinds.append(("model", "A model with a prompt"))
         models = [(n, n) for n in self.nodes if self.can_have_tools(n)] if state and state["messages"] else []
         if models and places:
             kinds.append(("tools", "Tools for a model"))
         fields = [Field("name", "Name", note="Such as check_facts"), Field("what", "What it is", "choice", "function", choices=kinds)]
-        if len(kinds) > 1:
+        typed = self.typed()
+        fields += [Field("code", "Function", "code", f"def my_step({typed}):\n    # Read what you need from state, and return the fields that change.\n    return {{}}\n",
+                         "It gets the name of the node", when=WRITE), file_field(self.project, self.source.path, WRITE)]
+        if there:
+            fields.append(Field("function", "Function", "choice", there[0][0], choices=there, when=FOUND))
+        if ("model", "A model with a prompt") in kinds:
             fields.append(Field("prompt", "Prompt", "text", when=MODEL))
             if not state["messages"]:
                 texts = [(n, n) for n in state["texts"]]
@@ -144,12 +222,22 @@ class Editor:
         if models and places:
             fields += [tools_field(required=True, when=TOOL_NODE), Field("after", "Used by", "choice", models[-1][0], choices=models, when=TOOL_NODE)]
         if places:
-            ends = [a for a, b in self.edges if b == END]
+            ends = [a for a, b in self.edges if b == END and a in dict(places)]
             before = ends[-1] if ends else places[-1][0]
             for what, _ in kinds:
                 if what != "tools":
                     fields.append(Field("after", "Comes after", "choice", before, choices=places, when={"what": what}))
         return fields
+
+    def taken(self) -> set[str]:
+        """Functions that already do something in this graph."""
+        return {n.id for calls in [*self.does.values(), *(d for ds in self.decisions.values() for d in ds)] if calls is not None
+                for n in ast.walk(calls) if isinstance(n, ast.Name)} | {r.choose.name for r in self.routers.values()}
+
+    def written(self, name: str):
+        """Where the function of a node is written."""
+        does = self.does[name]
+        return function_in(self.project, self.source, does.id) if isinstance(does, ast.Name) else None
 
     def own_fields(self, name: str) -> list[Field]:
         """The prompt or the tools of a node, when the file has them as a plain text or list."""
@@ -210,7 +298,7 @@ class Editor:
         if not isinstance(schema, ast.Name):
             return None
         source, name = self.source, schema.id
-        texts, messages, style = [], False, "item"
+        texts, messages, style, found_last = [], False, "item", None
         for _ in range(5):  # a class can come from another file, or build on another class
             found = next((n for n in source.tree.body if isinstance(n, ast.ClassDef) and n.name == name), None)
             if found is None:
@@ -220,7 +308,7 @@ class Editor:
                     return None
                 node, name = brought
                 if node.module.startswith("langgraph") and name == "MessagesState":
-                    return {"texts": texts, "messages": True, "style": "item"}
+                    return {"texts": texts, "messages": True, "style": "item", "source": source, "class": found_last}
                 path = self.project.module(node.module) if not node.level else None
                 if path is None:
                     return None
@@ -229,6 +317,7 @@ class Editor:
                 except FileProblem:
                     return None
                 continue
+            found_last = found
             for line in found.body:
                 if isinstance(line, ast.AnnAssign) and isinstance(line.target, ast.Name):
                     if line.target.id == "messages":
@@ -243,8 +332,14 @@ class Editor:
                     return None
                 name = bases[0].id
                 continue
-            return {"texts": texts, "messages": messages, "style": style}
+            return {"texts": texts, "messages": messages, "style": style, "source": source, "class": found}
         return None
+
+    def typed(self) -> str:
+        """The state as the argument of a function."""
+        call = self.made.value
+        schema = call.args[0] if call.args else option(call, "state_schema")
+        return f"state: {schema.id}" if isinstance(schema, ast.Name) else "state"
 
     def llm(self) -> str | None:
         """The model another node of this file uses, as source that also works elsewhere in it."""
@@ -294,21 +389,30 @@ class Editor:
 
     def apply(self, action: str, at: str, values: dict) -> str:
         values = filled(self.offers().of(action, at), values)
+        self.want()
         said = getattr(self, f"do_{action}")(at, values)
-        self.project.write(self.source.path, self.source.done())
-        # Read again: the new text must say exactly what was asked for.
-        self.source = self.project.source(self.source.path)
-        nodes, edges = self.want_nodes, self.want_edges
-        self.read()
-        if (set(self.nodes), set(self.edges)) != (nodes, edges):
-            raise unusual("the change did not come out right")
+        self.again()
+        for _ in range(4):  # a new line can turn a way out into a way back, which has to count its rounds
+            if not self.count_rounds():
+                break
+            self.again()
         if not self.after(START) and START not in self.decisions:
             raise FileProblem("Nothing would come after Start. Connect Start to another node first", 422)
         return said
 
+    def again(self) -> None:
+        """Reads the new text, which must say exactly what was asked for."""
+        self.project.write(self.source.path, self.source.done())
+        self.source = self.project.source(self.source.path)
+        nodes, edges, ways = self.want_nodes, self.want_edges, self.want_ways
+        self.read()
+        if (set(self.nodes), set(self.edges), {n: r.goes() for n, r in self.routers.items()}) != (nodes, edges, ways):
+            raise unusual("the change did not come out right")
+
     def want(self, nodes: set[str] = frozenset(), edges=frozenset(), without: str | None = None, gone=frozenset()) -> None:
         self.want_nodes = (set(self.nodes) | set(nodes)) - {without}
         self.want_edges = (set(self.edges) | set(edges)) - set(gone)
+        self.want_ways = {n: r.goes() for n, r in self.routers.items() if n != without}
 
     def words(self, name: str) -> str:
         """A node's name as source."""
@@ -328,11 +432,167 @@ class Editor:
         last = self.last([*self.nodes.values(), *self.edges.values(), *(d for ds in self.decisions.values() for d in ds)])
         self.source.add_after(last, "".join(self.edge(a, b) for a, b in pairs))
 
+    # ---------- routers ----------
+
+    def leads(self, a: str, b: str) -> bool:
+        """Whether a run can come from a to b, on any line."""
+        seen, open_ = set(), [a]
+        while open_:
+            if (one := open_.pop()) == b:
+                return True
+            if one not in seen:
+                seen.add(one)
+                open_ += [*self.after(one), *(self.targets.get(one) or ()), *(y for x, y in self.waits if x == one)]
+        return False
+
+    def count_rounds(self) -> bool:
+        """Lets each router count its rounds when, and only when, it can go back. Says whether something changed."""
+        self.want()
+        for name, router in self.routers.items():
+            back = {to for to in router.targets() if self.leads(to, name)}
+            if router.otherwise in back:
+                raise FileProblem(f"{name} could go round for ever: Otherwise must lead on to the end, not back", 422)
+            if back != router.back():
+                state = self.state()
+                if back and state is None:
+                    raise FileProblem(f"{name} cannot count its rounds, as the state of this graph is not a class in the agent's files", 422)
+                router.set_back(back)
+                if back:
+                    self.count_in(state, router.counter)
+                self.write_router(router)
+                return True
+        return False
+
+    def count_in(self, state: dict, field: str) -> None:
+        """Adds a number to the state of the graph."""
+        source, made = state["source"], state["class"]
+        here = source if source.path != self.source.path else self.source
+        if made is None:  # LangGraph's own state for chats: one with a number more is made from it
+            schema = self.made.value.args[0] if self.made.value.args else option(self.made.value, "state_schema")
+            name = self.constant("State")
+            here.need("typing", "NotRequired")
+            here.put_before(self.made, f"class {name}({schema.id}):\n    {field}: NotRequired[int]\n")
+            here.replace(schema, name)
+            return
+        if any(isinstance(n, ast.AnnAssign) and getattr(n.target, "id", "") == field for n in made.body):
+            return
+        if state["style"] == "item":
+            here.need("typing", "NotRequired")
+        line = f"{field}: NotRequired[int]" if state["style"] == "item" else f"{field}: int = 0"
+        lines = [n for n in made.body if isinstance(n, ast.AnnAssign)] or made.body
+        here.add_after(lines[-1], " " * lines[-1].col_offset + line + "\n")
+        if here is not self.source:
+            self.project.write(here.path, here.done())
+
+    def write_router(self, router: Router) -> None:
+        """Its table and its node, as the router is now."""
+        state = self.state()
+        style = state["style"] if state else "item"
+        self.source.replace_lines(router.table, router.table_code(self.words))
+        self.source.replace(router.most.value, str(router.rounds))
+        if router.config:
+            self.source.need("langchain_core.runnables", "RunnableConfig")
+        self.source.replace_lines(router.function, router.node_code(style, self.typed()))
+        self.source.replace_lines(self.nodes[router.name], router.line_code(self.builder, self.words))
+        self.want_ways[router.name] = router.goes()
+
+    def make_router(self, values: dict) -> Router:
+        name, source, how = self.new_name(values["name"]), self.source, values["how"]
+        router = Router(name, how)
+        for one in router.names():
+            if one in source.bound():
+                raise FileProblem(f"{source.path} already uses the name {one}. Choose another name for the router")
+        router.fill(values)
+        state = self.state()
+        source.need("langgraph.types", "Command")
+        if how == "code":
+            piece = Piece(values["code"], router.chooser)
+            piece.settle(source, source)
+            code = piece.code()
+            router.awaits, router.config = piece.is_async, "config" in piece.arguments
+            if router.config:
+                source.need("langchain_core.runnables", "RunnableConfig")
+        else:
+            llm = ""
+            if how == "model":
+                source.need("langchain_core.messages", "HumanMessage", "SystemMessage")
+                source.need("langchain_core.runnables", "RunnableConfig")
+                llm, router.awaits, router.config = self.llm() or self.new_llm(values), True, True
+            code = chooser(router.chooser, how, state, values["reads"], self.typed(), llm, router.ways_name)
+        style = state["style"] if state else "item"
+        source.put_before(self.made, f"{router.table_code(self.words)}\n\n{code}\n\n{router.node_code(style, self.typed())}")
+        source.add_after(self.last(self.nodes.values()), router.line_code(self.builder, self.words))
+        return router
+
+    def do_router(self, at: str, values: dict) -> str:
+        a = values["after"]
+        after, part = self.after(a), self.tool_part(a)
+        if len(after) > 1 or a in self.decisions and not part:
+            raise FileProblem(f"Several nodes can follow {NAMES.get(a, a)}. Add the router on one of its lines", 422)
+        router = self.make_router(values)
+        if part or after:
+            return self.lead(a, part[2] if part else after[0], router)
+        self.add_edges([(a, router.name)])
+        self.want({router.name}, [(a, router.name)])
+        self.want_ways[router.name] = router.goes()
+        return ""
+
+    def do_router_between(self, at: str, values: dict) -> str:
+        a, _, b = at.partition(" → ")
+        return self.lead(a, b, self.make_router(values))
+
+    def lead(self, a: str, b: str, router: Router) -> str:
+        """The line from a to b now goes to the router."""
+        name = router.name
+        if part := self.tool_part(a):
+            self.source.replace_lines(part[0], self.tool_line(a, part[1], name))
+            self.want({name})
+        elif a in self.routers:
+            self.want({name})
+            self.aim(a, b, name)
+        else:
+            self.source.replace_lines(self.edges[a, b], self.edge(a, name))
+            self.want({name}, [(a, name)], gone=[(a, b)])
+        self.want_ways[name] = router.goes()
+        return "" if b in router.targets() else f"No way out goes to {NAMES.get(b, b)}, which came next until now"
+
+    def aim(self, name: str, old: str, new: str) -> None:
+        """Every way of a router that went to `old` goes to `new`."""
+        router = self.routers[name]
+        router.aim(old, new)
+        self.write_router(router)
+
+    def do_ways(self, at: str, values: dict) -> str:
+        router = self.routers[at]
+        router.fill(values)
+        if "code" in values and values["code"].strip() != text_of(self.source, router.choose).strip():
+            piece = Piece(values["code"], router.chooser)
+            piece.settle(self.source, self.source, but=router.chooser)
+            router.awaits, router.config = piece.is_async, "config" in piece.arguments
+            self.source.replace_lines(router.choose, piece.code())
+        self.write_router(router)
+        return ""
+
+    # ---------- nodes ----------
+
+    def do_code(self, at: str, values: dict) -> str:
+        source, function = self.written(at)
+        change_function(self.project, self.source, source, function, values["code"])
+        others = [n for n in self.nodes if n != at and self.written(n) and self.written(n)[1].name == function.name]
+        return f"{', '.join(others)} runs the same function" if others else ""
+
+    def do_tool(self, at: str, values: dict) -> str:
+        listed = self.tool_list(self.does[values["owner"]])
+        place = next(s for s in self.source.tree.body if s.lineno <= listed.lineno <= s.end_lineno)
+        name = new_tool(self.project, self.source, values, TOOL, place)
+        self.source.set_list(listed, [*names_in(listed), name])
+        return ""
+
     def do_add(self, at: str, values: dict) -> str:
         if values["what"] == "tools":
             return self.give_tools(self.new_name(values["name"]), values)
         after = self.after(values["after"])
-        name = self.new_name(values["name"])
+        name = self.new_name(values["name"], values)
         self.make_node(name, values)
         if part := self.tool_part(values["after"]):
             return self.put_between(name, values["after"], part[2])
@@ -346,7 +606,7 @@ class Editor:
 
     def do_between(self, at: str, values: dict) -> str:
         a, _, b = at.partition(" → ")
-        name = self.new_name(values["name"])
+        name = self.new_name(values["name"], values)
         self.make_node(name, values)
         return self.put_between(name, a, b)
 
@@ -355,18 +615,30 @@ class Editor:
             self.source.replace_lines(part[0], self.tool_line(a, part[1], name) + self.edge(name, b))
             self.want({name}, [(name, b)])
             return ""
+        if a in self.routers:
+            self.add_edges([(name, b)])
+            self.want({name}, [(name, b)])
+            self.aim(a, b, name)
+            return ""
         self.source.replace_lines(self.edges[a, b], self.edge(a, name) + self.edge(name, b))
         self.want({name}, [(a, name), (name, b)], gone=[(a, b)])
         return ""
 
-    def new_name(self, name: str) -> str:
-        if not re.fullmatch(r"[A-Za-z_]\w{0,60}", name) or keyword.iskeyword(name) or keyword.issoftkeyword(name) or not name.isascii():
-            raise FileProblem("The name has letters, digits and _, and starts with a letter")
+    def new_name(self, name: str, values: dict | None = None) -> str:
+        good_name(name)
         if name in self.nodes:
             raise FileProblem(f"There is already a node {name}")
-        if name in self.source.bound():
+        own = values and values.get("function", "").rpartition(":")[2] == name  # the function it runs may have its name
+        if name in self.source.bound() and not own:
             raise FileProblem(f"{self.source.path} already uses the name {name}. Choose another one")
         return name
+
+    def free(self, name: str) -> str:
+        """A name for a node that nothing has yet."""
+        number, one = 2, name
+        while one in self.nodes or one in self.source.bound():
+            one, number = f"{name}_{number}", number + 1
+        return one
 
     def constant(self, name: str) -> str:
         while name in self.source.bound():
@@ -374,12 +646,15 @@ class Editor:
         return name
 
     def make_node(self, name: str, values: dict) -> None:
-        source, state = self.source, self.state()
-        call = self.made.value
-        schema = call.args[0] if call.args else option(call, "state_schema")
-        typed = f"state: {schema.id}" if isinstance(schema, ast.Name) else "state"
+        source, state, typed, runs = self.source, self.state(), self.typed(), name
         if values["what"] == "function":
-            code = f"def {name}({typed}):\n    # Read what you need from state, and return the fields that change.\n    return {{}}\n"
+            put_function(self.project, source, Piece(values["code"], name), values["file"], self.made)
+            code = ""
+        elif values["what"] == "found":
+            path, _, runs = values["function"].rpartition(":")
+            code = ""
+            if path != source.path:
+                source.need(path.removesuffix(".py").replace("/", "."), runs)
         else:
             prompt, field = self.constant(f"{name.upper()}_PROMPT"), (lambda f: f"state.{f}" if state["style"] == "attribute" else f'state["{f}"]')
             source.need("langchain_core.runnables", "RunnableConfig")
@@ -393,10 +668,9 @@ class Editor:
                 body = (f"    answer = await llm.ainvoke([SystemMessage({prompt}), HumanMessage({field(values['reads'])})])\n"
                         f"    return {{\"{values['writes']}\": answer.text}}\n")
             code = f"{prompt} = {literal(values['prompt'])}\n\n\nasync def {name}({typed}, config: RunnableConfig):\n    llm = {llm}\n{body}"
-        above = source.text[:source.whole_lines(self.made)[0]]
-        source.add_before(self.made, "\n" * (3 - len(above) + len(above.rstrip("\n")) if above.strip() else 0) + code + "\n\n")
-        last = self.last(self.nodes.values())
-        source.add_after(last, f"{self.builder}.add_node({literal(name)}, {name})\n")
+        if code:
+            source.put_before(self.made, code)
+        source.add_after(self.last(self.nodes.values()), f"{self.builder}.add_node({literal(name)}, {runs})\n")
 
     def new_llm(self, values: dict) -> str:
         model = Model(values)
@@ -430,7 +704,7 @@ class Editor:
     def do_connect(self, at: str, values: dict) -> str:
         to = values["to"]
         if self.reaches(to, at):
-            raise FileProblem(f"This would go round for ever. A way back from {at} needs a decision, which is written in the code", 422)
+            raise FileProblem(f"This would go round for ever. For a way back from {at}, add a router after it", 422)
         pair = (at, to)
         if to != END and (at, END) in self.edges:  # it no longer ends there
             self.source.replace_lines(self.edges[at, END], self.edge(*pair))
@@ -463,13 +737,15 @@ class Editor:
         source = self.source
         if len(self.nodes) == 1:
             raise FileProblem("A graph needs at least one node", 422)
+        if at in self.routers:
+            return self.take_router(at)
         if self.does[at] is not None and called(self.does[at]) == "ToolNode":
             for model in self.nodes:
                 if (part := self.tool_part(model)) and part[1] == at and self.after(at) == [model]:
                     return self.take_tools(at, model, *part)
         parts = {m: part for m in self.nodes if (part := self.tool_part(m)) and part[2] == at and m != at}
         for start, ends in self.targets.items():
-            if ends and at in ends and start not in parts:
+            if ends and at in ends and start not in parts and start not in self.routers:
                 raise FileProblem(f"{NAMES.get(start, start)} decides whether to go to {at}. Change that decision in the code first", 422)
         if at in self.joined:
             raise FileProblem(f"{at} is part of a line that waits for several nodes. Change it in the code first", 422)
@@ -496,9 +772,46 @@ class Editor:
             source.drop(decision)
         source.drop(self.nodes[at])
         self.want(without=at, edges=healed, gone=gone)
+        for name, router in self.routers.items():
+            if name != at and at in router.targets():
+                self.aim(name, at, values["instead"])
         said = self.clean_up(at)
         free = next((start for start, ends in self.targets.items() if ends is None and start != at), None)
         return said or (f"{NAMES.get(free, free)} decides in the code where to go. Check that it does not choose {at}" if free else "")
+
+    def take_router(self, at: str) -> str:
+        """Removes a router. What led to it goes where it went when nothing fitted."""
+        source, router = self.source, self.routers[at]
+        to, before = router.otherwise, [a for a, b in self.edges if b == at]
+        for a in before:
+            if (a, to) in self.edges:
+                source.drop(self.edges[a, at])
+            else:
+                source.replace_lines(self.edges[a, at], self.edge(a, to))
+        self.want(without=at, edges=[(a, to) for a in before], gone=[(a, at) for a in before])
+        for model in self.nodes:
+            if (part := self.tool_part(model)) and part[2] == at:
+                source.replace_lines(part[0], self.tool_line(model, part[1], to))
+        for name, other in self.routers.items():
+            if name != at and at in other.targets():
+                self.aim(name, at, to)
+        for one in (self.nodes[at], router.function, router.choose, router.most):
+            source.drop(one)
+        start, end = source.whole_lines(router.table)
+        while start and source.text.rfind("\n", 0, start - 1) + 1 < start and source.text[source.text.rfind("\n", 0, start - 1) + 1:start].startswith("#"):
+            start = source.text.rfind("\n", 0, start - 1) + 1  # what is said about the table goes too
+        source.changes.append((start, end, ""))
+        state = self.state()
+        if state and state["class"] is not None:
+            made, there = state["class"], self.source if state["source"].path == source.path else state["source"]
+            field = next((n for n in made.body if isinstance(n, ast.AnnAssign) and getattr(n.target, "id", "") == router.counter), None)
+            if field is not None and len(made.body) > 1:
+                there.drop(field)
+                if there is not source:
+                    self.project.write(there.path, there.done())
+        lost = sorted(t for t in router.targets() - {to, END} if not any(b == t for a, b in self.edges if a != at) and not any(
+            ends is None or t in ends for n, ends in self.targets.items() if n != at))
+        return f"Nothing leads to {', '.join(lost)} then" if lost else ""
 
     def take_tools(self, name: str, model: str, decision: ast.Expr, _, goes: str) -> str:
         """Removes a node with tools from the model that uses it."""

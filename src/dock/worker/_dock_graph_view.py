@@ -26,7 +26,7 @@ def describe_graph(builder: StateGraph, directory: Path, depth: int = 0) -> dict
         if name in (START, END):
             nodes.append({"id": name, "kind": "start" if name == START else "end"})
         elif name in builder.nodes:
-            nodes.append({"id": name, **describe_node(builder.nodes[name].runnable, directory, depth)})
+            nodes.append({"id": name, "decides": bool(builder.nodes[name].ends), **describe_node(builder.nodes[name].runnable, directory, depth)})
         else:
             nodes.append({"id": name, "kind": "step"})
     edges = []

@@ -66,6 +66,8 @@ def blank(agent_id: str, data: dict) -> dict[str, str]:
 
 
 KIND = Kind(
+    packages=tuple(PACKAGES), made_by=("google.adk", ("LlmAgent", "Agent", "SequentialAgent", "ParallelAgent", "LoopAgent")),
+    docs="https://adk.dev/llms.txt",
     name="Google ADK", picture=True, editor=Editor, icon="adk", adapter="_dock_adk", file="agent.py", shared=True, check=check, environment=environment,
     starters=(
         Starter("adk-agent", "Google ADK agent", agent, form="prompt", providers=PROVIDERS,
