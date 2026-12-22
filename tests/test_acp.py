@@ -1,5 +1,6 @@
 """Coding agents, with a stand-in program (fake_acp.py): permissions, conversations, and what is refused."""
 
+import contextlib
 import shutil
 
 import psutil
@@ -42,13 +43,13 @@ def test_nothing_happens_without_a_clear_yes(coding):
 
     # While a question is open the agent takes no other conversation. Stopping it frees the agent and refuses the request.
     open_question = dock.send("repo", "c", "ask")
-    [process] = dock.agent_processes()
+    processes = dock.agent_processes()  # two on Windows: Python and its launcher
     waiting = dock.stream("repo", "other", "hi")
     next(waiting)
     wait_until(lambda: [r["state"] for r in dock.http.get("/runs").json()["runs"]] == ["waiting"])
     assert state_of(dock.rpc("repo", "CancelTask", {"id": open_question["id"]})["result"]) == "CANCELED"
     assert state_of(list(waiting)[-1]["statusUpdate"]) == "COMPLETED"
-    assert not running(process) and len(ran()) == 2
+    assert not any(map(running, processes)) and len(ran()) == 2
 
 
 def test_a_question_nobody_answers(coding):
@@ -71,9 +72,11 @@ def test_a_question_nobody_answers(coding):
 
     # The program is gone while it waits: the answer goes nowhere, and says so.
     dock.send("repo", "c", "ask")
-    [process] = dock.agent_processes()
-    psutil.Process(process).kill()
-    wait_until(lambda: not running(process))
+    processes = dock.agent_processes()  # two on Windows: Python and its launcher
+    for process in processes:
+        with contextlib.suppress(psutil.NoSuchProcess):  # the launcher ends with the other
+            psutil.Process(process).kill()
+    wait_until(lambda: not any(map(running, processes)))
     failed = dock.send("repo", "c", "yes")
     assert state_of(failed) == "FAILED" and "ended while it waited" in said(failed)
     assert reply_of(dock.send("repo", "c", "hi")) == "got hi" and ran() == []
