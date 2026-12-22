@@ -109,3 +109,28 @@ def test_what_can_be_wrong_is_said_in_one_sentence(start, server, sandboxes, tmp
     text = (folder / "agent.yaml").read_text(encoding="utf-8")
     (folder / "agent.yaml").write_text(text.replace("sandbox", "moon"), encoding="utf-8")
     assert "runs_in in agent.yaml must be" in start().http.get("/agents").json()["agents"][0]["problem"]
+
+
+def test_an_agent_with_a_screen_can_use_it(start, sandboxes, tmp_path):
+    here = there(write_sample("python", tmp_path / "agents"))
+    yaml = here / "agent.yaml"
+    yaml.write_text(yaml.read_text(encoding="utf-8").replace("runs_in: sandbox", "runs_in: desktop"), encoding="utf-8")
+    (here / "agent.py").write_text("""
+def run(message, context):
+    if message == "tools":
+        return " ".join(tool["name"] for tool in context.tools)
+    text, pictures = context.look(message)
+    return f"{text} saw {len(pictures)}"
+""", encoding="utf-8")
+    dock = start()
+    assert reply_of(dock.send("sample", "c", "tools")).split() == [f"screen_{name}" for name in ("screenshot", "click", "move", "drag", "scroll", "type", "key", "open_app")]
+    assert reply_of(dock.send("sample", "c", "screen_screenshot")).endswith("saw 1")
+    assert dock.http.get("/agents/sample/mcp").json()["screen"] is True
+    for pid in sandboxes.running():  # as when the sandbox stops
+        sandboxes.programs[pid].kill()
+    wait_until(lambda: not sandboxes.running(), 10)
+    assert reply_of(dock.send("sample", "c", "screen_click")) == "Done saw 0"
+    yaml.write_text(yaml.read_text(encoding="utf-8").replace("runs_in: desktop", "runs_in: sandbox"), encoding="utf-8")
+    assert dock.http.get("/agents/sample/mcp").json()["screen"] is False
+    dock.stop()
+    wait_until(lambda: not sandboxes.running(), 10)

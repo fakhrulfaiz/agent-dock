@@ -36,6 +36,12 @@ type Tool struct {
 	Schema      json.RawMessage `json:"schema"`
 }
 
+// Picture is a picture in the answer of a tool. Type is such as image/png, and Data is base64.
+type Picture struct {
+	Type string `json:"type"`
+	Data string `json:"data"`
+}
+
 type usage struct {
 	Input  int `json:"input_tokens"`
 	Output int `json:"output_tokens"`
@@ -56,6 +62,8 @@ type request struct {
 	ID   string `json:"id"`
 	OK   bool   `json:"ok"`
 	Text string `json:"text"`
+
+	Pictures []Picture `json:"pictures"`
 }
 
 type fields map[string]any
@@ -166,6 +174,12 @@ func (r *Run) goOn(next request, text string) bool {
 
 // Use uses a tool of an MCP server and returns its answer as text.
 func (r *Run) Use(name string, arguments map[string]any) (string, error) {
+	text, _, err := r.Look(name, arguments)
+	return text, err
+}
+
+// Look is Use, and also returns the pictures in the answer.
+func (r *Run) Look(name string, arguments map[string]any) (string, []Picture, error) {
 	if arguments == nil {
 		arguments = map[string]any{}
 	}
@@ -178,9 +192,9 @@ func (r *Run) Use(name string, arguments map[string]any) (string, error) {
 	r.mutex.Unlock()
 	found := <-result
 	if !found.OK {
-		return "", errors.New(found.Text)
+		return "", nil, errors.New(found.Text)
 	}
-	return found.Text, nil
+	return found.Text, found.Pictures, nil
 }
 
 func (r *Run) result(found request) {

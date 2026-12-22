@@ -39,6 +39,7 @@ const settingsOf = ({ url, token, command, env, tools, ask }: Server) => ({
 export function ToolServers({ agent }: { agent: Agent }) {
   const [saved, setSaved] = useState<{
     version: string
+    screen: boolean
     servers: Server[]
   } | null>(null)
   const [servers, setServers] = useState<Server[]>([])
@@ -52,7 +53,9 @@ export function ToolServers({ agent }: { agent: Agent }) {
 
   useEffect(() => {
     let current = true
-    get<{ version: string; servers: Server[] }>(of(agent.id, "/mcp")).then(
+    get<{ version: string; screen: boolean; servers: Server[] }>(
+      of(agent.id, "/mcp")
+    ).then(
       (found) => {
         if (!current) return
         setSaved(found)
@@ -93,6 +96,12 @@ export function ToolServers({ agent }: { agent: Agent }) {
       {!saved && !problem && (
         <p className="text-sm text-muted-foreground">Loading…</p>
       )}
+      {saved?.screen && (
+        <p className="text-sm text-muted-foreground">
+          The agent can see and use the screen of its sandbox: the server{" "}
+          <code>screen</code>, always allowed. It needs a model that can see.
+        </p>
+      )}
       {saved && !servers.length && !adding && (
         <p className="text-sm text-muted-foreground">No servers yet.</p>
       )}
@@ -106,7 +115,7 @@ export function ToolServers({ agent }: { agent: Agent }) {
           onRemove={() => setServers(servers.filter((s) => s !== server))}
         />
       ))}
-      {servers.length > 0 && note && (
+      {(servers.length > 0 || saved?.screen) && note && (
         <p className="text-xs text-muted-foreground">{note}</p>
       )}
       {adding && (

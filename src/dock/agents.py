@@ -14,7 +14,7 @@ from dock import connections, keys, sandbox
 from dock.config import allowed_variable
 from dock.files import leads_out, made_by_tool
 from dock.kinds import DEFAULT, KINDS, Kind
-from dock.servers import Server
+from dock.servers import OWN_SCREEN, Server
 from dock.servers import read as read_servers
 
 ID_PATTERN = re.compile(r"[a-z0-9][a-z0-9-]{0,62}")
@@ -60,6 +60,11 @@ class Agent:
         if self.program or self.framework not in KINDS:
             return self.program or ""
         return self.kind.logo(self) if self.kind.logo else self.kind.icon
+
+    @property
+    def servers(self) -> list[Server]:
+        """Its MCP servers, and its screen when it has one. A server of that name in agent.yaml takes its place."""
+        return [*self.mcp, *([OWN_SCREEN] if self.runs_in == "desktop" and all(s.name != OWN_SCREEN.name for s in self.mcp) else [])]
 
     def missing_variable(self) -> str | None:
         return next((v for v in self.variables if not keys.value(v)), None)

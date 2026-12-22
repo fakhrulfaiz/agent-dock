@@ -61,7 +61,8 @@ def use_tool(name, values):
         assert name in [t["name"] for t in ask_it(2, "tools/list")["tools"]]
         result = ask_it(3, "tools/call", name=name, arguments=json.loads(values))
         server.stdin.close()
-    return result["content"][0]["text"]
+    seen = sum(c["type"] == "image" and c["mimeType"] == "image/png" for c in result["content"])
+    return result["content"][0]["text"] + (f" saw {seen}" if seen else "")
 
 
 def spend(session, amount):

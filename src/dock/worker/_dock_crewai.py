@@ -159,6 +159,7 @@ def from_servers() -> list:
     """The tools of the crew's MCP servers."""
     if not dock_tools.offered:
         return []
+    from crewai.hooks import register_before_llm_call_hook
     from crewai.tools import BaseTool
     from crewai.utilities.pydantic_schema_utils import create_model_from_schema
 
@@ -172,7 +173,29 @@ def from_servers() -> list:
         return ServerTool(name=about["name"], description=about["description"], args_schema=create_model_from_schema(about["schema"]),
                           cache_function=lambda *_: False)
 
+    register_before_llm_call_hook(show)
     return [one(about) for about in dock_tools.offered]
+
+
+def show(context) -> None:
+    """Before each request to a model: puts the latest pictures from tools into the messages, and takes the ones before out."""
+    messages, ours = context.messages, lambda m: isinstance(m.get("content"), list) and m["content"] and dock_tools.MARK.fullmatch(str(m["content"][0].get("text")))
+    messages[:] = [m for m in messages if not ours(m)]
+    # Without a call of its own for tools, the answer is in what the model has said so far.
+    texts = [m["content"] if m.get("role") in ("tool", "assistant") and isinstance(m.get("content"), str) and dock_tools.MARK.search(m["content"]) else None for m in messages]
+    if not any(texts):
+        return
+    texts = [m["content"] if text is None and m.get("role") == "tool" and isinstance(m.get("content"), str) else text for m, text in zip(messages, texts)]
+    able = dock_tools.sees(getattr(context.llm, "model", None))
+    if able is None:
+        able = not hasattr(context.llm, "supports_multimodal") or context.llm.supports_multimodal()
+    if not able:
+        for message, text in zip(messages, texts):
+            if text is not None:
+                message["content"] = dock_tools.unseen(text)
+        return
+    for at, shown in sorted(dock_tools.to_show(texts).items(), reverse=True):
+        messages.insert(at + 1, {"role": "user", "content": dock_tools.as_urls(shown)})
 
 
 def give(crew: Crew, tools: list) -> None:

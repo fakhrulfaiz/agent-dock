@@ -7,23 +7,31 @@ reaches its process, and a person can be asked before a tool is used.
 from __future__ import annotations
 
 import asyncio
+import base64
+import binascii
 import contextlib
 import hashlib
 import json
 import logging
 import os
 import re
+import secrets
 import time
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 from urllib.parse import urlsplit
 
+import anyio
 import httpx2
-from mcp import Client, StdioServerParameters
+from mcp import Client, MCPError, StdioServerParameters
 from mcp.client.streamable_http import streamable_http_client
+from mcp.shared.message import SessionMessage
+from mcp.types import CONNECTION_CLOSED, jsonrpc_message_adapter
 
 from dock import keys
 from dock.config import allowed_variable, base_env, words
+from dock.sandbox import Remote, SandboxProblem
 
 log = logging.getLogger("dock")
 
@@ -33,6 +41,9 @@ CONNECT_TIMEOUT = 30  # a command may have to download itself first
 CALL_TIMEOUT = 300
 MAX_TEXT = 200_000  # characters of a result that the agent gets
 MAX_SERVERS = 20
+MAX_PICTURES = 8  # in one result
+MAX_PICTURE = 5_000_000  # characters in base64; providers refuse larger ones
+PICTURES = ((b"\x89PNG", "image/png"), (b"\xff\xd8\xff", "image/jpeg"), (b"GIF8", "image/gif"), (b"RIFF", "image/webp"))  # the first bytes
 # How a command finds the screen of this computer, for those that open or use windows.
 SCREEN = ("DISPLAY", "WAYLAND_DISPLAY", "XAUTHORITY", "XDG_RUNTIME_DIR", "XDG_SESSION_TYPE", "XDG_CURRENT_DESKTOP", "DBUS_SESSION_BUS_ADDRESS")
 QUIET = {"CUA_DRIVER_RS_TELEMETRY_ENABLED": "false"}  # Cua Driver reports its use unless told not to
@@ -54,6 +65,7 @@ class Server:
     env: tuple[str, ...] = ()  # names of variables for the command
     tools: tuple[str, ...] = ()  # those the agent may use
     ask: tuple[str, ...] = ()  # those a person is asked about each time
+    there: str = ""  # the sandbox its command runs in; only for OWN_SCREEN
 
     @property
     def variables(self) -> tuple[str, ...]:
@@ -63,7 +75,12 @@ class Server:
         return next((v for v in self.variables if not keys.value(v)), None)
 
     def same_place(self) -> tuple:
-        return self.name, self.url, self.token, self.command, self.env
+        return self.name, self.url, self.token, self.command, self.env, self.there
+
+
+# The screen of a sandbox (`runs_in: desktop`). The program is part of its image. It touches nothing outside, so nobody is asked.
+OWN_SCREEN = Server("screen", command=("node", "/usr/local/lib/agentry/desktop-mcp.mjs"),
+                    tools=("screenshot", "click", "move", "drag", "scroll", "type", "key", "open_app"))
 
 
 @dataclass(frozen=True)
@@ -143,14 +160,32 @@ def innermost(error: BaseException) -> BaseException:
     return error
 
 
-def text_of(result) -> str:
-    """What a tool answered, as text for a model."""
-    parts = []
+def picture_of(data: str | None) -> dict | str:
+    """A picture for a model, or a note about why there is none."""
+    if not data or len(data) > MAX_PICTURE:
+        return "[A picture that is too large was left out]" if data else "[An empty picture was left out]"
+    try:
+        start = base64.b64decode(data[:16], validate=True)
+    except binascii.Error:
+        start = b""
+    kind = next((kind for first, kind in PICTURES if start.startswith(first)), None)
+    return {"id": secrets.token_hex(6), "type": kind, "data": data} if kind else "[A picture of a kind that models cannot read was left out]"
+
+
+def answer_of(result) -> tuple[str, list[dict]]:
+    """What a tool answered: text for a model, with `[picture <id>]` where a picture was, and the pictures."""
+    parts, pictures = [], []
     for part in result.content or []:
         if part.type == "text":
             parts.append(part.text)
         elif part.type == "resource" and getattr(part.resource, "text", None) is not None:
             parts.append(part.resource.text)
+        elif part.type == "image" or (part.type == "resource" and str(part.resource.mime_type).startswith("image/")):
+            picture = picture_of(part.data if part.type == "image" else part.resource.blob) if len(pictures) < MAX_PICTURES else "[One more picture was left out]"
+            if isinstance(picture, dict):
+                pictures.append(picture)
+                picture = f"[picture {picture['id']}]"
+            parts.append(picture)
         elif part.type == "resource_link":
             parts.append(str(part.uri))
         else:
@@ -158,7 +193,40 @@ def text_of(result) -> str:
     text = "\n\n".join(parts)
     if not text and result.structured_content is not None:
         text = json.dumps(result.structured_content, ensure_ascii=False)
-    return text if len(text) <= MAX_TEXT else text[:MAX_TEXT] + "\n\n[The rest was left out, as it is too long]"
+    if len(text) > MAX_TEXT:
+        text = text[:MAX_TEXT] + "\n\n[The rest was left out, as it is too long]"
+    return text, [p for p in pictures if f"[picture {p['id']}]" in text]
+
+
+@contextlib.asynccontextmanager
+async def in_sandbox(sandbox: str, command: tuple[str, ...], ended: Callable[[], None]):
+    """A server that is a program in a sandbox, as the library wants to talk with it."""
+    remote = await Remote(sandbox).start(list(command), {})
+    heard_in, heard = anyio.create_memory_object_stream[SessionMessage | Exception](0)
+    told, told_out = anyio.create_memory_object_stream[SessionMessage](0)
+
+    async def read() -> None:
+        async with heard_in:
+            while line := await remote.stdout.readline():
+                try:
+                    message = SessionMessage(jsonrpc_message_adapter.validate_json(line, by_name=False))
+                except ValueError as error:
+                    message = error
+                await heard_in.send(message)
+        ended()
+
+    async def write() -> None:
+        async for one_ in told_out:
+            remote.stdin.write((one_.message.model_dump_json(by_alias=True, exclude_unset=True) + "\n").encode())
+
+    try:
+        async with anyio.create_task_group() as tasks, heard, told, told_out:
+            tasks.start_soon(read)
+            tasks.start_soon(write)
+            yield heard, told
+            tasks.cancel_scope.cancel()
+    finally:
+        remote.kill()
 
 
 class Connection:
@@ -176,10 +244,13 @@ class Connection:
 
     @property
     def alive(self) -> bool:
-        return not self._task.done()
+        return not self._task.done() and not self._end.is_set()
 
     @contextlib.asynccontextmanager
     async def _place(self):
+        if self.server.there:
+            yield in_sandbox(self.server.there, self.server.command, self._end.set)
+            return
         if self.server.command:
             command, *rest = self.server.command
             env = base_env() | {name: os.environ[name] for name in SCREEN if name in os.environ} | QUIET | {name: found for name in self.server.env if (found := keys.value(name))}
@@ -217,6 +288,8 @@ class Connection:
         error, name = innermost(error), self.server.name
         if isinstance(error, ServerProblem):
             return error
+        if isinstance(error, SandboxProblem):
+            return ServerProblem(str(error))
         if self.refused:
             return ServerProblem(f"{name} refused the token in {self.server.token}" if self.server.token else f"{name} needs a token")
         if isinstance(error, FileNotFoundError):
@@ -246,6 +319,8 @@ class Connection:
             try:
                 yield self.client
             except Exception as error:
+                if isinstance(error, MCPError) and error.code == CONNECTION_CLOSED:
+                    self._end.set()  # the program is gone; the next use starts it again
                 raise self.explained(error) from error
         finally:
             self.users -= 1
@@ -316,14 +391,14 @@ class Servers:
             {"name": t.name, "description": (t.description or t.title or "").strip(), "reads": bool(t.annotations and t.annotations.read_only_hint)} for t in listed
         ]}
 
-    async def call(self, folder: Path, tool: Tool, arguments: dict) -> tuple[bool, str]:
+    async def call(self, folder: Path, tool: Tool, arguments: dict) -> tuple[bool, str, list[dict]]:
         """Uses a tool once. It is never tried again by itself, as it may have done its work."""
         try:
             async with self.connection(folder, tool.server).use() as client:
                 result = await client.call_tool(tool.original, arguments)
-            return not result.is_error, text_of(result)
+            return not result.is_error, *answer_of(result)
         except ServerProblem as problem:
-            return False, str(problem)
+            return False, str(problem), []
 
     async def sweep(self) -> None:
         now = time.monotonic()

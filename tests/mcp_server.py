@@ -5,9 +5,10 @@ import sys
 import time
 
 from mcp.server import MCPServer
-from mcp.types import ToolAnnotations
+from mcp.types import ImageContent, TextContent, ToolAnnotations
 
 server = MCPServer("demo")
+PNG = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=="
 
 
 def note(line: str) -> None:
@@ -40,6 +41,31 @@ def hidden() -> str:
     return "hidden"
 
 
+@server.tool()
+def snap(what: str = "png") -> list:
+    """Takes a picture."""
+    return [TextContent(type="text", text="Here:"), ImageContent(type="image", data=PNG if what == "png" else "AAAA" * 10, mime_type="image/png")]
+
+
+screen = MCPServer("screen")
+
+
+@screen.tool()
+def screenshot() -> list:
+    """What is on the screen."""
+    return snap()
+
+
+@screen.tool()
+def type_secret() -> str:
+    """Not for agents of agent-dock."""
+    return ""
+
+
+for name in ("click", "move", "drag", "scroll", "type", "key", "open_app"):
+    screen.tool(name=name)(lambda: "Done")
+
+
 class Guard:
     """Refuses every request without the token."""
 
@@ -54,8 +80,8 @@ class Guard:
 
 
 if __name__ == "__main__":
-    if sys.argv[1] == "stdio":
-        server.run("stdio")
+    if sys.argv[1] in ("stdio", "screen"):
+        (server if sys.argv[1] == "stdio" else screen).run("stdio")
     else:
         import uvicorn
 

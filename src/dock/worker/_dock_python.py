@@ -39,6 +39,11 @@ class Context:
         """Uses a tool of an MCP server and returns its answer as text. In an async function: `await asyncio.to_thread(context.use, …)`."""
         return dock_tools.use_and_wait(tool, arguments)
 
+    def look(self, tool: str, **arguments) -> tuple[str, list[dict]]:
+        """The same, with the pictures in the answer: `type`, such as image/png, and `data` in base64. In the text, `[picture …]` is their place."""
+        answer = self.use(tool, **arguments)
+        return answer, dock_tools.pictures_in(answer)
+
     def _end(self, state: str) -> None:
         if self._steps:
             self._emit({"type": "node", "id": f"step-{self._steps}", "state": state})

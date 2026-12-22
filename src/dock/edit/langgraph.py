@@ -225,7 +225,7 @@ class Editor:
             if self.llm() is None:
                 fields += model_fields(MODEL)
         if models and places:
-            servers = servers_field(self.agent.mcp, when=TOOL_NODE)
+            servers = servers_field(self.agent.servers, when=TOOL_NODE)
             fields += [tools_field(required=not servers, when=TOOL_NODE), *servers, Field("after", "Used by", "choice", models[-1][0], choices=models, when=TOOL_NODE)]
         if places:
             ends = [a for a, b in self.edges if b == END and a in dict(places)]
@@ -252,7 +252,7 @@ class Editor:
             listed = self.tool_list(does)
             if listed is None:
                 return []
-            servers = servers_field(self.agent.mcp, [name for e in listed.elts if (name := from_server(e))])
+            servers = servers_field(self.agent.servers, [name for e in listed.elts if (name := from_server(e))])
             return [tools_field([t for t in TOOLS if t in names_in(listed)], not servers and not set(names_in(listed)) - set(TOOLS)), *servers]
         prompt = self.prompt(name)
         return [Field("prompt", "Prompt", "text", prompt.value.strip())] if prompt is not None else []
@@ -885,7 +885,7 @@ class Editor:
         kept = [t for t in there if t not in TOOLS or t in chosen] + [t for t in chosen if t not in there]
         if "servers" in values:
             before = {name: ast.unparse(e) for e in listed.elts if (name := from_server(e))}
-            offered, wanted = {s.name for s in self.agent.mcp}, values["servers"]
+            offered, wanted = {s.name for s in self.agent.servers}, values["servers"]
             kept = [t for t in kept if t not in [code for name, code in before.items() if name in offered and name not in wanted]]
             kept += self.of_servers([name for name in wanted if name not in before])
         if not kept:

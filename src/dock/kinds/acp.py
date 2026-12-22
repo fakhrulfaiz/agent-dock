@@ -55,6 +55,8 @@ RULES = [
     *({"action": action, "resource": "*", "effect": "allow"} for action in ("read", "glob", "grep", "skill")),
     {"action": "read", "resource": "*.env", "effect": "ask"}, {"action": "read", "resource": "*.env.*", "effect": "ask"},
     {"action": "external_directory", "resource": "*", "effect": "ask"},
+    # Tools that agent-dock gives it: agent-dock asks about those itself. OpenCode uses them through `execute`, where each tool keeps its own rule.
+    {"action": "execute", "resource": "*", "effect": "allow"}, {"action": "agent-dock_*", "resource": "*", "effect": "allow"},
     {"action": "question", "resource": "*", "effect": "deny"},  # it asks in its reply instead
 ]
 

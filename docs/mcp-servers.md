@@ -90,9 +90,18 @@ Windows. It is an MCP server, so nothing else is needed:
 **It uses your own screen, with your own programs and sign-ins.** Keep `computer` and `browser` on **Ask first**. For an agent that should work alone, use a
 [sandbox with a screen](sandbox.md) instead: there it can only touch what is inside.
 
-- An agent gets the text of a window: the buttons and fields that the program describes for screen readers. Pictures are left out. So a program that does not describe
-  itself shows the agent little more than its title.
+- An agent gets the text of a window, which is the buttons and fields that the program describes for screen readers, and a [picture](#pictures) of it.
 - Cua Driver reports to its makers how it is used, unless told not to. agent-dock turns that off for the copy it starts.
+
+## Pictures
+
+When a tool answers with a picture, such as a screenshot, the model of the agent sees it. You set up nothing, but the model must be one that can see.
+
+- A model gets the latest 8 pictures with each request. Pictures are not saved with the conversation: after a restart only the words are left.
+- PNG, JPEG, GIF and WebP, up to 8 in one answer and about 3.7 MB each.
+- A model that is known not to see, such as `deepseek-chat`, is told that there was a picture. For CrewAI, that is every model CrewAI does not list as
+  one that can see. If a provider refuses the request because of a picture, choose another model or turn that tool off.
+- A Python function and a program get the pictures with `look`, see [Python](python-agents.md) and [any language](any-language.md).
 
 ## When it asks
 
@@ -108,7 +117,7 @@ conversation`, `Do not allow`, or plain `yes` and `no`. Anything else brings the
 
 - No sign-in through a browser. A server needs a token, or nothing.
 - Only the current way to connect over an address ("Streamable HTTP"), not the older one ("SSE").
-- Tools only. What a server offers as "resources" or "prompts" is not used, and answers are text: pictures are left out.
+- Tools only. What a server offers as "resources" or "prompts" is not used. Sound and other files in an answer are left out.
 - A tool gets 5 minutes. It is never tried again by itself, as it may have done its work.
 - A token is only sent to an `https://` address, or to this computer.
 - What a tool returns can come from strangers and try to talk the agent into something. Keep **Ask first** for tools that send, change or delete.

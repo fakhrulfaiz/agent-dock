@@ -26,7 +26,7 @@ from dock.edit import Project
 from dock.files import FileProblem
 from dock.helper import Helper
 from dock.process import Inspector, Pool
-from dock.servers import Server, ServerProblem, Servers
+from dock.servers import OWN_SCREEN, Server, ServerProblem, Servers
 from dock.servers import read as read_servers
 
 log = logging.getLogger("dock")
@@ -278,7 +278,7 @@ class Studio:
         """The agent's MCP servers, and what each offers now."""
         about = await asyncio.to_thread(files.read, agent.directory, "agent.yaml")
         found = await asyncio.gather(*(self.offer(agent, server) for server in agent.mcp))
-        return {"version": about["version"], "problem": agent.problem, "servers": [
+        return {"version": about["version"], "problem": agent.problem, "screen": OWN_SCREEN in agent.servers, "servers": [
             {"name": s.name, **self.written(s), "missing": s.missing(), **offer} for s, offer in zip(agent.mcp, found)
         ]}
 
