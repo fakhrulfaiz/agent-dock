@@ -3,14 +3,22 @@
 Start with `uv run dock check <id>`. It loads the agent and names the problem. The full error is in the
 terminal where the service runs.
 
+## Reporting a problem
+
+[Open an issue](https://github.com/fakhrulfaiz/agent-dock/issues) with what you did, the message you saw, and the last
+lines from the terminal where the service runs. They name the step that failed. Remove keys and private text. On
+Windows, add the output of `uv --version` and `winver`.
+
 ## Starting the service
 
 **DOCK_TOKEN must be set and at least 32 characters long**
-Set one: `export DOCK_TOKEN=$(openssl rand -hex 32)`.
+Set one: `export DOCK_TOKEN=$(openssl rand -hex 32)`. In PowerShell:
+`$env:DOCK_TOKEN = uv run python -c "import secrets; print(secrets.token_hex(32))"`.
 
-**address already in use**
+**address already in use**, on Windows **only one usage of each socket address is normally permitted**
 Another program uses port 8790, perhaps an agent-dock you started earlier. Stop it, or choose another
 port with `DOCK_PORT`.
+On Windows, an agent-dock that runs in WSL counts too.
 
 **DOCK_PORT must be a number, not 'x'**
 Correct the value. The same goes for `DOCK_IDLE_MINUTES` and `DOCK_CREW_PROCESSES`.
@@ -32,6 +40,12 @@ works.
 **Could not install the packages of X; see the service log**
 Look at the error in the terminal. Most often a package name or version in the agent's `pyproject.toml`
 is wrong, or there is no network.
+
+**X could not be started**, or **uv could not be started**
+The terminal shows the step and the reason. On Windows a virus scanner may have blocked the program.
+
+**The packages of X changed while it is working**
+Windows cannot replace packages in use. Wait for the running work to end, or stop it, then send the message again.
 
 **X needs DEEPSEEK_API_KEY**
 The variable is in the agent's `env` list but has no value. Set it, then restart the service.
@@ -82,6 +96,21 @@ message again. If it happens every time, look at the error in the terminal.
 
 **A2A version '…' is not supported by this handler**
 Add the header `A2A-Version: 1.0`.
+
+## Files, on Windows
+
+**Another program is using this file, or it is read-only**, or **is using the agent's folder**
+Close it in the other program and try again. A terminal that is open in the folder counts too. Nothing was changed.
+
+**Windows does not allow a folder with the name 'x'**
+Names such as `con`, `nul` and `com1` belong to Windows. Choose another id.
+
+**Is anything still running?** After the service has stopped, this PowerShell command shows agent processes that are
+left. It should print nothing:
+
+```powershell
+Get-CimInstance Win32_Process | Where-Object CommandLine -like '*_dock_worker.py*' | Where-Object Name -notlike 'powershell*' | Select-Object ProcessId, Name, CommandLine
+```
 
 ## Other surprises
 

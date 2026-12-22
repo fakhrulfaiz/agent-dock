@@ -110,6 +110,13 @@ many as it has crews running, up to 4, and keeps idle ones ready for the next me
 When a Python, YAML or TOML file of an agent changes, the next message starts a new process with the new code.
 The old one finishes its work and closes.
 
+A process never outlives the service, even when the service is killed. Whatever an agent started ends with it.
+On Linux each agent has a process group and notices when the service is gone. On Windows it is in a job object,
+which Windows itself ends together with the service. No windows open.
+
+On Windows, files in use cannot be replaced. If you change an agent's packages while it works, the next message
+waits up to a minute for that work to end before the new packages are installed.
+
 To draw a graph on the page, the service starts the agent once in a separate process, asks what is inside, and
 closes it. No model is called for this. Keys that are not set get a stand-in value there, so that you can look at an
 agent before you have a key.

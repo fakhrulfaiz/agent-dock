@@ -44,6 +44,11 @@ export DEEPSEEK_API_KEY=your-key
 uv run dock serve
 ```
 
+```powershell
+$env:DEEPSEEK_API_KEY = "your-key"
+uv run dock serve
+```
+
 Every variable you list must have a value. Until then, the page shows **Needs a key** and the agent
 does not run. Names that start with `DOCK_` are not allowed. `.env` files are not read.
 

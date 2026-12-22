@@ -19,6 +19,8 @@ You choose two ids:
 
 ## curl
 
+These commands are for a Linux shell, or Git Bash on Windows.
+
 Send a message and wait for the result:
 
 ```sh

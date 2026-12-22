@@ -4,7 +4,7 @@ This page takes you from nothing to your own agent answering in the browser.
 
 ## 1. Install
 
-You need Linux, git and [uv](https://docs.astral.sh/uv/getting-started/installation/). uv
+You need Linux or Windows, git and [uv](https://docs.astral.sh/uv/getting-started/installation/). uv
 downloads the right Python if you do not have it.
 
 ```sh
@@ -13,7 +13,8 @@ cd agent-dock
 uv sync
 ```
 
-Run the commands on this page from the `agent-dock` folder.
+Run the commands on this page from the `agent-dock` folder. On Windows use PowerShell. Where its command
+differs, it follows in a second block. Windows support is new, so please report problems.
 
 ## 2. Try an agent in the terminal
 
@@ -43,6 +44,12 @@ echo $DOCK_TOKEN
 uv run dock serve
 ```
 
+```powershell
+$env:DOCK_TOKEN = uv run python -c "import secrets; print(secrets.token_hex(32))"
+echo $env:DOCK_TOKEN
+uv run dock serve
+```
+
 Keep the printed token. The page and your apps need it. Use the same one next time, or sign in
 again with the new one.
 
@@ -54,6 +61,15 @@ The examples `chat` and `research-crew` need a DeepSeek key:
 
 ```sh
 export DEEPSEEK_API_KEY=your-key
+```
+
+```powershell
+$env:DEEPSEEK_API_KEY = "your-key"
+```
+
+Then:
+
+```sh
 uv run dock check chat
 uv run dock run chat "Tell me a short joke"
 uv run dock run chat --model deepseek-reasoner "Which is larger, 9.9 or 9.11?"

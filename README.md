@@ -25,7 +25,8 @@ Apps talk to agent-dock over [A2A](https://a2a-protocol.org), an open protocol f
 
 ## Quick start
 
-You need Linux and [uv](https://docs.astral.sh/uv/getting-started/installation/), which fetches Python.
+You need Linux or Windows, git, and [uv](https://docs.astral.sh/uv/getting-started/installation/), which fetches
+Python. The commands are the same on both, unless there is a second block for PowerShell on Windows.
 
 ```sh
 git clone https://github.com/fakhrulfaiz/agent-dock.git
@@ -44,6 +45,12 @@ echo $DOCK_TOKEN
 uv run dock serve
 ```
 
+```powershell
+$env:DOCK_TOKEN = uv run python -c "import secrets; print(secrets.token_hex(32))"
+echo $env:DOCK_TOKEN
+uv run dock serve
+```
+
 Open <http://127.0.0.1:8790>, sign in with the token, and open **Approve expense**.
 
 ### With a model
@@ -56,6 +63,8 @@ export DEEPSEEK_API_KEY=your-key
 uv run dock run chat "Tell me a short joke"
 uv run dock run research-crew "Why is the sky blue?"
 ```
+
+In PowerShell the first line is `$env:DEEPSEEK_API_KEY = "your-key"`.
 
 The first run of each takes longer, because it installs packages. To use them on the page, restart
 the service with the key set.
@@ -117,10 +126,14 @@ Read [what that allows](docs/security.md#editing-on-the-page) first.
 | [Security](docs/security.md) | Read this before you put it on a server |
 | [Architecture](docs/architecture.md) | How it works inside |
 | [Troubleshooting](docs/troubleshooting.md) | Messages and what to do |
+| [Backlog](docs/backlog.md) | What may come next, and known limits |
 
 ## Status
 
-Early, and things may still change. LangGraph and CrewAI, tested on Linux. Windows does not work yet.
+Early, and things may still change. LangGraph and CrewAI, tested on Linux.
+
+Windows: new, please [report problems](https://github.com/fakhrulfaiz/agent-dock/issues). See
+[what to send](docs/troubleshooting.md#reporting-a-problem).
 
 ## Licence
 

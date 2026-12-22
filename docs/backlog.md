@@ -97,6 +97,7 @@ Today an agent runs as you and can read what you can. That suits your own code, 
 | A crew with `memory=True` shares its memory between all conversations | M | A memory folder per conversation |
 | Scheduled messages from Agentry arrive with extra text around them | S | The plugin sends only what the person wrote |
 | Runs are not counted in Agentry's usage | M | Needs a change in Agentry too |
+| On Windows, new packages for an agent wait for its running work, and the message fails after a minute | M | A second environment beside the old one |
 | Agents cannot take Kanban cards or be a workflow step in Agentry | L | Needs a change in Agentry too |
 
 ## Not planned

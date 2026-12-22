@@ -1,6 +1,7 @@
 # Notes for coding agents
 
 Read `README.md` and `docs/architecture.md` first. This file holds only what they do not say.
+Open work is in `docs/backlog.md`; finished items are removed from it.
 
 ## Layout
 
@@ -8,6 +9,7 @@ Read `README.md` and `docs/architecture.md` first. This file holds only what the
   turns A2A requests into runs, `ledger.py` remembers message ids, `process.py` starts and stops agent
   processes, `studio.py` has the routes for looking into and changing agents, `files.py` is the only code that
   touches an agent's files for them, `starters.py` writes new agents.
+- `src/dock/system/`: everything that differs between Linux and Windows. Put new differences there, not in `if`s elsewhere.
 - `src/dock/page/`: the web page. Plain ES modules, no build step and no outside resources. The content
   policy is strict: no inline styles or scripts, and text from agents goes in as text, never as HTML.
 - `src/dock/worker/`: runs inside an agent's process, in the agent's own environment. It may import only
@@ -45,5 +47,6 @@ cd plugin && pnpm install --ignore-workspace && pnpm typecheck && pnpm test   # 
 
 - Few, and only for real behaviour. No real model and no network calls to one: write a small graph or crew
   with a fake model (`tests/helpers.py`).
+- They must pass on Linux and Windows. `.github/workflows/tests.yml` runs both.
 - They run in parallel and start real services on free ports. The first run installs the packages of the
   examples.

@@ -23,6 +23,13 @@ export DOCK_AGENTS_DIR=~/my-agents
 uv run dock serve
 ```
 
+```powershell
+$env:DOCK_AGENTS_DIR = "$HOME\my-agents"
+uv run dock serve
+```
+
+In PowerShell a variable holds until you close the window. `Remove-Item Env:DOCK_AGENTS_DIR` removes it.
+
 ## Keys for your agents
 
 Keys such as `DEEPSEEK_API_KEY` are set in the same way, before you start the service. An agent sees
@@ -34,7 +41,20 @@ set -a; source .env; set +a
 uv run dock serve
 ```
 
+```powershell
+Get-Content .env | ForEach-Object {
+  if ($_ -match '^\s*([A-Za-z_]\w*)=(.*)$') { Set-Item "Env:$($Matches[1])" $Matches[2].Trim('"') }
+}
+uv run dock serve
+```
+
 Settings are read at the start, so restart the service after a change.
+
+## Starting it from another program
+
+`dock serve --until-input-ends` stops when its standard input is closed. The program keeps a pipe to it open
+and closes the pipe to stop it. The service then finishes in order. If the program crashes, the pipe closes
+too. On Windows this is the only way to stop it in order without a terminal, as there are no signals.
 
 ## For Agentry
 

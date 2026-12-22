@@ -66,6 +66,11 @@ You can make and change agents on the page. This is off until you start the serv
 DOCK_EDIT=1 uv run dock serve
 ```
 
+```powershell
+$env:DOCK_EDIT = "1"
+uv run dock serve
+```
+
 Read [Security](security.md#editing-on-the-page) first. Whoever has the token can then run code as you.
 
 ### New agent
@@ -96,3 +101,6 @@ If the file was changed in another editor meanwhile, nothing is overwritten. You
 **Check** loads the agent again. In **Settings** you can duplicate or delete it. Deleting moves the folder
 and its conversations to `trash` in the state folder. To get an agent back, move its `agent` folder
 back into `agents`.
+
+On Windows a folder can only be moved when no program uses it. If deleting is refused, close the terminal or
+editor that is open in it.

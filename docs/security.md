@@ -11,7 +11,7 @@ code: what people write to the agent then decides what runs.
 ## Keys
 
 An agent gets only the environment variables its `agent.yaml` lists, plus basic ones such as `PATH` and
-`HOME`. It never gets the token of agent-dock. This prevents mistakes, such as a key ending up in the
+`HOME`, and on Windows `USERPROFILE` and `APPDATA`. It never gets the token of agent-dock. This prevents mistakes, such as a key ending up in the
 wrong agent. It does not stop code that is out to do harm, which could read the same files you can.
 
 ## Editing on the page
@@ -26,18 +26,32 @@ What still holds when it is on:
 
 - Only text files inside an agent's own folder can be read or written. Links out of the folder,
   `.env` files, keys and databases are refused.
+- On Windows, junctions, drive and network paths, device names such as `NUL`, streams (`a.py:x`), short names
+  (`SECRET~1`) and other spellings (`.ENV`, `.env.`) are refused too.
 - Another website open in your browser cannot make changes for you.
 - Values of environment variables are never shown, only whether they are set.
 - A deleted agent or file goes to `trash` in the state folder. Empty it yourself.
 
 Opening an agent on the page loads its code, just like `dock check` does.
 
+### What is weaker on Windows
+
+- On Linux each folder is opened from the one above it, so a link never gets a chance. On Windows agent-dock holds
+  each folder open so that it cannot be renamed, then compares the real path of what it opened. That refuses the
+  same things, but if an empty folder is turned into a link at the very moment of saving, an empty temporary file can
+  appear at the other end. No content is written there.
+- A hard link to a file elsewhere counts as a file of the agent, on Linux too.
+- The `state` folder gives access to you, the system and the administrators of the computer.
+- Saving needs a moment in which no other program has the file open. Otherwise it is refused and nothing changes.
+- A copy of an agent leaves out links.
+
 ## The token
 
 Everyone with the token can use every agent, read its files and past runs, see what is running, stop it and continue any
 conversation whose id they know. There are no separate users.
 
-- Make it long and random: `openssl rand -hex 32`.
+- Make it long and random: `openssl rand -hex 32`, or on both Linux and Windows
+  `uv run python -c "import secrets; print(secrets.token_hex(32))"`.
 - Do not put it in a web page or an app you give to others. Let your own server make the calls.
 - To change it, restart the service with a new one.
 
@@ -72,5 +86,5 @@ anything else on the server.
 - CrewAI's own telemetry and tracing are switched off. With a crew that uses `memory=True`, CrewAI sends
   text to OpenAI by default. See [CrewAI agents](crewai-agents.md#a-warning-about-memory).
 
-Conversations and past runs are saved unencrypted in the `state` folder, which only your user can open. Delete the
+Conversations and past runs are saved unencrypted in the `state` folder, which other users of the computer cannot open. Delete the
 folder while the service is stopped to erase them all.
