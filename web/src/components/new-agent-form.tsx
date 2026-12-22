@@ -2,10 +2,11 @@ import {
   ArrowDownIcon,
   ArrowUpIcon,
   FolderInputIcon,
+  LoaderCircleIcon,
   PlusIcon,
   XIcon,
 } from "lucide-react"
-import { useState } from "react"
+import { useEffect, useState } from "react"
 
 import { Card, Check, Field, Problem } from "@/components/form"
 import { BrandIcon, BrandIcons } from "@/components/brand-icon"
@@ -14,7 +15,7 @@ import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select"
 import { Textarea } from "@/components/ui/textarea"
-import { messageOf, send } from "@/lib/api"
+import { get, messageOf, send } from "@/lib/api"
 import { dock } from "@/lib/dock"
 import {
   emptyAgent,
@@ -26,7 +27,7 @@ import {
   type NewAgent,
 } from "@/lib/new-agent"
 import { go, linkTo } from "@/lib/route"
-import type { Starter } from "@/lib/types"
+import type { Program, Starter } from "@/lib/types"
 import { cn } from "@/lib/utils"
 import { useWatched } from "@/lib/watched"
 
@@ -46,6 +47,17 @@ export function NewAgentForm() {
     dock.fill({ ...(dock.newAgent ?? empty), ...change })
   }
   const starter = starters.find((s) => s.id === form.kind)
+  const coding = starter?.form === "coding"
+  const [programs, setPrograms] = useState<Program[]>([])
+  const [secret, setSecret] = useState("") // an API key; never kept with the form
+  useEffect(() => {
+    if (!coding) return
+    get<{ programs: Program[] }>("/programs").then(
+      (found) => setPrograms(found.programs),
+      (error) => setProblem(messageOf(error))
+    )
+  }, [coding])
+  const program = coding && programs.find((p) => p.id === form.program)
   return (
     <div className="h-full overflow-y-auto">
       <form
@@ -56,6 +68,8 @@ export function NewAgentForm() {
           setBusy(true)
           setProblem("")
           try {
+            if (program && program.key && form.withKey && secret.trim())
+              await send("PUT", `/keys/${program.key}`, { value: secret })
             const { id } = await send<{ id: string }>(
               "POST",
               form.kind === FOLDER ? "/bring" : "/agents",
@@ -155,11 +169,26 @@ export function NewAgentForm() {
         )}
         {starter?.form === "coding" && (
           <Card title="Program">
-            <CodingPart form={form} starter={starter} set={set} />
+            <CodingPart
+              form={form}
+              starter={starter}
+              set={(change) => {
+                if (change.program) setSecret("")
+                set(change)
+              }}
+              program={program || undefined}
+              onInstalled={setPrograms}
+              secret={secret}
+              onSecret={setSecret}
+            />
           </Card>
         )}
         <Problem>{problem}</Problem>
-        <Button type="submit" className="justify-self-start" disabled={busy}>
+        <Button
+          type="submit"
+          className="justify-self-start"
+          disabled={busy || !!(program && program.missing.length)}
+        >
           Create
         </Button>
       </form>
@@ -395,7 +424,15 @@ function ChatPart({ form, starter, set }: Part) {
   )
 }
 
-function CodingPart({ form, starter, set }: Part) {
+function CodingPart(
+  props: Part & {
+    program?: Program
+    onInstalled: (programs: Program[]) => void
+    secret: string
+    onSecret: (value: string) => void
+  }
+) {
+  const { form, starter, set } = props
   const programs = starter.choices
   const program = programs.find((p) => p.id === form.program)
   return (
@@ -419,6 +456,16 @@ function CodingPart({ form, starter, set }: Part) {
           ))}
         </div>
       </fieldset>
+      {props.program &&
+        (props.program.missing.length ? (
+          <Install
+            key={props.program.id}
+            program={props.program}
+            onInstalled={props.onInstalled}
+          />
+        ) : (
+          <SignInTo {...props} program={props.program} />
+        ))}
       <Field
         label="Folder it works in"
         note="The full path of your project. Empty: a new folder of its own"
@@ -444,6 +491,144 @@ function CodingPart({ form, starter, set }: Part) {
         </Check>
       )}
     </>
+  )
+}
+
+function Install(props: {
+  program: Program
+  onInstalled: (programs: Program[]) => void
+}) {
+  const { id, name, can_install } = props.program
+  const [busy, setBusy] = useState(false)
+  const [problem, setProblem] = useState("")
+  return (
+    <div className="grid gap-3 rounded-lg border bg-card p-3">
+      <div>
+        <p className="text-sm font-medium">
+          {name} is not installed for agent-dock yet
+        </p>
+        <p className="text-xs text-muted-foreground">
+          {can_install
+            ? "agent-dock gets it from npm and keeps it in its own folder. It can take 500 MB, and nothing else on the computer changes."
+            : "This needs Node.js on the computer that agent-dock runs on. Install it from nodejs.org, then start agent-dock again."}
+        </p>
+      </div>
+      {can_install && (
+        <Button
+          className="justify-self-start"
+          disabled={busy}
+          onClick={async () => {
+            setBusy(true)
+            setProblem("")
+            try {
+              const found = await send<{ programs: Program[] }>(
+                "POST",
+                `/programs/${id}/install`,
+                {}
+              )
+              props.onInstalled(found.programs)
+            } catch (error) {
+              setProblem(messageOf(error))
+              setBusy(false)
+            }
+          }}
+        >
+          {busy && (
+            <LoaderCircleIcon className="animate-spin motion-reduce:animate-none" />
+          )}
+          {busy ? `Installing ${name}…` : `Install ${name}`}
+        </Button>
+      )}
+      <p role="status" className="text-xs text-muted-foreground empty:hidden">
+        {busy && "This can take a few minutes."}
+      </p>
+      <Problem>{problem}</Problem>
+    </div>
+  )
+}
+
+/** How a coding agent gets its account: with an API key, or as the person is signed in on that computer. */
+function SignInTo(
+  props: Part & {
+    program: Program
+    secret: string
+    onSecret: (value: string) => void
+  }
+) {
+  const { form, set, program } = props
+  const own = program.sign_in
+    ? `Run this once in a terminal on that computer: ${program.sign_in}`
+    : `With ${program.name}, use this only if you are signed in there and its maker allows it for your plan.`
+  if (!program.key)
+    return (
+      <p className="text-sm text-muted-foreground">
+        It uses your own sign-in. If you have not signed in yet, run this once
+        in a terminal:{" "}
+        <code className="font-mono text-xs text-foreground">
+          {program.sign_in}
+        </code>
+      </p>
+    )
+  return (
+    <fieldset className="grid gap-3">
+      <legend className="mb-1.5 text-xs font-medium text-muted-foreground">
+        Sign in
+      </legend>
+      <div className="flex flex-wrap gap-4 text-sm">
+        {(
+          [
+            [true, "With an API key"],
+            [false, "As I am signed in on that computer"],
+          ] as const
+        ).map(([value, label]) => (
+          <label key={label} className="flex items-center gap-2">
+            <input
+              type="radio"
+              name="sign-in"
+              className="size-4 accent-primary"
+              checked={form.withKey === value}
+              onChange={() => set({ withKey: value })}
+            />
+            {label}
+          </label>
+        ))}
+      </div>
+      {form.withKey ? (
+        <Field
+          label="API key"
+          note={
+            program.key_from
+              ? `${program.key} is already set. Leave this empty to use it.`
+              : "Saved encrypted, and never shown again."
+          }
+        >
+          {(id) => (
+            <div className="flex flex-wrap items-center gap-3">
+              <Input
+                id={id}
+                type="password"
+                autoComplete="new-password"
+                required={!program.key_from}
+                placeholder="Paste the key"
+                className="min-w-0 flex-1 basis-56 font-mono text-xs"
+                value={props.secret}
+                onChange={(e) => props.onSecret(e.target.value)}
+              />
+              <a
+                href={program.key_page}
+                target="_blank"
+                rel="noreferrer"
+                className="text-sm text-primary underline underline-offset-3"
+              >
+                Get a key
+              </a>
+            </div>
+          )}
+        </Field>
+      ) : (
+        <p className="text-sm text-muted-foreground">{own}</p>
+      )}
+    </fieldset>
   )
 }
 

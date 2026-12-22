@@ -15,17 +15,22 @@ That is the whole agent: an `agent.yaml` in a folder under `agents`, without cod
 
 ## The programs
 
-Install the program and sign in to it yourself, once, in a terminal. agent-dock does neither.
+Choose **New**, **Coding agent** and the program. If it is missing, the page has an **Install** button. agent-dock then gets it from
+npm, in a version it was written for, and keeps it in `programs` in its state folder. It takes up to about 500 MB, and nothing else on the computer changes. This needs
+[Node.js](https://nodejs.org) 22.19 or newer. A program you installed yourself is used first.
 
-| `program` | Install | Sign in |
+| `program` | Sign in | To install it yourself |
 |---|---|---|
-| `opencode` | `curl -fsSL https://opencode.ai/install \| bash` | `opencode auth login` |
-| `codex` | `npm install -g @agentclientprotocol/codex-acp` | `codex login`, with [Codex](https://developers.openai.com/codex) itself |
-| `claude` | `npm install -g @agentclientprotocol/claude-agent-acp` | Set `ANTHROPIC_API_KEY` and write `env: [ANTHROPIC_API_KEY]` in `agent.yaml` |
-| `gemini` | `npm install -g @google/gemini-cli` | Start `gemini` once, or set `GEMINI_API_KEY` and list it in `env` |
-| `pi` | `npm install -g @earendil-works/pi-coding-agent pi-acp` | Start `pi` and type `/login` |
+| `claude` | Paste an API key in the form | `npm install -g @agentclientprotocol/claude-agent-acp` |
+| `gemini` | Paste an API key in the form, or start `gemini` once | `npm install -g @google/gemini-cli` |
+| `opencode` | `opencode auth login` | `curl -fsSL https://opencode.ai/install \| bash` |
+| `codex` | `codex login` | `npm install -g @agentclientprotocol/codex-acp`, and [Codex](https://developers.openai.com/codex) to sign in |
+| `pi` | Start `pi` and type `/login` | `npm install -g @earendil-works/pi-coding-agent pi-acp` |
 
-agent-dock looks for them on the `PATH` it was started with. If one is missing, the page says which and how to install it.
+The commands are for a terminal, once. For a program that agent-dock installed, the page shows the command with its full path.
+An API key is one of the [keys](keys.md) of agent-dock. In `agent.yaml` it is `env: [ANTHROPIC_API_KEY]` or `env: [GEMINI_API_KEY]`.
+
+agent-dock also looks for programs on the `PATH` it was started with. If one is missing, the page says which.
 
 For Claude, use an API key. Anthropic has [rules](https://code.claude.com/docs/en/legal-and-compliance) about where the sign-in of a
 Claude plan may be used.
@@ -109,4 +114,4 @@ is nearly full, start a new one. A conversation from before agent-dock knew cost
 ## What is not supported
 
 - **Files and pictures** in messages. Text in, text out. The agent can read files in its folder.
-- **Installing, updating or signing in** to the programs.
+- **Updating** the programs, or signing in to them other than with an API key.

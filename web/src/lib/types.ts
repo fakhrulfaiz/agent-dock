@@ -159,6 +159,17 @@ export type Kind = {
     choices: { id: string; name: string }[]
   }[]
 }
+/** A coding agent that may be on the computer of the service. */
+export type Program = {
+  id: string
+  name: string
+  missing: string[] // what has to be installed first
+  key: string // the variable of its API key, or empty
+  key_from: "page" | "start" | null
+  key_page: string
+  sign_in: string // a command for a terminal, or empty
+  can_install: boolean
+}
 export type Starter = {
   id: string
   name: string

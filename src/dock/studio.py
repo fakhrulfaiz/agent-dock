@@ -18,7 +18,7 @@ from starlette.requests import Request
 from starlette.responses import JSONResponse
 from starlette.routing import Route
 
-from dock import files, keys, kinds, making, starters, system
+from dock import files, keys, kinds, making, programs, starters, system
 from dock.agents import Agent, list_agents, load_agent
 from dock.bring import bring, found_folder
 from dock.config import Settings
@@ -222,6 +222,15 @@ class Studio:
         for agent_id in list(self.helper.pool.workers):  # the coding agent there may be one with this key
             self.helper.pool.retire(agent_id)
 
+    # ---------- coding agents on this computer ----------
+
+    async def list_programs(self, request: Request) -> JSONResponse:
+        return JSONResponse({"programs": programs.listed()})
+
+    async def install_program(self, request: Request, body: dict) -> dict:
+        await programs.install(request.path_params["program"])
+        return {"programs": programs.listed()}
+
     # ---------- MCP servers ----------
 
     async def tool_servers(self, request: Request, agent: Agent) -> dict:
@@ -421,6 +430,8 @@ class Studio:
             Route("/keys", self.list_keys, methods=["GET"]),
             Route("/keys/{name}", self.writes(self.set_key), methods=["PUT"]),
             Route("/keys/{name}", self.writes(self.remove_key), methods=["DELETE"]),
+            Route("/programs", self.list_programs, methods=["GET"]),
+            Route("/programs/{program}/install", self.writes(self.install_program), methods=["POST"]),
             Route("/bring", self.writes(self.bring), methods=["POST"]),
             Route(f"{one}/ask", self.reads(self.ask_state), methods=["GET"]),
             Route(f"{one}/ask", self.writes(self.ask_choose), methods=["POST"]),

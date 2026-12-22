@@ -5,7 +5,7 @@ Status: built. Part 2 of [core.md](core.md). For people who build agent-dock.
 **Goal:** a coding agent the person already has, such as OpenCode, tied to one folder, with the same chat, history, Stop button and
 address as every other agent. It works without Agentry. Behind Agentry it is one more agent under its own name.
 
-**Not goals:** installing these programs, signing in to them, a sandbox (part 5), files and pictures in messages, any command as
+**Not goals:** signing in to these programs other than with a key, a sandbox (part 5), files and pictures in messages, any command as
 the program (part 3).
 
 ## Ways to build it
@@ -40,7 +40,7 @@ that contains one of them.
 | `pi` | `pi-acp` | Pi and `pi-acp`, which its author calls an early version |
 
 The programs are looked for on the `PATH` of the service. When one is missing, the agent is not ready and the page shows the command
-that installs it. agent-dock installs none and never downloads one while starting. On Windows the `.cmd` files of npm must be found
+that installs it. On the page a person can have it installed (`programs.py`): from npm, in a pinned version, into `programs/` of the state folder. Nothing is downloaded unless they press the button. On Windows the `.cmd` files of npm must be found
 too, and started without passing text of a person through a shell.
 
 **Signing in** happens in the program itself, in a terminal. agent-dock never offers it, and never reads or stores a sign-in. For

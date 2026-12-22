@@ -22,11 +22,16 @@ class Program:
     name: str
     command: tuple[str, ...]
     needs: tuple[tuple[str, str], ...]  # (program, how to install it)
-    sign_in: str
+    login: str  # the command that signs in
     # Its mode that asks the person before it changes files or runs commands. None: it has no such thing.
     mode: str | None
     env: dict[str, str] = field(default_factory=dict)
     editing: dict[str, str] | None = None  # the same, when it may change files in its folder without asking
+    packages: tuple[str, ...] = ()  # of npm, with their exact versions
+    scripts: tuple[str, ...] = ()  # those that have to run something when they are installed
+    key: str = ""  # the variable of its API key, when that is all it needs
+    key_page: str = ""  # where one gets it
+    then: str = ""  # what to do after `login` has started
 
     @property
     def asks(self) -> bool:
@@ -51,13 +56,54 @@ OPENCODE = opencode(RULES)
 EDITING = opencode([RULES[0], {"action": "edit", "resource": "*", "effect": "allow"}, *RULES[1:]])  # outside its folder it still asks
 PI = "npm install -g @earendil-works/pi-coding-agent"
 PROGRAMS = {
-    "opencode": Program("OpenCode", ("opencode", "acp"), (("opencode", "curl -fsSL https://opencode.ai/install | bash"),), "run opencode auth login in a terminal", "build", OPENCODE, EDITING),
-    "codex": Program("Codex", ("codex-acp",), (("codex-acp", "npm install -g @agentclientprotocol/codex-acp"),), "run codex login in a terminal", "read-only"),
-    "claude": Program("Claude Agent", ("claude-agent-acp",), (("claude-agent-acp", "npm install -g @agentclientprotocol/claude-agent-acp"),),
-                      "set ANTHROPIC_API_KEY and list it in env, or see the guide", "default"),
-    "gemini": Program("Gemini CLI", ("gemini", "--acp"), (("gemini", "npm install -g @google/gemini-cli"),), "run gemini in a terminal", "default"),
-    "pi": Program("Pi", ("pi-acp",), (("pi", PI), ("pi-acp", "npm install -g pi-acp")), "run pi in a terminal and type /login", None),
+    "opencode": Program("OpenCode", ("opencode", "acp"), (("opencode", "curl -fsSL https://opencode.ai/install | bash"),), "opencode auth login", "build", OPENCODE, EDITING,
+                        packages=("opencode-ai@1.19.6",), scripts=("opencode-ai",)),
+    "codex": Program("Codex", ("codex-acp",), (("codex-acp", "npm install -g @agentclientprotocol/codex-acp"),), "codex login", "read-only",
+                     packages=("@agentclientprotocol/codex-acp@2.16.1",)),
+    "claude": Program("Claude Agent", ("claude-agent-acp",), (("claude-agent-acp", "npm install -g @agentclientprotocol/claude-agent-acp"),), "", "default",
+                      packages=("@agentclientprotocol/claude-agent-acp@0.119.1",), key="ANTHROPIC_API_KEY", key_page="https://platform.claude.com/settings/keys"),
+    "gemini": Program("Gemini CLI", ("gemini", "--acp"), (("gemini", "npm install -g @google/gemini-cli"),), "gemini", "default",
+                      packages=("@google/gemini-cli@0.74.1",), key="GEMINI_API_KEY", key_page="https://aistudio.google.com/apikey"),
+    "pi": Program("Pi", ("pi-acp",), (("pi", PI), ("pi-acp", "npm install -g pi-acp")), "pi", None,
+                  packages=("@earendil-works/pi-coding-agent@1.11.0", "pi-acp@0.0.36"), then="and type /login"),
 }
+
+
+def home(key: str) -> Path:
+    """Where dock.programs puts it when a person installs it on the page."""
+    return state_dir() / "programs" / key
+
+
+def bin_of(key: str) -> Path:
+    return home(key) / "node_modules" / ".bin"
+
+
+def found(name: str, key: str) -> str | None:
+    """A program the person installed comes before the one of agent-dock."""
+    return shutil.which(name) or shutil.which(name, path=str(bin_of(key)))
+
+
+def missing(program: Program) -> list[str]:
+    key = next(k for k, p in PROGRAMS.items() if p is program)
+    return [name for name, _ in program.needs if found(name, key) is None]
+
+
+def sign_in(key: str) -> str:
+    """The command that signs in, as it works in a terminal. Empty when only a key does."""
+    program = PROGRAMS[key]
+    if not program.login:
+        return ""
+    name, *rest = program.login.split()
+    where = found(name, key)
+    here = where if where and shutil.which(name) is None else name
+    return " ".join([f'"{here}"' if " " in here else here, *rest, *([program.then] if program.then else [])])
+
+
+def how_to_sign_in(key: str) -> str:
+    program = PROGRAMS[key]
+    by_key = f"set {program.key} under Keys and list it in Key variables" if program.key else ""
+    by_command = f"run {sign_in(key)} in a terminal" if program.login else ""
+    return ", or ".join(filter(None, (by_key, by_command)))
 
 
 def folder_of(agent) -> Path:
@@ -87,8 +133,8 @@ def check(agent) -> None:
         ):
             raise ValueError("folder in agent.yaml holds agents or saved conversations of agent-dock. Choose another one")
     for needed, install in program.needs:
-        if shutil.which(needed) is None:
-            raise ValueError(f"{needed} is not installed. Install it with: {install}")
+        if found(needed, agent.program) is None:
+            raise ValueError(f"{needed} is not installed. Install it with: {install}. Or choose {program.name} under New agent, Coding agent, which can install it")
 
 
 def options(agent) -> dict:
@@ -103,14 +149,17 @@ def options(agent) -> dict:
     if others:
         warnings.append(f"{', '.join(others)} works in the same folder, and may change files at the same time")
     return {
-        "name": program.name, "sign_in": program.sign_in, "folder": str(folder), "warnings": warnings,
+        "name": program.name, "sign_in": how_to_sign_in(agent.program), "folder": str(folder), "warnings": warnings,
         "mode": program.mode, "env": program.editing or program.env if agent.edits else program.env, "rules": agent.rules,
-        "command": [shutil.which(program.command[0]), *program.command[1:]],
+        "command": [found(program.command[0], agent.program), *program.command[1:]],
     }
 
 
 def environment(agent, state: Path) -> dict[str, str]:
-    return {name: os.environ[name] for name in PLACES if name in os.environ}
+    places = {name: os.environ[name] for name in PLACES if name in os.environ}
+    if bin_of(agent.program).is_dir():  # one part of it may start another
+        places["PATH"] = os.pathsep.join(filter(None, (os.environ.get("PATH"), str(bin_of(agent.program)))))
+    return places
 
 
 def helpers(agents: list) -> list[dict]:
@@ -119,7 +168,7 @@ def helpers(agents: list) -> list[dict]:
     found = [{"id": f"agent:{a.id}", "name": a.name, "icon": a.program, "program": PROGRAMS[a.program].name, "needs": a.missing_variable()} for a in own]
     return found + [
         {"id": f"program:{key}", "name": p.name, "icon": key, "program": p.name, "needs": None} for key, p in PROGRAMS.items()
-        if p.asks and key not in {a.program for a in own} and all(shutil.which(needed) for needed, _ in p.needs)
+        if p.asks and key not in {a.program for a in own} and not missing(p)
     ]
 
 
@@ -152,7 +201,7 @@ def coding(agent_id: str, data: dict) -> dict[str, str]:
     if not program.asks and data.get("accept") is not True:
         raise FileProblem(f"{program.name} acts without asking. Confirm that first")
     return {"agent.yaml": starters.about(
-        data, framework="acp", program=str(data["program"]), folder=starters.text_field(data, "folder", "Folder", False, True),
+        data, framework="acp", program=str(data["program"]), env=[program.key] if program.key and data.get("with_key") is True else [], folder=starters.text_field(data, "folder", "Folder", False, True),
         asks=None if program.asks else "never",
     )}
 
@@ -162,5 +211,5 @@ KIND = Kind(
     processes=1, waits=True, stops=True, own_models=True, code=False,
     settings=(Setting("program", "Program", choices=[{"id": key, "name": p.name} for key, p in PROGRAMS.items()]), Setting("folder", "Folder it works in", "work"), Setting("asks", "Asks before it acts", "never, only for Pi")),
     starters=(Starter("coding", "Coding agent", coding, form="coding", choices=[{"id": key, "name": p.name, "asks": p.asks} for key, p in PROGRAMS.items()],
-                      about="A program such as OpenCode that changes files and runs commands in a folder. It has to be installed on this computer."),),
+                      about="A program such as OpenCode that changes files and runs commands in a folder. If it is not on this computer yet, agent-dock can install it."),),
 )

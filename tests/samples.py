@@ -171,10 +171,10 @@ def write_coding(agents: Path, agent_id: str, extra: str = "", program: str = "o
     return directory
 
 
-def fake_programs(folder: Path, *names: str) -> dict[str, str]:
+def fake_programs(folder: Path, *names: str, script: str = "fake_acp.py") -> dict[str, str]:
     """Puts stand-ins for coding agents on the PATH; returns the variables for the service."""
     folder.mkdir(exist_ok=True)
-    fake = Path(__file__).with_name("fake_acp.py")
+    fake = Path(__file__).with_name(script)
     for name in names:
         if sys.platform == "win32":
             (folder / f"{name}.cmd").write_text(f'@"{sys.executable}" "{fake}" %*\n', encoding="utf-8")

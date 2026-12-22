@@ -1,6 +1,7 @@
 """Coding agents, with a stand-in program (fake_acp.py): permissions, conversations, and what is refused."""
 
 import contextlib
+import os
 import shutil
 import time
 
@@ -180,3 +181,26 @@ def test_what_is_refused(server, tmp_path):
     dock.send("good", "c", "ask")
     assert dock.http.request("DELETE", "/agents/good", json={"confirm": "Good"}).status_code == 200
     assert not [p for p in agents.iterdir() if p.name == "good"] and home.exists()
+
+
+def test_installing_one_on_the_page(server, tmp_path):
+    fake_programs(tmp_path / "bin", "npm", script="fake_npm.py")
+    without = [d for d in os.environ["PATH"].split(os.pathsep) if not shutil.which("claude-agent-acp", path=d)]
+    dock = server({"DOCK_EDIT": "1", "PATH": os.pathsep.join([str(tmp_path / "bin"), *without])})
+    claude = lambda found: next(p for p in found.json()["programs"] if p["id"] == "claude")
+    assert claude(dock.http.get("/programs"))["missing"] == ["claude-agent-acp"]
+
+    (tmp_path / "broken").touch()
+    refused = dock.http.post("/programs/claude/install", json={})
+    assert refused.status_code == 502 and refused.json()["error"] == "Claude Agent could not be installed: 404 Not Found - no such package"
+    assert list((tmp_path / "state" / "programs").iterdir()) == []
+    (tmp_path / "broken").unlink()
+    assert claude(dock.http.post("/programs/claude/install", json={}))["missing"] == []
+    assert "@agentclientprotocol/claude-agent-acp@" in (tmp_path / "npm.txt").read_text()
+    assert dock.http.post("/programs/bash/install", json={}).status_code == 404
+
+    form = {"kind": "coding", "id": "helper", "name": "Helper", "program": "claude", "with_key": True}
+    assert dock.http.post("/agents", json=form).status_code == 200
+    assert dock.http.get("/agents/helper/inside").json()["missing"] == ["ANTHROPIC_API_KEY"]
+    dock.http.put("/keys/ANTHROPIC_API_KEY", json={"value": "made-up"})
+    assert state_of(dock.send("helper", "c", "hi")) == "COMPLETED"
