@@ -75,6 +75,7 @@ class Kind:
     places: tuple[str, ...] = ()  # variables that say where its tools keep things; its build gets them too
     sources: tuple[str, ...] = (".py", ".yaml", ".yml", ".toml")  # files that are its code; an agent may write others into its own folder
     logo: Callable[[Agent], str] | None = None  # when the icon depends on the agent
+    needs_sign_in: Callable[[Agent], dict | None] = lambda agent: None  # the account of a program that somebody has to sign in to first
     # What its adapter needs beside the usual, in `load`.
     options: Callable[[Agent], dict] = lambda agent: {}
     # Extra variables for its process, given the folder with its saved state.

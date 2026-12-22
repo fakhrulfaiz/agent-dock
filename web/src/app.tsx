@@ -25,6 +25,7 @@ import { NewAgentForm } from "@/components/new-agent-form"
 import { RunsTab } from "@/components/runs-tab"
 import { SettingsTab } from "@/components/settings-tab"
 import { SignIn } from "@/components/sign-in"
+import { NotSignedIn } from "@/components/sign-in-button"
 import { State } from "@/components/state"
 import { Button } from "@/components/ui/button"
 import {
@@ -60,7 +61,7 @@ const TITLES = {
 }
 
 export function App() {
-  const { signedIn, loaded, agents, lost, canEdit } = useWatched(dock)
+  const { signedIn, loaded, agents, lost, canEdit, updated } = useWatched(dock)
   const route = useRoute()
   const small = useSyncExternalStore(onNarrow, () => narrow.matches)
   const page =
@@ -135,6 +136,12 @@ export function App() {
           className="bg-bad-wash px-3 py-1.5 text-sm text-destructive"
         >
           {lost}
+        </p>
+      )}
+      {updated && loaded && !lost && (
+        <p role="status" className="bg-warn-wash px-3 py-1.5 text-sm text-warn">
+          agent-dock was updated, but the old one still runs. Stop it, start it
+          again, and then reload this page.
         </p>
       )}
       {small ? (
@@ -353,6 +360,14 @@ function Main(props: { agent: Agent; tab: string; rest: string }) {
   const missing = (!look?.busy && inside?.missing) || []
   const asks = dock.canEdit && dock.kindOf(agent).code !== false
   const asking = asks && dock.asking.has(id)
+  // Then nothing else can be wrong with it yet: the account is named in agent.yaml, and is not there.
+  const signsIn = dock.canEdit && !!agent.sign_in?.account
+  const signedOut = !!agent.sign_in
+  const before = useRef(signedOut)
+  useEffect(() => {
+    if (before.current && !signedOut) void dock.open(id, true)
+    before.current = signedOut
+  }, [id, signedOut])
   const place =
     inside?.where && `${inside.where.file}:${Math.round(inside.where.line)}`
   return (
@@ -450,8 +465,14 @@ function Main(props: { agent: Agent; tab: string; rest: string }) {
           ))}
         </nav>
       </header>
+      {agent.sign_in && dock.canEdit && (
+        <NotSignedIn
+          key={agent.sign_in.program + agent.sign_in.account}
+          needs={agent.sign_in}
+        />
+      )}
       {look?.problem && <Strip bad>{look.problem}</Strip>}
-      {inside && !inside.ok && (
+      {inside && !inside.ok && !signsIn && (
         <Strip bad>
           {inside.problem}{" "}
           {place && (

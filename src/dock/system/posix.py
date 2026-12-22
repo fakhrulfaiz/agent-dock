@@ -43,13 +43,25 @@ class Group:
             await asyncio.wait([self.writing], timeout=1)
 
 
-async def start(*command: str, heard: Callable[[str], None] | None = None, **options) -> tuple[asyncio.subprocess.Process, Group]:
-    """Starts a program in a group of its own. What it writes to stderr goes to the service log, and to `heard`."""
-    process = await asyncio.create_subprocess_exec(*command, stderr=asyncio.subprocess.PIPE if heard else sys.stderr, start_new_session=True, **options)
+async def start(*command: str, heard: Callable[[str], None] | None = None, private: bool = False, **options) -> tuple[asyncio.subprocess.Process, Group]:
+    """Starts a program in a group of its own. What it writes to stderr goes to the service log, and to `heard`; with `private` nowhere."""
+    errors = asyncio.subprocess.DEVNULL if private else asyncio.subprocess.PIPE if heard else sys.stderr
+    process = await asyncio.create_subprocess_exec(*command, stderr=errors, start_new_session=True, **options)
     group = Group(process.pid)
-    if heard:
+    if heard and not private:
         group.writing = asyncio.create_task(to_log(process.stderr, heard))
     return process, group
+
+
+HANDS_OVER_LINKS = True
+
+
+def browser(folder: Path) -> dict[str, str]:
+    """A "browser" that only writes the address down. Programs start what BROWSER names, with the address after it."""
+    link, script = shlex.quote(str(folder / "link")), folder / "browser"
+    script.write_text(f'#!/bin/sh\nprintf "%s" "$1" > {link}.new && mv {link}.new {link}\n', encoding="utf-8")
+    script.chmod(0o700)
+    return {"BROWSER": str(script)}
 
 
 # ---------- files ----------

@@ -218,10 +218,41 @@ def test_each_agent_can_have_an_account_of_its_own(server, tmp_path):
     claude = lambda: next(p for p in dock.http.get("/programs").json()["programs"] if p["id"] == "claude")
     listed = lambda: next(a for a in dock.http.get("/agents").json()["agents"] if a["id"] == "office")
     assert (claude()["signed_in"], claude()["accounts"]) == (False, []) and "ACCOUNT" in claude()["sign_in_as"]
-    assert "Nobody is signed in to Claude Code as work yet: run " in listed()["problem"] and ".claude-work" in listed()["problem"]
+    assert "Nobody is signed in to Claude Code as work yet: press Sign in on the page" in listed()["problem"] and ".claude-work" in listed()["problem"]
 
     (home / ".claude-work").mkdir()
     (home / ".claude-work" / ".credentials.json").write_text("{}")  # as the program does when a person signs in
     assert claude()["accounts"] == ["work"] and listed()["state"] == "ready"
     assert reply_of(dock.send("office", "c", "account")) == str(home / ".claude-work")
     assert reply_of(dock.send("usual", "c", "account")) == "the usual one"
+
+
+def test_a_person_signs_in_from_the_page(server, tmp_path):
+    home = tmp_path / "home"
+    (home / ".claude").mkdir(parents=True)
+    fakes = fake_programs(tmp_path / "bin", "claude-agent-acp") | fake_programs(tmp_path / "bin", "claude", script="fake_login.py")
+    dock = server(fakes | {"DOCK_EDIT": "1", "HOME": str(home), "USERPROFILE": str(home)})
+    assert dock.http.post("/agents", json={"kind": "coding", "name": "Office", "program": "claude", "id": "office", "account": "work"}).status_code == 200
+    needs = lambda: next(a for a in dock.http.get("/agents").json()["agents"] if a["id"] == "office")["sign_in"]
+    claude = lambda: next(p for p in dock.http.get("/programs").json()["programs"] if p["id"] == "claude")
+    sign_in = lambda account, rest="", program="claude": dock.http.post(f"/programs/{program}/sign-in{rest}", json={"account": account})
+    assert needs() == {"program": "claude", "account": "work"}
+    assert sign_in("../x").status_code == 422 and sign_in("", program="pi").status_code == 422
+
+    answer = sign_in("work")
+    assert answer.status_code == 200, answer.text
+    # On Windows the program opens the browser itself.
+    assert answer.json()["link"] == (None if os.name == "nt" else "https://example.test/sign-in?a=1&b=it's")
+    assert claude()["signing_in"] == "work" and claude()["accounts"] == []
+    (home / ".claude-work" / "finished").touch()
+    wait_until(lambda: claude()["signing_in"] is None)
+    assert claude()["accounts"] == ["work"] and needs() is None and claude()["signed_in"] is False
+
+    assert sign_in("").status_code == 200 and claude()["signing_in"] == ""
+    pid = int((home / ".claude" / "pid").read_text())
+    assert sign_in("", "/cancel").status_code == 200
+    assert claude()["signing_in"] is None and claude()["signed_in"] is False
+    wait_until(lambda: not running(pid))
+
+    (home / ".claude" / "broken").touch()
+    assert "did not start" in sign_in("").json()["error"]

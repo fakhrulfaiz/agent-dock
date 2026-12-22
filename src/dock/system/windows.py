@@ -156,21 +156,30 @@ class Group:
             self.job = None
 
 
-async def start(*command: str, heard: Callable[[str], None] | None = None, **options) -> tuple[asyncio.subprocess.Process, Group]:
-    """Starts a program without a window, in a job of its own. What it writes to stderr goes to the service log, and to `heard`."""
+async def start(*command: str, heard: Callable[[str], None] | None = None, private: bool = False, **options) -> tuple[asyncio.subprocess.Process, Group]:
+    """Starts a program without a window, in a job of its own. What it writes to stderr goes to the service log, and to `heard`; with `private` nowhere."""
     # Suspended, so that it is in the job before it can start anything. This matters from the first moment: the
     # python.exe of a virtual environment does nothing but start the real one.
     # stderr is a pipe: a program without a window has another console, and cannot write to the one of the service.
     process = await asyncio.create_subprocess_exec(
-        *command, stderr=asyncio.subprocess.PIPE, creationflags=CREATE_SUSPENDED | CREATE_NO_WINDOW, **options)
+        *command, stderr=asyncio.subprocess.DEVNULL if private else asyncio.subprocess.PIPE, creationflags=CREATE_SUSPENDED | CREATE_NO_WINDOW, **options)
     try:
         group = Group(process.pid)
     except BaseException:
         with contextlib.suppress(OSError):  # it may be gone already
             process.kill()
         raise
-    group.writing = asyncio.create_task(to_log(process.stderr, heard))
+    if not private:
+        group.writing = asyncio.create_task(to_log(process.stderr, heard))
     return process, group
+
+
+HANDS_OVER_LINKS = False
+
+
+def browser(folder: Path) -> dict[str, str]:
+    """Nothing: programs here open the browser of the person themselves."""
+    return {}
 
 
 

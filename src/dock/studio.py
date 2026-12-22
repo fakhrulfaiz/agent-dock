@@ -18,7 +18,7 @@ from starlette.requests import Request
 from starlette.responses import JSONResponse
 from starlette.routing import Route
 
-from dock import files, keys, kinds, making, programs, starters, system
+from dock import files, keys, kinds, making, programs, signing, starters, system
 from dock.agents import Agent, list_agents, load_agent
 from dock.bring import bring, found_folder
 from dock.config import Settings
@@ -53,6 +53,7 @@ class Studio:
         self.settings, self.pool, self.hosted, self.host = settings, pool, hosted, host
         self.inspector = Inspector(settings.state_dir, servers)
         self.one_at_a_time = asyncio.Lock()
+        self.sign_ins = signing.SignIns()
 
     # ---------- what every route does ----------
 
@@ -225,11 +226,25 @@ class Studio:
     # ---------- coding agents on this computer ----------
 
     async def list_programs(self, request: Request) -> JSONResponse:
-        return JSONResponse({"programs": programs.listed()})
+        return JSONResponse(self.programs())
 
     async def install_program(self, request: Request, body: dict) -> dict:
         await programs.install(request.path_params["program"])
-        return {"programs": programs.listed()}
+        return self.programs()
+
+    def programs(self) -> dict:
+        return {"programs": [{**one, "signing_in": self.sign_ins.account(one["id"])} for one in programs.listed()]}
+
+    async def sign_in(self, request: Request, body: dict) -> dict:
+        account = body.get("account", "")
+        if not isinstance(account, str):
+            raise FileProblem("account must be text")
+        link = await self.sign_ins.start(request.path_params["program"], account)
+        return {"link": link, **self.programs()}
+
+    async def cancel_sign_in(self, request: Request, body: dict) -> dict:
+        await self.sign_ins.cancel(request.path_params["program"])
+        return self.programs()
 
     # ---------- MCP servers ----------
 
@@ -432,6 +447,8 @@ class Studio:
             Route("/keys/{name}", self.writes(self.remove_key), methods=["DELETE"]),
             Route("/programs", self.list_programs, methods=["GET"]),
             Route("/programs/{program}/install", self.writes(self.install_program), methods=["POST"]),
+            Route("/programs/{program}/sign-in", self.writes(self.sign_in), methods=["POST"]),
+            Route("/programs/{program}/sign-in/cancel", self.writes(self.cancel_sign_in), methods=["POST"]),
             Route("/bring", self.writes(self.bring), methods=["POST"]),
             Route(f"{one}/ask", self.reads(self.ask_state), methods=["GET"]),
             Route(f"{one}/ask", self.writes(self.ask_choose), methods=["POST"]),

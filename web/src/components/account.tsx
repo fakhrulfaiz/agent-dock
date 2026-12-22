@@ -1,9 +1,9 @@
 import { CheckIcon } from "lucide-react"
 import { useEffect, useState } from "react"
 
-import { Line } from "@/components/connect"
 import { Field } from "@/components/form"
 import { KeyChoice } from "@/components/key-choice"
+import { SignInButton, useChecking } from "@/components/sign-in-button"
 import { Input } from "@/components/ui/input"
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select"
 import { get } from "@/lib/api"
@@ -137,7 +137,7 @@ export function SignInTo(props: {
 
 const OTHER = "+"
 
-/** Which of a person's own accounts. They sign in to each with the program itself, in a terminal. */
+/** Which of a person's own accounts. They sign in to each with the program itself. */
 function Accounts(props: {
   program: Program
   value: string
@@ -153,20 +153,7 @@ function Accounts(props: {
     ? program.accounts.includes(value)
     : !adding && program.signed_in
   const waits = !ready && (value !== "" || !adding)
-  useEffect(() => {
-    if (!waits) return
-    // The person signs in elsewhere meanwhile.
-    const timer = setInterval(() => {
-      get<{ programs: Program[] }>("/programs").then(
-        (found) => onChecked(found.programs),
-        () => {}
-      )
-    }, 3000)
-    return () => clearInterval(timer)
-  }, [waits, onChecked])
-  const command = value
-    ? (program.sign_in_as ?? "").replaceAll("ACCOUNT", value)
-    : program.sign_in
+  useChecking(waits, onChecked)
   return (
     <div className="grid gap-3">
       <div className="flex flex-wrap gap-2">
@@ -219,11 +206,17 @@ function Accounts(props: {
         )}
         {waits && (
           <>
-            <p className="text-muted-foreground">
-              Not signed in yet. Run this once in a terminal on the computer
-              agent-dock runs on, and choose this account in the browser:
-            </p>
-            <Line text={command} />
+            {value && (
+              <p className="text-muted-foreground">
+                In the browser, choose the account that you want as {value}.
+              </p>
+            )}
+            <SignInButton
+              key={value}
+              program={program}
+              account={value}
+              onChecked={onChecked}
+            />
           </>
         )}
       </div>

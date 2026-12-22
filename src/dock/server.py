@@ -56,6 +56,16 @@ PAGE = Path(__file__).parent / "page"  # built from web/
 TYPES = {".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8", ".woff2": "font/woff2"}
 # The page itself holds no data; everything it shows needs the token.
 PAGE_PATHS = {"/": PAGE / "index.html"} | {f"/page/{f.name}": f for f in PAGE.iterdir() if f.suffix in TYPES}
+
+
+def page_time() -> int:
+    """Changes with the page. The page is read from disk, so after an update it is newer than a service that still runs."""
+    try:
+        return (PAGE / "page.js").stat().st_mtime_ns
+    except OSError:  # it is being built
+        return 0
+
+
 OPEN_PATHS = {"/healthz", *PAGE_PATHS}
 
 # A resumed task has to lead its stream again; the SDK calls that an error.
@@ -188,6 +198,7 @@ def create_app(settings: Settings, token: str):
         return JSONResponse({"error": "no such agent"}, 404)
 
     helper = Helper(settings, Hosted, on_error, servers)
+    started_with = page_time()
     studio = Studio(settings, pool, hosted, host, helper, servers)
     connection = Connection(settings)
 
@@ -222,8 +233,9 @@ def create_app(settings: Settings, token: str):
                 "id": agent.id, "name": agent.name, "description": agent.description,
                 "framework": agent.framework, "icon": agent.icon, "state": state, "problem": problem,
                 "model": agent.model, "models": agent.models, "version": agent.fingerprint(),
+                "sign_in": KINDS[agent.framework].needs_sign_in(agent) if agent.framework in KINDS else None,
             })
-        return JSONResponse({"agents": rows, "edit": settings.edit, **for_page()})
+        return JSONResponse({"agents": rows, "edit": settings.edit, "updated": page_time() != started_with, **for_page()})
 
     async def card(request):
         agent = agent_of(request)
@@ -257,6 +269,7 @@ def create_app(settings: Settings, token: str):
             await helper.close()
             for entry in hosted.values():
                 await entry.close()
+            await studio.sign_ins.close()
             await studio.inspector.close()
             await pool.close()
             await servers.close()

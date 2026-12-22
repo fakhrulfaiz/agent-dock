@@ -36,6 +36,7 @@ class Program:
     # Where its sign-in is, for people with several accounts: the variable that names the folder, the usual folder, and the file it has once signed in.
     place: tuple[str, str, str] | None = None
     then: str = ""  # what to do after `login` has started
+    login_with: tuple[str, ...] = ()  # the same as `login`, by a part of `packages`, for people without the program itself
 
     @property
     def asks(self) -> bool:
@@ -65,7 +66,7 @@ PROGRAMS = {
     "codex": Program("Codex", ("codex-acp",), (("codex-acp", "npm install -g @agentclientprotocol/codex-acp"),), "codex login", "read-only", place=("CODEX_HOME", ".codex", "auth.json"),
                      packages=("@agentclientprotocol/codex-acp@2.16.1",)),
     "claude": Program("Claude Agent", ("claude-agent-acp",), (("claude-agent-acp", "npm install -g @agentclientprotocol/claude-agent-acp"),), "claude auth login", "default", place=("CLAUDE_CONFIG_DIR", ".claude", ".credentials.json"),
-                      packages=("@agentclientprotocol/claude-agent-acp@0.119.1",), key="ANTHROPIC_API_KEY", key_page="https://platform.claude.com/settings/keys", account="Claude Code"),
+                      packages=("@agentclientprotocol/claude-agent-acp@0.119.1",), key="ANTHROPIC_API_KEY", key_page="https://platform.claude.com/settings/keys", account="Claude Code", login_with=("claude-agent-acp", "--cli", "auth", "login")),
     "gemini": Program("Gemini CLI", ("gemini", "--acp"), (("gemini", "npm install -g @google/gemini-cli"),), "gemini", "default",
                       packages=("@google/gemini-cli@0.74.1",), key="GEMINI_API_KEY", key_page="https://aistudio.google.com/apikey"),
     "pi": Program("Pi", ("pi-acp",), (("pi", PI), ("pi-acp", "npm install -g pi-acp")), "pi", None,
@@ -98,9 +99,20 @@ def sign_in(key: str) -> str:
     if not program.login:
         return ""
     name, *rest = program.login.split()
+    if program.login_with and found(name, key) is None and found(program.login_with[0], key):
+        name, *rest = program.login_with
     where = found(name, key)
     here = where if where and shutil.which(name) is None else name
     return " ".join([f'"{here}"' if " " in here else here, *rest, *([program.then] if program.then else [])])
+
+
+def login_command(key: str) -> list[str] | None:
+    """What signs in, to start it from here. None: it is not on this computer."""
+    program = PROGRAMS[key]
+    for name, *rest in filter(None, (program.login.split(), program.login_with)):
+        if where := found(name, key):
+            return [where, *rest]
+    return None
 
 
 ACCOUNT = re.compile(r"[a-z0-9][a-z0-9-]{0,30}")
@@ -136,10 +148,21 @@ def sign_in_as(key: str, account: str) -> str:
 def how_to_sign_in(key: str, account: str | None = None) -> str:
     program = PROGRAMS[key]
     if account:
-        return f"run {sign_in_as(key, account)} in a terminal"
+        return f"press Sign in on the page of agent-dock, or run {sign_in_as(key, account)} in a terminal"
     by_key = f"set {program.key} under Keys and list it in Key variables" if program.key else ""
+    by_page = "press Sign in on the page of agent-dock" if program.place else ""
     by_command = f"run {sign_in(key)} in a terminal" if program.login else ""
-    return ", or ".join(filter(None, (by_key, by_command)))
+    return ", or ".join(filter(None, (by_page, by_key, by_command)))
+
+
+def needs_sign_in(agent) -> dict | None:
+    """The account nobody signed in to yet. An agent with a key, or with variables of its own, may not need one."""
+    program = PROGRAMS.get(agent.program or "")
+    if program is None or program.place is None or (agent.env and not agent.account):
+        return None
+    if agent.account and not ACCOUNT.fullmatch(agent.account) or signed_in(program, agent.account):
+        return None
+    return {"program": agent.program, "account": agent.account or ""}
 
 
 def folder_of(agent) -> Path:
@@ -263,7 +286,7 @@ def coding(agent_id: str, data: dict) -> dict[str, str]:
 
 
 KIND = Kind(
-    name="Coding agent", icon="terminal", adapter="_dock_acp", file="agent.yaml", check=check, options=options, environment=environment,
+    name="Coding agent", icon="terminal", adapter="_dock_acp", file="agent.yaml", check=check, options=options, environment=environment, needs_sign_in=needs_sign_in,
     processes=1, waits=True, stops=True, own_models=True, code=False,
     settings=(Setting("program", "Program", choices=[{"id": key, "name": p.name} for key, p in PROGRAMS.items()]), Setting("folder", "Folder it works in", "work"), Setting("account", "Account", "the usual one, or a name such as work"), Setting("asks", "Asks before it acts", "never, only for Pi")),
     starters=(Starter("coding", "Coding agent", coding, form="coding", choices=[{"id": key, "name": p.name, "asks": p.asks} for key, p in PROGRAMS.items()],

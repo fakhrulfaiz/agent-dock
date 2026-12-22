@@ -5,7 +5,7 @@ Status: built. Part 2 of [core.md](core.md). For people who build agent-dock.
 **Goal:** a coding agent the person already has, such as OpenCode, tied to one folder, with the same chat, history, Stop button and
 address as every other agent. It works without Agentry. Behind Agentry it is one more agent under its own name.
 
-**Not goals:** signing in to these programs other than with a key, a sandbox (part 5), files and pictures in messages, any command as
+**Not goals:** a sign-in of our own to these programs, a sandbox (part 5), files and pictures in messages, any command as
 the program (part 3).
 
 ## Ways to build it
@@ -43,8 +43,11 @@ The programs are looked for on the `PATH` of the service. When one is missing, t
 that installs it. On the page a person can have it installed (`programs.py`): from npm, in a pinned version, into `programs/` of the state folder. Nothing is downloaded unless they press the button. On Windows the `.cmd` files of npm must be found
 too, and started without passing text of a person through a shell.
 
-**Signing in** happens in the program itself, in a terminal. agent-dock never offers it, and never reads or stores a sign-in. For
-Claude the guide recommends an API key, and links to
+**Signing in** happens in the program itself. For Claude and Codex the page can start it (`signing.py`): the unchanged program runs `auth login`,
+and we give it a `BROWSER` that only writes down the address it wants to open, so that the page can open it in a tab. On Windows the program
+opens the browser itself. The maker's page sends the browser back to a port of the program, so no code or token passes
+through agent-dock, and there is no field to paste one. Whether it worked is seen from the file the program keeps, which is never read. One sign-in at a
+time for each program, for ten minutes. A browser on another computer cannot reach that port and gets the command for a terminal. The guide links to
 [Anthropic's rules](https://code.claude.com/docs/en/legal-and-compliance) for plans.
 
 ## Permissions

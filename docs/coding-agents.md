@@ -21,25 +21,32 @@ npm, in a version it was written for, and keeps it in `programs` in its state fo
 
 | `program` | Sign in | To install it yourself |
 |---|---|---|
-| `claude` | Your own Claude Code sign-in (`claude auth login`), or an API key in the form | `npm install -g @agentclientprotocol/claude-agent-acp` |
+| `claude` | **Sign in** on the page (`claude auth login`), or an API key in the form | `npm install -g @agentclientprotocol/claude-agent-acp` |
 | `gemini` | Start `gemini` once, or paste an API key in the form | `npm install -g @google/gemini-cli` |
 | `opencode` | `opencode auth login` | `curl -fsSL https://opencode.ai/install \| bash` |
-| `codex` | `codex login` | `npm install -g @agentclientprotocol/codex-acp`, and [Codex](https://developers.openai.com/codex) to sign in |
+| `codex` | **Sign in** on the page (`codex login`) | `npm install -g @agentclientprotocol/codex-acp`, and [Codex](https://developers.openai.com/codex) to sign in |
 | `pi` | Start `pi` and type `/login` | `npm install -g @earendil-works/pi-coding-agent pi-acp` |
 
-The commands are for a terminal, once. For a program that agent-dock installed, the page shows the command with its full path.
+### Signing in
+
+For Claude and Codex, press **Sign in** when you make the agent, or above an agent that nobody has signed in for. agent-dock starts the
+sign-in of the program itself, and its own page opens in a new tab. When you finish there, the page of agent-dock says **Signed in**. If you already use
+Claude Code or Codex on this computer, you are signed in and see no button.
+
+The browser must be on the same computer as agent-dock. If it is not, the page shows a command to run in a terminal there. The other programs are
+always signed in to with their command, once. For a program that agent-dock installed, the page shows the command with its full path.
 An API key is one of the [keys](keys.md) of agent-dock. In `agent.yaml` it is `env: [ANTHROPIC_API_KEY]` or `env: [GEMINI_API_KEY]`.
 
 agent-dock also looks for programs on the `PATH` it was started with. If one is missing, the page says which.
 
-For Claude, agent-dock has no sign-in of its own and never sees your account. With **My own Claude Code sign-in** the agent runs Claude Code as
-you signed in to it in a terminal, and uses your plan. Anthropic's [rules](https://code.claude.com/docs/en/legal-and-compliance)
+agent-dock has no sign-in of its own for Claude: the button only starts the one of Claude Code, and agent-dock never sees your password, code or token. With **My own Claude Code sign-in** the agent runs Claude Code as
+you signed in to it, and uses your plan. Anthropic's [rules](https://code.claude.com/docs/en/legal-and-compliance)
 allow signing in to Claude Code with your own plan, and ask for an API key in products made for others. For agents that other people use, take a key.
 
 ### Several accounts
 
-An agent can use your work account and another your own. Choose **Another account…** in the form and give it a name, such as `work`. The page
-shows a command to run once in a terminal; it opens the sign-in of the program itself. When you are signed in, the page says so. Other
+An agent can use your work account and another your own. Choose **Another account…** in the form and give it a name, such as `work`. Then press
+**Sign in** and choose that account in the browser. If the browser is already signed in to another one, change it there first. Other
 agents can then choose the same account. This works for Claude and Codex.
 
 In `agent.yaml` it is `account: work`, and **Settings** has it too. The sign-in is kept by the program in a folder of its own, here
@@ -125,4 +132,4 @@ is nearly full, start a new one. A conversation from before agent-dock knew cost
 ## What is not supported
 
 - **Files and pictures** in messages. Text in, text out. The agent can read files in its folder.
-- **Updating** the programs, or signing in to them other than with an API key.
+- **Updating** the programs, or signing in on the page to OpenCode, Gemini CLI and Pi. Gemini CLI also takes an API key there.
