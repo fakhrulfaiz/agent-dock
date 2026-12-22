@@ -330,7 +330,7 @@ class DockExecutor(AgentExecutor):
 
     async def _fail(self, run: Run, reply: Reply, text: str, where: dict | None = None) -> None:
         if run.accepted:
-            self.ledger.finish(run.id, "failed", text, steps=run.end_steps("failed"), where=where, spent=run.spent)
+            self.ledger.finish(run.id, "failed", text, run.worker.counted() if run.worker else None, steps=run.end_steps("failed"), where=where, spent=run.spent)
         elif run.message:
             self.ledger.refuse(run.id, run.context_id, run.task_id, run.message, text, where)
         log.warning("Message to %s failed: %s", self.agent_id, text)
@@ -416,6 +416,7 @@ class DockExecutor(AgentExecutor):
             else:
                 break
 
+        event["usage"] = event.get("usage") or run.worker.counted()
         metadata = {**({"usage": event["usage"]} if event.get("usage") else {}), **run.costs()} or None
         if kind == "interrupt":
             self.ledger.finish(
@@ -541,7 +542,7 @@ class DockExecutor(AgentExecutor):
                 run.work.end()
                 await run.worker.cancel(run.work.id)
                 run.spend_rest()
-                self.ledger.finish(run.id, "cancelled", steps=run.end_steps("stopped"), spent=run.spent)
+                self.ledger.finish(run.id, "cancelled", usage=run.worker.counted(), steps=run.end_steps("stopped"), spent=run.spent)
             self._release(run)
             await reply.status(TaskState.TASK_STATE_CANCELED)
         finally:

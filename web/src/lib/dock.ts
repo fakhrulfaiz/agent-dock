@@ -11,6 +11,7 @@ import type {
   OpenQuestion,
   OtherRun,
   RunState,
+  Provider,
   Starter,
   Step,
   Where,
@@ -82,6 +83,7 @@ class Dock extends Watched {
   questions: OpenQuestion[] = []
   kinds: Record<string, Kind> = {}
   starters: Starter[] = []
+  connections: Provider[] = []
   canEdit = false
   agentsDir = "" // the full path of the agents folder
   updated = false // the page is newer than the service that runs
@@ -294,6 +296,7 @@ class Dock extends Watched {
           agents: Agent[]
           kinds: Record<string, Kind>
           starters: Starter[]
+          connections: Provider[]
           edit: boolean
           updated?: boolean
           agents_dir?: string
@@ -303,6 +306,7 @@ class Dock extends Watched {
       this.agents = a.agents
       this.kinds = a.kinds
       this.starters = a.starters
+      this.connections = a.connections
       this.canEdit = a.edit === true
       this.agentsDir = a.agents_dir ?? "agents"
       this.updated = a.updated !== false // an older one does not say it

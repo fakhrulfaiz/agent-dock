@@ -10,7 +10,7 @@ from pathlib import Path
 
 import yaml
 
-from dock import keys
+from dock import connections, keys
 from dock.config import allowed_variable
 from dock.files import leads_out, made_by_tool
 from dock.kinds import DEFAULT, KINDS, Kind
@@ -35,6 +35,7 @@ class Agent:
     models: list[str] = field(default_factory=list)
     env: list[str] = field(default_factory=list)
     other_keys: dict[str, str] = field(default_factory=dict)  # the variables of env that get a key with another name
+    connection: connections.Connection | None = None  # its model is asked through agent-dock
     program: str | None = None
     folder: str | None = None
     account: str | None = None
@@ -67,7 +68,16 @@ class Agent:
     @property
     def variables(self) -> list[str]:
         """The keys it needs, by their names in dock.keys, those of its MCP servers too."""
-        return list(dict.fromkeys((*map(self.key_for, self.env), *(v for s in self.mcp for v in s.variables))))
+        return list(dict.fromkeys((*map(self.key_for, self.env), *([self.connection.key] if self.connection else []), *(v for s in self.mcp for v in s.variables))))
+
+    def variables_for(self, key: str) -> list[str]:
+        """Where its libraries find this key, or what stands in for it."""
+        return [v for v in self.env if self.key_for(v) == key] + ([self.connection.variable] if self.connection and self.connection.key == key else [])
+
+    @property
+    def given(self) -> list[str]:
+        """The variables with something secret that its process gets."""
+        return [*self.env, *([self.connection.variable] if self.connection else [])]
 
     def offers(self, model: str) -> bool:
         """Whether a caller may choose it. When the agent's program knows its models, that says no to a wrong one itself."""
@@ -125,6 +135,15 @@ def load_agent(agents_dir: Path, agent_id: str) -> Agent | None:
                 raise ValueError(f"'{one}' cannot be listed in env")
         agent.other_keys = dict(one.split("=", 1) for one in agent.env if "=" in one)
         agent.env = list(dict.fromkeys(one.split("=", 1)[0] for one in agent.env))
+        if (wanted := data.get("connection")) is not None:
+            if not isinstance(wanted, str):
+                raise ValueError("connection in agent.yaml must be text")
+            if not agent.kind.connects:
+                raise ValueError("A coding agent cannot have a connection. It uses its own sign-in, or a key in env")
+            connection = connections.read(wanted)
+            if connection.variable in agent.env:
+                raise ValueError(f"{connection.variable} comes from the connection. Remove it from env")
+            agent.connection = connection
     except (OSError, ValueError, yaml.YAMLError) as error:
         agent.problem = str(error).splitlines()[0]
     return agent

@@ -74,8 +74,28 @@ def from_servers() -> list[FunctionToolset]:
     return [FunctionToolset(found)] if found else []
 
 
+def use_connection() -> None:
+    """Its provider for DeepSeek takes the address only from the code, unlike those of other libraries. Without one, it gets that of the connection."""
+    address = os.environ.get("DEEPSEEK_BASE_URL")
+    if not address:
+        return
+    try:
+        from pydantic_ai.providers.deepseek import DeepSeekProvider
+    except ImportError:  # it uses no provider of this protocol
+        return
+    begin = DeepSeekProvider.__init__
+    if "base_url" not in inspect.signature(begin).parameters:
+        return  # an older version, whose code has to name the address itself
+
+    def connected(self, **given) -> None:
+        begin(self, **(given if given.get("base_url") or given.get("openai_client") else {**given, "base_url": address}))
+
+    DeepSeekProvider.__init__ = connected
+
+
 class Adapter:
     async def load(self, config: dict) -> dict:
+        use_connection()
         directory = config["agent_dir"]
         os.chdir(directory)
         sys.path.insert(0, directory)

@@ -18,6 +18,7 @@ Open work is in `docs/backlog.md`; finished items are removed from it. Where it 
 - `kinds/trimming.py` has how each coding agent starts in Ask without what the person added to it.
 - `folders.py` lists the folders of the computer, for the forms that ask for one.
 - `keys.py` has the keys of agents. Read one only with `keys.value(name)`, never from `os.environ`.
+- `connections.py` passes an agent's requests on to its model, with the real key, and counts the tokens. Never save or log what is in them. See `docs/design/model-connections.md`.
 - `servers.py` connects to the MCP servers of agents; `Work` in `executor.py` is a run that waits for a yes. See `docs/design/tools.md`.
 - `helper.py` lets a coding agent change a copy of an agent, `connect.py` is the MCP server, `knowledge.py` reads our skills (`src/dock/skills/`) and the
   official documentation, `bring.py` makes an agent from a folder. See `docs/design/helping.md`. A change in how agents are made goes into the skills too.
@@ -52,7 +53,7 @@ cd plugin && pnpm install --ignore-workspace && pnpm typecheck && pnpm test   # 
 - Dependencies are pinned to exact versions. The service must not depend on `crewai`.
 - The person sees one plain sentence for a problem. The trace goes to the log.
 - Every route in `studio.py` that writes goes through its editing check (`DOCK_EDIT`, JSON, Origin).
-- Nothing may send a user's data anywhere except where the agent's own code sends it. Keep CrewAI's
+- Nothing may send a user's data anywhere except where the agent's own code sends it, or the provider of its `connection`. Keep CrewAI's
   telemetry, tracing and `.env` loading off (`QUIET` in `kinds/crewai.py`).
 - `README.md` and `docs/` are for people who use agent-dock: plain English, no history, no design notes.
   Designs go in `docs/design/`. Update the docs with each change in behaviour, and run the examples you touch.

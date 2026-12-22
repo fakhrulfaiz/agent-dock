@@ -40,6 +40,7 @@ from dock import keys
 from dock.agents import Agent, list_agents, load_agent, status_of
 from dock.config import Settings
 from dock.connect import Connection
+from dock.connections import through
 from dock.executor import DockExecutor, DockHandler
 from dock.helper import Helper
 from dock.kinds import KINDS, for_page
@@ -273,6 +274,7 @@ def create_app(settings: Settings, token: str):
             await studio.inspector.close()
             await pool.close()
             await servers.close()
+            await through.close()
 
     app = Starlette(
         routes=[

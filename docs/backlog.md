@@ -26,6 +26,8 @@ Things that work for one and not yet for the others. A line goes away when it wo
 | **Commands without asking, in a sandbox** | Codex | Claude has a sandbox of its own that could be turned on (Linux). OpenCode and Gemini CLI need ours, see **Run in a sandbox**. Find out what Codex does on Windows | M |
 | **Seeing that a sign-in no longer works** | Claude, Codex, after a message or a load fails | Before the first message: **Signed in** only means that the file is there. The other programs show their command | S |
 | **Tried with the real program, up to a finished sign-in** | None | Claude and Codex: a first and a second account. So far only their sign-in page was opened | S |
+| **A connection, so that the key stays in agent-dock** | All frameworks, Python functions and programs, with DeepSeek, OpenAI and Gemini | Anthropic and others. Coding agents that use an API key (Claude, Gemini CLI): first find out whether each takes another address. A choice in the form for a new agent | S each |
+| **A connection, tried** | LangGraph, CrewAI, Pydantic AI, a function and JavaScript with DeepSeek, Google ADK with Gemini, each with a stand-in for the provider | With a real provider. Libraries with OpenAI. ADK through LiteLLM. Go | S |
 | **Tried on a real Windows computer** | None | Sign in (the program opens the browser itself there), **Choose…** with several drives, the width of the chat, installing a coding agent. Part of **Windows, on a real computer** | S |
 
 ## Next
@@ -59,7 +61,7 @@ Today an agent runs as you and can read what you can. That suits your own code, 
 | **Sign in to MCP servers** | M | For servers that want a sign-in through the browser instead of a token |
 | **Agentry's tools and apps** | L | An agent opts in to chosen tools. Agentry keeps the sign-ins and asks for approval as usual |
 | **Agents that call each other** | M | One agent uses another as a tool, with a limit on depth and on loops |
-| **Model connections** | L | The service holds a provider's address and key, passes an agent's requests on and counts the tokens. The agent never gets the real key. Off unless the agent asks for it |
+| **More for model connections** | S each | A list of the provider's models, short names such as `fast`, another model when one fails. The base is there, see [model-connections.md](design/model-connections.md) |
 
 ### 4. Files
 
@@ -106,7 +108,7 @@ Today an agent runs as you and can read what you can. That suits your own code, 
 |---|---|---|
 | A LangGraph node that blocks takes 5 seconds to stop, and ends that agent's other runs | M | Optional process per run, as crews have |
 | After Agentry is ended by force, an agent may answer "busy" until its old run is done | S | The plugin waits, or stops the old run, instead of failing |
-| Python functions cannot report tokens | S | A call in `context`, when somebody needs it |
+| Python functions report tokens only with a connection | S | A call in `context`, when somebody needs it |
 | Crew replies arrive in one piece | M | Stream the last task when the crew allows it |
 | Only a crew made by a function can use the chosen model | S | Say so on the page, or set the model on the members |
 | A crew with `memory=True` shares its memory between all conversations | M | A memory folder per conversation |

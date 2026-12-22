@@ -18,6 +18,9 @@ An agent gets only the environment variables its `agent.yaml` lists, plus basic 
 `HOME`, and on Windows `USERPROFILE` and `APPDATA`. It never gets the token of agent-dock. This prevents mistakes, such as a key ending up in the
 wrong agent. Keys set on the page are [saved encrypted](keys.md#how-they-are-kept). It does not stop code that is out to do harm, which could read the same files you can.
 
+With a [connection](keys.md#keep-a-key-away-from-the-agent) an agent does not even get the key of its model. It gets a token that works only on this computer and
+only while its process lives. Its requests then pass through agent-dock, which saves nothing of them but the number of tokens.
+
 ## Editing on the page
 
 Without `DOCK_EDIT=1`, the page and its API can read an agent's files but not change them.

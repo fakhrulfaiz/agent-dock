@@ -45,6 +45,7 @@ export function AgentKeys(props: {
   id: string
   version: string
   env: Inside["env"]
+  connection: Inside["connection"]
 }) {
   const { id } = props
   const { listed, problem, load } = useKeys(props.version)
@@ -73,6 +74,7 @@ export function AgentKeys(props: {
                   now={key.name}
                   keys={listed?.keys ?? []}
                   env={props.env}
+                  connection={props.connection}
                   onChange={again}
                 />
               )
@@ -97,11 +99,15 @@ function Choose(props: {
   now: string // the key it gets
   keys: Key[]
   env: Inside["env"]
+  connection: Inside["connection"]
   onChange: () => Promise<void>
 }) {
   const { id, variable, now, keys, env } = props
+  const connection =
+    props.connection?.variable === variable ? props.connection : null
   // The agent is still being looked at after a change: its other keys may be old.
-  const stale = env.find((e) => e.name === variable)?.key !== now
+  const stale =
+    (connection ?? env.find((e) => e.name === variable))?.key !== now
   const [name, setName] = useState(now)
   const [value, setValue] = useState("")
   const [busy, setBusy] = useState(false)
@@ -119,12 +125,17 @@ function Choose(props: {
       )
       await send("PUT", of(id, "/settings"), {
         version,
-        values: {
-          env: env.map((e) => {
-            const to = e.name === variable ? key : e.key
-            return to === e.name ? e.name : `${e.name}=${to}`
-          }),
-        },
+        values: connection
+          ? {
+              connection:
+                key === variable ? connection.id : `${connection.id}=${key}`,
+            }
+          : {
+              env: env.map((e) => {
+                const to = e.name === variable ? key : e.key
+                return to === e.name ? e.name : `${e.name}=${to}`
+              }),
+            },
       })
       setValue("")
       await props.onChange()

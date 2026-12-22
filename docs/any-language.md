@@ -81,7 +81,8 @@ An agent that asks a model, word by word:
 import { serve } from "./dock.mjs"
 
 serve(async (message, run) => {
-  const response = await fetch("https://api.deepseek.com/chat/completions", {
+  const address = process.env.DEEPSEEK_BASE_URL ?? "https://api.deepseek.com" // set when it has a connection
+  const response = await fetch(`${address}/chat/completions`, {
     method: "POST",
     headers: { "Content-Type": "application/json", Authorization: `Bearer ${process.env.DEEPSEEK_API_KEY}` },
     body: JSON.stringify({ model: run.model, stream: true, messages: [...run.history, { role: "user", content: message }] }),
@@ -98,7 +99,8 @@ serve(async (message, run) => {
 })
 ```
 
-It needs `model: deepseek-chat` and `env: [DEEPSEEK_API_KEY]` in [`agent.yaml`](agent-yaml.md).
+It needs `model: deepseek-chat` and `env: [DEEPSEEK_API_KEY]` in [`agent.yaml`](agent-yaml.md). With `connection: deepseek` instead of `env`,
+agent-dock [keeps the key](keys.md#keep-a-key-away-from-the-agent) and counts the tokens.
 
 ### LangGraph.js and other frameworks
 

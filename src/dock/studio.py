@@ -33,7 +33,7 @@ log = logging.getLogger("dock")
 
 MAX_BODY = 4 * 1024 * 1024
 SETTINGS = {"name": str, "description": str, "model": str, "models": list, "env": list, "input": str, "output": str,
-            "program": str, "folder": str, "account": str, "asks": str, "command": str, "build": str}
+            "program": str, "folder": str, "account": str, "asks": str, "command": str, "build": str, "connection": str}
 HIDDEN = shutil.ignore_patterns(".*", "__pycache__", "node_modules")
 
 
@@ -130,6 +130,7 @@ class Studio:
         about = {
             "entry": agent.entry, "input_setting": agent.input, "output_setting": agent.output, "packages": packages,
             "env": [{"name": name, "key": agent.key_for(name), "set": bool(keys.value(agent.key_for(name)))} for name in agent.env],
+            "connection": {"id": agent.connection.id, "variable": agent.connection.variable, "key": agent.connection.key} if agent.connection else None,
             "missing": [name for name in agent.variables if not keys.value(name)],
         }
         if agent.framework in kinds.KINDS:
@@ -203,7 +204,7 @@ class Studio:
         users: dict[str, list[dict]] = {name: [] for name in keys.keys.saved}
         for agent in list_agents(self.settings.agents_dir):
             for name in agent.variables:
-                users.setdefault(name, []).append({"id": agent.id, "name": agent.name, "for": [v for v in agent.env if agent.key_for(v) == name]})
+                users.setdefault(name, []).append({"id": agent.id, "name": agent.name, "for": agent.variables_for(name)})
         return JSONResponse({"locked": keys.keys.locked, "keys": [{"name": name, "from": keys.keys.origin(name), "agents": users[name]} for name in sorted(users)]})
 
     async def set_key(self, request: Request, body: dict) -> dict:

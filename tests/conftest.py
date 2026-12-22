@@ -16,6 +16,11 @@ def crew_environment():
 
 
 @pytest.fixture(scope="session")
+def chat_environment():
+    subprocess.run([uv_path(), "sync", "--quiet", "--project", EXAMPLES / "chat"], check=True)
+
+
+@pytest.fixture(scope="session")
 def adk_environment():
     subprocess.run([uv_path(), "sync", "--quiet", "--project", EXAMPLES / "language-desk"], check=True)
 

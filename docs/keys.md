@@ -28,6 +28,35 @@ env: [ANTHROPIC_API_KEY=ANTHROPIC_API_KEY_WORK]
 The agent still finds it as `ANTHROPIC_API_KEY`, so its code stays as it is. For an [MCP server](mcp-servers.md), write the name of the
 other key in `token`.
 
+## Keep a key away from the agent
+
+With a **connection** the agent never gets the key. It asks agent-dock, and agent-dock adds the key and passes the request on:
+
+```
+agent  ->  agent-dock on this computer  ->  DeepSeek, OpenAI or Gemini
+```
+
+In **Settings**, choose the provider under **Connection**, then **Save**. In `agent.yaml` it stands in the place of the key in `env`:
+
+```yaml
+connection: deepseek
+```
+
+| Connection | Key | Another address |
+|---|---|---|
+| `deepseek` | `DEEPSEEK_API_KEY` | `DOCK_DEEPSEEK_URL` |
+| `openai` | `OPENAI_API_KEY` | `DOCK_OPENAI_URL`, also for other services that speak the same protocol |
+| `gemini` | `GOOGLE_API_KEY` | `DOCK_GEMINI_URL` |
+
+- The code usually stays as it is: agent-dock sets the variables in which LangChain, CrewAI, Pydantic AI, Google ADK and the `openai` package look
+  for the address. Code that names the address itself has to read it from `DEEPSEEK_BASE_URL`, `OPENAI_BASE_URL` or `GOOGLE_GEMINI_BASE_URL`.
+- The tokens of a [Python function](python-agents.md) or a [program](any-language.md) are counted. When a request does not tell its tokens, the
+  message shows none. LangGraph, CrewAI, Google ADK and Pydantic AI count their own, as before.
+- Requests go through agent-dock to the provider, and nowhere else. What the agent asks and what the model answers is not saved.
+- An agent has one connection. For a second provider, list its key in `env`.
+- [Coding agents](coding-agents.md) cannot have one. They use their own sign-in, or a key in `env`.
+- This keeps a key from getting out by mistake. It is no protection from code that is out to do harm, see [Security](security.md#keys).
+
 ## Where you start agent-dock
 
 As an environment variable, see [Settings](settings.md#keys-for-your-agents). This suits servers that get their keys from another
@@ -38,7 +67,7 @@ system. A change needs a restart.
 - Keys from the page are in `.keys.json` in the [state folder](settings.md), encrypted with a key made from `DOCK_TOKEN`. The file alone is of no use.
 - With another `DOCK_TOKEN` they cannot be read. The page says so. Set them again, or start with the old token.
 - The page, the log and connected programs never get a key back, only whether it is set.
-- An agent gets the keys it lists, and its code can do with them what it wants. Whoever can edit agents can therefore get at them.
+- An agent gets the keys it lists in `env`, and its code can do with them what it wants. Whoever can edit agents can therefore get at them.
 - On a server, use `https://`, as the key travels from your browser to agent-dock. See [Security](security.md#on-a-server).
 
 `dock run` and `dock check` in a terminal use these keys when `DOCK_TOKEN` is set there.

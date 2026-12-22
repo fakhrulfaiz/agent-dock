@@ -51,7 +51,7 @@ import os
 from openai import OpenAI
 
 def run(message, context):
-    client = OpenAI(api_key=os.environ["DEEPSEEK_API_KEY"], base_url="https://api.deepseek.com")
+    client = OpenAI(api_key=os.environ["DEEPSEEK_API_KEY"], base_url=os.environ.get("DEEPSEEK_BASE_URL", "https://api.deepseek.com"))
     messages = [*context.history, {"role": "user", "content": message}]
     for part in client.chat.completions.create(model=context.model, messages=messages, stream=True):
         if part.choices and part.choices[0].delta.content:
@@ -59,6 +59,9 @@ def run(message, context):
 ```
 
 It needs `openai` in its `pyproject.toml`, and `model` and `env` in [`agent.yaml`](agent-yaml.md).
+
+A function does not tell how many tokens it used. With a [connection](keys.md#keep-a-key-away-from-the-agent) agent-dock counts them, and the code
+above works without a change.
 
 - agent-dock keeps the whole conversation, also over a restart. The function gets the latest 50 messages with their replies.
 - A message that failed or was stopped is not in the history.

@@ -16,6 +16,7 @@ from pathlib import Path
 from dock import keys, system
 from dock.agents import Agent, remember_load
 from dock.config import allowed_variable, base_env
+from dock.connections import Access, through
 from dock.messages import MAX_LINE, BadMessage, checked, explained
 from dock.servers import ServerProblem, Servers, Tool
 
@@ -44,6 +45,11 @@ def agent_env(agent: Agent, state: Path) -> dict[str, str]:
         if allowed_variable(name) and (value := keys.value(agent.key_for(name))):
             env[name] = value
     return env | places(agent) | agent.kind.environment(agent, state)
+
+
+def connected(access: Access, env: dict[str, str]) -> dict[str, str]:
+    """A proxy of the network must not get what stays on this computer."""
+    return {**env, **access.env, "NO_PROXY": ",".join(filter(None, (env.get("NO_PROXY"), "127.0.0.1")))}
 
 
 def places(agent: Agent) -> dict[str, str]:
@@ -175,6 +181,7 @@ class Worker:
         self._described: asyncio.Future | None = None
         self._reader: asyncio.Task | None = None
         self._secrets = [keys.value(agent.key_for(name)) or "" for name in agent.env]  # as they are now; they can be set anew while it runs
+        self.access: Access | None = None  # to its model, when that is asked through agent-dock
         self._words = ""  # the last of what a program that is not ours wrote to stderr
 
     @property
@@ -205,14 +212,19 @@ class Worker:
             options = self.agent.kind.options(self.agent)
         except OSError as error:
             raise AgentError(f"{self.agent.name} could not be prepared: {error.strerror or error}") from error
+        env = agent_env(self.agent, checkpoint.parent) | (extra_env or {})
+        if self.agent.connection:
+            self.access = await through.open(self.agent.connection)
+            self._secrets += [self.access.key, self.access.token]
         try:
             self.process, self.group = await system.start(
                 *command, heard=self._hear if foreign else None,
-                env=agent_env(self.agent, checkpoint.parent) | (extra_env or {}),
+                env=connected(self.access, env) if self.access else env,
                 cwd=self.agent.directory,
                 stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE, limit=64 * 1024 * 1024,
             )
         except OSError as error:
+            self._shut()
             log.error("Could not start the process of agent %s with %s: %s", self.agent.id, command[0], error)
             raise AgentError(f"{self.agent.name} could not be started; see the service log") from error
         LIVING.add(self)
@@ -221,7 +233,7 @@ class Worker:
         self._send({
             "op": "load", "protocol": PROTOCOL, "framework": self.agent.framework, "adapter": self.agent.kind.adapter,
             "agent_dir": str(self.agent.directory),
-            "name": self.agent.name, "env": self.agent.env, "entry": self.agent.entry,
+            "name": self.agent.name, "env": self.agent.given, "entry": self.agent.entry,
             "input": self.agent.input, "output": self.agent.output, "model": self.agent.model, "checkpoint": str(checkpoint),
             "options": options, "tools": [tool.for_agent() for tool in self.tools.values()],
         })
@@ -329,8 +341,17 @@ class Worker:
             for future in self._cancels.values():
                 if not future.done():
                     future.set_result(True)
+            self._shut()
             await self.group.gone()
             LIVING.discard(self)
+
+    def _shut(self) -> None:
+        if self.access is not None:
+            through.shut(self.access)
+
+    def counted(self) -> dict | None:
+        """The tokens of its run, when only that one can have used them. For a kind that does not tell them itself."""
+        return self.access.tokens() if self.access and not self.agent.kind.shared else None
 
     def _send(self, command: dict) -> None:
         self.process.stdin.write((json.dumps(command) + "\n").encode())
@@ -338,8 +359,10 @@ class Worker:
     def run(self, run_id: str, **request) -> asyncio.Queue:
         if not self.alive:
             raise AgentError("The agent's process stopped")
+        if self.access is not None:
+            self.access.begin()
         queue = self._runs[run_id] = asyncio.Queue()
-        self._send({"op": "run", "run": run_id, "name": self.agent.name, "env": self.agent.env, **request})
+        self._send({"op": "run", "run": run_id, "name": self.agent.name, "env": self.agent.given, **request})
         return queue
 
     def answer(self, run_id: str, call: str, ok: bool, text: str) -> None:

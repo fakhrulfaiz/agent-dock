@@ -21,6 +21,14 @@ type Loaded = Form["loaded"]
 const written = (e: Inside["env"][number]) =>
   e.key === e.name ? e.name : `${e.name}=${e.key}`
 const LISTS = ["models", "env"]
+const listOf = (text: string) =>
+  text
+    .split(",")
+    .map((v) => v.trim())
+    .filter(Boolean)
+/** As in agent.yaml: `deepseek`, or `deepseek=OTHER_KEY`. */
+const connectionOf = (c: Inside["connection"]) =>
+  !c ? "" : c.key === c.variable ? c.id : `${c.id}=${c.key}`
 
 export function SettingsTab({ agent }: { agent: Agent }) {
   useWatched(dock)
@@ -55,6 +63,7 @@ export function SettingsTab({ agent }: { agent: Agent }) {
           id={agent.id}
           version={agent.version}
           env={loaded.inside.env}
+          connection={loaded.inside.connection}
         />
         <ToolServers key={`${agent.id} mcp`} agent={agent} />
         <Facts agent={loaded.agent} inside={loaded.inside} />
@@ -82,6 +91,7 @@ function Settings(loaded: Loaded) {
     input: inside.input_setting ?? "",
     output: inside.output_setting ?? "",
     env: inside.env.map(written).join(", "),
+    connection: connectionOf(inside.connection),
     ...Object.fromEntries(
       extra.map(({ name }) => [
         name,
@@ -93,10 +103,25 @@ function Settings(loaded: Loaded) {
   const [problem, setProblem] = useState("")
   const [saving, setSaving] = useState(false)
   const changed = Object.keys(values).filter((k) => values[k] !== before[k])
-  const set = (name: string, value: string) => {
-    const next = { ...values, [name]: value }
+  const set = (name: string, value: string) => change({ [name]: value })
+  const change = (some: Record<string, string>) => {
+    const next = { ...values, ...some }
     const differs = Object.keys(next).some((k) => next[k] !== before[k])
     dock.keepForm(agent.id, differs ? { loaded, values: next } : null)
+  }
+  const [connected, connectedKey] = values.connection.split("=")
+  /** The key goes along: a connection has it instead of the agent, or the other way round. */
+  const connect = (id: string) => {
+    const variableOf = (id: string) =>
+      dock.connections.find((p) => p.id === id)?.variable
+    const before = variableOf(connected)
+    let env = listOf(values.env)
+    if (before) env.push(connectedKey ? `${before}=${connectedKey}` : before)
+    const variable = variableOf(id)
+    const mine = env.find((e) => e.split("=")[0] === variable)
+    env = env.filter((e) => e !== mine)
+    const key = mine?.split("=")[1]
+    change({ connection: key ? `${id}=${key}` : id, env: env.join(", ") })
   }
   const text = (
     name: string,
@@ -132,12 +157,7 @@ function Settings(loaded: Loaded) {
         const wanted = Object.fromEntries(
           changed.map((k) => [
             k,
-            LISTS.includes(k)
-              ? values[k]
-                  .split(",")
-                  .map((v) => v.trim())
-                  .filter(Boolean)
-              : values[k],
+            LISTS.includes(k) ? listOf(values[k]) : values[k],
           ])
         )
         try {
@@ -228,6 +248,33 @@ function Settings(loaded: Loaded) {
         {text("env", "Key variables", {
           note: "Names of environment variables, not the keys",
         })}
+        {kind.connects && (
+          <Field
+            label="Connection"
+            note={
+              connected
+                ? "agent-dock keeps the key, passes on what the agent asks its model, and counts the tokens"
+                : "The agent gets its keys and asks its model itself"
+            }
+          >
+            {(id) => (
+              <NativeSelect
+                id={id}
+                className="w-full"
+                value={connected}
+                disabled={!canEdit}
+                onChange={(e) => connect(e.target.value)}
+              >
+                <NativeSelectOption value="">None</NativeSelectOption>
+                {dock.connections.map((p) => (
+                  <NativeSelectOption key={p.id} value={p.id}>
+                    {p.name}
+                  </NativeSelectOption>
+                ))}
+              </NativeSelect>
+            )}
+          </Field>
+        )}
       </Group>
       {kind.input_label && (
         <Group title="Messages">

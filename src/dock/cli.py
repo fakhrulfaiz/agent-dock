@@ -15,6 +15,7 @@ from pathlib import Path
 
 from dock.agents import Agent, load_agent
 from dock.config import Settings
+from dock.connections import through
 from dock.process import AgentError, Worker
 from dock.servers import Servers
 
@@ -48,6 +49,7 @@ async def check(settings: Settings, agent: Agent) -> int:
                 return 1
         finally:
             await worker.stop()
+            await through.close()
     if missing:
         print(f"Problem: {agent.name} needs {missing}")
         return 1
@@ -121,6 +123,7 @@ async def run(settings: Settings, agent: Agent, message: str, model: str | None)
         finally:
             await worker.stop()
             await servers.close()
+            await through.close()
 
 
 def stop_at_end_of_input(server) -> None:

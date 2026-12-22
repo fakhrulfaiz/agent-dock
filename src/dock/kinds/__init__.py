@@ -1,5 +1,6 @@
 """The kinds of agents. No other code of the service or the page knows their names. See docs/design/contract.md."""
 
+from dock.connections import PROVIDERS as CONNECTIONS
 from dock.files import FileProblem
 from dock.kinds import acp, adk, crewai, langgraph, program, pydantic_ai, python
 from dock.kinds.acp import helper, helper_kind, helpers  # noqa: F401 - coding agents that change other agents
@@ -25,8 +26,9 @@ def files_for(starter: str, agent_id: str, data: dict) -> dict[str, str]:
 
 def for_page() -> dict:
     return {
+        "connections": [{"id": key, "name": p.name, "variable": p.variable} for key, p in CONNECTIONS.items()],
         "kinds": {
-            key: {"name": k.name, "file": k.file, "input_label": k.input_label, "output": k.output, "code": k.code, "icon": k.icon, "picture": k.picture, "edits": k.editor is not None, "tools_note": k.tools_note,
+            key: {"name": k.name, "file": k.file, "input_label": k.input_label, "output": k.output, "code": k.code, "icon": k.icon, "picture": k.picture, "edits": k.editor is not None, "connects": k.connects, "tools_note": k.tools_note,
                   "settings": [{"name": s.name, "label": s.label, "hint": s.hint, "choices": s.choices, "folder": s.folder} for s in k.settings]} for key, k in KINDS.items()
         },
         "starters": [

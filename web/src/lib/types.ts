@@ -135,6 +135,7 @@ export type Inside = {
   where?: Where
   warnings?: string[]
   env: { name: string; key: string; set: boolean }[] // `key`: the name of the key it gets
+  connection: { id: string; variable: string; key: string } | null // its model is asked through agent-dock
   missing: string[] // keys without a value, those of its MCP servers too
   models?: Model[]
   model?: string | null
@@ -154,6 +155,7 @@ export type Kind = {
   code?: boolean
   icon?: string
   edits?: boolean // on its picture
+  connects?: boolean // its model can be asked through agent-dock
   tools_note?: string // how its code gets the tools of MCP servers
   input_label?: string
   output?: boolean
@@ -165,6 +167,8 @@ export type Kind = {
     folder: boolean
   }[]
 }
+/** A provider whose key agent-dock can keep to itself. */
+export type Provider = { id: string; name: string; variable: string }
 export type Key = {
   name: string
   from: "page" | "start" | null

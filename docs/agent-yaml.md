@@ -25,6 +25,7 @@ env: [DEEPSEEK_API_KEY]
 | `model` | none | The model used when the caller does not choose one |
 | `models` | none | The models a caller may choose. A [coding agent](coding-agents.md#models) without it offers all its program has |
 | `env` | none | Environment variables the agent may see. `NAME=OTHER` gives it the [key](keys.md#different-keys-for-different-agents) `OTHER` as `NAME` |
+| `connection` | none | `deepseek`, `openai` or `gemini`: agent-dock [keeps the key and asks the model](keys.md#keep-a-key-away-from-the-agent) for the agent. `deepseek=OTHER` uses the key `OTHER`. Not for a coding agent |
 | `mcp` | none | [MCP servers](mcp-servers.md) whose tools the agent may use |
 | `command` | none | Only for a [program in any language](any-language.md#agentyaml), and required there: what starts it |
 | `build` | none | The same: what builds it, when its code changes |
@@ -35,7 +36,7 @@ env: [DEEPSEEK_API_KEY]
 
 ## Models
 
-agent-dock does not talk to models itself. It hands the chosen name to your code, so the names can
+agent-dock does not choose models itself. It hands the chosen name to your code, so the names can
 be anything your code understands. See how to read it in
 [LangGraph](langgraph-agents.md#choosing-a-model), [CrewAI](crewai-agents.md#the-entry) and
 [Python functions](python-agents.md#what-else-is-in-context).

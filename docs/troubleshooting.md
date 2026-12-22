@@ -56,6 +56,11 @@ The terminal shows the step and the reason. On Windows a virus scanner may have 
 **The packages of X changed while it is working**
 Windows cannot replace packages in use. Wait for the running work to end, or stop it, then send the message again.
 
+**The provider refuses the key of an agent with a connection**
+
+The provider gets the token of agent-dock, which starts with `dock-`, instead of the key. The code names the address of the provider itself. Let it read the
+address [from the environment](keys.md#keep-a-key-away-from-the-agent), or take `connection` out and list the key in `env`.
+
 **X needs DEEPSEEK_API_KEY**
 The variable is in the agent's `env` list but has no value. [Set it](keys.md) under **Settings** on the page, or where you start the service, and restart it then.
 
