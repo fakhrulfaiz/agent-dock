@@ -1,0 +1,6 @@
+name: Approve expense
+description: Takes an expense, asks yes or no, and records the decision
+framework: langgraph
+entry: graph:builder
+input: request
+output: answer

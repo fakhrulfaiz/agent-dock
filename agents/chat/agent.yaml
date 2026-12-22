@@ -1,0 +1,7 @@
+name: Chat
+description: A plain chat with a DeepSeek model
+framework: langgraph
+entry: graph:builder
+model: deepseek-chat
+models: [deepseek-chat, deepseek-reasoner]
+env: [DEEPSEEK_API_KEY]
