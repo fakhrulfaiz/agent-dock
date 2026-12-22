@@ -2,7 +2,7 @@ import { ArrowDownIcon, ArrowUpIcon, PlusIcon, XIcon } from "lucide-react"
 import { useState } from "react"
 
 import { Card, Check, Field, Problem } from "@/components/form"
-import { BrandIcon } from "@/components/brand-icon"
+import { BrandIcon, BrandIcons } from "@/components/brand-icon"
 import { Naming } from "@/components/naming"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -180,7 +180,15 @@ function Kinds(props: {
                 onChange={() => onChange(first)}
                 className="flex-col items-start gap-3 p-3"
               >
-                <BrandIcon name={first.icon} className="size-7" />
+                {first.choices.length ? (
+                  <span className="flex h-7 items-center">
+                    <BrandIcons
+                      names={first.choices.slice(0, 4).map((c) => c.id)}
+                    />
+                  </span>
+                ) : (
+                  <BrandIcon name={first.icon} className="size-7" />
+                )}
                 <span className="text-[13px] font-semibold">{group}</span>
               </Pick>
             )

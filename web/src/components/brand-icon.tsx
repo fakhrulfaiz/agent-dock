@@ -234,3 +234,14 @@ export function BrandIcon(props: { name: string; className?: string }) {
     </svg>
   )
 }
+
+/** The logos of several programs, for a kind that has no logo of its own. */
+export function BrandIcons(props: { names: string[]; className?: string }) {
+  return (
+    <span aria-hidden className="flex items-center gap-1">
+      {props.names.map((name) => (
+        <BrandIcon key={name} name={name} className={props.className} />
+      ))}
+    </span>
+  )
+}

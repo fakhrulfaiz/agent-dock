@@ -11,7 +11,7 @@ import {
 import { useId, useState } from "react"
 
 import { AgentTile } from "@/components/agent-tile"
-import { BrandIcon } from "@/components/brand-icon"
+import { BrandIcons } from "@/components/brand-icon"
 import { Glider } from "@/components/glider"
 import { StateIcon } from "@/components/state"
 import { Button } from "@/components/ui/button"
@@ -106,6 +106,10 @@ export function AgentList(props: { open?: string; page: string }) {
     .map(([id, k]) => ({
       ...k,
       id,
+      // Its agents know best: a coding agent has the logo of its program.
+      icons: [
+        ...new Set(agents.filter((a) => a.framework === id).map((a) => a.icon)),
+      ].slice(0, 3),
       count: agents.filter((a) => a.framework === id).length,
     }))
     .filter((k) => k.count)
@@ -191,13 +195,14 @@ export function AgentList(props: { open?: string; page: string }) {
                 className="flex h-7 items-center gap-1.5 rounded-md border border-transparent px-1.5 text-xs text-muted-foreground tabular-nums transition-colors outline-none hover:bg-sidebar-accent focus-visible:ring-2 focus-visible:ring-ring aria-pressed:border-primary aria-pressed:bg-accent aria-pressed:text-accent-foreground"
                 onClick={() => setKind(k.id === only ? "" : k.id)}
               >
-                <BrandIcon
-                  name={k.icon ?? ""}
+                <span
                   className={cn(
                     "transition-opacity",
                     only && k.id !== only && "opacity-45"
                   )}
-                />
+                >
+                  <BrandIcons names={k.icons} />
+                </span>
                 {k.count}
               </button>
             ))}
