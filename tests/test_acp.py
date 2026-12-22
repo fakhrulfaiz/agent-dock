@@ -34,6 +34,8 @@ def test_nothing_happens_without_a_clear_yes(coding):
     assert state_of(second) == "INPUT_REQUIRED" and "\nmake\n" in said(second) and ran() == ["rm -r build"]
     done = dock.send("repo", "c", "reject")
     assert (state_of(done), reply_of(done)) == ("COMPLETED", "a") and ran() == ["rm -r build"]
+    latest = dock.http.get("/agents/repo/runs").json()["runs"][0]["id"]
+    assert "refused" in [s["state"] for s in dock.http.get(f"/agents/repo/runs/{latest}").json()["steps"]]
     assert done["status"].get("message") is None and not dock.context("repo", "c")["waiting"]
 
     dock.send("repo", "c", "ask")
@@ -114,6 +116,24 @@ def test_conversations_models_and_words_of_the_program(coding):
     shutil.rmtree(directory / "sessions")
     dock = start()
     assert said(dock.send("repo", "c", "remember")) == "OpenCode cannot continue this conversation. Start a new one"
+
+
+def test_what_a_step_changes_is_shown_before_it_happens(coding):
+    start, _, ran = coding
+    dock = start()
+    metadata = [e["statusUpdate"].get("metadata") or {} for e in dock.stream("repo", "c", "edit") if "statusUpdate" in e]
+    assert [m["plan"] for m in metadata if "plan" in m] == [[{"text": "Change it", "state": "running"}, {"text": "Test it", "state": "pending"}]]
+    ask = metadata[-1]["ask"]
+    assert [c["name"] for c in ask["choices"]] == ["Allow once", "Always allow", "Reject"] and "1." not in ask["text"]
+    change = {"path": "notes.txt", "new": False, "text": "@@ -1,2 +1,3 @@\n one\n-two\n+TWO\n+three", "added": 2, "removed": 1, "cut": 0}
+    step = [m["node"] for m in metadata if m.get("node", {}).get("id") == ask["step"]][-1]
+    assert step["work"]["changes"] == [change] and ran() == []
+
+    done = dock.send("repo", "c", ask["choices"][0]["name"])
+    assert reply_of(done) == "ok" and len(ran()) == 1
+    latest = dock.http.get("/agents/repo/runs").json()["runs"][0]["id"]
+    [kept] = [s for s in dock.http.get(f"/agents/repo/runs/{latest}").json()["steps"] if s["path"] == "tool"]
+    assert kept["state"] == "done" and kept["work"]["changes"] == [change] and kept["work"]["output"] == "it worked"
 
 
 def test_what_is_refused(server, tmp_path):

@@ -41,7 +41,7 @@ export const iconButton = (label, name, onclick, props = {}) => el('button', { t
 
 export const STATES = {
   ready: 'Ready', needs_key: 'Needs a key', failed: 'Failed', running: 'Running', waiting: 'Waiting for an answer', queued: 'Queued', stopping: 'Stopping',
-  done: 'Done', stopped: 'Stopped', completed: 'Done', input_required: 'Asked', cancelled: 'Stopped',
+  done: 'Done', stopped: 'Stopped', refused: 'Refused', completed: 'Done', input_required: 'Asked', cancelled: 'Stopped',
 }
 export const mark = (state) => el('span', { class: `state ${state}` }, STATES[state] ?? state)
 

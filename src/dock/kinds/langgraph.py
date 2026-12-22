@@ -73,7 +73,7 @@ def blank(agent_id: str, data: dict) -> dict[str, str]:
 
 
 KIND = Kind(
-    name="LangGraph", adapter="_dock_langgraph", file="graph.py", shared=True,
+    name="LangGraph", picture=True, adapter="_dock_langgraph", file="graph.py", shared=True,
     input_label="Field the message goes in", output=True,
     starters=(Starter("chat", "Chat agent", chat_agent), Starter("langgraph", "Blank LangGraph", blank, blank=True)),
 )

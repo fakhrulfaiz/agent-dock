@@ -37,11 +37,15 @@ Each has `run` and `type`. A run ends in exactly one of `done`, `interrupt` or `
 | `type` | Fields |
 |---|---|
 | `step` | `node` (its name), `id`, `path`, `state: running`. A step a person sees |
-| `node` | `id`, `state`: `running`, `done`, `failed` or `waiting`. When an inner step starts, also `node` and `path` |
+| `node` | `id`, `state`: `running`, `done`, `failed`, `waiting` or `refused` (the person said no). When an inner step starts, also `node` and `path` |
 | `token` | `text`, the next piece of the reply |
-| `interrupt` | `question`, `usage` |
+| `plan` | `entries`, a list of `text` and `state` (`pending`, `running` or `done`). Replaces the plan before it |
+| `interrupt` | `question`, `usage`, and `ask` when there are choices: `text` (the question without them), `choices` (a list of `name` and `kind`), `step` (the id of the step it is about) |
 | `done` | `reply`, `streamed` (all pieces together), `usage` |
 | `error` | `message`, one sentence without the values of keys, and `where` |
+
+`step` and `node` may have `work`, for people who want to look: `kind`, `command`, `output`, `output_cut`, `changes` and `more` (files left
+out). A change has `path`, `new`, `text` (lines of a diff, or null when the file is too large), `added`, `removed` and `cut` (lines left out).
 
 `usage` is null, or `input_tokens`, `output_tokens` and `cached_tokens`.
 

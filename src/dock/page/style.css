@@ -246,7 +246,7 @@ small.bad { color: var(--bad); }
 .steps li { display: inline-flex; align-items: center; gap: 5px; overflow-wrap: anywhere; }
 .steps li::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--ok); flex: none; }
 .steps .running { color: var(--accent); } .steps .running::before { background: var(--accent); }
-.steps .waiting::before { background: var(--warn); } .steps .failed::before { background: var(--bad); } .steps .stopped::before { background: var(--edge); }
+.steps .waiting::before { background: var(--warn); } .steps .failed::before { background: var(--bad); } .steps :is(.stopped, .refused)::before { background: var(--edge); }
 .end { font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
 .chat form { padding: 10px 12px 12px; border-top: 1px solid var(--line); display: grid; gap: 8px; }
 .chat form textarea { font-size: 14px; max-height: 40vh; }
@@ -296,3 +296,31 @@ small.bad { color: var(--bad); }
 .picker li.at { background: var(--tint); }
 .picker li[aria-selected=true] { font-weight: 600; }
 .picker li small { display: block; color: var(--muted); font-weight: 400; }
+
+/* what an agent did */
+.work section { display: grid; gap: 8px; min-width: 0; }
+.work > section > .bar { min-height: 0; padding: 0; }
+.inspector .work { display: grid; gap: 8px; margin-top: 14px; }
+.work h3 { font-size: 13px; overflow-wrap: anywhere; }
+.did { list-style: none; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+.did > li + li { border-top: 1px solid var(--line); }
+.line { display: flex; align-items: baseline; gap: 10px; padding: 6px 10px; }
+summary.line { cursor: pointer; } summary.line:hover { background: var(--soft); }
+summary.line::marker { content: none; } summary.line::-webkit-details-marker { display: none; }
+summary.line::after { content: ""; align-self: center; flex: none; width: 6px; height: 6px; margin: 0 4px 0 2px; border: solid var(--muted); border-width: 0 1.5px 1.5px 0; transform: rotate(-45deg); }
+[open] > summary.line::after { transform: rotate(45deg); }
+.line .state { min-width: 74px; }
+.what { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.inside { display: grid; gap: 8px; padding: 2px 10px 10px; min-width: 0; }
+.inside > pre, .diff pre { font: 12px/1.55 var(--mono); overflow: auto; background: var(--canvas); border: 1px solid var(--line); border-radius: 6px; padding: 6px 0; max-height: 360px; }
+.inside > pre { padding: 6px 10px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.diff { display: grid; gap: 4px; min-width: 0; margin-top: 6px; }
+.diff .bar { min-height: 0; padding: 0; gap: 8px; }
+.diff pre span { display: block; width: max-content; min-width: 100%; padding: 0 10px; box-sizing: border-box; }
+.diff .added { background: color-mix(in srgb, var(--ok) 14%, transparent); } .diff .removed { background: color-mix(in srgb, var(--bad) 12%, transparent); } .diff .at { color: var(--muted); }
+.plus { color: var(--ok); } .minus { color: var(--bad); }
+.cut { color: var(--warn); font-size: 12px; }
+.plan { list-style: none; display: grid; gap: 3px; }
+.plan li { display: flex; gap: 8px; color: var(--muted); }
+.plan li::before { content: "○"; } .plan .running { color: var(--accent); font-weight: 500; } .plan .running::before { content: "●"; } .plan .done::before { content: "✓"; color: var(--ok); }
+.choices { flex-wrap: wrap; margin-top: 10px; }

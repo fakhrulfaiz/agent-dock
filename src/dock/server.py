@@ -191,7 +191,7 @@ def create_app(settings: Settings, token: str):
         rows = [
             {"agent": agent_id, "task": run.task_id, "context": run.context_id, "state": run.state,
              "step": run.step, "started": run.started, "message": run.message[:200],
-             "steps": list(run.steps.values())}
+             "steps": [{k: v for k, v in step.items() if k != "work"} for step in run.steps.values()]}
             for agent_id, entry in hosted.items() for run in entry.executor.runs.values()
         ]
         return JSONResponse({"runs": sorted(rows, key=lambda row: row["started"])})

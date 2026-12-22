@@ -7,6 +7,7 @@ so this process must be kept until then (`waits` in docs/design/contract.md).
 from __future__ import annotations
 
 import asyncio
+import difflib
 import json
 import os
 import re
@@ -15,6 +16,8 @@ import sys
 
 LIMIT = 64 * 1024 * 1024  # one line of the program
 SIGN_IN = -32000
+LARGE = 400_000  # characters of a file whose change is not worked out
+SHOWN, OUTPUT, FILES = 20_000, 4_000, 50  # most characters of a change and of an output, and files of one step
 
 
 class Problem(Exception):
@@ -40,7 +43,7 @@ class Turn:
         self.tools: dict[str, dict] = {}  # what the program said about each piece of work
         self.steps: dict[str, bool] = {}  # by id: still open
         self.asked: tuple[object, dict] | None = None  # (id of the request, its parameters)
-        self.refused = False
+        self.refused: set[str] = set()  # steps the person said no to
         self.message: str | None = None  # id of the message the text belongs to
         self.worked = False  # since the latest text
 
@@ -49,14 +52,48 @@ def one_line(text) -> str:
     return " ".join(str(text or "").split())
 
 
+def command_of(tool: dict) -> str | None:
+    given = tool.get("rawInput")
+    command = given.get("command") if isinstance(given, dict) else None
+    return " ".join(map(str, command)) if isinstance(command, list) else command if isinstance(command, str) else None
+
+
+def change(item: dict, folder: str) -> dict:
+    """What changes in one file, as the lines of a diff."""
+    old, new, path = item.get("oldText"), str(item.get("newText") or ""), str(item.get("path") or "")
+    if path.startswith(folder + os.sep):
+        path = path[len(folder) + 1:]
+    about = {"path": path, "new": old is None, "text": None, "added": 0, "removed": 0, "cut": 0}
+    old = str(old or "")
+    if len(old) + len(new) > LARGE:
+        return about
+    lines = list(difflib.unified_diff(old.splitlines(), new.splitlines(), lineterm=""))[2:]
+    about["added"], about["removed"] = (sum(line.startswith(sign) for line in lines) for sign in "+-")
+    size = 0
+    for i, line in enumerate(lines):
+        size += len(line) + 1
+        if size > SHOWN:
+            about["cut"], lines = len(lines) - i, lines[:i]
+            break
+    return about | {"text": "\n".join(lines)}
+
+
+def work_of(tool: dict, folder: str) -> dict:
+    """What a step does, for people who want to look."""
+    texts = [c["content"].get("text") for c in tool.get("content") or []
+             if isinstance(c, dict) and c.get("type") == "content" and isinstance(c.get("content"), dict)]
+    output = "\n".join(text for text in texts if isinstance(text, str))
+    return {
+        "kind": tool.get("kind"), "command": command_of(tool), "output": output[:OUTPUT], "output_cut": len(output) > OUTPUT,
+        "changes": [change(item, folder) for item in (tool.get("diffs") or [])[:FILES]], "more": max(0, len(tool.get("diffs") or []) - FILES),
+    }
+
+
 def described(tool: dict) -> str:
     """What the program wants to do. Commands and paths are shown whole, as the title is only its own summary."""
     lines = [one_line(tool.get("title")) or tool.get("kind") or "Something it does not describe"]
-    given = tool.get("rawInput")
-    command = given.get("command") if isinstance(given, dict) else None
-    if isinstance(command, list):
-        command = " ".join(map(str, command))
-    paths = [c.get("path") for c in tool.get("content") or [] if isinstance(c, dict) and c.get("type") == "diff"]
+    command = command_of(tool)
+    paths = [c.get("path") for c in tool.get("diffs") or []]
     paths += [place.get("path") for place in tool.get("locations") or [] if isinstance(place, dict)]
     for more in [command, *dict.fromkeys(paths)]:
         if isinstance(more, str) and more and more not in lines:
@@ -286,12 +323,17 @@ class Adapter:
                 option = chosen(text, asked["options"])
                 if option is None:
                     again = question(self.name, self.tool(turn, asked), asked["options"])
-                    emit({"type": "interrupt", "question": f"Answer with the number or the name of a choice.\n\n{again}", "usage": None})
+                    emit({
+                        "type": "interrupt", "question": f"Answer with the number or the name of a choice.\n\n{again}", "usage": None,
+                        "ask": self.choices(turn, asked),
+                    })
                     return
                 turn.asked = None
-                turn.refused = str(option.get("kind")).startswith("reject")
+                if str(option.get("kind")).startswith("reject"):
+                    turn.refused.add((asked.get("toolCall") or {}).get("toolCallId") or "permission")
                 self.answer(number, option)
                 for key in [k for k, still in turn.steps.items() if still]:  # the service closed them with the question
+                    turn.steps[key] = False
                     self.step(turn, key, turn.tools[key].get("title"), emit)
             else:
                 session, new = await self.session(request["context"])
@@ -319,9 +361,11 @@ class Adapter:
                     turn.asked = data
                     tool = self.tool(turn, data[1])
                     key = tool.get("toolCallId") or "permission"
-                    if not turn.steps.get(key):
-                        self.step(turn, key, tool.get("title"), emit)
-                    emit({"type": "interrupt", "question": question(self.name, tool, data[1]["options"]), "usage": None})
+                    self.step(turn, key, tool.get("title"), emit)
+                    emit({
+                        "type": "interrupt", "question": question(self.name, tool, data[1]["options"]), "usage": None,
+                        "ask": self.choices(turn, data[1]),
+                    })
                     return
                 else:
                     break
@@ -337,7 +381,7 @@ class Adapter:
         self.turns.pop(session, None)
         result = data.result() or {}
         for key in [k for k, still in turn.steps.items() if still]:
-            emit({"type": "node", "id": key, "state": "done"})
+            emit({"type": "node", "id": key, "state": "refused" if key in turn.refused else "done"})
         reason, reply = result.get("stopReason"), "".join(said)
         if reason == "refusal":
             raise Problem(f"{self.name} refused this message")
@@ -355,15 +399,34 @@ class Adapter:
         } if isinstance(used, dict) else None})
 
     def tool(self, turn: Turn, asked: dict) -> dict:
-        about = {k: v for k, v in (asked.get("toolCall") or {}).items() if v is not None}
-        key = about.get("toolCallId") or "permission"
-        turn.tools[key] = turn.tools.get(key, {}) | about
-        return turn.tools[key]
+        about = asked.get("toolCall") or {}
+        return self.learn(turn, about.get("toolCallId") or "permission", about)
+
+    def learn(self, turn: Turn, key: str, about: dict) -> dict:
+        """What the program says about a piece of work, added to what it said before."""
+        tool = turn.tools[key] = turn.tools.get(key, {}) | {k: v for k, v in about.items() if v is not None}
+        # Its result often no longer has the change it asked for.
+        if diffs := [c for c in tool.get("content") or [] if isinstance(c, dict) and c.get("type") == "diff"]:
+            tool["diffs"] = diffs
+        return tool
+
+    def choices(self, turn: Turn, asked: dict) -> dict:
+        """The question in parts, for a client that shows buttons."""
+        tool = self.tool(turn, asked)
+        return {
+            "text": f"{self.name} asks for permission:\n{described(tool)}", "step": tool.get("toolCallId") or "permission",
+            "choices": [{"name": one_line(o.get("name")), "kind": o.get("kind")} for o in asked["options"]],
+        }
 
     def step(self, turn: Turn, key: str, name, emit) -> None:
-        turn.steps[key] = True
+        """Starts a step, or says more about one that has started."""
+        started, turn.steps[key] = turn.steps.get(key), True
         turn.tools.setdefault(key, {"title": name})
-        emit({"type": "step", "node": one_line(name)[:200] or "Working", "id": key, "path": "tool", "state": "running"})
+        plan = key.startswith("plan-")
+        emit({
+            "type": "node" if started else "step", "node": one_line(name)[:200] or "Working", "id": key, "path": "plan" if plan else "tool",
+            "state": "running", **({} if plan else {"work": work_of(turn.tools[key], self.folder)}),
+        })
 
     def update(self, turn: Turn, update: dict, said: list[str], emit) -> None:
         kind = update.get("sessionUpdate")
@@ -381,14 +444,18 @@ class Adapter:
         elif kind in ("tool_call", "tool_call_update"):
             turn.worked = True
             key = update["toolCallId"]
-            tool = turn.tools[key] = turn.tools.get(key, {}) | {k: v for k, v in update.items() if v is not None}
+            tool = self.learn(turn, key, update)
             state = tool.get("status") or "pending"
             if state != "pending" and key not in turn.steps:  # its title is often only complete when it starts
                 self.step(turn, key, tool.get("title"), emit)
             if state in ("completed", "failed") and turn.steps.get(key):
                 turn.steps[key] = False
-                emit({"type": "node", "id": key, "state": "done" if state == "completed" else "failed"})
+                emit({"type": "node", "id": key, "state": "done" if state == "completed" else "refused" if key in turn.refused else "failed", "work": work_of(tool, self.folder)})
         elif kind == "plan":
+            states = {"in_progress": "running", "completed": "done"}
+            emit({"type": "plan", "entries": [
+                {"text": one_line(e.get("content")), "state": states.get(e.get("status"), "pending")} for e in update.get("entries") or []
+            ]})
             for i, entry in enumerate(update.get("entries") or []):
                 key, state = f"plan-{i}", entry.get("status")
                 if state == "in_progress" and not turn.steps.get(key):

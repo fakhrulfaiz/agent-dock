@@ -86,7 +86,8 @@ There is no sandbox yet. The page and the guide say for every coding agent: it s
 - New in the contract: the ability `waits`: a question holds its process. After an `interrupt` the service keeps the process and
   sends the answer as the next `run` to it. All other kinds go on as today.
 - The agent offers the program neither files nor a terminal of its own, so the program uses its own tools.
-- `inside` gets `program`, `folder` and `asks`. Nothing else changes for clients.
+- `inside` gets `program`, `folder` and `asks`. A question has `metadata.ask` beside its text, for buttons. Clients that do not know it
+  go on as before.
 
 ## Tests
 

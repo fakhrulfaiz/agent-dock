@@ -3,6 +3,7 @@ import { Chat } from './chat.js'
 import { ModelPicker } from './models.js'
 import { editor, listing } from './code.js'
 import { picture } from './graph.js'
+import { changedFiles, stepList, work } from './work.js'
 import { field, forget, naming, newAgent } from './new.js'
 
 const TABS = [['graph', 'Graph'], ['code', 'Code'], ['runs', 'Runs'], ['settings', 'Settings']]
@@ -10,6 +11,9 @@ let agents = [], runs = [], canEdit = false, kinds = {}, starters = [], timer = 
 const chats = new Map(), looks = new Map(), drafts = new Map() // drafts: "agent path" -> { text, version, saved }
 
 const kindOf = (a) => kinds[a.framework] ?? { name: a.framework }
+// Agents without a picture have their work in its place.
+const firstTab = (a) => (kindOf(a).picture ? 'graph' : 'work')
+const tabsOf = (a) => [[firstTab(a), kindOf(a).picture ? 'Graph' : 'Work'], ...TABS.slice(1)]
 const agentOf = (id) => agents.find((a) => a.id === id)
 const link = (id, tab = 'graph', rest = '') => `#/a/${id}/${tab}${rest && `/${encodeURIComponent(rest)}`}`
 const go = (hash) => { if (location.hash === hash) route(); else location.hash = hash }
@@ -39,7 +43,7 @@ function look(id, fresh = false) {
   const asked = get(of(id, `/inside${fresh ? '?fresh=1' : ''}`))
   const it = { version, asked, ok: true }
   looks.set(id, it)
-  asked.then((inside) => { it.ok = inside.ok; it.plain = inside.ok && !inside.abilities.includes('picture'); drawAgents(); if (view?.id === id) view.head?.() }, () => {})
+  asked.then((inside) => { it.ok = inside.ok; drawAgents(); if (view?.id === id) view.head?.() }, () => {})
   asked.catch(() => { if (looks.get(id)?.asked === asked) looks.delete(id) })
   return asked
 }
@@ -116,10 +120,10 @@ function openAgent(id, tab, rest) {
     } catch (e) { if (view !== mine || !a) return; lines.push(problemLine(id, e.message)) }
     showTrouble(lines)
   }
-  const tabs = el('nav', { class: 'tabs', 'aria-label': 'Agent' }, TABS.map(([t, label]) => el('a', { href: link(id, t), 'aria-current': t === tab ? 'page' : null }, label, t === 'code' && dirty(id) ? el('span', { class: 'unsaved' }, ' · unsaved') : null)))
+  const tabs = el('nav', { class: 'tabs', 'aria-label': 'Agent' }, tabsOf(agent).map(([t, label]) => el('a', { href: link(id, t), 'aria-current': t === tab ? 'page' : null }, label, t === 'code' && dirty(id) ? el('span', { class: 'unsaved' }, ' · unsaved') : null)))
   $('view').replaceChildren(el('header', {}, el('div', { class: 'bar' }, name, state, el('span', { class: 'grow' }), check), tabs), trouble, body)
   mine.head = head; head(); drawTrouble()
-  const part = { graph: graphTab, code: codeTab, runs: runsTab, settings: settingsTab }[tab](mine, id, body, rest)
+  const part = { graph: graphTab, work: workTab, code: codeTab, runs: runsTab, settings: settingsTab }[tab](mine, id, body, rest)
   Object.assign(mine, part)
   mine.refresh = () => { head(); part.refresh?.() }
   mine.changed = (checked) => { if (!checked) drawTrouble(); part.changed?.() }
@@ -161,7 +165,6 @@ function graphTab(mine, id, body) {
       if (view !== mine || asked === inside) return
       inside = asked
       if (!inside.ok) { drawing = null; bottom.hidden = true; canvas.replaceChildren(el('p', { class: 'empty' }, 'No graph while the agent does not load')); caption.replaceChildren(); return }
-      if (!inside.abilities.includes('picture')) { drawing = null; bottom.hidden = true; canvas.replaceChildren(el('p', { class: 'empty' }, 'No graph for this kind of agent. What it did is under Runs')); caption.replaceChildren(); return }
       drawing = picture(inside, pick)
       canvas.replaceChildren(drawing.root); fit(); live()
       if (picked) { const node = canvas.querySelector(`[data-path="${CSS.escape(picked)}"]`); if (node) node.dispatchEvent(new MouseEvent('click')); else bottom.hidden = true }
@@ -169,6 +172,25 @@ function graphTab(mine, id, body) {
   }
   load()
   return { live, refresh: live, changed: load, leave: () => { watch.disconnect(); clearTimeout(ticking) } }
+}
+
+// ---------- work, for agents without a graph ----------
+function workTab(mine, id, body) {
+  const scroll = el('div', { class: 'scroll' }), opened = new Set()
+  body.append(scroll)
+  let shown = ''
+  const live = () => {
+    const chat = chatOf(id), turns = [...chat.turns]
+    for (const r of runs) if (r.agent === id && r.task !== chat.task) turns.push({ text: `${r.message || '(empty)'} · from another client`, state: r.state === 'waiting' ? 'queued' : r.state, steps: r.steps })
+    const now = JSON.stringify(turns)
+    if (now === shown) return
+    shown = now
+    const focused = document.activeElement?.dataset?.key
+    scroll.replaceChildren(turns.length ? work(turns, opened) : el('p', { class: 'empty' }, 'Nothing in this conversation yet. Earlier work is under ', el('a', { href: link(id, 'runs') }, 'Runs')))
+    if (focused) scroll.querySelector(`[data-key="${CSS.escape(focused)}"]`)?.focus()
+  }
+  live()
+  return { live, refresh: live }
 }
 
 const prose = (label, text) => (text ? [el('h4', {}, label), el('p', { class: 'text prose' }, text)] : [])
@@ -270,6 +292,7 @@ function runsTab(mine, id, body, rest) {
   const table = el('table', {}, el('thead', {}, el('tr', {}, ['Time', 'Message', 'Result', 'Took', 'Tokens', 'Model'].map((h) => el('th', {}, h)))), rows)
   body.append(el('div', { class: 'scroll' }, table), bottom)
   let shown = '', chosen = rest
+  const opened = new Set()
   const draw = async () => {
     const { runs: past } = await get(of(id, '/runs')), now = JSON.stringify([past, chosen])
     if (view !== mine || now === shown) return
@@ -288,7 +311,7 @@ function runsTab(mine, id, body, rest) {
     const r = await get(of(id, `/runs/${encodeURIComponent(run)}`)), now = JSON.stringify(r)
     if (view !== mine || chosen !== run || now === detail) return
     detail = now
-    const plain = looks.get(id)?.plain
+    const plain = !kindOf(agentOf(id)).picture, told = r.steps.filter((s) => s.work)
     const took = Math.max(0.001, (r.ended ?? Date.now() / 1000) - r.started), running = r.status === 'running'
     const steps = r.steps.map((s) => {
       const bar = el('span', { class: `bar-of ${s.state}` }), share = (n) => `${Math.min(100, Math.max(0, n * 100))}%`
@@ -298,6 +321,7 @@ function runsTab(mine, id, body, rest) {
     })
     bottom.replaceChildren(el('div', { class: 'bar' }, el('h3', {}, clock(r.started)), mark(r.status), el('span', { class: 'grow' }), r.steps.length && !plain ? button('Show on graph', () => { mine.pinned = { steps: r.steps, state: r.status, started: r.started, seconds: took }; go(link(id)) }) : null, iconButton('Close run', 'x', () => go(link(id, 'runs')))),
       el('div', { class: 'body' }, prose('Message', r.message), steps.length ? [el('h4', {}, 'Steps'), el('ol', { class: 'timeline' }, steps)] : null,
+        told.length ? el('div', { class: 'work' }, changedFiles(told, opened), el('h3', {}, 'What it did'), stepList(told, opened)) : null,
         running ? null : prose({ failed: 'Error', input_required: 'Question' }[r.status] ?? 'Reply', r.output)))
     bottom.hidden = false
   }
@@ -400,7 +424,7 @@ function width(px) {
 function route() {
   const [, kind, name, tab = 'graph', rest = ''] = location.hash.split('/').map((p) => { try { return decodeURIComponent(p) } catch { return p } })
   const agent = kind === 'a' ? agentOf(name) : null, id = agent ? name : kind, frame = $('frame')
-  if (agent) openAgent(id, TABS.some(([t]) => t === tab) ? tab : 'graph', rest)
+  if (agent) openAgent(id, tabsOf(agent).some(([t]) => t === tab) ? tab : firstTab(agent), rest)
   else {
     view?.leave?.(); view = null
     if (id === 'new' && canEdit) $('view').replaceChildren(el('div', { class: 'tab settings' }, newAgent(starters, async (made, blank) => { await refresh(); go(link(made, blank ? 'code' : 'graph')) })))

@@ -36,7 +36,7 @@ def test_it_loads_and_a_broken_one_is_explained(sample):
     assert inside["ok"], inside
     abilities = set(inside["abilities"])
     assert abilities <= ABILITIES and not {"keeps", "history"} <= abilities
-    for name in ("shared", "waits"):  # needed before a process runs, so they are said twice
+    for name in ("shared", "waits", "picture"):  # needed before a process runs, so they are said twice
         assert (name in abilities) == getattr(KINDS[kind], name)
     assert ("picture" in abilities) == bool(inside.get("graph") or inside.get("crew"))
     listed = dock.http.get("/agents").json()

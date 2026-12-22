@@ -46,6 +46,7 @@ class Kind:
     shared: bool = False  # one process serves several runs at once; the ability `shared` says the same
     processes: int | None = None  # most at once for one agent; None is DOCK_CREW_PROCESSES
     stops: bool = False  # a run can be stopped without ending the process; true of every kind that is `shared`
+    picture: bool = False  # it has a graph or a crew to draw; the ability `picture` says the same
     waits: bool = False  # a question holds the process; the ability `waits` says the same
     own_models: bool = False  # its program knows the models: without `models` in agent.yaml, a caller may name any of them
     code: bool = True  # the agent's folder has its code and packages

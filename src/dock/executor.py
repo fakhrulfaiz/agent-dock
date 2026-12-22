@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
 import time
 import uuid
@@ -38,6 +39,7 @@ BUSY = "This conversation is busy with an earlier message"
 UNFINISHED = "The earlier message was already received and its run did not finish"
 MAX_ID = 512
 MAX_STEPS = 500  # kept of one run
+MAX_WORK = 1_000_000  # characters kept of what the steps of one run did
 
 
 class Run:
@@ -62,15 +64,16 @@ class Run:
     def note(self, event: dict) -> dict:
         """Takes in the start or the end of a step; returns it as clients see it."""
         now = time.time()
+        step, work = self.steps.get(event["id"]), {"work": event["work"]} if event.get("work") else {}
         if event["state"] == "running":
-            step = {"id": event["id"], "path": event["path"], "name": event["node"], "state": "running", "started": now}
+            started = step["started"] if step and step["state"] == "running" else now
+            step = {"id": event["id"], "path": event["path"], "name": event["node"], "state": "running", "started": started, **work}
             if len(self.steps) < MAX_STEPS:
                 self.steps[event["id"]] = step
             return step
-        step = self.steps.get(event["id"])
         if step is None:
             return {"id": event["id"], "state": event["state"]}
-        step |= {"state": event["state"], "seconds": round(now - step["started"], 3)}
+        step |= {**work, "state": event["state"], "seconds": round(now - step["started"], 3)}
         return step
 
     def end_steps(self, state: str) -> list[dict]:
@@ -78,7 +81,11 @@ class Run:
         for step in self.steps.values():
             if step["state"] == "running":
                 step |= {"state": state, "seconds": round(time.time() - step["started"], 3)}
-        return list(self.steps.values())
+        size, kept = 0, []
+        for step in self.steps.values():
+            size += len(json.dumps(step.get("work")))
+            kept.append(step if size < MAX_WORK else {k: v for k, v in step.items() if k != "work"})
+        return kept
 
 
 @dataclass
@@ -310,6 +317,8 @@ class DockExecutor(AgentExecutor):
                 )
             elif kind == "node":
                 await reply.status(TaskState.TASK_STATE_WORKING, metadata={"node": run.note(event)})
+            elif kind == "plan":
+                await reply.status(TaskState.TASK_STATE_WORKING, metadata={"plan": event["entries"]})
             elif kind == "token":
                 await reply.chunk(event["text"])
             elif kind == "error":
@@ -326,7 +335,8 @@ class DockExecutor(AgentExecutor):
             if run.worker.agent.kind.waits:
                 self._hold(run)
             self._release(run)
-            await reply.status(TaskState.TASK_STATE_INPUT_REQUIRED, event["question"], metadata)
+            ask = {"ask": event["ask"]} if event.get("ask") else {}
+            await reply.status(TaskState.TASK_STATE_INPUT_REQUIRED, event["question"], {**(metadata or {}), **ask} or None)
             return
         text = event["reply"]
         self.ledger.finish(run.id, "completed", text, event.get("usage"), run.end_steps("done"), run.message if kept_here else None)

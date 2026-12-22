@@ -187,6 +187,8 @@ console.log(await send(conversation, 'yes'))
   Updates with `metadata.node` instead carry more detail, such as when a step ended. You can skip them.
 - `artifactUpdate` is a piece of the reply. With `append` true, add it to what you have. Otherwise it
   replaces what you have.
+- When a [coding agent](coding-agents.md) asks for permission, `metadata.ask` has the question as `text` and a list of `choices`. Send the
+  `name` of one as your next message.
 - `statusUpdate` with any other state is the end. `metadata.usage` holds `input_tokens`,
   `output_tokens` and `cached_tokens` when the agent reports them.
 

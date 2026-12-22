@@ -26,12 +26,12 @@ def say(session, text, **more):
     update(session, "agent_message_chunk", content={"type": "text", "text": text}, **more)
 
 
-def ask(session, number, command):
+def ask(session, number, command, content=None, **more):
     if OPTIONS[1]["currentValue"] != "build" or '"ask"' not in os.environ.get("OPENCODE_CONFIG_CONTENT", ""):
         os._exit(4)  # it was not told to ask
-    tool = {"toolCallId": f"t{number}", "title": "Run a command", "kind": "execute", "rawInput": {"command": command}}
+    tool = {"toolCallId": f"t{number}", "title": "Run a command", "kind": "execute", "rawInput": {"command": command}} | more
     update(session, "tool_call", status="pending", **tool)
-    send(id=f"p{number}", method="session/request_permission", params={"sessionId": session, "toolCall": {"toolCallId": f"t{number}"}, "options": [
+    send(id=f"p{number}", method="session/request_permission", params={"sessionId": session, "toolCall": {"toolCallId": f"t{number}", "content": content}, "options": [
         {"optionId": "a", "name": "Allow once", "kind": "allow_once"}, {"optionId": "b", "name": "Always allow", "kind": "allow_always"},
         {"optionId": "c", "name": "Reject", "kind": "reject_once"}]})
     while f"p{number}" not in answers and not stopped.is_set():
@@ -39,8 +39,8 @@ def ask(session, number, command):
     outcome = answers.pop(f"p{number}", {})
     if outcome.get("optionId") in ("a", "b"):
         with open("ran", "a") as f:
-            f.write(command + "\n")
-        update(session, "tool_call_update", toolCallId=f"t{number}", status="completed")
+            f.write(f"{command}\n")
+        update(session, "tool_call_update", toolCallId=f"t{number}", status="completed", content=[{"type": "content", "content": {"type": "text", "text": "it worked"}}])
     return outcome
 
 
@@ -65,6 +65,12 @@ def prompt(number, session, text):
             ask(session, 2, "make")
         say(session, first.get("optionId", "none"))
         reason = "end_turn" if first.get("optionId") else "cancelled"
+    elif text.startswith("edit"):
+        update(session, "plan", entries=[{"content": "Change it", "status": "in_progress"}, {"content": "Test it", "status": "pending"}])
+        path = os.path.join(os.getcwd(), "notes.txt")
+        first = ask(session, 1, None, title="notes.txt", kind="edit", rawInput={}, content=[{"type": "diff", "path": path, "oldText": "one\ntwo\n", "newText": "one\nTWO\nthree\n"}])
+        update(session, "plan", entries=[{"content": "Change it", "status": "completed"}, {"content": "Test it", "status": "pending"}])
+        say(session, "ok")
     elif text.startswith("refuse"):
         reason = "refusal"
     else:

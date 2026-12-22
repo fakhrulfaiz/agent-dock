@@ -53,7 +53,8 @@ npm test
 3. Reject
 ```
 
-Answer with the number or the name. `yes` allows it once and `no` refuses it. Anything else asks again and allows nothing.
+On the page you get a button for each choice, and for a file you see the lines that change before you decide.
+Elsewhere, answer with the number or the name. `yes` allows it once and `no` refuses it. Anything else asks again and allows nothing.
 
 agent-dock switches each program to its mode that asks, also when you use another mode in your terminal. What is still not asked:
 
@@ -84,7 +85,8 @@ Without `asks: never` the agent does not run. The page always shows that it does
 - An agent works on one message at a time, so that two conversations do not change the same files at once. This also holds while a
   question is open. Other messages wait.
 - Two agents with the same folder can get in each other's way. The page and `dock check` warn about it.
-- The agent's plan and each thing it does show as steps.
+- The tab **Work** shows the files it changed in this conversation, its plan, and each step with its command and output. Later you find
+  the same under **Runs**. Very long changes and outputs are cut, and the page says so.
 - **Stop** ends the work and everything the agent started. Changes it already made stay.
 
 ## Models

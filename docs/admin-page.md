@@ -24,7 +24,7 @@ the answer. If the agent offers several models, choose one under the message box
 
 For a LangGraph agent this is its real graph, read from your code. A dashed arrow is a choice, with its
 name on it. A graph inside the graph is drawn as a box around its own nodes. For a crew you see the
-members and their tasks, in order. A Python function has no graph.
+members and their tasks, in order. Other agents have no graph, and show [Work](#work) in its place.
 
 During a run the nodes light up, and show how long they took and which one failed or waits for an answer.
 Work started by another app is shown too.
@@ -38,6 +38,11 @@ Click a node to look inside:
 
 Prompts are shown when they can be read from the code: a text in the node itself, or a named constant it
 uses. A prompt that is put together while the agent runs is not shown. Look in **Code** for it.
+
+## Work
+
+For Python functions and coding agents: each step of this conversation, newest message first. For a [coding agent](coding-agents.md) also
+the files it changed, its plan, and the commands with their output. Click a line to open it.
 
 ## Code
 

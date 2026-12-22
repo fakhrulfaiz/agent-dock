@@ -109,7 +109,7 @@ def blank(agent_id: str, data: dict) -> dict[str, str]:
 
 
 KIND = Kind(
-    name="CrewAI", adapter="_dock_crewai", file="crew.py", environment=environment,
+    name="CrewAI", picture=True, adapter="_dock_crewai", file="crew.py", environment=environment,
     input_label="Placeholder the message fills",
     starters=(Starter("crew", "Crew", crew), Starter("crewai", "Blank CrewAI", blank, blank=True)),
 )

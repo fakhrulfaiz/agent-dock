@@ -1,6 +1,7 @@
 // The conversation with the open agent.
 import { ModelPicker } from './models.js'
-import { announce, cancel, duration, el, icon, iconButton, mark, newId, rpc } from './lib.js'
+import { changesOf } from './work.js'
+import { announce, button, cancel, duration, el, get, icon, iconButton, mark, newId, of, rpc } from './lib.js'
 
 async function* events(response) {
   if (!response.headers.get('content-type')?.includes('event-stream')) { yield await response.json(); return }
@@ -34,6 +35,8 @@ export class Chat {
     this.context = newId()
     this.busy = this.stopping = false
     this.task = null
+    this.turns = [] // each message with what followed, over the questions in between: { text, steps, plan, state }
+    this.choices = null // the buttons of an open question
     this.run = null // the latest run: { steps, state, started, seconds }
     this.update(agent)
   }
@@ -67,7 +70,7 @@ export class Chat {
   }
 
   restart() {
-    this.context = newId(); this.run = null
+    this.context = newId(); this.run = null; this.turns = []; this.choices = null
     this.log.replaceChildren(); this.message.focus(); this.page.changed(this)
   }
 
@@ -78,13 +81,39 @@ export class Chat {
 
   say(words, kind, turn = this.log.lastChild) { this.add(() => turn?.append(el('p', { class: `text ${kind}` }, words))) }
 
-  async send() {
-    const text = this.message.value.trim()
+  // A question with choices. They are answered by name, so any other client can do the same.
+  ask({ text, choices, step }, turn) {
+    const steps = this.turns.at(-1).steps, box = el('div', { class: 'text question' }, el('p', {}, text), changesOf(steps.find((s) => s.id === step)))
+    const same = new Set(choices.map((c) => c.name)).size < choices.length
+    this.choices = el('div', { class: 'row choices', role: 'group', 'aria-label': 'Answer' }, choices.map(({ name, kind }, i) =>
+      button(name, () => this.choose(same ? String(i + 1) : name), { class: kind === 'allow_once' ? 'primary' : kind?.startsWith('reject') ? 'danger' : null })))
+    box.append(this.choices)
+    this.add(() => turn.append(box))
+  }
+
+  async choose(answer) {
+    const { choices, context } = this
+    for (const b of choices.children) b.disabled = true
+    try {
+      // A late press must not reach the agent as a new message.
+      const { waiting } = await get(of(this.agent.id, `/contexts/${encodeURIComponent(context)}`))
+      if (this.choices !== choices) return
+      if (waiting) this.send(answer)
+      else { this.choices = null; choices.replaceWith(el('p', { class: 'muted' }, 'This question is closed. Nothing was allowed')); this.message.focus() }
+    } catch (e) { for (const b of choices.children) b.disabled = false; announce(e.message) }
+  }
+
+  async send(given) {
+    const text = given ?? this.message.value.trim()
     if (!text || this.busy) return
+    this.choices?.remove(); this.choices = null
     const { agent } = this, steps = el('ol', { class: 'steps', 'aria-label': 'Steps' }), answer = el('div', { class: 'text' }), end = el('div', { class: 'end' })
     const turn = el('div', { class: 'turn' }, steps, answer), chips = new Map()
     const run = this.run = { steps: [], state: 'running', started: Date.now() / 1000 }
-    this.message.value = ''; this.message.focus()
+    if (this.turns.at(-1)?.state !== 'input_required') this.turns.push({ text, steps: [], plan: null })
+    const whole = this.turns.at(-1); whole.state = 'running'
+    if (given === undefined) this.message.value = ''
+    this.message.focus()
     Object.assign(this, { busy: true, task: null, stopping: false })
     this.log.append(el('div', { class: 'text said' }, text), turn)
     this.scroll.scrollTop = this.scroll.scrollHeight
@@ -102,10 +131,16 @@ export class Chat {
         })
         if (!result.statusUpdate) continue
         const { status, metadata: meta } = result.statusUpdate
+        if (meta?.plan) { whole.plan = meta.plan; this.page.changed(this) }
         if (meta?.node) {
           const known = run.steps.find((s) => s.id === meta.node.id)
-          if (known) Object.assign(known, meta.node)
+          if (known) {
+            if (meta.node.name && meta.node.name !== known.name) chips.get(known.id)?.replaceChildren(meta.node.name)
+            Object.assign(known, meta.node)
+          }
           else if (meta.node.name) run.steps.push({ ...meta.node, since: Date.now() / 1000 }) // by this clock, for the running time
+          const step = run.steps.find((s) => s.id === meta.node.id), before = whole.steps.findIndex((s) => s.id === meta.node.id)
+          if (step) { if (before < 0) whole.steps.push(step); else whole.steps[before] = step }
           if (meta.step) this.add(() => { const chip = el('li', { class: 'running' }, meta.step); chips.set(meta.node.id, chip); steps.append(chip) })
           else if (meta.node.state !== 'running') chips.get(meta.node.id)?.setAttribute('class', meta.node.state)
           this.page.changed(this)
@@ -115,7 +150,7 @@ export class Chat {
         const words = (status.message?.parts ?? []).map((p) => p.text ?? '').join('')
         run.state = { canceled: 'cancelled', rejected: 'failed' }[state] ?? state
         usage = meta?.usage
-        if (state === 'input_required') { this.say(words, 'question', turn); announce(words) }
+        if (state === 'input_required') { if (meta?.ask) this.ask(meta.ask, turn); else this.say(words, 'question', turn); announce(words) }
         if (run.state === 'failed') {
           this.say(words || 'Failed', 'bad', turn); announce(words)
           if (meta?.where) this.add(() => turn.lastChild.append(' ', this.page.place(meta.where)))
@@ -128,6 +163,7 @@ export class Chat {
     run.seconds = Date.now() / 1000 - run.started
     for (const s of run.steps) if (s.state === 'running') Object.assign(s, { state: { cancelled: 'stopped', failed: 'failed', input_required: 'waiting' }[run.state] ?? 'done', seconds: Date.now() / 1000 - s.since })
     for (const chip of chips.values()) if (chip.className === 'running') chip.className = { cancelled: 'stopped', input_required: 'waiting' }[run.state] ?? 'failed'
+    whole.state = run.state
     this.add(() => turn.append(end))
     end.append(run.state === 'cancelled' ? 'Stopped · ' : '', duration(run.seconds), usage ? ` · ${usage.input_tokens} tokens in, ${usage.output_tokens} out` : '')
     Object.assign(this, { busy: false, task: null })
