@@ -1,10 +1,9 @@
 """Conversations over A2A: resume, repeats, stopping, dropped connections, errors, secrets."""
 
-import os
 import time
 from concurrent.futures import ThreadPoolExecutor
 
-from helpers import TOKEN, reply_of, said, state_of, wait_until, write_agent
+from helpers import TOKEN, reply_of, running, said, state_of, wait_until, write_agent
 
 # Writes a line per node run; the message says how the node behaves.
 RECORDER = """
@@ -49,7 +48,7 @@ SECRET = {"SECRET_KEY": "sk-very-secret-value"}
 def recorder(tmp_path):
     directory = write_agent(tmp_path / "agents", "rec", RECORDER, "input: text\noutput: answer\nenv: [SECRET_KEY]\n")
     lines = directory / "lines"
-    return lambda: lines.read_text().splitlines() if lines.exists() else []
+    return lambda: lines.read_text(encoding="utf-8").splitlines() if lines.exists() else []
 
 
 def test_token_and_health(server, tmp_path):
@@ -120,25 +119,20 @@ def cancel_midway(dock, lines, text):
     return took
 
 
-def agent_processes(dock):
-    with open(f"/proc/{dock.process.pid}/task/{dock.process.pid}/children") as f:
-        return f.read().split()
-
-
 def test_cancel_stops_work_and_the_next_message_works(server, tmp_path):
     lines = recorder(tmp_path)
     dock = server(SECRET)
     assert cancel_midway(dock, lines, "hang") < 4
-    process = agent_processes(dock)
+    process = dock.agent_processes()
     after = dock.send("rec", "c1", "next")
-    assert reply_of(after) == "next" and agent_processes(dock) == process
+    assert reply_of(after) == "next" and dock.agent_processes() == process
     assert lines()[-2:] == ["start next", "end next"]  # the stopped work was not run again
     again = dock.send("rec", "c1", "hang", message_id="id-hang")
     assert state_of(again) == "FAILED" and "did not finish" in said(again)
 
     # Blocking code cannot be cancelled: the agent's process is killed after 5 s.
     assert 4.5 < cancel_midway(dock, lines, "block") < 12
-    assert not os.path.exists(f"/proc/{process[0]}")
+    assert not any(running(pid) for pid in process)
     assert reply_of(dock.send("rec", "c1", "back")) == "back"
 
 

@@ -32,12 +32,13 @@ beforeAll(async () => {
       probe.close(() => resolve(free))
     })
   })
-  server = spawn(join(here, '../../.venv/bin/python'), ['-m', 'dock', 'serve'], {
+  const python = process.platform === 'win32' ? 'Scripts/python.exe' : 'bin/python'
+  server = spawn(join(here, '../../.venv', python), ['-m', 'dock', 'serve', '--until-input-ends'], {
     env: {
-      PATH: process.env['PATH'], HOME: process.env['HOME'], DOCK_TOKEN: TOKEN, DOCK_PORT: String(port),
+      ...process.env, DOCK_TOKEN: TOKEN, DOCK_PORT: String(port),
       DOCK_AGENTS_DIR: join(root, 'agents'), DOCK_STATE_DIR: join(root, 'state'),
     },
-    stdio: 'ignore',
+    stdio: ['pipe', 'ignore', 'ignore'],
   })
   for (let i = 0; i < 200; i++) {
     if (await fetch(`http://127.0.0.1:${port}/healthz`).then(r => r.ok, () => false)) return
@@ -47,9 +48,10 @@ beforeAll(async () => {
 }, 30_000)
 
 afterAll(async () => {
-  server.kill()
-  await new Promise(resolve => server.once('exit', resolve))
-  rmSync(root, { recursive: true, force: true })
+  const ended = new Promise(resolve => server.once('exit', resolve))
+  server.stdin?.end() // a signal would not let it finish on Windows
+  await ended
+  rmSync(root, { recursive: true, force: true, maxRetries: 10 })
 })
 
 function adapter(at = port, token = TOKEN): DockAdapter {

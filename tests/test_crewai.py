@@ -70,7 +70,7 @@ def test_replies_steps_usage_and_no_shared_state(server, tmp_path):
     write_crew(tmp_path / "agents", "fixed", FAKE, entry="crew:crew")
     home = tmp_path / "home"
     home.mkdir()
-    dock = server({"HOME": str(home), "CREWAI_TRACING_ENABLED": "true"})
+    dock = server({"HOME": str(home), "USERPROFILE": str(home), "CREWAI_TRACING_ENABLED": "true"})
 
     # Two conversations at once: neither sees the other's steps, usage or text.
     with ThreadPoolExecutor() as pool:
@@ -94,7 +94,7 @@ def test_replies_steps_usage_and_no_shared_state(server, tmp_path):
     failed = dock.send("made", "c1", "boom")
     assert state_of(failed) == "FAILED" and said(failed) == "the model broke"
 
-    assert "noise on stdout" in (tmp_path / "server.log").read_text()
+    assert "noise on stdout" in dock.log()
     assert not (made / "network").exists() and not (tmp_path / "agents/fixed/network").exists()
     assert (tmp_path / "state/made.crewai").is_dir()
     assert [p.name for p in home.rglob("*") if "crewai" in p.name.lower()] == []
@@ -132,7 +132,7 @@ def test_stop_is_quick_and_leaves_other_conversations_alone(server, tmp_path):
         stopped = pool.submit(cancel, dock, task_id)
         time.sleep(0.01)  # while it is being stopped, or just after
         following = pool.submit(dock.send, "crew", "c1", "next")
-        assert stopped.result() == "CANCELED" and time.monotonic() - started < 1
+        assert stopped.result() == "CANCELED" and time.monotonic() - started < (3 if sys.platform == "win32" else 1)
         assert reply_of(following.result()) == "Writer on next with fixed"
     assert state_of(list(blocked)[-1]["statusUpdate"]) == "CANCELED"
     assert steps_of(events := list(other)) == ["Researcher", "Writer"]
@@ -152,7 +152,7 @@ def test_check_and_run(tmp_path):
     env = {**os.environ, "DOCK_AGENTS_DIR": str(agents), "DOCK_STATE_DIR": str(tmp_path / "state")}
 
     def dock(*command):
-        done = subprocess.run([sys.executable, "-m", "dock", *command], env=env, capture_output=True, text=True, timeout=120)
+        done = subprocess.run([sys.executable, "-m", "dock", *command], env=env, capture_output=True, text=True, encoding="utf-8", timeout=120)
         return done.returncode, done.stdout
 
     commands = [("check", a) for a in ("good", "two", "unfilled", "none", "human", "memory")] + [("run", "good", "tea")]

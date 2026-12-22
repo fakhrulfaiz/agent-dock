@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import shutil
@@ -14,6 +15,7 @@ import uuid
 from pathlib import Path
 
 import httpx
+import psutil
 
 TOKEN = "t" * 40
 CREW_PROJECT = Path(__file__).parents[1] / "agents" / "research-crew"
@@ -23,8 +25,8 @@ def write_agent(agents: Path, agent_id: str, code: str, extra: str = "") -> Path
     # No pyproject.toml: the agent runs in the service's own environment, so no network is needed.
     directory = agents / agent_id
     directory.mkdir(parents=True)
-    (directory / "agent.yaml").write_text(f"name: {agent_id.title()}\nentry: graph:builder\n{extra}")
-    (directory / "graph.py").write_text(textwrap.dedent(code))
+    (directory / "agent.yaml").write_text(f"name: {agent_id.title()}\nentry: graph:builder\n{extra}", encoding="utf-8")
+    (directory / "graph.py").write_text(textwrap.dedent(code), encoding="utf-8")
     return directory
 
 
@@ -32,12 +34,22 @@ def write_crew(agents: Path, agent_id: str, code: str, entry: str = "crew:build"
     """A CrewAI agent. All of them share the environment of agents/research-crew, which is big."""
     directory = agents / agent_id
     directory.mkdir(parents=True)
-    (directory / "agent.yaml").write_text(f"name: {agent_id.title()}\nframework: crewai\nentry: {entry}\n{extra}")
-    (directory / "crew.py").write_text(textwrap.dedent(code))
+    (directory / "agent.yaml").write_text(f"name: {agent_id.title()}\nframework: crewai\nentry: {entry}\n{extra}", encoding="utf-8")
+    (directory / "crew.py").write_text(textwrap.dedent(code), encoding="utf-8")
     for name in ("pyproject.toml", "uv.lock"):
         shutil.copy(CREW_PROJECT / name, directory)
-    (directory / ".venv").symlink_to(CREW_PROJECT / ".venv")
+    link(directory / ".venv", CREW_PROJECT / ".venv")
     return directory
+
+
+def link(path: Path, target: Path) -> None:
+    """A link to a folder. On Windows a junction, which needs no special rights."""
+    if sys.platform == "win32":
+        import _winapi
+
+        _winapi.CreateJunction(str(target), str(path))
+    else:
+        path.symlink_to(target)
 
 
 class Server:
@@ -55,7 +67,7 @@ class Server:
         }
         with open(self.root / "server.log", "a") as log:
             self.process = subprocess.Popen(
-                [sys.executable, "-m", "dock", "serve"], env=env, stdout=log, stderr=log
+                [sys.executable, "-m", "dock", "serve", "--until-input-ends"], env=env, stdin=subprocess.PIPE, stdout=log, stderr=log
             )
         self.url = f"http://127.0.0.1:{port}"
         self.http = httpx.Client(
@@ -68,16 +80,30 @@ class Server:
                     return self
             except httpx.TransportError:
                 time.sleep(0.05)
-        raise RuntimeError((self.root / "server.log").read_text())
+        raise RuntimeError(self.log())
+
+    def log(self) -> str:
+        return (self.root / "server.log").read_text(encoding="utf-8")
 
     def stop(self) -> None:
         if self.process and self.process.poll() is None:
             self.http.close()
-            self.process.terminate()
+            if sys.platform == "win32":  # there, terminate() ends it as suddenly as kill()
+                self.process.stdin.close()
+            else:
+                self.process.terminate()
             try:
                 self.process.wait(15)
             except subprocess.TimeoutExpired:
                 self.process.kill()
+
+    def agent_processes(self) -> list[int]:
+        found = []
+        for process in psutil.Process(self.process.pid).children(recursive=True):
+            with contextlib.suppress(psutil.Error):
+                if any("_dock_worker" in part for part in process.cmdline()):
+                    found.append(process.pid)
+        return sorted(found)
 
     def body(self, method: str, params: dict) -> dict:
         return {"jsonrpc": "2.0", "id": 1, "method": method, "params": params}
@@ -126,6 +152,13 @@ def reply_of(task: dict) -> str:
 
 def said(task: dict) -> str:
     return task["status"]["message"]["parts"][0]["text"]
+
+
+def running(pid: int) -> bool:
+    try:
+        return psutil.Process(pid).status() != psutil.STATUS_ZOMBIE
+    except psutil.NoSuchProcess:
+        return False
 
 
 def wait_until(condition, seconds: float = 15):

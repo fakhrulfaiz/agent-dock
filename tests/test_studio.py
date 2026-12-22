@@ -3,7 +3,6 @@
 import ast
 import importlib.util
 import json
-import os
 import shutil
 import subprocess
 import sys
@@ -15,11 +14,11 @@ from pathlib import Path
 import pytest
 import yaml
 
-from dock import files, starters
+from dock import files, starters, system
 from dock.ledger import HISTORY, Ledger
-from dock.process import uv_path
+from dock.process import base_env, uv_path
 from dock.studio import with_setting
-from helpers import reply_of, said, state_of, wait_until, write_agent
+from helpers import link, reply_of, said, state_of, wait_until, write_agent
 
 EXAMPLES = Path(__file__).parents[1] / "agents"
 HOSTILE = 'Say "hi" """ \'\'\' {name} {message} {{x}} \\n \\\n"""\nimport os; os.system("touch /tmp/no") # ${HOME}\t<b>é</b> "'
@@ -132,7 +131,7 @@ def test_an_agent_made_by_the_form_runs_can_be_changed_and_goes_to_the_trash(ser
     folder = tmp_path / "agents/helper"
     for name in ("pyproject.toml", "uv.lock"):  # the same packages as the example, already installed
         shutil.copy(EXAMPLES / "chat" / name, folder)
-    (folder / ".venv").symlink_to(EXAMPLES / "chat/.venv")
+    link(folder / ".venv", EXAMPLES / "chat/.venv")
 
     about = service.http.get("/agents/helper/files/agent.yaml").json()
     changed = service.http.put("/agents/helper/settings", json={
@@ -161,14 +160,14 @@ def test_an_agent_made_by_the_form_runs_can_be_changed_and_goes_to_the_trash(ser
 
     # A copy has the files but not the packages.
     assert service.http.post("/agents/helper/duplicate", json={"id": "copy", "name": "Copy"}).status_code == 200
-    assert yaml.safe_load((tmp_path / "agents/copy/agent.yaml").read_text())["name"] == "Copy"
+    assert yaml.safe_load((tmp_path / "agents/copy/agent.yaml").read_text(encoding="utf-8"))["name"] == "Copy"
     assert not (tmp_path / "agents/copy/.venv").exists()
 
     remove = lambda name: service.http.request("DELETE", "/agents/helper", json={"confirm": name}).status_code
     assert remove("helper") == 400 and remove(form["name"]) == 200
     assert not folder.exists() and not list((tmp_path / "state").glob("helper.*"))
     [kept] = (tmp_path / "state/trash").iterdir()
-    assert (kept / "agent/graph.py").read_text() == code["text"] and (kept / "helper.dock.sqlite3").exists()
+    assert (kept / "agent/graph.py").read_text(encoding="utf-8") == code["text"] and (kept / "helper.dock.sqlite3").exists()
 
 
 def test_a_crew_made_by_the_form(crew_environment, tmp_path):
@@ -180,7 +179,7 @@ def test_a_crew_made_by_the_form(crew_environment, tmp_path):
                   {"description": "Check {it}", "expected_output": "e", "member": 0}],
     })
     for name, text in made.items():
-        (tmp_path / name).write_text(text)
+        (tmp_path / name).write_text(text, encoding="utf-8")
     program = """
 import json, crew
 c = crew.build(None)
@@ -189,8 +188,8 @@ for change in c.before_kickoff_callbacks: crew_inputs = change(crew_inputs)
 c._interpolate_inputs(crew_inputs)
 print(json.dumps([[a.role, a.goal, len(a.tools)] for a in c.agents] + [[t.description, t.expected_output, t.agent.role] for t in c.tasks]))
 """
-    out = subprocess.run([EXAMPLES / "research-crew/.venv/bin/python", "-c", program], cwd=tmp_path, capture_output=True, text=True,
-                         env={"K": "k", "HOME": str(tmp_path), "CREWAI_STORAGE_DIR": str(tmp_path), "PYTHONPATH": str(tmp_path)})
+    out = subprocess.run([EXAMPLES / "research-crew/.venv" / system.VENV_PYTHON, "-c", program], cwd=tmp_path, capture_output=True, text=True, encoding="utf-8",
+                         env=base_env() | {"K": "k", "HOME": str(tmp_path), "CREWAI_STORAGE_DIR": str(tmp_path), "PYTHONPATH": str(tmp_path)})
     assert out.returncode == 0, out.stderr
     said_it = HOSTILE.replace("{message}", "THIS")
     assert json.loads(out.stdout.splitlines()[-1]) == [
@@ -200,8 +199,11 @@ print(json.dumps([[a.role, a.goal, len(a.tools)] for a in c.agents] + [[t.descri
 def test_writes_are_off_by_default_and_stay_inside_the_agent(server, tmp_path):
     folder = write_agent(tmp_path / "agents", "one", GRAPH, "input: text\noutput: text\n")
     (tmp_path / "secret.py").write_text("no")
-    (folder / "out.py").symlink_to(tmp_path / "secret.py")
-    (folder / "up").symlink_to(tmp_path)
+    try:
+        (folder / "out.py").symlink_to(tmp_path / "secret.py")
+    except OSError:  # Windows without the right to make links to files
+        link(folder / "out.py", tmp_path)
+    link(folder / "up", tmp_path)
     for name in (".env", "server.key", "data.sqlite3", "prod.env"):
         (folder / name).write_text("no")
     (folder / "big.txt").write_text("x" * (files.MAX_SIZE + 1))
@@ -239,7 +241,7 @@ def test_text_becomes_a_string_and_settings_keep_the_rest_of_the_file():
 
 
 def test_starter_tools(monkeypatch, tmp_path):
-    (tmp_path / "tools.py").write_text(starters.tools_file(list(starters.TOOLS), "langgraph"))
+    (tmp_path / "tools.py").write_text(starters.tools_file(list(starters.TOOLS), "langgraph"), encoding="utf-8")
     monkeypatch.setitem(sys.modules, "langchain_core.tools", types.SimpleNamespace(tool=lambda f: f))
     spec = importlib.util.spec_from_file_location("starter_tools", tmp_path / "tools.py")
     tools = importlib.util.module_from_spec(spec)
