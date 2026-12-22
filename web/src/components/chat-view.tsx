@@ -191,7 +191,11 @@ export function ChatView(props: { agent: Agent; onHide?: () => void }) {
             id="message"
             rows={2}
             aria-label="Message"
-            placeholder={`Message ${agent.name}`}
+            placeholder={
+              agent.takes.length
+                ? `JSON such as {"${agent.takes[0]}": …}, with ${agent.takes.join(", ")}`
+                : `Message ${agent.name}`
+            }
             className="max-h-48"
             value={chat.draft}
             onChange={(e) => chat.write(e.target.value)}

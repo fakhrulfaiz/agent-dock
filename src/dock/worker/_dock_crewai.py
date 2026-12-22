@@ -233,7 +233,13 @@ class Adapter:
         self.tools = from_servers()
         self.first = await asyncio.to_thread(self.build, config.get("model"))
         names = placeholders(self.first)
-        self.input = choose_input(names, config.get("input"), bool(self.first.before_kickoff_callbacks))
+        filled, takes = bool(self.first.before_kickoff_callbacks), config.get("takes") or []
+        if takes and not config.get("input"):  # each field of what comes in fills its placeholder
+            if (others := [name for name in names if name not in takes]) and not filled:
+                raise Problem(f"Nothing fills the crew's placeholders {', '.join(others)}. Name them under takes in agent.yaml")
+            self.input = ""
+        else:
+            self.input = choose_input(names, config.get("input"), filled)
         warnings = []
         if self.first.memory or any(agent.memory for agent in self.first.agents):
             warnings.append(
@@ -241,7 +247,7 @@ class Adapter:
                 "OpenAI for embeddings"
             )
         return {
-            "input": self.input, "output": "the last task", "inputs": names, "outputs": ["raw"], "warnings": warnings,
+            "input": self.input or ", ".join(takes), "output": "the last task", "inputs": names, "outputs": ["raw"], "warnings": warnings,
             "abilities": ["steps", "picture", "usage", *(["models"] if self.takes_model() else [])],
         }
 
@@ -306,7 +312,7 @@ class Adapter:
             Run.current.set(run)
             crew = self.build(request.get("model"))
             run.tasks = list(crew.tasks)
-            result = crew.kickoff(inputs={self.input: text})
+            result = crew.kickoff(inputs={self.input: text} if self.input else request["data"])
             crewai_event_bus.flush(timeout=5)
             return str(getattr(result, "raw", result))
 

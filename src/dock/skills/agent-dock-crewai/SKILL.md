@@ -20,6 +20,7 @@ def build(model: str | None) -> Crew:
 
 - The message fills the crew's one `{placeholder}`. With several, name it with `input: topic` in agent.yaml and fill the others in
   `before_kickoff`. Do not use `output`; the reply is the output of the last task.
+- With `takes` in agent.yaml, each field fills the placeholder with its name. With `returns`, the last task must write JSON: say so in its `expected_output`.
 - Give a task the results of earlier ones with `context=[research]`.
 - Tools: `from crewai.tools import tool`, a decorated function with a docstring, in `tools=[...]` of the member.
 - Every message is a new run. The crew does not see what was said before.

@@ -66,6 +66,7 @@ func main() {
 | `run.say("piece")` | `run.Say("piece")` | Sends the next piece of the reply. What the function returns comes after it |
 | `await run.ask("Send it?", ["Yes", "No"])` | `run.Ask("Send it?", "Yes", "No")` | Asks the person and waits for the answer. The choices are buttons, but any text can come back |
 | `run.history` | `run.History` | What was said before: `role` (`user` or `assistant`) and `content` |
+| `run.data` | `run.Data` | With [`takes`](agent-yaml.md#json-in-and-out): the message as an object. In Go, read it with `json.Unmarshal` |
 | `run.model` | `run.Model` | The model the caller chose, or `model` from `agent.yaml` |
 | `run.conversation` | `run.Conversation` | The same for all messages of one conversation |
 | `await run.use("github_search", { query })` | `run.Use("github_search", map[string]any{"query": q})` | Uses a tool of an [MCP server](mcp-servers.md) |
@@ -73,6 +74,8 @@ func main() {
 | `run.tools` | `run.Tools` | Those tools: `name`, `server`, `description`, `schema` |
 | `run.usage(input, output, cached)` | `run.Usage(input, output, cached)` | Adds tokens |
 | `run.spent(0.002, "USD")` | `run.Spent(0.002, "USD")` | Adds what a call has cost |
+
+With `returns` in `agent.yaml`, return an object in JavaScript, and JSON as text in Go.
 
 An error you throw, or return in Go, ends the message and is shown to the person. What you print goes to the service log.
 

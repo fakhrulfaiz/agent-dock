@@ -33,7 +33,8 @@ def build(model: str | None):
     return Agent(model=llm, name="helper", instructions="Answer in a few clear sentences.")
 ```
 
-The person's message is the input. Leave `input` and `output` out of `agent.yaml`.
+The person's message is the input. Leave `input` and `output` out of `agent.yaml`. With [`takes` and `returns`](agent-yaml.md#json-in-and-out), the message arrives as JSON in a text, and the
+instructions should say which JSON to write.
 
 `pydantic-ai-slim[openai]` is enough for OpenAI, DeepSeek and every service with the same API. For another provider add its extra, such as
 `pydantic-ai-slim[anthropic]`.

@@ -36,8 +36,9 @@ from starlette.requests import Request
 from starlette.responses import JSONResponse, Response
 from starlette.routing import Route
 
-from dock import keys, limits, versions
+from dock import forms, keys, limits, versions
 from dock.agents import Agent, list_agents, load_agent, status_of
+from dock.apps import PREFIX, Apps, may
 from dock.config import Settings
 from dock.connect import Connection
 from dock.connections import through
@@ -49,6 +50,7 @@ from dock.ledger import CUT_OFF, Ledger
 from dock.process import Pool
 from dock.servers import Servers
 from dock.studio import Studio
+from dock.ways import Ways
 
 log = logging.getLogger("dock")
 
@@ -83,10 +85,10 @@ def check_token(token: str | None) -> str:
 
 
 class TokenAuth:
-    """Every request except GET of an open path needs the bearer token."""
+    """Every request except GET of an open path needs the bearer token, or for talking to an agent the token of an app."""
 
-    def __init__(self, app, token: str) -> None:
-        self.app, self.expected = app, f"Bearer {token}".encode()
+    def __init__(self, app, token: str, apps: Apps) -> None:
+        self.app, self.expected, self.apps = app, f"Bearer {token}".encode(), apps
 
     async def __call__(self, scope, receive, send):
         if scope["type"] == "lifespan" or (scope.get("method") == "GET" and scope.get("path") in OPEN_PATHS):
@@ -94,6 +96,10 @@ class TokenAuth:
         if scope["type"] != "http":
             return await send({"type": "websocket.close"})
         given = dict(scope.get("headers", [])).get(b"authorization", b"")
+        if given.startswith(f"Bearer {PREFIX}".encode()) and (known := self.apps.who(given.decode("latin-1").removeprefix("Bearer "))):
+            if not may(known, scope["path"]):
+                return await JSONResponse({"error": "The token of an app cannot do this"}, 403)(scope, receive, send)
+            return await self.app({**scope, "app_id": known["id"]}, receive, send)
         if not hmac.compare_digest(given, self.expected):
             response = JSONResponse({"error": "unauthorized"}, 401, {"WWW-Authenticate": "Bearer"})
             return await response(scope, receive, send)
@@ -110,10 +116,33 @@ def card_for(agent: Agent, url: str) -> AgentCard:
         capabilities=AgentCapabilities(streaming=True, push_notifications=False),
         security_schemes={"bearer": SecurityScheme(http_auth_security_scheme=HTTPAuthSecurityScheme(scheme="Bearer"))},
         security_requirements=[SecurityRequirement(schemes={"bearer": {}})],
-        default_input_modes=["text/plain"],
-        default_output_modes=["text/plain"],
+        default_input_modes=["application/json" if agent.takes else "text/plain"],
+        default_output_modes=["application/json" if agent.returns else "text/plain"],
         skills=[AgentSkill(id=agent.id, name=agent.name, description=description, tags=["agent"])],
     )
+
+
+async def not_its_own(request: Request, ledger: Ledger, app: str) -> Response | None:
+    """Refuses an app that asks for the conversation of somebody else over A2A. Reading the body here keeps it for the handler."""
+    try:
+        asked = await request.json()
+        method, params = asked["method"], asked["params"]
+        sends = method in ("SendMessage", "SendStreamingMessage")
+        if not sends and method not in ("GetTask", "CancelTask", "SubscribeToTask"):
+            return JSONResponse({"error": "The token of an app cannot do this"}, 403)
+        task = params["message"].get("taskId") if sends else params["id"]
+        conversation = params["message"].get("contextId") if sends else None
+        if task:
+            of_task = ledger.context_of(task)
+            if of_task is None or not ledger.belongs(of_task, app):
+                return JSONResponse({"error": "There is no such task"}, 404)
+        if sends and not task and not (isinstance(conversation, str) and conversation):
+            return JSONResponse({"error": "Send a contextId, which names the conversation"}, 422)
+        if conversation and not ledger.belongs(conversation, app, begin=True):
+            return JSONResponse({"error": "This conversation belongs to somebody else. Use another id"}, 403)
+    except (ValueError, KeyError, TypeError, AttributeError):
+        return JSONResponse({"error": "This is no message of A2A"}, 400)
+    return None
 
 
 def page_file(path: Path) -> Response:
@@ -206,6 +235,7 @@ def create_app(settings: Settings, token: str):
     started_with = page_time()
     studio = Studio(settings, pool, hosted, host, helper, servers)
     connection = Connection(settings)
+    ways = Ways(agent_of, host, settings.tell_hosts)
 
     async def page(request):
         return page_file(PAGE_PATHS[request.url.path])
@@ -237,7 +267,7 @@ def create_app(settings: Settings, token: str):
             rows.append({
                 "id": agent.id, "name": agent.name, "description": agent.description,
                 "framework": agent.framework, "icon": agent.icon, "state": state, "problem": problem,
-                "model": agent.model, "models": agent.models, "version": agent.fingerprint(),
+                "model": agent.model, "models": agent.models, "version": agent.fingerprint(), "takes": forms.names(agent.takes),
                 "account": KINDS[agent.framework].own_account(agent) if agent.framework in KINDS else None,
             })
         return JSONResponse({"agents": rows, "edit": settings.edit, "agents_dir": str(settings.agents_dir.resolve()), "updated": page_time() != started_with, **for_page()})
@@ -253,7 +283,11 @@ def create_app(settings: Settings, token: str):
         agent = agent_of(request)
         if agent is None:
             return not_found()
-        return await (await host(agent)).dispatcher.handle_requests(request)
+        entry = await host(agent)
+        if app_id := request.scope.get("app_id"):
+            if problem := await not_its_own(request, entry.ledger, app_id):
+                return problem
+        return await entry.dispatcher.handle_requests(request)
 
     async def context_info(request):
         agent = agent_of(request)
@@ -271,6 +305,7 @@ def create_app(settings: Settings, token: str):
         finally:
             for reaper in reapers:
                 reaper.cancel()
+            await ways.close()
             await helper.close()
             for entry in hosted.values():
                 await entry.close()
@@ -294,9 +329,10 @@ def create_app(settings: Settings, token: str):
             Route("/agents/{agent_id}/.well-known/agent-card.json", card),
             Route("/agents/{agent_id}/a2a", rpc, methods=["POST"]),
             Route("/agents/{agent_id}/contexts/{context_id:path}", context_info),
+            *ways.routes(),
             *studio.routes(),
             Route("/mcp", connection),
         ],
         lifespan=lifespan,
     )
-    return TokenAuth(app, token)
+    return TokenAuth(app, token, Apps(settings.state_dir))

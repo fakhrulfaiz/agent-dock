@@ -38,6 +38,7 @@ builder.add_edge("answer", END)
 
 - With `messages`, the message is added there and the last assistant message is the reply.
 - Without it, one text field takes the message and one gives the reply. With several, name them with `input` and `output` in agent.yaml.
+- With `takes` in agent.yaml, each of its fields must be in the state and is filled from the message. With `returns`, the reply is made of those fields. Leave `input` and `output` out then.
 - Every other field must be allowed to be missing: `NotRequired[...]`, read with `state.get(...)`. Only the message is filled in at the start.
 - A field and a node cannot have the same name.
 - Fields that parallel branches write need a reducer: `Annotated[list, operator.add]`.

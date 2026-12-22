@@ -22,6 +22,7 @@ env: [DEEPSEEK_API_KEY]
 | `entry` | none | Where the code is, as `file:variable`. `graph:builder` is `builder` in `graph.py`. For a file in a subfolder, write `folder.file:variable` |
 | `input` | found by itself | The field, or for a crew the placeholder, that receives the message. Not for a Python function |
 | `output` | found by itself | The field shown as the reply. LangGraph only |
+| `takes`, `returns` | text | The fields of the message and of the reply, for apps that send and want JSON. [See below](#json-in-and-out). Not for a coding agent |
 | `model` | none | The model used when the caller does not choose one |
 | `models` | none | The models a caller may choose. A [coding agent](coding-agents.md#models) without it offers all its program has |
 | `env` | none | Environment variables the agent may see. `NAME=OTHER` gives it the [key](keys.md#different-keys-for-different-agents) `OTHER` as `NAME` |
@@ -44,6 +45,36 @@ be anything your code understands. See how to read it in
 [Python functions](python-agents.md#what-else-is-in-context).
 
 A caller who asks for a name that is not listed gets an error with the choices.
+
+## JSON in and out
+
+Without this, a message and a reply are text. For an app it is often easier to send an object and to get one:
+
+```yaml
+takes:
+  amount: number
+  currency: [USD, EUR]
+  note: optional text
+returns:
+  allowed: yes or no
+  reason: text
+```
+
+A field is `text`, `number`, `whole number`, `yes or no`, `list`, `object` or a list of choices. Put `optional` in front of one that may be left out. For more, write a
+[JSON Schema](https://json-schema.org) with `type: object` and `properties` in its place.
+
+| Kind | Where the fields go | How the reply is made |
+|---|---|---|
+| LangGraph | Into the fields of the state with the same names | From the fields with the names in `returns`. If the state has none, from the reply as JSON |
+| CrewAI | Into the `{placeholders}` with the same names | The last task writes JSON |
+| Python function | `context.data` | Return a `dict` |
+| JavaScript, Go | `run.data`, `run.Data` | An object in JavaScript; JSON as text in Go |
+| Google ADK, Pydantic AI | The agent reads the message as JSON | The agent writes JSON. Say in its instructions which fields |
+
+With `input` in `agent.yaml`, LangGraph and CrewAI put the whole JSON there as text instead.
+
+On the page and in a terminal, write the message as JSON: `uv run dock run my-agent '{"amount": 30, "currency": "USD"}'`. A message or a reply that does not fit
+is refused with a sentence that names the field. How apps use it is in [Use an agent from your app](use-from-your-app.md#json-in-and-out).
 
 ## Environment variables
 

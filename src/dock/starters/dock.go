@@ -59,9 +59,10 @@ type request struct {
 	Messages []struct {
 		Text string `json:"text"`
 	} `json:"messages"`
-	ID   string `json:"id"`
-	OK   bool   `json:"ok"`
-	Text string `json:"text"`
+	Data json.RawMessage `json:"data"`
+	ID   string          `json:"id"`
+	OK   bool            `json:"ok"`
+	Text string          `json:"text"`
 
 	Pictures []Picture `json:"pictures"`
 }
@@ -87,10 +88,11 @@ func send(message fields) {
 
 // Run is the message your function answers.
 type Run struct {
-	History      []Said // what was said before, oldest first
-	Model        string // the model that was chosen, or empty
-	Conversation string // the same for all messages of one conversation
-	Tools        []Tool // of the MCP servers in agent.yaml
+	History      []Said          // what was said before, oldest first
+	Data         json.RawMessage // with `takes` in agent.yaml: the message as an object, for json.Unmarshal
+	Model        string          // the model that was chosen, or empty
+	Conversation string          // the same for all messages of one conversation
+	Tools        []Tool          // of the MCP servers in agent.yaml
 
 	mutex  sync.Mutex
 	id     string
@@ -277,7 +279,7 @@ func Serve(answer func(message string, run *Run) (string, error)) {
 			}
 			text := strings.Join(texts, "\n\n")
 			if current == nil || !current.goOn(next, text) {
-				current = &Run{History: next.Earlier, Model: next.Model, Conversation: next.Context, Tools: tools, id: next.Run, calls: map[string]chan request{}}
+				current = &Run{History: next.Earlier, Data: next.Data, Model: next.Model, Conversation: next.Context, Tools: tools, id: next.Run, calls: map[string]chan request{}}
 				go current.work(answer, text)
 			}
 		case "result":

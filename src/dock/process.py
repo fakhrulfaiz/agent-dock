@@ -15,7 +15,7 @@ import time
 from dataclasses import replace
 from pathlib import Path, PurePosixPath
 
-from dock import keys, system
+from dock import forms, keys, system
 from dock.agents import Agent, remember_load
 from dock.config import allowed_variable, base_env
 from dock.connections import Access, through
@@ -264,6 +264,7 @@ class Worker:
             "agent_dir": self.there.folder if self.there else str(self.agent.directory),
             "name": self.agent.name, "env": self.agent.given, "entry": self.agent.entry,
             "input": self.agent.input, "output": self.agent.output, "model": self.agent.model, "checkpoint": str(checkpoint),
+            **({"takes": forms.names(self.agent.takes)} if self.agent.takes else {}), **({"returns": forms.names(self.agent.returns)} if self.agent.returns else {}),
             "options": options, "tools": [tool.for_agent() for tool in self.tools.values()],
         })
         try:

@@ -57,6 +57,7 @@ class Ledger:
             CREATE TABLE IF NOT EXISTS runs (
               id TEXT PRIMARY KEY, context TEXT, task TEXT, status TEXT, output TEXT);
             CREATE TABLE IF NOT EXISTS said (id INTEGER PRIMARY KEY, context TEXT, role TEXT, content TEXT);
+            CREATE TABLE IF NOT EXISTS owners (context TEXT PRIMARY KEY, app TEXT);  -- conversations that apps began
             CREATE INDEX IF NOT EXISTS said_in ON said (context, id);
             """
         )
@@ -69,6 +70,26 @@ class Ledger:
 
     def context(self, context_id: str) -> sqlite3.Row | None:
         return self.db.execute("SELECT * FROM contexts WHERE id=?", (context_id,)).fetchone()
+
+    def belongs(self, context_id: str, app: str | None, begin: bool = False) -> bool:
+        """Whether an app may use a conversation: only one it began itself. Without `app` it is the person, who may use all."""
+        if app is None:
+            return True
+        row = self.db.execute("SELECT app FROM owners WHERE context=?", (context_id,)).fetchone()
+        if row is None and begin and self.context(context_id) is None and not self.db.execute("SELECT 1 FROM runs WHERE context=?", (context_id,)).fetchone():
+            self.db.execute("INSERT INTO owners VALUES (?,?)", (context_id, app))
+            return True
+        return row is not None and row["app"] == app
+
+    def question_of(self, context_id: str) -> str | None:
+        """The run whose question is open in a conversation."""
+        row = self.db.execute("SELECT runs.id FROM contexts JOIN runs ON runs.task=contexts.waiting_task WHERE contexts.id=? AND runs.status='input_required' "
+                              "ORDER BY runs.rowid DESC LIMIT 1", (context_id,)).fetchone()
+        return row["id"] if row else None
+
+    def context_of(self, task_id: str) -> str | None:
+        row = self.db.execute("SELECT context FROM runs WHERE task=?", (task_id,)).fetchone()
+        return row["context"] if row else None
 
     def run_of(self, context_id: str, message_id: str) -> sqlite3.Row | None:
         return self.db.execute(

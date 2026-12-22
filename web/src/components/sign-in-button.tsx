@@ -1,7 +1,7 @@
 import { LoaderCircleIcon, LogInIcon } from "lucide-react"
 import { useEffect, useRef, useState } from "react"
 
-import { Line } from "@/components/connect"
+import { Line } from "@/components/copy-line"
 import { Problem } from "@/components/form"
 import { Button } from "@/components/ui/button"
 import { get, messageOf, send } from "@/lib/api"

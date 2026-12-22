@@ -34,7 +34,7 @@ def dock(server, tmp_path):
     folder = write_python(tmp_path / "agents")
     (folder / "agent.yaml").write_text("name: Sample\nframework: python\nentry: agent:run\n" + MCP, encoding="utf-8")
     (folder / "agent.py").write_text(BROKEN, encoding="utf-8")
-    return server(fake_programs(tmp_path / "bin", "opencode") | {"DOCK_EDIT": "1", "SHOP_KEY": "k", "OTHER_KEY": "secret", "USED": str(tmp_path / "used")})
+    return server(fake_programs(tmp_path / "bin", "opencode") | {"DOCK_EDIT": "1", "SHOP_KEY": "k", "OTHER_KEY": "secret"})
 
 
 def runs(dock) -> list[dict]:
@@ -81,7 +81,7 @@ def test_a_try_does_not_use_tools_that_ask_and_gives_no_new_keys(dock, tmp_path)
     asked = dock.send("sample", "c", "order")
     assert state_of(asked) == "INPUT_REQUIRED"
     [result] = attempt(dock, run=runs(dock)[0]["id"], changed=False)["results"]
-    assert result["held"] == ["order"] and "only a try" in result["output"] and not (tmp_path / "used").exists()
+    assert result["held"] == ["order"] and "only a try" in result["output"] and not (tmp_path / "agents/sample/used").exists()
 
     dock.send("sample", "c2", "key")
     text = (tmp_path / "agents/sample/agent.yaml").read_text(encoding="utf-8")

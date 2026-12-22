@@ -35,6 +35,8 @@ serve(async (message, run) => {
 In Go: `Serve(func(message string, run *Run) (string, error) {...})` with `run.Step`, `run.Use(name, map[string]any{...})`, `run.Ask(question, choices...)` and `run.Say`.
 Both have `history` (`role`, `content`), `model`, `conversation`, `tools`, `usage(input, output, cached)` and `spent(amount, currency)`.
 
+With `takes` in agent.yaml, `run.data` is the message as an object (`run.Data`, raw JSON, in Go). With `returns`, return an object, or JSON as text in Go.
+
 ## Other languages
 
 One JSON object per line, flushed at once: read from standard input, write to standard output, print everything else to standard error.

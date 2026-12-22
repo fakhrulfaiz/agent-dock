@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Approve an expense</title>
+    <link rel="stylesheet" href="app.css" />
+    <script type="module" src="app.js"></script>
+  </head>
+  <body>
+    <main>
+      <h1>Approve an expense</h1>
+      <ol id="talk" aria-live="polite"></ol>
+      <ul id="steps" aria-label="What it does now"></ul>
+      <form id="answer" hidden></form>
+      <form id="ask">
+        <label for="text">What did you pay for?</label>
+        <div class="row">
+          <input id="text" autocomplete="off" required placeholder="Taxi 30 USD" />
+          <button id="send">Send</button>
+          <button id="stop" type="button" hidden>Stop</button>
+        </div>
+      </form>
+    </main>
+  </body>
+</html>

@@ -198,8 +198,15 @@ class Adapter:
         builder.compile()  # reports a graph with no way in, unknown nodes, and so on
         inputs = fields_of(builder.input_schema)
         outputs = fields_of(builder.output_schema)
-        self.input = choose_input(inputs, config.get("input"))
-        self.output = choose_output(outputs, config.get("output"))
+        takes, returns = config.get("takes") or [], config.get("returns") or []
+        if takes and not config.get("input"):  # each field of what comes in is a field of the state
+            if missing := [name for name in takes if name not in inputs]:
+                raise Problem(f"takes in agent.yaml names '{missing[0]}', but the graph's input has no such field")
+            self.input = ""
+        else:
+            self.input = choose_input(inputs, config.get("input"))
+        self.returns = returns if returns and not config.get("output") and all(name in outputs for name in returns) else []
+        self.output = "" if self.returns else choose_output(outputs, config.get("output"))
         texts = [n for n, (t, _) in outputs.items() if is_text(t)]
         self.fallback = texts[0] if len(texts) == 1 else None
         self.final = final_nodes(builder) if self.output == "messages" else set()
@@ -209,7 +216,7 @@ class Adapter:
         self.graph = builder.compile(checkpointer=saver)
         abilities = ["steps", "ask", "models", "keeps", "shared", "picture", "usage", *(["stream"] if self.final else [])]
         return {
-            "input": self.input, "output": self.output, "inputs": list(inputs), "outputs": list(outputs), "abilities": abilities,
+            "input": self.input or ", ".join(takes), "output": self.output or ", ".join(returns), "inputs": list(inputs), "outputs": list(outputs), "abilities": abilities,
         }
 
     def describe(self) -> dict:
@@ -233,7 +240,9 @@ class Adapter:
                 await self.graph.aupdate_state(config, None, as_node=END)
                 state = await self.graph.aget_state(config)
             history = None if state.values else request.get("history")
-            if self.input == "messages":
+            if not self.input:
+                graph_input = request["data"]
+            elif self.input == "messages":
                 new = [HumanMessage(content=m["text"], id=m["id"]) for m in messages]
                 if history:
                     new[0].content = f"Earlier in this conversation:\n{history}\n\nNew message:\n{new[0].content}"
@@ -296,7 +305,9 @@ class Adapter:
                 value = value["question"]
             emit({"type": "interrupt", "question": as_text(value), "usage": usage.total()})
             return
-        if self.output != "messages":
+        if self.returns:
+            reply = as_text({name: values[name] for name in self.returns if name in values})
+        elif self.output != "messages":
             reply = as_text(values.get(self.output))
         elif new_replies:
             reply = text_of(new_replies[-1])

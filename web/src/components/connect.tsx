@@ -1,41 +1,13 @@
 // How another program uses the agents here: lines to copy, without the token.
-import { CheckIcon, CopyIcon, PlugIcon } from "lucide-react"
+import { PlugIcon } from "lucide-react"
 import { useState } from "react"
 
 import { BrandIcon } from "@/components/brand-icon"
+import { AppTokens } from "@/components/app-tokens"
+import { Line } from "@/components/copy-line"
 import { Card } from "@/components/form"
-import { Button } from "@/components/ui/button"
 import { dock } from "@/lib/dock"
 import { useWatched } from "@/lib/watched"
-
-/** Something to copy. */
-export function Line({ text }: { text: string }) {
-  const [copied, setCopied] = useState(false)
-  return (
-    <div className="flex items-start gap-2 rounded-md border bg-card p-2">
-      <pre className="min-w-0 flex-1 py-1 font-mono text-xs break-all whitespace-pre-wrap">
-        {text}
-      </pre>
-      <Button
-        variant="ghost"
-        size="icon-sm"
-        aria-label={copied ? "Copied" : "Copy"}
-        title="Copy"
-        onClick={async () => {
-          try {
-            await navigator.clipboard.writeText(text)
-            setCopied(true)
-            setTimeout(() => setCopied(false), 1500)
-          } catch {
-            // The text can still be selected.
-          }
-        }}
-      >
-        {copied ? <CheckIcon /> : <CopyIcon />}
-      </Button>
-    </div>
-  )
-}
 
 type App = {
   id: string
@@ -148,10 +120,11 @@ export function Connect() {
           </Card>
         )}
         <p className="text-sm text-muted-foreground">
-          Whoever has the token can use every agent
+          Whoever has DOCK_TOKEN can use every agent
           {canEdit && ", and can write code that runs as you"}. Keep it to
           programs you trust.
         </p>
+        <AppTokens />
       </div>
     </div>
   )

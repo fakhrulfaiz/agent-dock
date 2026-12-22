@@ -20,7 +20,7 @@ def build(model: str | None) -> LlmAgent:
 
 - `SequentialAgent`, `ParallelAgent` and `LoopAgent` can be the entry too.
 - A sub-agent needs a `description`: the others choose by it. An agent object belongs to one parent only.
-- The person's message is the input. Leave `input` and `output` out of agent.yaml.
+- The person's message is the input. Leave `input` and `output` out of agent.yaml. With `takes` it is JSON as text; with `returns`, tell the agent to reply with JSON only, and which fields.
 - Tools are functions with type hints and a docstring, in `tools=[...]`. One that needs a yes first: `FunctionTool(pay, require_confirmation=True)`.
 - Other models go through `LiteLlm(model="deepseek/deepseek-chat")` from `google.adk.models.lite_llm`, with `litellm[mcp]==1.106.2` in pyproject.toml.
 - Copy the version of `google-adk` from an agent that already works here, such as `agents/language-desk/pyproject.toml`.

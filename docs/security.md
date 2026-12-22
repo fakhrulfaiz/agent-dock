@@ -78,10 +78,20 @@ conversation whose id they know. There are no separate users.
 
 - Make it long and random: `openssl rand -hex 32`, or on both Linux and Windows
   `uv run python -c "import secrets; print(secrets.token_hex(32))"`.
-- Do not put it in a web page or an app you give to others. Let your own server make the calls.
+- Do not give it to your apps. Give each one a [token of its own](use-from-your-app.md#a-token-for-your-app).
+- Put neither in a web page or an app you give to others. Let your own server make the calls.
 - To change it, restart the service with a new one.
 
 These work without it: the page itself (`/` and `/page/`), which contains no data, and `/healthz`.
+
+### Tokens of apps
+
+A token of an app opens only talking to the agents chosen for it: sending messages, stopping, and results of conversations the app began. It opens no files, runs, keys or settings.
+agent-dock keeps only a fingerprint of it, so it cannot be shown again. It can be switched off at any time.
+
+- Whoever has it can make these agents work, which can cost money. Give such agents [limits](limits.md).
+- An app sees the conversations of all its own people. Your app has to keep them apart.
+- The agent still can do whatever its code can do. Think about what a stranger could talk it into before you let strangers write to it.
 
 ## This computer only, by default
 
@@ -112,6 +122,7 @@ anything else on the server.
   address of the page, not your words. With `DOCK_CONTEXT7=1`, Context7 receives the questions that are asked with it.
 - **Check** beside a key sends that key to its own provider, to ask whether it is accepted. This happens only when you press it.
 - An MCP server gets what the agent passes to its tools. agent-dock connects to it when the agent works or you open its settings.
+- When an app asks to be told, its address gets the ids of the message and how it ended, not the text. Only hosts in `DOCK_TELL_HOSTS` are called.
 - Your messages go to the model and the services your agent's code calls.
 - The first run of an agent downloads its packages from PyPI, unless its `pyproject.toml` names another
   place.

@@ -5,6 +5,7 @@
 //
 // In `run`:
 //   run.history              what was said before: [{ role: "user" | "assistant", content }]
+//   run.data                 with `takes` in agent.yaml: the message as an object
 //   run.model                the model that was chosen, or null
 //   run.conversation         the same for all messages of one conversation
 //   run.step("Searching")    shows what the program does now; the step before it is done
@@ -27,6 +28,7 @@ const send = (message) => process.stdout.write(JSON.stringify(message) + "\n")
 globalThis.console = new Console(process.stderr, process.stderr) // the standard output is for messages
 
 let tools = []
+let returns = false // whether agent.yaml says what comes out
 let current = null // the one message this process works on
 const calls = new Map()
 
@@ -42,6 +44,7 @@ class Run {
   constructor(request) {
     this.#id = request.run
     this.history = request.earlier ?? []
+    this.data = request.data ?? null
     this.model = request.model ?? null
     this.conversation = request.context
     this.tools = tools
@@ -117,7 +120,8 @@ class Run {
 
   async work(answer, message) {
     try {
-      const rest = await answer(message, this)
+      let rest = await answer(message, this)
+      if (returns && rest && typeof rest === "object") rest = JSON.stringify(rest)
       if (rest !== undefined && rest !== null && typeof rest !== "string") throw new Error("The reply must be text")
       this.#end("done")
       this.#send("done", { reply: this.#said + (rest ?? ""), streamed: this.#said, usage: this.#tokens })
@@ -144,6 +148,7 @@ export function serve(answer) {
     const request = JSON.parse(line)
     if (request.op === "load") {
       tools = request.tools ?? []
+      returns = Boolean(request.returns)
       const same = request.protocol === PROTOCOL
       send({
         type: "loaded",

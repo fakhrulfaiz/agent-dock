@@ -39,10 +39,10 @@ Commit after each numbered part, when its tests pass. Do not push. AGENTS.md hol
 - [ ] (after the other session's change of the adapters is merged) `record: true`: what went in and out of steps, and deleting it
 
 ## 4. Ways in for apps
-- [ ] App tokens
-- [ ] JSON in and out: `takes`, `returns`, `POST /agents/<id>/invoke`, data parts of A2A
-- [ ] AG-UI: `POST /agents/<id>/ag-ui`, with a sample page
-- [ ] The result of a run whose connection was lost
+- [x] App tokens
+- [x] JSON in and out: `takes`, `returns`, `POST /agents/<id>/invoke`, data parts of A2A
+- [x] AG-UI: `POST /agents/<id>/ag-ui`, with a sample page
+- [x] The result of a run whose connection was lost
 
 ## 5. End
 - [ ] All tests, the page clicked through, docs, backlog (what is not the same everywhere, what was not tried), report to the user

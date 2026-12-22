@@ -63,6 +63,8 @@ sequenceDiagram
 The connection only carries the news. If it drops, the run goes on, and the client can ask for the
 result later.
 
+How apps get in is in [Use it from your app](use-from-your-app.md): plain JSON, AG-UI and A2A all start the same run.
+
 ## A question
 
 A LangGraph agent can pause and ask. Nothing keeps running while it waits: the state is on disk, and
@@ -135,6 +137,7 @@ Everything is in the `state` folder, separately for each agent:
 - **Conversations** with Python functions: each message that was answered, with its reply.
 - **Tasks**: each message, how it ended and its reply.
 - **Message ids** that were accepted, and how their runs ended.
+- **Apps**: their names, agents and the fingerprint of each token, in one file for all agents.
 - **Runs**: the last 200 with their steps, times and tokens.
 - **CrewAI's files**, such as a crew's memory.
 

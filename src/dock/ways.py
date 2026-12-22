@@ -1,0 +1,439 @@
+"""Ways in for apps, beside A2A: a plain JSON call and AG-UI 1.0. See docs/use-from-your-app.md and docs/design/ways.md.
+
+Both send the message through the same handler as A2A, so waiting, stopping and repeated messages work alike. A `Talk` reads its events to the end, also when
+the app that asked is gone. What leaves here is named one by one: the reply, the names of steps, questions, tokens. Never what steps did, the state of a graph or prompts.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import logging
+import uuid
+from collections.abc import AsyncIterator, Awaitable, Callable
+from datetime import UTC, datetime
+from urllib.parse import urlsplit
+
+import httpx
+from a2a.server.context import ServerCallContext
+from a2a.types import CancelTaskRequest, Message, Part, Role, SendMessageRequest, Task, TaskArtifactUpdateEvent, TaskState, TaskStatusUpdateEvent
+from google.protobuf.json_format import MessageToDict
+from sse_starlette.sse import EventSourceResponse
+from starlette.requests import Request
+from starlette.responses import JSONResponse
+from starlette.routing import Route
+
+from dock import forms
+from dock.agents import Agent
+from dock.executor import BUSY, MAX_ID
+
+log = logging.getLogger("dock")
+
+MAX_BODY = 5_000_000
+ENDS = {TaskState.TASK_STATE_COMPLETED: "completed", TaskState.TASK_STATE_INPUT_REQUIRED: "input_required", TaskState.TASK_STATE_FAILED: "failed",
+        TaskState.TASK_STATE_REJECTED: "busy", TaskState.TASK_STATE_CANCELED: "cancelled"}
+STATUS = {"completed": 200, "input_required": 200, "running": 202, "busy": 409, "failed": 502, "cancelled": 200}
+TRIES = (0, 2, 10)  # seconds before each try to tell an app that a message is done
+
+
+class Wrong(Exception):
+    """The request cannot be taken."""
+
+    def __init__(self, text: str, status: int = 422) -> None:
+        super().__init__(text)
+        self.status = status
+
+
+class Talk:
+    """One message and what becomes of it. Anybody may read along, from the beginning."""
+
+    def __init__(self, conversation: str, message: str) -> None:
+        self.conversation, self.message = conversation, message
+        self.events: list[dict] = []
+        self.more = asyncio.Condition()
+        self.open: dict[str, str] = {}  # steps, by id
+        self.task: asyncio.Task | None = None
+
+    @property
+    def over(self) -> bool:
+        return bool(self.events) and self.events[-1]["type"] == "end"
+
+    async def add(self, event: dict) -> None:
+        async with self.more:
+            self.events.append(event)
+            self.more.notify_all()
+
+    async def read(self) -> AsyncIterator[dict]:
+        at = 0
+        while True:
+            async with self.more:
+                await self.more.wait_for(lambda: len(self.events) > at)
+            while at < len(self.events):
+                yield self.events[at]
+                at += 1
+            if self.over:
+                return
+
+    async def end(self) -> dict:
+        async with self.more:
+            await self.more.wait_for(lambda: self.over)
+        return self.events[-1]
+
+    async def take(self, event) -> None:
+        """An event of A2A, as an app may see it."""
+        if isinstance(event, TaskArtifactUpdateEvent):
+            text = "".join(part.text for part in event.artifact.parts)
+            if text or not event.append:
+                await self.add({"type": "text", "text": text, "append": event.append})
+            return
+        if isinstance(event, Task):
+            state, metadata, text = event.status.state, {}, ""
+        elif isinstance(event, TaskStatusUpdateEvent):
+            state, metadata = event.status.state, MessageToDict(event.metadata)
+            text = "".join(part.text for part in event.status.message.parts)
+        else:
+            return
+        if (step := metadata.get("node")) and not step.get("parent"):
+            if step["state"] == "running":
+                self.open[step["id"]] = step.get("name", "")
+                await self.add({"type": "step", "id": step["id"], "name": step.get("name", ""), "state": "running"})
+            elif (name := self.open.pop(step["id"], None)) is not None:
+                await self.add({"type": "step", "id": step["id"], "name": name, "state": step["state"]})
+        if state in ENDS and isinstance(event, TaskStatusUpdateEvent):
+            await self.add({"type": "end", "state": ENDS[state], "text": text, "ask": metadata.get("ask"), "usage": metadata.get("usage")})
+
+
+class Ways:
+    def __init__(self, agent_of: Callable[[Request], Agent | None], host: Callable[[Agent], Awaitable], tell: list[str]) -> None:
+        self.agent_of, self.host = agent_of, host
+        self.tell = tell  # hosts that may be told when a message is done
+        self.talks: dict[tuple[str, str, str], Talk] = {}
+        self.telling: set[asyncio.Task] = set()
+
+    async def close(self) -> None:
+        tasks = [*self.telling, *(talk.task for talk in self.talks.values())]
+        for task in tasks:
+            task.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)
+
+    # ---------- what every way needs ----------
+
+    def route(self, handler):
+        async def run(request: Request):
+            agent = self.agent_of(request)
+            if agent is None:
+                return JSONResponse({"error": "no such agent"}, 404)
+            try:
+                return await handler(request, agent, await self.host(agent))
+            except Wrong as problem:
+                return JSONResponse({"error": str(problem)}, problem.status)
+
+        return run
+
+    @staticmethod
+    async def body(request: Request) -> dict:
+        data = b""
+        async for part in request.stream():
+            data += part
+            if len(data) > MAX_BODY:
+                raise Wrong("The request is too large", 413)
+        try:
+            value = json.loads(data)
+        except ValueError:
+            value = None
+        if not isinstance(value, dict):
+            raise Wrong("Send a JSON object", 400)
+        return value
+
+    @staticmethod
+    def text(value, name: str, optional: bool = True) -> str | None:
+        if value is None and optional:
+            return None
+        if not isinstance(value, str) or not value or len(value) > MAX_ID:
+            raise Wrong(f"{name} must be a text of at most {MAX_ID} characters")
+        return value
+
+    @staticmethod
+    def own(request: Request, entry, conversation: str, begin: bool = False) -> None:
+        """An app has only the conversations that it began."""
+        if not entry.ledger.belongs(conversation, request.scope.get("app_id"), begin):
+            raise Wrong("There is no such conversation" if not begin else "This conversation belongs to somebody else. Use another id", 404 if not begin else 403)
+
+    def talk(self, agent: Agent, entry, conversation: str, message: str, text: str, model: str | None, history: str | None = None) -> Talk:
+        """Sends a message, or joins it when it is on its way already."""
+        key = (agent.id, conversation, message)
+        if (talk := self.talks.get(key)) is not None:
+            return talk
+        talk = self.talks[key] = Talk(conversation, message)
+        sent = Message(message_id=message, context_id=conversation, role=Role.ROLE_USER, parts=[Part(text=text)])
+        sent.metadata.update({name: value for name, value in (("model", model), ("history", history)) if value})
+
+        async def work() -> None:
+            try:
+                async for event in entry.handler.on_message_send_stream(SendMessageRequest(message=sent), ServerCallContext()):
+                    await talk.take(event)
+            except Exception as error:
+                log.exception("A message to %s failed", agent.id)
+                await talk.add({"type": "end", "state": "failed", "text": getattr(error, "message", None) or "agent-dock could not run this message", "ask": None, "usage": None})
+            finally:
+                if not talk.over:
+                    await talk.add({"type": "end", "state": "failed", "text": "The message was cut off", "ask": None, "usage": None})
+                self.talks.pop(key, None)
+
+        talk.task = asyncio.create_task(work())
+        return talk
+
+    async def stop(self, request: Request, agent: Agent, entry) -> JSONResponse:
+        """Stops what a conversation does, or closes its question."""
+        conversation = self.text((await self.body(request)).get("conversation"), "conversation", False)
+        self.own(request, entry, conversation)
+        if not await self.stopped(entry, conversation):
+            raise Wrong("Nothing runs in this conversation", 409)
+        return JSONResponse({"state": "cancelled"})
+
+    @staticmethod
+    async def stopped(entry, conversation: str) -> bool:
+        run, known = entry.executor.busy.get(conversation), entry.ledger.context(conversation)
+        task = run.task_id if run else known["waiting_task"] if known else None
+        if task is None:
+            return False
+        await entry.handler.on_cancel_task(CancelTaskRequest(id=task), ServerCallContext())
+        return True
+
+    # ---------- plain JSON ----------
+
+    async def invoke(self, request: Request, agent: Agent, entry) -> JSONResponse:
+        body = await self.body(request)
+        if extra := set(body) - {"input", "conversation", "id", "model", "wait", "tell"}:
+            raise Wrong(f"There is no field {sorted(extra)[0]}. Send input, and if you like conversation, id, model, wait and tell")
+        conversation = self.text(body.get("conversation"), "conversation") or str(uuid.uuid4())
+        message = self.text(body.get("id"), "id") or str(uuid.uuid4())
+        given, wait, tell = body.get("input"), body.get("wait"), body.get("tell")
+        if wait is not None and (not isinstance(wait, int | float) or isinstance(wait, bool) or wait < 0):
+            raise Wrong("wait must be a number of seconds")
+        if tell is not None:
+            self.may_tell(tell)
+        known = entry.ledger.context(conversation)
+        answers = bool(known and known["waiting_task"])
+        if not isinstance(given, str):
+            if not isinstance(given, dict):
+                raise Wrong("input must be a text or an object")
+            if not agent.takes or answers:
+                raise Wrong(f"{agent.name} takes a text as input" + (", the answer to its question" if answers else ""))
+            given = json.dumps(given, ensure_ascii=False)
+        if agent.takes and not answers and not agent.problem and entry.ledger.run_of(conversation, message) is None:
+            try:
+                forms.parsed(agent.takes, given, "input")
+            except ValueError as problem:
+                raise Wrong(str(problem)) from None
+        self.own(request, entry, conversation, begin=True)
+        talk = self.talk(agent, entry, conversation, message, given, self.text(body.get("model"), "model"))
+        if tell is not None:
+            task = asyncio.create_task(self.told(talk, agent.id, tell))
+            self.telling.add(task)
+            task.add_done_callback(self.telling.discard)
+        try:
+            async with asyncio.timeout(wait):
+                end = await talk.end()
+        except TimeoutError:
+            end = {"state": "running"}
+        found = {"conversation": conversation, "id": message, **self.outcome(agent, end, talk)}
+        return JSONResponse(found, STATUS[found["state"]])
+
+    @staticmethod
+    def outcome(agent: Agent, end: dict, talk: Talk | None = None) -> dict:
+        """How it ended, for an app. `text` of the end is the question or the problem."""
+        state = end["state"]
+        found = {"state": state}
+        if state == "completed":
+            text = end.get("reply", "")
+            for event in talk.events if talk else ():
+                if event["type"] == "text":
+                    text = text + event["text"] if event["append"] else event["text"]
+            found["output"] = text
+            if agent.returns:
+                try:
+                    found["output"] = forms.returned(agent, text)
+                except ValueError:  # agent.yaml was changed since
+                    pass
+        elif state == "input_required":
+            ask = end.get("ask") or {}
+            found |= {"question": ask.get("text") or end["text"], "choices": [choice["name"] for choice in ask.get("choices") or []]}
+        elif state in ("failed", "busy"):
+            found["problem"] = end["text"] or BUSY
+        if end.get("usage"):
+            found["usage"] = {name: int(count) for name, count in end["usage"].items()}
+        return found
+
+    async def result(self, request: Request, agent: Agent, entry) -> JSONResponse:
+        """What became of the latest message of a conversation, for an app that lost its connection."""
+        conversation = request.path_params["conversation"]
+        self.own(request, entry, conversation)
+        runs = entry.ledger.runs_in(conversation)
+        going = conversation in entry.executor.busy or any(key[:2] == (agent.id, conversation) for key in self.talks)
+        if not runs and not going:
+            raise Wrong("There is no such conversation", 404)
+        run = runs[-1] if runs else None
+        if going or run["status"] == "running":
+            busy = entry.executor.busy.get(conversation)
+            steps = [step for step in (busy.steps.values() if busy else ()) if not step.get("parent")]
+            return JSONResponse({"conversation": conversation, "state": "running", "steps": [{"name": s["name"], "state": s["state"]} for s in steps]})
+        end = {"state": run["status"], "reply": run["output"] or "", "text": run["output"] or "", "ask": run["ask"], "usage": run["usage"]}
+        question = {"question_id": run["id"]} if run["status"] == "input_required" else {}  # the interruptId for AG-UI
+        return JSONResponse({"conversation": conversation, **self.outcome(agent, end), **question,
+                             "steps": [{"name": s["name"], "state": s["state"]} for s in run["steps"] if not s.get("parent")]})
+
+    # ---------- telling an app ----------
+
+    def may_tell(self, address) -> None:
+        try:
+            parts = urlsplit(address if isinstance(address, str) else "")
+            host = parts.hostname or ""
+        except ValueError:
+            parts, host = urlsplit(""), ""
+        if parts.scheme not in ("http", "https") or not host or parts.username is not None:
+            raise Wrong("tell must be an address with http or https")
+        if host.lower() not in self.tell:
+            raise Wrong(f"agent-dock may not call {host}. Add it to DOCK_TELL_HOSTS where it is started", 403)
+
+    async def told(self, talk: Talk, agent_id: str, address: str) -> None:
+        """Says that a message is done, and nothing of what is in it. The app then asks for the result with its token."""
+        end = await talk.end()
+        note = {"agent": agent_id, "conversation": talk.conversation, "id": talk.message, "state": end["state"]}
+        async with httpx.AsyncClient(timeout=10, trust_env=False, follow_redirects=False) as http:
+            for pause in TRIES:
+                await asyncio.sleep(pause)
+                try:
+                    if (await http.post(address, json=note)).status_code < 300:
+                        return
+                except httpx.HTTPError:
+                    pass
+        log.warning("%s did not take the news about a message to %s", urlsplit(address).hostname, agent_id)
+
+    # ---------- AG-UI ----------
+
+    async def ag_ui(self, request: Request, agent: Agent, entry):
+        body = await self.body(request)
+        thread, run_id = self.text(body.get("threadId"), "threadId", False), self.text(body.get("runId"), "runId", False)
+        messages, resume, extra = body.get("messages") or [], body.get("resume") or [], body.get("forwardedProps") or {}
+        if not isinstance(messages, list) or not all(isinstance(m, dict) for m in messages) or not isinstance(resume, list) or not isinstance(extra, dict):
+            raise Wrong("messages and resume must be lists, and forwardedProps an object", 400)
+        model = self.text(extra.get("model"), "forwardedProps.model")
+        self.own(request, entry, thread, begin=True)
+        known = entry.ledger.context(thread)
+        open_id = entry.ledger.question_of(thread)
+        problem, talk, history = None, None, None
+        if resume:
+            [answer, *more] = resume
+            identity = answer.get("interruptId") if isinstance(answer, dict) else None
+            sent = f"answer-{identity}"
+            if more or not isinstance(identity, str) or (identity != open_id and entry.ledger.run_of(thread, sent) is None and (agent.id, thread, sent) not in self.talks):
+                problem = "This question is no longer open"
+            elif answer.get("status") == "cancelled":
+                await self.stopped(entry, thread)
+            elif (text := answered(answer.get("payload"))) is None:
+                problem = "The answer must be a text"
+            else:
+                talk = self.talk(agent, entry, thread, sent, text, model)
+        else:
+            new = next((m for m in reversed(messages) if m.get("role") == "user"), None)
+            text = words(new.get("content")) if new else ""
+            identity = new.get("id") if new else None
+            if not text or not isinstance(identity, str) or not 0 < len(identity) <= MAX_ID:
+                raise Wrong("messages needs a user message with an id and a text", 400)
+            repeated = entry.ledger.run_of(thread, identity) is not None or (agent.id, thread, identity) in self.talks
+            if open_id and not repeated:
+                problem = "Answer the open question first, with resume"
+            else:
+                if known is None and (before := [m for m in messages if m is not new and m.get("role") in ("user", "assistant") and words(m.get("content"))]):
+                    history = "\n".join(f"{'Person' if m['role'] == 'user' else 'Agent'}: {words(m['content'])}" for m in before)
+                talk = self.talk(agent, entry, thread, identity, text, model, history)
+        events = written(agent, entry, talk, problem, thread, run_id, messages)
+        return EventSourceResponse(({"data": json.dumps(event, ensure_ascii=False)} async for event in events), sep="\n", ping=15, headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"})
+
+    def routes(self) -> list[Route]:
+        one = "/agents/{agent_id}"
+        return [
+            Route(f"{one}/invoke", self.route(self.invoke), methods=["POST"]),
+            Route(f"{one}/ag-ui", self.route(self.ag_ui), methods=["POST"]),
+            Route(f"{one}/stop", self.route(self.stop), methods=["POST"]),
+            Route(f"{one}/conversations/{{conversation}}/result", self.route(self.result), methods=["GET"]),
+        ]
+
+
+def words(content) -> str:
+    """The text of a message of AG-UI. Parts that are no text are skipped, as its rules say."""
+    if isinstance(content, str):
+        return content
+    parts = content if isinstance(content, list) else []
+    return "\n".join(p["text"] for p in parts if isinstance(p, dict) and p.get("type") == "text" and isinstance(p.get("text"), str))
+
+
+def answered(payload) -> str | None:
+    """An answer, as apps send it: a text, yes or no, or one of these in an object."""
+    if isinstance(payload, dict):
+        payload = next((payload[name] for name in ("answer", "approved") if name in payload), None)
+    if isinstance(payload, bool):
+        return "yes" if payload else "no"
+    return payload if isinstance(payload, str) and payload.strip() else None
+
+
+async def written(agent: Agent, entry, talk: Talk | None, problem: str | None, thread: str, run_id: str, messages: list[dict]) -> AsyncIterator[dict]:
+    """The events of AG-UI 1.0 for one run."""
+    reply, said, writing, steps = str(uuid.uuid4()), "", False, {}
+
+    def event(kind: str, **more) -> dict:
+        return {"type": kind, "timestamp": int(datetime.now(UTC).timestamp() * 1000), **more}
+
+    yield event("RUN_STARTED", threadId=thread, runId=run_id, protocolVersion="1.0")
+    if problem:
+        yield event("RUN_ERROR", message=problem)
+        return
+    if talk is None:  # the question was closed without an answer
+        yield event("RUN_FINISHED", threadId=thread, runId=run_id, outcome={"type": "cancelled"})
+        return
+    async for one in talk.read():
+        if one["type"] == "step":  # a name may be open only once, and several nodes can share one
+            name = one["name"] or "Step"
+            before = steps.get(name, 0)
+            steps[name] = before + (1 if one["state"] == "running" else -1)
+            if one["state"] == "running" and not before:
+                yield event("STEP_STARTED", stepName=name)
+            elif one["state"] != "running" and before == 1:
+                yield event("STEP_FINISHED", stepName=name)
+        elif one["type"] == "text" and (one["append"] or not said):
+            if not one["text"]:
+                continue
+            if not writing:
+                writing = True
+                yield event("TEXT_MESSAGE_START", messageId=reply, role="assistant")
+            said += one["text"]
+            yield event("TEXT_MESSAGE_CONTENT", messageId=reply, delta=one["text"])
+        elif one["type"] == "text":  # the reply is another one than what came in pieces
+            said = one["text"]
+            if writing:
+                writing = False
+                yield event("TEXT_MESSAGE_END", messageId=reply)
+            yield event("MESSAGES_SNAPSHOT", messages=[*messages, {"id": reply, "role": "assistant", "content": said}])
+    if writing:
+        yield event("TEXT_MESSAGE_END", messageId=reply)
+    for name, count in steps.items():
+        if count > 0:
+            yield event("STEP_FINISHED", stepName=name)
+    found = Ways.outcome(agent, one, talk)
+    usage = {"usage": [{"inputTokens": u["input_tokens"], "outputTokens": u["output_tokens"], "totalTokens": u["input_tokens"] + u["output_tokens"],
+                        **({"cachedInputTokens": u["cached_tokens"]} if "cached_tokens" in u else {})}]} if (u := found.get("usage")) else {}
+    if one["state"] in ("failed", "busy"):
+        yield event("RUN_ERROR", message=found["problem"], **usage)
+        return
+    more = {}
+    if one["state"] == "input_required":
+        choices = found["choices"]
+        interrupt = {"id": entry.ledger.question_of(thread) or "", "reason": "input_required", "message": found["question"],
+                     "responseSchema": {"type": "string", **({"enum": choices} if choices else {})}}
+        outcome = {"type": "interrupt", "interrupts": [interrupt]}
+    elif one["state"] == "cancelled":
+        outcome = {"type": "cancelled"}
+    else:
+        outcome, more = {"type": "success"}, {"result": found["output"]} if agent.returns else {}
+    yield event("RUN_FINISHED", threadId=thread, runId=run_id, outcome=outcome, **more, **usage)

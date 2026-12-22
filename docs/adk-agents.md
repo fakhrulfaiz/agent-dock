@@ -32,7 +32,8 @@ def build(model: str | None):
 `SequentialAgent`, `ParallelAgent`, `LoopAgent` and workflows can be the entry too. When several agents reply at the
 end, their replies are put together.
 
-The person's message is the input. Leave `input` and `output` out of `agent.yaml`.
+The person's message is the input. Leave `input` and `output` out of `agent.yaml`. With [`takes` and `returns`](agent-yaml.md#json-in-and-out), the message arrives as JSON in a text, and the
+instructions should say which JSON to write.
 
 ## Models that are not Gemini
 

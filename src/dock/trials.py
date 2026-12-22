@@ -16,7 +16,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 
-from dock import files, system
+from dock import files, forms, system
 from dock.agents import Agent, load_agent
 from dock.cases import Case
 from dock.executor import Run
@@ -91,6 +91,10 @@ async def attempt(agent: Agent, result: Result, place: Path, servers: Servers | 
         raise AgentError(f"{agent.name} needs {variable}")
     if not agent.budget.left():
         raise AgentError(used_up(agent.name, most.tokens))
+    try:
+        data = forms.taken(agent, case.message)
+    except ValueError as problem:
+        raise AgentError(str(problem)) from None
     worker = Worker(agent, servers)
     try:
         await worker.start(place / "checkpoints.sqlite3")
@@ -98,7 +102,7 @@ async def attempt(agent: Agent, result: Result, place: Path, servers: Servers | 
         earlier = [{"role": "user", "content": f"Earlier in this conversation:\n{case.before}"}] if case.before else []
         events = worker.run(
             run.id, context=run.context_id, messages=[{"id": run.id, "text": case.message}], model=model or agent.model, resume=False,
-            history=case.before or None, **({"earlier": earlier} if kept_here else {}),
+            history=case.before or None, **data, **({"earlier": earlier} if kept_here else {}),
         )
         began = time.time()
         async with asyncio.timeout(minutes * 60):
@@ -111,7 +115,11 @@ async def attempt(agent: Agent, result: Result, place: Path, servers: Servers | 
         if worker.access is None:
             agent.budget.count(event.get("usage"))
         if event["type"] == "done":
-            result.end("completed", event["reply"])
+            try:
+                forms.returned(agent, event["reply"])
+                result.end("completed", event["reply"])
+            except ValueError as problem:
+                result.end("failed", str(problem))
         elif event["type"] == "interrupt":
             result.end("input_required", (event.get("ask") or {}).get("text") or event["question"])
         elif worker.access and worker.access.refused:

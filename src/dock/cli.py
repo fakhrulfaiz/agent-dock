@@ -14,6 +14,7 @@ import uuid
 from pathlib import Path
 from urllib.parse import quote
 
+from dock import forms
 from dock.agents import Agent, load_agent
 from dock.config import Settings
 from dock.connections import through
@@ -86,11 +87,16 @@ async def run(settings: Settings, agent: Agent, message: str, model: str | None)
         try:
             await worker.start(Path(scratch) / "checkpoints.sqlite3")
             resume = False
+            try:
+                data = forms.taken(agent, message)
+            except ValueError as problem:
+                print(problem, file=sys.stderr)
+                return 1
             while True:
                 run_id = str(uuid.uuid4())
                 events = worker.run(
                     run_id, context="cli", messages=[{"id": run_id, "text": message}],
-                    model=model or agent.model, resume=resume, history=None,
+                    model=model or agent.model, resume=resume, history=None, **({} if resume else data),
                 )
                 shown = ""
                 while (event := await events.get())["type"] not in ("done", "interrupt", "error"):
@@ -222,6 +228,29 @@ async def test(settings: Settings, agent: Agent) -> int:
     return 0 if passed == len(results) else 1
 
 
+def app(settings: Settings, options) -> int:
+    """Tokens for apps, also while the service runs."""
+    from dock.apps import Apps
+
+    settings.prepare_state()
+    apps = Apps(settings.state_dir)
+    if options.what == "add":
+        for agent_id in options.agents:
+            if load_agent(settings.agents_dir, agent_id) is None:
+                print(f"There is no agent {agent_id}", file=sys.stderr)
+                return 1
+        print(f"The token of {options.name}, which is shown only now:\n{apps.add(options.name, options.agents)[1]}")
+    elif options.what == "remove":
+        if not apps.remove(options.id):
+            print("There is no such app. See dock app list", file=sys.stderr)
+            return 1
+        print("Its token opens nothing any more")
+    else:
+        for one in apps.listed():
+            print(f"{one['id']}  {one['name']}  ({', '.join(one['agents'])})")
+    return 0
+
+
 def new(settings: Settings, options) -> None:
     from dock import making
 
@@ -297,6 +326,12 @@ def command() -> None:
     sending.add_argument("id")
     sending.add_argument("message")
     sending.add_argument("--conversation", help="a name of your own, to go on with the same conversation each time")
+    apps = commands.add_parser("app", help="tokens for apps, each for chosen agents only").add_subparsers(dest="what", required=True)
+    adding = apps.add_parser("add", help="make a token")
+    adding.add_argument("name")
+    adding.add_argument("agents", nargs="+")
+    apps.add_parser("list", help="the apps, without their tokens")
+    apps.add_parser("remove", help="switch a token off").add_argument("id")
     making = commands.add_parser("new", help="make a small working agent to build on")
     making.add_argument("framework", choices=[*knowledge.frameworks(), *(s.id for s, kind in STARTERS if s.group)])
     making.add_argument("id")
@@ -327,6 +362,8 @@ def command() -> None:
         from dock.keys import keys
 
         keys.open(settings.state_dir, os.environ["DOCK_TOKEN"])
+    if options.command == "app":
+        raise SystemExit(app(settings, options))
     if options.command == "new":
         return new(settings, options)
     if options.command == "bring":

@@ -18,6 +18,7 @@ def run(message, context):
 
 - `context.history` is what was said before, as a list of `{"role", "content"}`. `context.model` is the model that was chosen.
 - `context.use("github_search_issues", query="login")` uses a tool of an MCP server in agent.yaml and returns text. `context.tools` lists them. `context.look(…)` is the same and returns `(text, pictures)`, each with `type` and base64 `data`.
+- With `takes` in agent.yaml, `context.data` is the message as a dict. With `returns`, return a dict.
 - It can be `async def`. To send the reply piece by piece, use `yield`.
 - Leave `input` and `output` out of agent.yaml.
 - Each message runs in a process of its own. What must last goes into a file or a database, not into a global variable.

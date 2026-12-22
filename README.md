@@ -21,7 +21,7 @@ flowchart LR
   dock --> c["Python function<br/>with its own packages"]
 ```
 
-Apps talk to agent-dock over [A2A](https://a2a-protocol.org), an open protocol for agents.
+Apps talk to agent-dock with plain JSON, or with [A2A](https://a2a-protocol.org) and [AG-UI](https://docs.ag-ui.com), open protocols for agents.
 [Agentry](docs/connect-to-agentry.md), a chat app for agents, is one such app. You do not need it.
 
 ## Quick start
@@ -115,6 +115,7 @@ Read [what that allows](docs/security.md#editing-on-the-page) first.
 - A history of runs with steps, times and tokens, and a Stop button
 - Conversations that survive a restart, and agents that ask a question and wait for the answer
 - Live steps, streamed replies, token counts and a choice of models
+- For your own apps: one JSON request, objects in and out, a chat for your web page, and a token for each app that opens only chosen agents
 - Safe retries: the same message sent twice runs once
 
 ## Documentation
@@ -135,7 +136,8 @@ Read [what that allows](docs/security.md#editing-on-the-page) first.
 | [Keys](docs/keys.md) | Set them on the page or in the terminal, and how they are kept |
 | [agent.yaml](docs/agent-yaml.md) | Every field |
 | [The web page](docs/admin-page.md) | Graph, code, runs, and making agents without code |
-| [Use it from your app](docs/use-from-your-app.md) | curl, Python and JavaScript |
+| [Use it from your app](docs/use-from-your-app.md) | One JSON request, tokens for apps, and A2A |
+| [A chat on your web page](docs/web-page.md) | AG-UI, with a sample page |
 | [Connect to Agentry](docs/connect-to-agentry.md) | Use your agents in Agentry |
 | [On a server with Docker](docs/docker.md) | Start, update, backup, and a message each morning |
 | [Settings](docs/settings.md) | Every environment variable |

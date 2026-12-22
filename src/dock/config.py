@@ -52,6 +52,7 @@ class Settings:
     idle_seconds: float
     crew_processes: int = 4
     answer_seconds: float = 1800  # how long a question may hold a process
+    tell_hosts: tuple[str, ...] = ()  # that may be told when a message is done
     edit: bool = False  # the page may write agents, which is running code as this user
 
     @classmethod
@@ -68,6 +69,7 @@ class Settings:
             idle_seconds=number("DOCK_IDLE_MINUTES", "15", float) * 60,
             crew_processes=crew_processes,
             answer_seconds=number("DOCK_ANSWER_MINUTES", "30", float) * 60,
+            tell_hosts=tuple(host.strip().lower() for host in os.environ.get("DOCK_TELL_HOSTS", "").split(",") if host.strip()),
             edit=os.environ.get("DOCK_EDIT") == "1",
         )
 

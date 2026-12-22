@@ -21,6 +21,7 @@ agent-dock is set up with environment variables. Only `DOCK_TOKEN` is required, 
 | `DOCK_SANDBOX_OWNER` | none | Whose sandboxes they are, when that service is shared with Agentry and asks for an owner |
 | `DOCK_DOCS` | none | [More documentation](connect-a-coding-agent.md#documentation) to search: `name=https://…/llms.txt`, with commas between several |
 | `DOCK_CONTEXT7` | off | `1` allows looking things up with Context7, which receives the question. `CONTEXT7_API_KEY` is optional |
+| `DOCK_TELL_HOSTS` | none | Hosts that agent-dock may [call when a message is done](use-from-your-app.md#be-told-when-it-is-done), such as `shop.example.com`, with commas between several |
 | `DOCK_ANSWER_MINUTES` | `30` | How long a [coding agent](coding-agents.md#permission), or a [tool that asks first](mcp-servers.md#when-it-asks), waits for your answer. After that, what it asked for does not happen |
 
 `./agents` and `./state` are in the folder you start agent-dock from.

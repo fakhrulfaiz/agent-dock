@@ -87,6 +87,16 @@ each day, as a model reads the whole conversation again.
 
 Give an agent that runs alone a [connection and limits](limits.md).
 
+## Use it from your app
+
+Make a [token for the app](use-from-your-app.md#a-token-for-your-app) on the server:
+
+```sh
+docker compose exec dock dock app add "Shop page" approve-expense
+```
+
+An app in another container of the same Compose file reaches agent-dock at `http://dock:8790`. From elsewhere it needs the web server with HTTPS.
+
 ## Update
 
 ```sh

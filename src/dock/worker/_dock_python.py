@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import importlib
 import inspect
+import json
 import sys
 
 import dock_tools
@@ -21,6 +22,7 @@ class Context:
         self.history: list[dict] = request.get("earlier") or []  # {"role": "user" or "assistant", "content": text}
         self.conversation_id: str = request["context"]
         self.model: str | None = request.get("model")
+        self.data: dict | None = request.get("data")  # with `takes` in agent.yaml: the message as an object
         self.tools: list[dict] = dock_tools.offered  # of its MCP servers: `name`, `server`, `description` and `schema`
         self._emit = emit
         self._steps = 0
@@ -49,9 +51,11 @@ class Context:
             self._emit({"type": "node", "id": f"step-{self._steps}", "state": state})
 
 
-def text(value) -> str:
+def text(value, returns: bool = False) -> str:
     if value is None:
         raise Problem("The function returned nothing. Return the reply as text, or yield it in pieces")
+    if returns and isinstance(value, dict):
+        return json.dumps(value, ensure_ascii=False, default=str)
     if not isinstance(value, str):
         raise Problem(f"The reply must be text, not {type(value).__name__}")
     return value
@@ -60,6 +64,7 @@ def text(value) -> str:
 class Adapter:
     async def load(self, config: dict) -> dict:
         sys.path.insert(0, config["agent_dir"])  # already the working directory
+        self.returns = bool(config.get("returns"))
         module, _, name = config["entry"].partition(":")
         self.function = getattr(importlib.import_module(module), name, None)
         if not callable(self.function):
@@ -98,7 +103,7 @@ class Adapter:
                 result = ""
             elif inspect.isawaitable(result):
                 result = await result
-            result = text(result)
+            result = text(result, self.returns)
         except BaseException:
             context._end("failed")
             raise

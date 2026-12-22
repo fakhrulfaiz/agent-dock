@@ -10,7 +10,7 @@ from pathlib import Path
 
 import yaml
 
-from dock import connections, keys, limits, sandbox
+from dock import connections, forms, keys, limits, sandbox
 from dock.config import allowed_variable
 from dock.files import leads_out, made_by_tool
 from dock.kinds import DEFAULT, KINDS, Kind
@@ -47,6 +47,8 @@ class Agent:
     runs_in: str | None = None  # one of dock.sandbox.PLACES; None is this computer
     there: str | None = None  # the folder of agent-dock in its sandbox, once that is ready; never from agent.yaml
     limits: limits.Limits = limits.Limits()
+    takes: dict | None = None  # JSON Schemas of what goes in and comes out, see dock.forms; None is text
+    returns: dict | None = None
     problem: str | None = None  # agent.yaml itself is wrong
     # Only for a coding agent that changes a copy of another agent (dock.helper), never from agent.yaml.
     packages: Path | None = None  # the folder of the agent whose packages it uses, for a copy (dock.trials)
@@ -147,6 +149,9 @@ def load_agent(agents_dir: Path, agent_id: str) -> Agent | None:
             raise ValueError(f"runs_in in agent.yaml must be {' or '.join(sandbox.PLACES)}, or left out for this computer")
         agent.mcp = read_servers(data.get("mcp"))
         agent.limits = limits.read(data.get("limits"))
+        agent.takes, agent.returns = forms.read(data.get("takes"), "takes"), forms.read(data.get("returns"), "returns")
+        if (agent.takes or agent.returns) and not agent.kind.code:
+            raise ValueError("A coding agent takes and returns text. Remove takes and returns")
         if data.get("connection") is not None and not agent.kind.connects:  # before it asks to install or sign in
             raise ValueError("A coding agent cannot have a connection. It uses its own sign-in, or a key in env")
         agent.kind.check(agent)

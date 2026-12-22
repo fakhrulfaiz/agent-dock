@@ -103,6 +103,7 @@ These need no running service:
 | `dock bring ~/code/my-graph my-graph` | [Copies code that is already there](admin-page.md#code-you-already-have) |
 | `dock check my-agent` | Loads it and says what is wrong |
 | `dock run my-agent "Hello"` | Sends one message |
+| `dock app add <name> <agents>` | Makes a [token for an app](use-from-your-app.md#a-token-for-your-app) |
 | `dock skills <folder>` | Copies the skills |
 | `dock docs <framework> <words>` | Looks something up |
 
@@ -110,7 +111,7 @@ A coding agent that works in the agent-dock folder can also change `agents/<id>`
 
 ## Without MCP
 
-Everything is also there as plain HTTP with the same token. Sending messages is described in [Use it from your app](use-from-your-app.md).
+Everything is also there as plain HTTP with the same token. For an app that only sends messages, make a [token of its own](use-from-your-app.md#a-token-for-your-app).
 The page uses these, and a program can too:
 
 | Request | What it does |

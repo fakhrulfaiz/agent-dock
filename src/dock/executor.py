@@ -27,8 +27,10 @@ from a2a.types import (
     TaskStatusUpdateEvent,
 )
 from a2a.utils.errors import UnsupportedOperationError
-from google.protobuf.json_format import MessageToDict
+from google.protobuf.json_format import MessageToDict, ParseDict
+from google.protobuf.struct_pb2 import Value
 
+from dock import forms
 from dock.agents import Agent, load_agent
 from dock.config import Settings
 from dock.ledger import Ledger
@@ -178,11 +180,11 @@ class Reply:
             event.metadata.update(metadata)
         await self.queue.enqueue_event(event)
 
-    async def text(self, text: str, *, append: bool, last: bool = False) -> None:
+    async def text(self, text: str, *, append: bool, last: bool = False, data: dict | None = None) -> None:
         await self.queue.enqueue_event(
             TaskArtifactUpdateEvent(
                 task_id=self.task_id, context_id=self.context_id, append=append, last_chunk=last,
-                artifact=Artifact(artifact_id=self.artifact_id, name="reply", parts=[Part(text=text)]),
+                artifact=Artifact(artifact_id=self.artifact_id, name="reply", parts=[Part(text=text), *([] if data is None else [Part(data=ParseDict(data, Value()))])]),
             )
         )
 
@@ -193,12 +195,12 @@ class Reply:
 
 def user_messages(message: Message) -> tuple[list[dict], str | None, str | None]:
     """(messages oldest first, history, model) from a request."""
-    if any(part.WhichOneof("content") != "text" for part in message.parts):
+    if any(part.WhichOneof("content") not in ("text", "data") for part in message.parts):
         raise AgentError("This agent takes text only, not files")
     metadata = MessageToDict(message.metadata)
     batch = metadata.get("messages")
     if batch is None:
-        batch = [{"id": message.message_id, "text": "\n\n".join(p.text for p in message.parts)}]
+        batch = [{"id": message.message_id, "text": "\n\n".join(json.dumps(MessageToDict(p.data), ensure_ascii=False) if p.WhichOneof("content") == "data" else p.text for p in message.parts)}]
     if not isinstance(batch, list) or not batch or not all(
         isinstance(m, dict) and isinstance(m.get("id"), str) and 0 < len(m["id"]) <= MAX_ID
         and isinstance(m.get("text"), str)
@@ -361,6 +363,14 @@ class DockExecutor(AgentExecutor):
             choices = ", ".join(agent.models) or "none"
             raise AgentError(f"{agent.name} does not offer the model '{model[:100]}' (choices: {choices})")
 
+        if not agent.takes and any(part.WhichOneof("content") == "data" for part in message.parts):
+            raise AgentError("This agent takes text only")
+        known = self.ledger.context(run.context_id)
+        try:
+            data = {} if known and known["waiting_task"] else forms.taken(agent, run.message)
+        except ValueError as problem:
+            raise AgentError(str(problem)) from None
+
         most = agent.limits.effective()
         if not agent.budget.left():
             raise AgentError(used_up(agent.name, most.tokens))
@@ -372,7 +382,6 @@ class DockExecutor(AgentExecutor):
         elif run.cancelled:  # stopped while the agent was starting
             return
         version = await asyncio.to_thread(self.note, agent)
-        known = self.ledger.context(run.context_id)
         self.ledger.accept(run.id, run.context_id, run.task_id, [m["id"] for m in new], run.message, model or agent.model, version)
         run.accepted = True
         kept_here = "history" in run.worker.info["abilities"]
@@ -382,7 +391,7 @@ class DockExecutor(AgentExecutor):
             self.ledger.remember(run.context_id, "user", f"Earlier in this conversation:\n{history}")
         run.work = run.work or Work(run.id, run.worker.run(
             run.id, context=run.context_id, messages=new, model=model or agent.model,
-            resume=bool(known and known["waiting_task"]), history=None if known else history,
+            resume=bool(known and known["waiting_task"]), history=None if known else history, **data,
             **({"earlier": self.ledger.conversation(run.context_id)} if kept_here else {}),
         ), run.message)
         work, worker = run.work, run.worker
@@ -447,15 +456,22 @@ class DockExecutor(AgentExecutor):
             await reply.status(TaskState.TASK_STATE_INPUT_REQUIRED, event["question"], {**(metadata or {}), **ask} or None)
             return
         text, streamed = event["reply"], event["streamed"]
+        try:
+            value = forms.returned(agent, text)
+        except ValueError as problem:
+            await self._fail(run, reply, str(problem))
+            return
+        if value is not None:
+            text = json.dumps(value, ensure_ascii=False)
         if work.told and text.startswith(work.said[:work.told]):  # the rest was in the reply to an earlier message
             text, streamed = text[work.told:].lstrip("\n"), streamed[work.told:].lstrip("\n")
         self.ledger.finish(run.id, "completed", text, event.get("usage"), run.end_steps("done"), (work.message, event["reply"]) if kept_here else None, spent=run.spent)
         self._release(run)
         if reply.started and streamed == text and not work.told:
-            await reply.text("", append=True, last=True)
+            await reply.text("", append=True, last=True, data=value)
         elif text or reply.started:
             # Not streamed, or what streamed differs from the reply: this replaces it.
-            await reply.text(text, append=False, last=True)
+            await reply.text(text, append=False, last=True, data=value)
         await reply.status(TaskState.TASK_STATE_COMPLETED, metadata=metadata)
 
     async def _stop_late(self, run: Run, text: str) -> dict:

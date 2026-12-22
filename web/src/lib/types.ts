@@ -52,6 +52,7 @@ export type Agent = {
   state: "ready" | "needs_key" | "failed"
   model: string | null
   models: string[]
+  takes: string[] // the fields of the JSON it takes; none when it takes text
   version: string
   account: { program: string; account: string; signed_in: boolean } | null // of the person, when it uses one
 }

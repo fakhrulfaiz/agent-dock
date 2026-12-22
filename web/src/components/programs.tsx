@@ -4,7 +4,7 @@ import { useEffect, useState } from "react"
 
 import { Accounts } from "@/components/account"
 import { BrandIcon } from "@/components/brand-icon"
-import { Line } from "@/components/connect"
+import { Line } from "@/components/copy-line"
 import { Card, Problem } from "@/components/form"
 import { Button } from "@/components/ui/button"
 import {

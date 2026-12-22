@@ -25,7 +25,7 @@ def build(model: str | None) -> Agent:
     )
 ```
 
-- The person's message is the input. Leave `input` and `output` out of agent.yaml.
+- The person's message is the input. Leave `input` and `output` out of agent.yaml. With `takes` it is JSON as text; with `returns`, tell the agent to reply with JSON only, and which fields.
 - Tools are functions with type hints and a docstring.
 - Do not call `run` or `run_sync`: agent-dock runs the agent, and keeps each conversation.
 - `pydantic-ai-slim[openai]` is enough for OpenAI, DeepSeek and services with the same API. Other providers need their own extra.

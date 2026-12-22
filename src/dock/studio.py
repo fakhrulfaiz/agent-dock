@@ -20,6 +20,7 @@ from starlette.routing import Route
 
 from dock import cases, files, folders, keys, kinds, limits, makers, making, programs, signing, starters, system, versions
 from dock.agents import Agent, list_agents, load_agent
+from dock.apps import Apps
 from dock.bring import bring, found_folder
 from dock.config import Settings
 from dock.edit import Project
@@ -58,6 +59,7 @@ class Studio:
         self.one_at_a_time = asyncio.Lock()
         self.sign_ins = signing.SignIns()
         self.trials = Trials(settings.state_dir, servers)
+        self.apps = Apps(settings.state_dir)
 
     # ---------- what every route does ----------
 
@@ -318,6 +320,26 @@ class Studio:
             raise FileProblem("Send tests and version")
         await self.change(cases.replace, agent.directory, body.get("tests"), version)
         return await self.tests(request, agent)
+
+    # ---------- tokens for apps ----------
+
+    async def list_apps(self, request: Request) -> JSONResponse:
+        return JSONResponse({"apps": self.apps.listed()})
+
+    async def add_app(self, request: Request, body: dict) -> dict:
+        """Answers with the token, which nobody can see again."""
+        name, wanted, known = body.get("name"), body.get("agents"), [agent.id for agent in list_agents(self.settings.agents_dir)]
+        if not isinstance(name, str) or not name.strip():
+            raise FileProblem("Give the app a name", 422)
+        if not isinstance(wanted, list) or not wanted or not all(one in known for one in wanted):
+            raise FileProblem("Choose the agents it may talk to", 422)
+        app, token = await self.change(self.apps.add, name, wanted)
+        return {"id": app, "token": token}
+
+    async def remove_app(self, request: Request, body: dict) -> dict:
+        if not await self.change(self.apps.remove, request.path_params["app"]):
+            raise FileProblem("There is no such app", 404)
+        return {}
 
     # ---------- keys ----------
 
@@ -580,6 +602,9 @@ class Studio:
         one = "/agents/{agent_id}"
         return [
             Route("/agents", self.writes(self.create), methods=["POST"]),
+            Route("/apps", self.list_apps, methods=["GET"]),
+            Route("/apps", self.writes(self.add_app), methods=["POST"]),
+            Route("/apps/{app}", self.writes(self.remove_app), methods=["DELETE"]),
             Route("/keys", self.list_keys, methods=["GET"]),
             Route("/keys/{name}", self.writes(self.set_key), methods=["PUT"]),
             Route("/keys/{name}", self.writes(self.remove_key), methods=["DELETE"]),

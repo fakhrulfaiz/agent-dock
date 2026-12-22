@@ -26,11 +26,14 @@ For a larger graph, look at [`agents/trip-planner`](../agents/trip-planner). Its
 - Otherwise, the message goes into the state's one text field.
 - If there are several fields to choose from, name the one you mean with `input` in `agent.yaml`.
 
+- With [`takes`](agent-yaml.md#json-in-and-out) in `agent.yaml`, the message is an object, and each of its fields goes into the field of the state with the same name.
+
 ## Where the reply comes from
 
 - With a `messages` field, the reply is the last assistant message.
 - Otherwise, it is the one text field.
 - If there are several, name one with `output`.
+- With [`returns`](agent-yaml.md#json-in-and-out), it is an object made of the fields named there.
 
 `uv run dock check <id>` shows what was chosen. The rest of the state is saved too, and is still
 there when the next message in the same conversation arrives.

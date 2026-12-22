@@ -45,6 +45,8 @@ Task(description="List what a reader should know about this topic: {topic}", ...
 If the crew has several placeholders, say which one gets the message with `input: topic`. The
 others must be filled by your own `before_kickoff` code.
 
+Or let an app send an object that fills several: `takes: {topic: text, tone: text}` in [`agent.yaml`](agent-yaml.md#json-in-and-out).
+
 ## Output and steps
 
 The reply is the output of the last task. It arrives in one piece when the crew is done. While it

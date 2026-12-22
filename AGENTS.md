@@ -23,6 +23,7 @@ Open work is in `docs/backlog.md`; finished items are removed from it. Where it 
 - `limits.py` has how long an agent may work and how many tokens it may use in a day. See `docs/limits.md`.
 - `Dockerfile`, `compose.yaml` and `docs/docker.md` belong together; `tests/test_docker.py` tries them, only with `DOCK_TEST_IMAGE`.
 - `versions.py` keeps the code of agents after each change, `trials.py` tries an agent or a change in a copy, `cases.py` reads `tests.yaml`. See `docs/design/repair.md`.
+- `ways.py` has the ways in for apps beside A2A (plain JSON, AG-UI), `apps.py` their tokens, `forms.py` what an agent `takes` and `returns`. See `docs/design/ways.md`. A new route is closed to app tokens until `apps.may` allows it.
 - `sandbox.py` runs agents in a sandbox of Agentry Sandbox (another repository); `worker/_dock_there.py` is our helper inside it. See `docs/design/sandbox.md`.
 - `servers.py` connects to the MCP servers of agents; `Work` in `executor.py` is a run that waits for a yes. See `docs/design/tools.md`.
 - `helper.py` lets a coding agent change a copy of an agent, `connect.py` is the MCP server, `knowledge.py` reads our skills (`src/dock/skills/`) and the
@@ -35,7 +36,7 @@ Open work is in `docs/backlog.md`; finished items are removed from it. Where it 
   than a screen (agents, conversations, unsaved files) is in `src/lib/dock.ts` and `src/lib/chat.ts`, outside React.
 - `src/dock/worker/`: runs inside an agent's process, in the agent's own environment. It may import only
   the standard library and the agent's framework, never `dock`.
-- `agents/`: the examples. `plugin/`: the DeepSeek Harness plugin for Agentry (TypeScript).
+- `agents/`: the examples. `examples/web-page/`: a page that talks to an agent over AG-UI. `plugin/`: the DeepSeek Harness plugin for Agentry (TypeScript).
 
 ## Commands
 
