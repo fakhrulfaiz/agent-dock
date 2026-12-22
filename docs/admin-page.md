@@ -2,6 +2,9 @@
 
 agent-dock has a web page of its own. Start the service and open <http://127.0.0.1:8790>.
 
+A new version of the page is at <http://127.0.0.1:8790/next/>. For now it has the chat and the graph, which you can zoom and move. For code,
+runs, settings and new agents it leads you to the page described here.
+
 Sign in with the value of `DOCK_TOKEN`. The browser keeps it until you close the tab or sign out.
 
 ![A graph while it works](images/graph.png)

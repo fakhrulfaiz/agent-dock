@@ -49,9 +49,11 @@ log = logging.getLogger("dock")
 MIN_TOKEN = 32
 MAX_ERRORS = 50
 PAGE = Path(__file__).parent / "page"
-TYPES = {".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8"}
+NEXT = Path(__file__).parent / "next"  # the new page, built from web/
+TYPES = {".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8", ".woff2": "font/woff2"}
 # The page itself holds no data; everything it shows needs the token.
 PAGE_PATHS = {"/": PAGE / "index.html"} | {f"/page/{f.name}": f for f in PAGE.iterdir() if f.suffix in TYPES}
+PAGE_PATHS |= {"/next": NEXT / "index.html", "/next/": NEXT / "index.html"} | {f"/next/{f.name}": f for f in NEXT.iterdir() if f.suffix in TYPES}
 OPEN_PATHS = {"/healthz", *PAGE_PATHS}
 
 # A resumed task has to lead its stream again; the SDK calls that an error.
@@ -108,7 +110,7 @@ def page_file(path: Path) -> Response:
         "X-Content-Type-Options": "nosniff",
         "Referrer-Policy": "no-referrer",
         "Content-Security-Policy": (
-            "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src data:; "
+            "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; font-src 'self'; img-src data:; "
             "base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
         ),
     })

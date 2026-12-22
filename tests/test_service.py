@@ -1,5 +1,6 @@
 """Conversations over A2A: resume, repeats, stopping, dropped connections, errors, secrets."""
 
+import re
 import time
 from concurrent.futures import ThreadPoolExecutor
 
@@ -62,6 +63,10 @@ def test_token_and_health(server, tmp_path):
     assert dock.http.get("/healthz", headers={"Authorization": ""}).status_code == 200
     page = dock.http.get("/", headers={"Authorization": ""})
     assert page.status_code == 200 and "unsafe" not in page.headers["content-security-policy"]
+    new = dock.http.get("/next/", headers={"Authorization": ""})
+    assert new.status_code == 200 and new.headers["content-security-policy"] == page.headers["content-security-policy"]
+    for path in re.findall(r'(?:src|href)="(/[^"]+)"', new.text):
+        assert dock.http.get(path, headers={"Authorization": ""}).status_code == 200, path
     assert dock.http.get(card).json()["supportedInterfaces"][0]["url"] == f"{dock.url}/agents/rec/a2a"
     assert dock.http.get("/agents").json()["agents"][0]["state"] == "needs_key"
     assert said(dock.send("rec", "c", "hi")) == "Rec needs SECRET_KEY"

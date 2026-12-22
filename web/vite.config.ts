@@ -1,0 +1,31 @@
+import { resolve } from "node:path"
+import tailwindcss from "@tailwindcss/vite"
+import react from "@vitejs/plugin-react"
+import { defineConfig } from "vite"
+
+const service = process.env.DOCK_URL ?? "http://127.0.0.1:8790"
+
+// The finished page goes into the service, so people who only use agent-dock need no Node.
+export default defineConfig({
+  base: "/next/",
+  plugins: [react(), tailwindcss()],
+  resolve: { alias: { "@": resolve(import.meta.dirname, "./src") } },
+  build: {
+    outDir: resolve(import.meta.dirname, "../src/dock/next"),
+    emptyOutDir: true,
+    license: { fileName: "licenses.md" },
+    chunkSizeWarningLimit: 1500,
+    rolldownOptions: {
+      output: {
+        entryFileNames: "page.js",
+        chunkFileNames: "[name].js",
+        assetFileNames: "[name][extname]",
+      },
+    },
+  },
+  server: {
+    proxy: Object.fromEntries(
+      ["/agents", "/runs", "/errors"].map((path) => [path, service])
+    ),
+  },
+})

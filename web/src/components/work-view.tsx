@@ -1,0 +1,61 @@
+// For agents without a graph: what they did in this conversation, the latest first.
+import { State } from "@/components/state"
+import { ChangedFiles, Plan, Steps } from "@/components/steps"
+import { wholeTurns } from "@/lib/chat"
+import { dock } from "@/lib/dock"
+import type { Agent, PlanEntry, Step } from "@/lib/types"
+import { useWatched } from "@/lib/watched"
+
+export function WorkView({ agent }: { agent: Agent }) {
+  const { runs } = useWatched(dock)
+  const chat = useWatched(dock.chat(agent.id))
+  const others = runs.filter(
+    (r) => r.agent === agent.id && r.task !== chat.task
+  )
+  const real = (steps: Step[]) => steps.filter((s) => s.path !== "plan")
+  const turns = wholeTurns(chat.turns)
+  const all: {
+    id: string
+    said: string
+    state: string
+    steps: Step[]
+    plan?: PlanEntry[] | null
+  }[] = [
+    ...turns,
+    ...others.map((r) => ({
+      id: r.task,
+      said: `${r.message || "(empty)"} · from another client`,
+      state: r.state === "waiting" ? "queued" : r.state,
+      steps: r.steps,
+    })),
+  ]
+  if (!all.length)
+    return (
+      <p className="p-4 text-sm text-muted-foreground">
+        Nothing in this conversation yet
+      </p>
+    )
+  return (
+    <div className="grid h-full content-start gap-6 overflow-y-auto p-4">
+      <ChangedFiles steps={all.flatMap((t) => real(t.steps))} />
+      {all.reverse().map((t) => (
+        <section key={t.id} className="grid gap-2">
+          <div className="flex items-baseline gap-3">
+            <h3 className="min-w-0 text-sm font-semibold wrap-break-word">
+              {t.said}
+            </h3>
+            <State state={t.state} />
+          </div>
+          {t.plan && t.plan.length > 0 && <Plan entries={t.plan} />}
+          {real(t.steps).length ? (
+            <Steps steps={real(t.steps)} />
+          ) : (
+            <p className="text-sm text-muted-foreground">
+              {t.state === "running" ? "No steps yet" : "No steps"}
+            </p>
+          )}
+        </section>
+      ))}
+    </div>
+  )
+}

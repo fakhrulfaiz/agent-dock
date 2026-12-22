@@ -1,0 +1,483 @@
+// Places for the nodes of a graph or a crew, top to bottom, and the lines between them.
+import type { Crew, Graph, GraphEdge, GraphNode } from "./types"
+
+const RANK = 56
+const GAP = 28
+const HEIGHT = 46
+const PAD = 16
+const HEAD = 34
+const NAME = "600 13px system-ui, sans-serif"
+const SUB = "12px system-ui, sans-serif"
+
+const ruler = document.createElement("canvas").getContext("2d")
+function wide(text: string, font: string) {
+  if (!ruler) return text.length * 7.5
+  ruler.font = font
+  return ruler.measureText(text).width
+}
+
+/** A node with its place: x and y are its top left corner in the whole picture. */
+export type Placed = {
+  path: string // the graphs it is in, then its own name
+  node: GraphNode
+  x: number
+  y: number
+  w: number
+  h: number
+  group: boolean
+  depth: number
+}
+export type Line = {
+  id: string
+  from: string
+  to: string
+  d: string
+  tip: { x: number; y: number; to: "down" | "up" | "left" } | null
+  label: { text: string; x: number; y: number } | null
+  maybe: boolean
+  link: boolean // who does a task, not an order
+}
+export type Picture = { nodes: Placed[]; lines: Line[] }
+
+type Cell = {
+  id?: string
+  node?: GraphNode
+  inner?: Part
+  w: number
+  h: number
+  x: number
+  y: number
+  i: number
+  up: Cell[]
+  down: Cell[]
+}
+type Part = {
+  cells: Cell[]
+  lines: (Omit<Line, "id" | "d"> & { points: Point[]; loop?: boolean })[]
+  left: number
+  width: number
+  height: number
+}
+type Point = [number, number]
+
+export function about(n: GraphNode) {
+  if (n.sub !== undefined) return n.sub
+  if (n.kind === "tools")
+    return (n.tools ?? []).map((t) => t.name).join(", ") || "no tools"
+  if (n.kind === "graph") return ""
+  if (n.asks) return "asks a question"
+  if (n.kind !== "function") return n.kind
+  return n.file ? `${n.file}:${n.line}` : (n.from ?? "")
+}
+
+export const isEnd = (n: GraphNode) => n.kind === "start" || n.kind === "end"
+
+function cellOf(node: GraphNode): Cell {
+  const cell = { id: node.id, node, x: 0, y: 0, i: 0, up: [], down: [] }
+  if (isEnd(node)) return { ...cell, w: 60, h: 26 }
+  if (node.kind === "graph" && node.graph) {
+    const inner = arrange(node.graph)
+    const w = Math.max(inner.width + 2 * PAD, wide(node.id, NAME) + 130)
+    return { ...cell, inner, w, h: inner.height + HEAD + 2 * PAD }
+  }
+  const text = Math.max(
+    wide(node.title ?? node.id, NAME),
+    Math.min(wide(about(node), SUB), 190),
+    74
+  )
+  return { ...cell, w: Math.min(260, Math.ceil(text) + 68), h: HEIGHT }
+}
+
+function arrange(graph: Graph): Part {
+  const cells = new Map(graph.nodes.map((n) => [n.id, cellOf(n)]))
+  const pairs = new Map<string, GraphEdge>()
+  for (const e of graph.edges) {
+    if (!cells.has(e.from) || !cells.has(e.to)) continue
+    const key = JSON.stringify([e.from, e.to])
+    const known = pairs.get(key)
+    if (known) known.label = [known.label, e.label].filter(Boolean).join(", ")
+    else pairs.set(key, { ...e })
+  }
+  const edges = [...pairs.values()]
+
+  // An edge back to a node we are still coming from closes a loop: it is laid out the other way round.
+  const out = new Map([...cells.keys()].map((id) => [id, [] as GraphEdge[]]))
+  for (const e of edges) if (e.from !== e.to) out.get(e.from)!.push(e)
+  const back = new Set<GraphEdge>()
+  const seen = new Set<string>()
+  const open = new Set<string>()
+  const order: string[] = []
+  const visit = (id: string) => {
+    seen.add(id)
+    open.add(id)
+    for (const e of out.get(id)!) {
+      if (open.has(e.to)) back.add(e)
+      else if (!seen.has(e.to)) visit(e.to)
+    }
+    open.delete(id)
+    order.unshift(id)
+  }
+  for (const id of cells.keys()) if (!seen.has(id)) visit(id)
+
+  const down = edges
+    .filter((e) => e.from !== e.to)
+    .map((edge) => {
+      const turned = back.has(edge)
+      return {
+        edge,
+        turned,
+        a: turned ? edge.to : edge.from,
+        b: turned ? edge.from : edge.to,
+        via: [] as Cell[],
+        x0: 0,
+        x1: 0,
+      }
+    })
+  const rank = new Map(order.map((id) => [id, 0]))
+  for (let i = 0; i < order.length; i += 1) {
+    let changed = false
+    for (const { a, b } of down) {
+      if (rank.get(b)! > rank.get(a)!) continue
+      rank.set(b, rank.get(a)! + 1)
+      changed = true
+    }
+    if (!changed) break
+  }
+  const last = Math.max(0, ...rank.values())
+  if (cells.has("__end__")) rank.set("__end__", last)
+
+  // A long edge gets a place in every rank it crosses.
+  let ranks: Cell[][] = Array.from({ length: last + 1 }, () => [])
+  for (const id of order) ranks[rank.get(id)!].push(cells.get(id)!)
+  for (const line of down) {
+    line.via = [cells.get(line.a)!]
+    for (let r = rank.get(line.a)! + 1; r < rank.get(line.b)!; r += 1) {
+      const bend: Cell = { w: 12, h: 0, x: 0, y: 0, i: 0, up: [], down: [] }
+      ranks[r].push(bend)
+      line.via.push(bend)
+    }
+    line.via.push(cells.get(line.b)!)
+    for (let i = 1; i < line.via.length; i += 1) {
+      line.via[i - 1].down.push(line.via[i])
+      line.via[i].up.push(line.via[i - 1])
+    }
+  }
+
+  // The order in each rank with the fewest crossings that a few sweeps find.
+  const number = () => ranks.forEach((row) => row.forEach((c, i) => (c.i = i)))
+  const crossings = () => {
+    let count = 0
+    for (const row of ranks) {
+      const lines = row.flatMap((c) => c.down.map((m) => [c.i, m.i]))
+      for (let i = 0; i < lines.length; i += 1)
+        for (let j = i + 1; j < lines.length; j += 1)
+          if ((lines[i][0] - lines[j][0]) * (lines[i][1] - lines[j][1]) < 0)
+            count += 1
+    }
+    return count
+  }
+  const mean = (list: Cell[], f: (c: Cell) => number) =>
+    list.reduce((sum, c) => sum + f(c), 0) / list.length
+  number()
+  let best = { count: crossings(), rows: ranks.map((r) => [...r]) }
+  for (let turn = 0; turn < 12 && best.count > 0; turn += 1) {
+    const side = turn % 2 ? "down" : "up"
+    for (const row of side === "up" ? ranks : [...ranks].reverse()) {
+      const at = new Map(
+        row.map((c) => [c, c[side].length ? mean(c[side], (m) => m.i) : c.i])
+      )
+      row.sort((a, b) => at.get(a)! - at.get(b)!)
+      row.forEach((c, i) => (c.i = i))
+    }
+    const count = crossings()
+    if (count < best.count) best = { count, rows: ranks.map((r) => [...r]) }
+  }
+  ranks = best.rows
+  number()
+
+  // Each node goes to the middle of its neighbours; two packings, from the left and the right, share the room.
+  for (const row of ranks) {
+    let x = 0
+    for (const c of row) {
+      c.x = x + c.w / 2
+      x += c.w + GAP
+    }
+    for (const c of row) c.x -= (x - GAP) / 2
+  }
+  for (let turn = 0; turn < 24; turn += 1) {
+    for (const row of turn % 2 ? [...ranks].reverse() : ranks) {
+      const wish = row.map((c) => {
+        const near = turn > 16 ? [...c.up, ...c.down] : turn % 2 ? c.down : c.up
+        return near.length ? mean(near, (m) => m.x) : c.x
+      })
+      const room = (i: number) => (row[i - 1].w + row[i].w) / 2 + GAP
+      const left = [...wish]
+      const right = [...wish]
+      for (let i = 1; i < row.length; i += 1)
+        left[i] = Math.max(left[i], left[i - 1] + room(i))
+      for (let i = row.length - 2; i >= 0; i -= 1)
+        right[i] = Math.min(right[i], right[i + 1] - room(i + 1))
+      row.forEach((c, i) => (c.x = (left[i] + right[i]) / 2))
+    }
+  }
+  // Nodes hang from the top of their rank, so lines below a small one run beside a tall one, not behind it.
+  const tops: number[] = []
+  let y = 0
+  for (const row of ranks) {
+    tops.push(y)
+    for (const c of row) c.y = y
+    y += Math.max(...row.map((c) => c.h)) + RANK
+  }
+
+  // Lines leave and arrive side by side, in the order of where they go.
+  const ends = new Map<
+    string,
+    {
+      cell: Cell
+      list: { set: (x: number) => void; x: number; back: number }[]
+    }
+  >()
+  const port = (
+    cell: Cell,
+    side: string,
+    x: number,
+    turned: boolean,
+    set: (x: number) => void
+  ) => {
+    const key = `${cell.id} ${side}`
+    if (!ends.has(key)) ends.set(key, { cell, list: [] })
+    ends.get(key)!.list.push({ set, x, back: turned ? 1 : 0 })
+  }
+  for (const line of down) {
+    const { via, turned } = line
+    port(via[0], "down", via[1].x, turned, (x) => (line.x0 = x))
+    port(via.at(-1)!, "up", via.at(-2)!.x, turned, (x) => (line.x1 = x))
+  }
+  for (const { cell, list } of ends.values()) {
+    list.sort((a, b) => a.x - b.x || a.back - b.back)
+    const step = Math.min(22, (cell.w - 24) / list.length)
+    list.forEach((p, i) => p.set(cell.x + (i - (list.length - 1) / 2) * step))
+  }
+
+  const lines: Part["lines"] = down.map(({ edge, via, turned, x0, x1, a }) => {
+    const first = via[0]
+    const from = rank.get(a)!
+    // Straight down through a rank, sideways only in the room between two ranks.
+    const points: Point[] = [[x0, first.y + first.h]]
+    let x = x0
+    let side = 0
+    via.slice(1).forEach((cell, i) => {
+      const to = i === via.length - 2 ? x1 : cell.x
+      side = tops[from + i + 1] - RANK / 2 + (turned ? 9 : 0)
+      if (Math.abs(to - x) > 0.5) points.push([x, side], [to, side])
+      x = to
+    })
+    points.push([x1, via.at(-1)!.y])
+    if (turned) points.reverse()
+    const [tipX, tipY] = points.at(-1)!
+    return {
+      from: edge.from,
+      to: edge.to,
+      points,
+      tip: { x: tipX, y: tipY, to: turned ? "up" : "down" },
+      label: edge.label ? { text: edge.label, x: x1, y: side } : null,
+      maybe: Boolean(edge.conditional),
+      link: false,
+    }
+  })
+  for (const e of edges) {
+    if (e.from !== e.to) continue
+    const c = cells.get(e.from)!
+    const right = c.x + c.w / 2
+    const middle = c.y + c.h / 2
+    lines.push({
+      from: e.from,
+      to: e.to,
+      loop: true,
+      points: [
+        [right, middle - 9],
+        [right + 22, middle - 9],
+        [right + 22, middle + 9],
+        [right, middle + 9],
+      ],
+      tip: { x: right, y: middle + 9, to: "left" },
+      label: e.label ? { text: e.label, x: right + 24, y: middle } : null,
+      maybe: Boolean(e.conditional),
+      link: false,
+    })
+  }
+
+  let least = 0
+  let most = 0
+  const reach = (from: number, to: number) => {
+    least = Math.min(least, from)
+    most = Math.max(most, to)
+  }
+  for (const c of ranks.flat()) reach(c.x - c.w / 2, c.x + c.w / 2)
+  for (const { points, label } of lines) {
+    for (const [px] of points) reach(px, px)
+    if (!label) continue
+    const half = wide(label.text, SUB) / 2 + 6
+    reach(label.x - half, label.x + half)
+  }
+  return {
+    cells: [...cells.values()],
+    lines,
+    left: least,
+    width: most - least,
+    height: y - RANK,
+  }
+}
+
+/** A line of straight pieces with round corners. */
+function rounded(points: Point[]) {
+  let d = `M${points[0]}`
+  for (let i = 1; i < points.length - 1; i += 1) {
+    const [px, py] = points[i - 1]
+    const [x, y] = points[i]
+    const [nx, ny] = points[i + 1]
+    const before = Math.hypot(x - px, y - py)
+    const after = Math.hypot(nx - x, ny - y)
+    const r = Math.min(9, before / 2, after / 2)
+    if (r < 0.5) {
+      d += `L${x},${y}`
+      continue
+    }
+    d += `L${x + ((px - x) / before) * r},${y + ((py - y) / before) * r}`
+    d += `Q${x},${y} ${x + ((nx - x) / after) * r},${y + ((ny - y) / after) * r}`
+  }
+  return `${d}L${points.at(-1)}`
+}
+
+export function graphPicture(graph: Graph): Picture {
+  const nodes: Placed[] = []
+  const lines: Line[] = []
+  const put = (part: Part, dx: number, dy: number, above: string) => {
+    const depth = above.split(":").length - 1
+    for (const c of part.cells) {
+      const path = above + c.id
+      const x = dx + c.x - c.w / 2
+      const y = dy + c.y
+      const group = Boolean(c.inner)
+      nodes.push({ path, node: c.node!, x, y, w: c.w, h: c.h, group, depth })
+      if (!c.inner) continue
+      const left = x + (c.w - c.inner.width) / 2 - c.inner.left
+      put(c.inner, left, y + HEAD + PAD, `${path}:`)
+    }
+    for (const { points, tip, label, from, to, maybe, link } of part.lines)
+      lines.push({
+        id: `${above}${from} → ${to}`,
+        from: above + from,
+        to: above + to,
+        d: rounded(points.map(([x, y]) => [x + dx, y + dy])),
+        tip: tip && { ...tip, x: tip.x + dx, y: tip.y + dy },
+        label: label && { ...label, x: label.x + dx, y: label.y + dy },
+        maybe,
+        link,
+      })
+  }
+  put(arrange(graph), 0, 0, "")
+  return { nodes, lines }
+}
+
+/** Members on the left, their tasks in order on the right. */
+export function crewPicture(crew: Crew): Picture {
+  const left = 220
+  const right = 280
+  const x = left + 74
+  const high = 50
+  const middle = x + right / 2
+  const box = (node: GraphNode, w: number, px: number, y: number): Placed => ({
+    path: node.id,
+    node,
+    x: px,
+    y,
+    w,
+    h: isEnd(node) ? 26 : high,
+    group: false,
+    depth: 0,
+  })
+  const tasks = crew.tasks.map((t, i) => {
+    const name = t.name || t.description.trim().split("\n")[0]
+    const who = t.agent === null ? undefined : crew.members[t.agent]
+    const sub = who?.role.trim() ?? crew.process
+    const node = {
+      id: `task-${i}`,
+      kind: "task",
+      title: `${i + 1}. ${name}`,
+      sub,
+    }
+    return box(node, right, x, 56 + i * (high + 30))
+  })
+  const members = crew.members.map((m, i) => {
+    const mine = tasks.filter((_, j) => crew.tasks[j].agent === i)
+    const sub = [m.model, ...m.tools.map((t) => t.name)].filter(Boolean)
+    const node = {
+      id: `member-${i}`,
+      kind: "person",
+      title: m.role.trim(),
+      sub: sub.join(", "),
+    }
+    const y = mine.length
+      ? mine.reduce((sum, t) => sum + t.y, 0) / mine.length
+      : 56 + i * (high + 30)
+    return box(node, left, 0, y)
+  })
+  let free = -Infinity
+  for (const m of [...members].sort((a, b) => a.y - b.y)) {
+    m.y = Math.max(m.y, free)
+    free = m.y + high + 14
+  }
+  const bottom = tasks.length ? tasks.at(-1)!.y + high + 30 : 56
+  const start = { id: "__start__", kind: "start" }
+  const end = { id: "__end__", kind: "end" }
+  const chain = [
+    box(start, 60, middle - 30, 0),
+    ...tasks,
+    box(end, 60, middle - 30, bottom),
+  ]
+  const lines: Line[] = []
+  const line = (a: Placed, b: Placed, more: Partial<Line> & { d: string }) =>
+    lines.push({
+      id: `${a.path} → ${b.path}`,
+      from: a.path,
+      to: b.path,
+      tip: null,
+      label: null,
+      maybe: false,
+      link: false,
+      ...more,
+    })
+  crew.tasks.forEach((t, i) => {
+    const m = t.agent === null ? undefined : members[t.agent]
+    if (!m) return
+    const y0 = m.y + high / 2
+    const y1 = tasks[i].y + high / 2
+    const half = (left + x) / 2
+    const d = `M${left},${y0}C${half},${y0} ${half},${y1} ${x},${y1}`
+    line(m, tasks[i], { link: true, d })
+  })
+  chain.slice(1).forEach((b, i) => {
+    const a = chain[i]
+    line(a, b, {
+      d: `M${middle},${a.y + a.h}L${middle},${b.y}`,
+      tip: { x: middle, y: b.y, to: "down" },
+    })
+  })
+  crew.tasks.forEach((t, i) =>
+    t.context.forEach((c) => {
+      // What comes just before is the arrow already there.
+      if (!t.named || c === i - 1 || !tasks[c]) return
+      const edge = x + right
+      const out = edge + 24 + 12 * Math.abs(i - c)
+      const y0 = tasks[c].y + high / 2
+      const y1 = tasks[i].y + high / 2
+      line(tasks[c], tasks[i], {
+        maybe: true,
+        d: `M${edge},${y0}C${out},${y0} ${out},${y1} ${edge},${y1}`,
+        tip: { x: edge, y: y1, to: "left" },
+      })
+    })
+  )
+  return { nodes: [...members, ...chain], lines }
+}

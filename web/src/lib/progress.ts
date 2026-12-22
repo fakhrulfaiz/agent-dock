@@ -1,0 +1,106 @@
+// What a run did so far, seen on the picture: the state of each node, and the lines that were taken.
+import type { Line, Picture } from "./layout"
+import type { Crew, Step, StepState } from "./types"
+
+export type Lit = {
+  state: StepState
+  times: number
+  running: number // how many of it run now, side by side
+  seconds?: number
+  since: number
+  quiet?: boolean // shown for someone else's step
+}
+export type Progress = { nodes: Map<string, Lit>; lines: Set<string> }
+
+const SLACK = 0.005
+const endOf = (s: Step) =>
+  s.seconds === undefined ? Infinity : s.started + s.seconds
+const graphOf = (s: Step) => s.path.slice(0, -s.name.length)
+
+export function progressOf(
+  picture: Picture,
+  steps: Step[],
+  completed: boolean,
+  crew?: Crew
+): Progress {
+  const nodes = new Map<string, Lit>()
+  for (const s of steps) {
+    const before = nodes.get(s.path)
+    const running = (before?.running ?? 0) + (s.state === "running" ? 1 : 0)
+    nodes.set(s.path, {
+      state: running ? "running" : s.state,
+      times: (before?.times ?? 0) + 1,
+      running,
+      seconds: s.seconds,
+      since: s.since ?? s.started,
+    })
+  }
+  crew?.tasks.forEach((task, i) => {
+    const lit = nodes.get(`task-${i}`)
+    if (!lit || task.agent === null) return
+    nodes.set(`member-${task.agent}`, { ...lit, quiet: true })
+  })
+  const lines = new Set<string>()
+  const into = new Map<string, Line[]>()
+  for (const line of picture.lines) {
+    if (line.link) {
+      if (nodes.get(line.to)?.state === "running") lines.add(line.id)
+      continue
+    }
+    into.set(line.to, [...(into.get(line.to) ?? []), line])
+  }
+
+  // A line counts as taken when it leads from the group of nodes that ran just before.
+  const groups = new Map<string, { before: string[]; now: Step[] }>()
+  const crowded = sideBySide(steps)
+  steps.forEach((s, at) => {
+    const above = crew ? "" : graphOf(s)
+    let group = groups.get(above)
+    if (!group) {
+      group = { before: [`${above}__start__`], now: [] }
+      groups.set(above, group)
+    }
+    if (
+      group.now.length &&
+      group.now.every((p) => endOf(p) <= s.started + SLACK)
+    ) {
+      group.before = group.now.map((p) => p.path)
+      group.now = []
+    }
+    group.now.push(s)
+    // The same graph several times at once has no such groups: there, what ended since the node last began counts.
+    const last = steps.slice(0, at).findLast((p) => p.path === s.path)
+    for (const line of into.get(s.path) ?? []) {
+      const since =
+        crowded.has(above) &&
+        steps.some(
+          (p) =>
+            p.path === line.from &&
+            endOf(p) <= s.started + SLACK &&
+            endOf(p) > (last?.started ?? 0)
+        )
+      if (since || group.before.includes(line.from)) lines.add(line.id)
+    }
+  })
+  for (const [above, group] of groups) {
+    const done = above
+      ? nodes.get(above.slice(0, -1))?.state === "done"
+      : completed
+    if (!done) continue
+    for (const line of into.get(`${above}__end__`) ?? [])
+      if (group.now.some((s) => s.path === line.from)) lines.add(line.id)
+  }
+  return { nodes, lines }
+}
+
+/** The inside of every graph that ran more than once at the same time, as "outer:graph:". */
+function sideBySide(steps: Step[]) {
+  const found = new Set<string>()
+  const latest = new Map<string, number>()
+  for (const s of steps) {
+    const end = latest.get(s.path)
+    if (end !== undefined && end > s.started) found.add(`${s.path}:`)
+    latest.set(s.path, Math.max(end ?? 0, endOf(s)))
+  }
+  return found
+}
