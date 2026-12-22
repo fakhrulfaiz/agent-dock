@@ -5,6 +5,7 @@ import pytest
 
 from dock.process import uv_path
 from helpers import CREW_PROJECT, EXAMPLES, Server
+from samples import fake_programs, write_coding
 
 sys.path.append(str(CREW_PROJECT.parents[1] / "src/dock/worker"))  # where an agent's process finds the adapters
 
@@ -36,3 +37,12 @@ def server(tmp_path):
     yield make
     for one in started:
         one.stop()
+
+
+@pytest.fixture
+def coding(server, tmp_path):
+    """(starts the service, the agent's folder, the commands it ran)"""
+    directory = write_coding(tmp_path / "agents", "repo", "model: small\nmodels: [big, unknown]\n")
+    programs = fake_programs(tmp_path / "bin", "opencode")
+    ran = directory / "work/ran"
+    return lambda **more: server(programs | more), directory, lambda: ran.read_text().splitlines() if ran.exists() else []

@@ -15,6 +15,7 @@ DETAILS = {
     "started": "REAL", "ended": "REAL", "message": "TEXT", "model": "TEXT", "usage": "TEXT", "steps": "TEXT",
     "place": "TEXT",  # the file and line that failed
     "ask": "TEXT",  # the choices of its question
+    "spent": "TEXT",  # what it cost and how full the conversation is, when the program says so
 }
 
 
@@ -22,6 +23,7 @@ def opened(row: sqlite3.Row) -> dict:
     """A run as the page gets it."""
     run = dict(row)
     run["usage"], run["where"] = json.loads(run["usage"] or "null"), json.loads(run.pop("place") or "null")
+    run["spent"] = json.loads(run["spent"] or "null")
     if "steps" in run:
         run["steps"], run["ask"] = json.loads(run["steps"] or "[]"), json.loads(run["ask"] or "null")
     return run
@@ -88,7 +90,7 @@ class Ledger:
         """The latest runs, newest first, without their steps and full reply."""
         rows = self.db.execute(
             "SELECT id, context, status, started, ended, substr(message, 1, 200) AS message, "
-            "substr(output, 1, 200) AS output, model, usage, place FROM runs WHERE started IS NOT NULL "
+            "substr(output, 1, 200) AS output, model, usage, spent, place FROM runs WHERE started IS NOT NULL "
             "ORDER BY started DESC LIMIT ?", (HISTORY,),
         )
         return [opened(row) for row in rows]
@@ -117,13 +119,13 @@ class Ledger:
 
     def finish(self, run_id: str, status: str, output: str | None = None, usage: dict | None = None,
                steps: list[dict] | None = None, said: str | None = None,
-               where: dict | None = None, ask: dict | None = None) -> None:
+               where: dict | None = None, ask: dict | None = None, spent: dict | None = None) -> None:
         """`said`: the message, when it and the reply belong in the conversation kept here."""
         with self.db:
             self.db.execute("BEGIN")
             self.db.execute(
-                "UPDATE runs SET status=?, output=?, ended=?, usage=?, steps=?, place=?, ask=? WHERE id=?",
-                (status, output, time.time(), *(json.dumps(v) if v else None for v in (usage, steps, where, ask)), run_id),
+                "UPDATE runs SET status=?, output=?, ended=?, usage=?, steps=?, place=?, ask=?, spent=? WHERE id=?",
+                (status, output, time.time(), *(json.dumps(v) if v else None for v in (usage, steps, where, ask, spent)), run_id),
             )
             if said is not None:
                 [context_id] = self.db.execute("SELECT context FROM runs WHERE id=?", (run_id,)).fetchone()
@@ -131,7 +133,7 @@ class Ledger:
                 self.remember(context_id, "assistant", output or "")
             # Older rows stay, so that a repeated message is still known, but not what was said.
             self.db.execute(
-                "UPDATE runs SET started=NULL, message=NULL, steps=NULL, usage=NULL, place=NULL, ask=NULL WHERE started IS NOT NULL AND id NOT IN "
+                "UPDATE runs SET started=NULL, message=NULL, steps=NULL, usage=NULL, place=NULL, ask=NULL, spent=NULL WHERE started IS NOT NULL AND id NOT IN "
                 "(SELECT id FROM runs WHERE started IS NOT NULL ORDER BY started DESC LIMIT ?)", (HISTORY,),
             )
             if status == "input_required":

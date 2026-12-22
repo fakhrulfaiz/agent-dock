@@ -17,7 +17,7 @@ import {
 } from "@/components/ui/table"
 import { get, messageOf, of } from "@/lib/api"
 import { dock } from "@/lib/dock"
-import { clock, duration } from "@/lib/format"
+import { clock, duration, money } from "@/lib/format"
 import { go, linkTo } from "@/lib/route"
 import type { Agent, PastRun, Step, WholeRun } from "@/lib/types"
 import { cn } from "@/lib/utils"
@@ -85,6 +85,7 @@ export function RunsTab({ agent, chosen }: { agent: Agent; chosen: string }) {
     )
     .filter((group) => group.length)
   const tokens = runs.some((r) => r.usage)
+  const costs = runs.some((r) => r.spent?.cost)
   const models = runs.some((r) => r.model)
   const heads = [
     "Time",
@@ -92,6 +93,7 @@ export function RunsTab({ agent, chosen }: { agent: Agent; chosen: string }) {
     "Result",
     "Took",
     ...(tokens ? ["Tokens"] : []),
+    ...(costs ? ["Cost"] : []),
     ...(models ? ["Model"] : []),
   ]
   const latest = groups[0]?.at(-1)?.run
@@ -184,6 +186,11 @@ export function RunsTab({ agent, chosen }: { agent: Agent; chosen: string }) {
                       {r.usage
                         ? `${r.usage.input_tokens} / ${r.usage.output_tokens}`
                         : "–"}
+                    </TableCell>
+                  )}
+                  {costs && (
+                    <TableCell className="tabular-nums">
+                      {r.spent?.cost ? money(r.spent.cost) : "–"}
                     </TableCell>
                   )}
                   {models && (

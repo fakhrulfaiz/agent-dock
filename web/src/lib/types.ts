@@ -168,6 +168,11 @@ export type Starter = {
   providers: { id: string; name: string; model: string; key: string }[]
   choices: { id: string; name: string; asks: boolean }[]
 }
+/** What a run of a coding agent cost, and how full its conversation is. Each only when its program says so. */
+export type Spent = {
+  cost: { amount: number; currency: string } | null
+  context: { used: number; size: number } | null
+}
 export type PastRun = {
   id: string
   context: string
@@ -179,6 +184,7 @@ export type PastRun = {
   output: string | null
   model: string | null
   usage: { input_tokens: number; output_tokens: number } | null
+  spent: Spent | null
 }
 /** A run with all that is kept of it. */
 export type WholeRun = PastRun & {

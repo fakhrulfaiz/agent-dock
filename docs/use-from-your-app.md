@@ -190,7 +190,8 @@ console.log(await send(conversation, 'yes'))
 - When a [coding agent](coding-agents.md) asks for permission, `metadata.ask` has the question as `text` and a list of `choices`. Send the
   `name` of one as your next message.
 - `statusUpdate` with any other state is the end. `metadata.usage` holds `input_tokens`,
-  `output_tokens` and `cached_tokens` when the agent reports them.
+  `output_tokens` and `cached_tokens` when the agent reports them. From a coding agent there can also be `metadata.spent`, with `cost` (`amount` and
+  `currency` of this message) and `context` (`used` and `size`, in tokens). Each can be null.
 
 ## Stop
 

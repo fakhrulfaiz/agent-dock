@@ -44,6 +44,7 @@ Each has `run` and `type`. A run ends in exactly one of `done`, `interrupt` or `
 | `node` | `id`, `state`: `running`, `done`, `failed`, `waiting` or `refused` (the person said no). When an inner step starts, also `node` and `path` |
 | `token` | `text`, the next piece of the reply |
 | `plan` | `entries`, a list of `text` and `state` (`pending`, `running` or `done`). Replaces the plan before it |
+| `spent` | `cost`: `amount` and `currency` of this run so far, or null, and `context`: `used` and `size` in tokens, or null. Replaces the one before it |
 | `interrupt` | `question`, `usage`, and `ask` when there are choices: `text` (the question without them), `choices` (a list of `name` and `kind`), `step` (the id of the step it is about) |
 | `done` | `reply`, `streamed` (all pieces together), `usage` |
 | `error` | `message`, one sentence without the values of keys, and `where` |

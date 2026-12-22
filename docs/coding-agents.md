@@ -98,6 +98,14 @@ The chat has a list of the models the program knows, with a search. Until you ch
 - After you sign in to another provider, press **Load again** to read the list again.
 - Gemini CLI does not tell its models, so there is no list for it, and its model is chosen in its own settings.
 
+## Cost
+
+When the program reports it, you see under each reply what the message cost and how full the conversation is, such as `$0.02 · context 34% full`. **Runs** has
+the cost of each message, also of those that failed or were stopped.
+
+The numbers come from the program, not from agent-dock. With a subscription the amount can be zero or an estimate; it is not a bill. When a conversation
+is nearly full, start a new one. A conversation from before agent-dock knew costs shows none for its next message.
+
 ## What is not supported
 
 - **Files and pictures** in messages. Text in, text out. The agent can read files in its folder.

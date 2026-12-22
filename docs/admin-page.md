@@ -21,7 +21,8 @@ value. **Failed** means that its code does not load. **Waiting for you** means t
 ## Chat
 
 Enter sends a message, Shift+Enter starts a new line. You see each step as it happens, then the reply
-and the number of tokens, if the agent reports it. Replies can use Markdown. Pictures in them are not loaded. When an agent asks a question, your next message is
+and the number of tokens, if the agent reports it. A [coding agent](coding-agents.md#cost) can also show what the message cost and how full the
+conversation is. Replies can use Markdown. Pictures in them are not loaded. When an agent asks a question, your next message is
 the answer. If the agent offers several models, choose one under the message box.
 
 **Stop** ends the work. **+** starts a new conversation. A reload keeps the conversation until you close the tab. Work goes
@@ -69,7 +70,7 @@ names that start with a dot, and files over 512 KB are left out.
 
 ## Runs
 
-The last 200 messages to this agent, from any app: when, the result, how long it took, tokens and model.
+The last 200 messages to this agent, from any app: when, the result, how long it took, tokens, cost and model.
 Messages of one conversation are together. You can show only those that failed or wait for you, and search.
 
 Open one to see its steps and the reply. Click a step to see it on the graph.

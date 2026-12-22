@@ -53,6 +53,8 @@ class Run:
         self.step: str | None = None
         self.steps: dict[str, dict] = {}  # by the id of the piece of work
         self.message = ""
+        self.events: asyncio.Queue | None = None  # what the agent tells
+        self.spent: dict | None = None  # what it cost so far, when the agent says so
         self.cancelled = False
         self.cancel_sent = asyncio.Event()
         self.released = asyncio.Event()
@@ -75,6 +77,18 @@ class Run:
             return {"id": event["id"], "state": event["state"]}
         step |= {**work, "state": event["state"], "seconds": round(now - step["started"], 3)}
         return step
+
+    def spend(self, event: dict) -> None:
+        self.spent = {"cost": event.get("cost"), "context": event.get("context")}
+
+    def costs(self) -> dict:
+        return {"spent": self.spent} if self.spent else {}
+
+    def spend_rest(self) -> None:
+        """What was told and nobody has read yet."""
+        while self.events is not None and not self.events.empty():
+            if (event := self.events.get_nowait())["type"] == "spent":
+                self.spend(event)
 
     def end_steps(self, state: str) -> list[dict]:
         """The steps, those still open closed with `state`."""
@@ -268,13 +282,13 @@ class DockExecutor(AgentExecutor):
 
     async def _fail(self, run: Run, reply: Reply, text: str, where: dict | None = None) -> None:
         if run.accepted:
-            self.ledger.finish(run.id, "failed", text, steps=run.end_steps("failed"), where=where)
+            self.ledger.finish(run.id, "failed", text, steps=run.end_steps("failed"), where=where, spent=run.spent)
         elif run.message:
             self.ledger.refuse(run.id, run.context_id, run.task_id, run.message, text, where)
         log.warning("Message to %s failed: %s", self.agent_id, text)
         self.on_error(self.agent_id, {"message": text, "where": where, "run": run.id if run.message else None})
         self._release(run)  # free before the client can see the end
-        await reply.status(TaskState.TASK_STATE_FAILED, text, {"where": where} if where else None)
+        await reply.status(TaskState.TASK_STATE_FAILED, text, {**({"where": where} if where else {}), **run.costs()} or None)
 
     async def _run(self, run: Run, message: Message, reply: Reply) -> None:
         if len(run.context_id) > MAX_ID:
@@ -307,7 +321,7 @@ class DockExecutor(AgentExecutor):
         kept_here = "history" in run.worker.info["abilities"]
         if kept_here and history and not known:
             self.ledger.remember(run.context_id, "user", f"Earlier in this conversation:\n{history}")
-        events = run.worker.run(
+        events = run.events = run.worker.run(
             run.id, context=run.context_id, messages=new, model=model or agent.model,
             resume=bool(known and known["waiting_task"]), history=None if known else history,
             **({"earlier": self.ledger.conversation(run.context_id)} if kept_here else {}),
@@ -315,6 +329,10 @@ class DockExecutor(AgentExecutor):
 
         while True:
             event = await events.get()
+            if event["type"] == "spent":
+                run.spend(event)
+                if not run.cancelled:
+                    continue
             if run.cancelled:
                 await run.cancel_sent.wait()  # the conversation stays busy until the work has stopped
                 return
@@ -336,10 +354,10 @@ class DockExecutor(AgentExecutor):
             else:
                 break
 
-        metadata = {"usage": event["usage"]} if event.get("usage") else None
+        metadata = {**({"usage": event["usage"]} if event.get("usage") else {}), **run.costs()} or None
         if kind == "interrupt":
             self.ledger.finish(
-                run.id, "input_required", event["question"], event.get("usage"), run.end_steps("waiting"), ask=event.get("ask")
+                run.id, "input_required", event["question"], event.get("usage"), run.end_steps("waiting"), ask=event.get("ask"), spent=run.spent
             )
             if run.worker.agent.kind.waits:
                 self._hold(run, event["question"])
@@ -348,7 +366,7 @@ class DockExecutor(AgentExecutor):
             await reply.status(TaskState.TASK_STATE_INPUT_REQUIRED, event["question"], {**(metadata or {}), **ask} or None)
             return
         text = event["reply"]
-        self.ledger.finish(run.id, "completed", text, event.get("usage"), run.end_steps("done"), run.message if kept_here else None)
+        self.ledger.finish(run.id, "completed", text, event.get("usage"), run.end_steps("done"), run.message if kept_here else None, spent=run.spent)
         self._release(run)
         if reply.started and event["streamed"] == text:
             await reply.text("", append=True, last=True)
@@ -381,7 +399,8 @@ class DockExecutor(AgentExecutor):
         try:
             if run.accepted:
                 await run.worker.cancel(run.id)
-                self.ledger.finish(run.id, "cancelled", steps=run.end_steps("stopped"))
+                run.spend_rest()
+                self.ledger.finish(run.id, "cancelled", steps=run.end_steps("stopped"), spent=run.spent)
             self._release(run)
             await reply.status(TaskState.TASK_STATE_CANCELED)
         finally:

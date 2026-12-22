@@ -24,6 +24,23 @@ export function duration(seconds: number) {
   return `${Math.floor(seconds / 60)} min ${Math.floor(seconds % 60)} s`
 }
 
+/** An amount as the program reported it. Not every currency is a real one: some count credits. */
+export function money({ amount, currency }: Spending): string {
+  const few = amount > 0 && amount < 0.01
+  if (few && amount < 0.00005) return `<${money({ amount: 0.0001, currency })}`
+  try {
+    return new Intl.NumberFormat(undefined, {
+      style: "currency",
+      currency,
+      minimumFractionDigits: few ? 4 : 2,
+      maximumFractionDigits: few ? 4 : 2,
+    }).format(amount)
+  } catch {
+    return `${amount} ${currency}`
+  }
+}
+type Spending = { amount: number; currency: string }
+
 export function clock(seconds: number) {
   const at = new Date(seconds * 1000)
   const today = at.toDateString() === new Date().toDateString()

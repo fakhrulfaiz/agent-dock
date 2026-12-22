@@ -11,6 +11,7 @@ import difflib
 import json
 import os
 import re
+import math
 import sqlite3
 import sys
 
@@ -117,13 +118,33 @@ def chosen(answer: str, options: list[dict]) -> dict | None:
     return found[0] if len(found) == 1 else None
 
 
+def prepare(db: sqlite3.Connection) -> None:
+    """Creates the table of sessions, or adds what an earlier version did not have. `cost` is the total so far; NULL: not known."""
+    db.execute("CREATE TABLE IF NOT EXISTS sessions (context TEXT PRIMARY KEY, session TEXT, cost REAL, currency TEXT)")
+    have = {row[1] for row in db.execute("PRAGMA table_info(sessions)")}
+    for name, kind in (("cost", "REAL"), ("currency", "TEXT")):
+        if name not in have:
+            db.execute(f"ALTER TABLE sessions ADD COLUMN {name} {kind}")
+
+
+def reported(update: dict) -> tuple[dict | None, dict | None]:
+    """(what the session cost until now, how full it is), each only when it makes sense."""
+    cost, used, size = update.get("cost"), update.get("used"), update.get("size")
+    total = None
+    if isinstance(cost, dict):
+        amount, currency = cost.get("amount"), cost.get("currency")
+        if type(amount) in (int, float) and math.isfinite(amount) and amount >= 0 and isinstance(currency, str) and 0 < len(currency) <= 20:
+            total = {"amount": float(amount), "currency": currency}
+    return total, {"used": used, "size": size} if type(used) is int and type(size) is int and used >= 0 and size > 0 else None
+
+
 class Adapter:
     async def load(self, config: dict) -> dict:
         options = config["options"]
         self.name, self.sign_in, self.folder = options["name"], options["sign_in"], options["folder"]
         self.mode, self.rules = options["mode"], options["rules"]
         self.db = sqlite3.connect(config["checkpoint"], isolation_level=None)
-        self.db.execute("CREATE TABLE IF NOT EXISTS sessions (context TEXT PRIMARY KEY, session TEXT)")
+        prepare(self.db)
         self.waiting: dict[int, asyncio.Future] = {}  # our requests
         self.number = 0
         self.turns: dict[str, Turn] = {}  # by session
@@ -259,7 +280,7 @@ class Adapter:
         if row is None:
             made = await self.ask("session/new", place)
             session = made["sessionId"]
-            self.db.execute("INSERT INTO sessions VALUES (?,?)", (context, session))
+            self.db.execute("INSERT INTO sessions (context, session, cost) VALUES (?,?,0)", (context, session))
             self.open[session] = made
             return session, True
         session = row[0]
@@ -351,13 +372,38 @@ class Adapter:
         except Refused as error:
             raise self.explained(error) from error
 
+    def spend(self, session: str, total: dict | None) -> float | None:
+        """Keeps the total of a session, and returns what was added since the last time. None when that cannot be known."""
+        if total is None:
+            return None
+        cost, currency = self.db.execute("SELECT cost, currency FROM sessions WHERE session=?", (session,)).fetchone() or (None, None)
+        self.db.execute("UPDATE sessions SET cost=?, currency=? WHERE session=?", (total["amount"], total["currency"], session))
+        if cost is None or currency not in (None, total["currency"]) or total["amount"] < cost:
+            return None
+        return round(total["amount"] - cost, 9)
+
+    def count(self, session: str, update: dict, spent: dict, emit) -> None:
+        """Tells what this run cost so far, and how full the conversation is."""
+        total, context = reported(update)
+        more = self.spend(session, total)
+        if more is not None:
+            before = spent["cost"]["amount"] if spent.get("cost") and spent["cost"]["currency"] == total["currency"] else 0
+            spent["cost"] = {"amount": round(before + more, 9), "currency": total["currency"]}
+        if context is not None:
+            spent["context"] = context
+        if more is not None or context is not None:
+            emit({"type": "spent", "cost": spent.get("cost"), "context": spent.get("context")})
+
     async def follow(self, session: str, turn: Turn, emit) -> None:
         """Passes on what the program does, until it asks for permission or is done."""
         said: list[str] = []
+        spent: dict = {}
         try:
             while True:
                 kind, data = await turn.events.get()
-                if kind == "update":
+                if kind == "update" and data.get("sessionUpdate") == "usage_update":
+                    self.count(session, data, spent, emit)
+                elif kind == "update":
                     self.update(turn, data, said, emit)
                 elif kind == "permission":
                     turn.asked = data
@@ -377,6 +423,8 @@ class Adapter:
             while (event := await turn.events.get())[0] != "end":
                 if event[0] == "permission":
                     self.answer(event[1][0], None)
+                elif event[0] == "update" and event[1].get("sessionUpdate") == "usage_update":
+                    self.count(session, event[1], spent, emit)  # or the next run would have it
             event[1].exception()  # looked at, as nobody else does
             self.turns.pop(session, None)
             raise

@@ -5,6 +5,7 @@ import type {
   OtherRun,
   PlanEntry,
   RunState,
+  Spent,
   Step,
   WholeRun,
   Where,
@@ -27,6 +28,7 @@ export type Turn = {
   started: number
   seconds?: number
   usage?: { input_tokens: number; output_tokens: number }
+  spent?: Spent | null
 }
 
 type Part = { text?: string }
@@ -42,6 +44,7 @@ type Event = {
         node?: Partial<Step> & { id: string }
         step?: string
         usage?: Turn["usage"]
+        spent?: Spent
         ask?: Ask
         where?: Where
       }
@@ -119,6 +122,7 @@ function turnOf(run: WholeRun, open: boolean): Turn {
     started: run.started,
     seconds: run.ended === null ? undefined : run.ended - run.started,
     usage: run.usage ?? undefined,
+    spent: run.spent,
   }
 }
 
@@ -334,6 +338,7 @@ export class Chat extends Watched {
     turn.state = ({ canceled: "cancelled", rejected: "failed" }[state] ??
       state) as RunState
     turn.usage = meta?.usage
+    turn.spent = meta?.spent
     if (turn.state === "input_required") {
       turn.question = meta?.ask?.text ?? words
       turn.ask = meta?.ask ?? null

@@ -31,7 +31,7 @@ import {
 } from "@/components/ui/trace"
 import type { Chat, Turn } from "@/lib/chat"
 import { dock } from "@/lib/dock"
-import { duration, useNow } from "@/lib/format"
+import { duration, money, useNow } from "@/lib/format"
 import { linkTo } from "@/lib/route"
 import type { Agent, Model } from "@/lib/types"
 import { cn } from "@/lib/utils"
@@ -254,7 +254,7 @@ export function Answer(props: {
   const now = useNow(running)
   const told = turn.steps.filter((s) => turn.told.includes(s.id))
   const took = turn.seconds ?? Math.max(0, now - turn.started)
-  const { usage, where } = turn
+  const { usage, spent, where } = turn
   return (
     <Message>
       <MessageContent>
@@ -327,6 +327,9 @@ export function Answer(props: {
           {duration(took)}
           {usage &&
             ` · ${usage.input_tokens} tokens in, ${usage.output_tokens} out`}
+          {spent?.cost && ` · ${money(spent.cost)}`}
+          {spent?.context &&
+            ` · context ${Math.min(100, Math.round((100 * spent.context.used) / spent.context.size))}% full`}
         </p>
       </MessageContent>
     </Message>

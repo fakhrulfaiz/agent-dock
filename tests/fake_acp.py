@@ -44,6 +44,15 @@ def ask(session, number, command, content=None, **more):
     return outcome
 
 
+def spend(session, amount):
+    """Adds to what the session cost, which outlives this program."""
+    costs = Path("../costs")
+    costs.mkdir(exist_ok=True)
+    total = 0.1 if amount == "reset" else (float((costs / session).read_text()) if (costs / session).exists() else 0) + float(amount)
+    (costs / session).write_text(str(total))
+    update(session, "usage_update", used=340, size=1000, cost={"amount": total, "currency": "USD"})
+
+
 def prompt(number, session, text):
     text = text.rsplit("The request:", 1)[-1].strip()  # what the service says before it is not for this one
     with open("../lines", "a") as f:
@@ -80,6 +89,23 @@ def prompt(number, session, text):
     elif text.startswith("delete"):
         Path(text.split()[1]).unlink()
         say(session, "deleted")
+    elif text == "spend odd":
+        for cost in ("much", {"amount": -1, "currency": "USD"}, {"amount": float("nan"), "currency": "USD"}):
+            update(session, "usage_update", used=1, size=0, cost=cost)
+        update(session, "usage_update", used="x", size=None)
+        say(session, "spent")
+    elif text.startswith("spend"):
+        _, amount, *then = text.split()
+        if then == ["hang"]:
+            update(session, "tool_call", toolCallId="w", title="Work", status="in_progress")
+            stopped.wait(60)
+            reason = "cancelled"
+        elif then == ["ask"]:
+            ask(session, 1, "make")
+        spend(session, amount)
+        if then == ["boom"]:
+            return send(id=number, error={"code": -32603, "message": "Internal error", "data": {"details": "it broke"}})
+        say(session, "spent")
     elif text.startswith("refuse"):
         reason = "refusal"
     else:

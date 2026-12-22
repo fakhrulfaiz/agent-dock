@@ -13,15 +13,6 @@ from samples import fake_programs, write_coding
 QUESTION = "OpenCode asks for permission:\nRun a command\nrm -r build\n\n1. Allow once\n2. Always allow\n3. Reject"
 
 
-@pytest.fixture
-def coding(server, tmp_path):
-    """(starts the service, the agent's folder, the commands it ran)"""
-    directory = write_coding(tmp_path / "agents", "repo", "model: small\nmodels: [big, unknown]\n")
-    programs = fake_programs(tmp_path / "bin", "opencode")
-    ran = directory / "work/ran"
-    return lambda **more: server(programs | more), directory, lambda: ran.read_text().splitlines() if ran.exists() else []
-
-
 def test_nothing_happens_without_a_clear_yes(coding):
     start, directory, ran = coding
     dock = start()
