@@ -13,18 +13,14 @@ import time
 from pathlib import Path
 
 from dock import system
-from dock.agents import Agent, allowed_variable, remember_load
+from dock.agents import Agent, remember_load
+from dock.config import allowed_variable
 
 log = logging.getLogger("dock")
 
+PROTOCOL = 1  # of docs/design/contract.md; the worker has the same number
 WORKER = Path(__file__).parent / "worker" / "_dock_worker.py"
 PASSED_ON = (*system.ENVIRONMENT, "UV_CACHE_DIR", "UV_PYTHON_INSTALL_DIR")
-# CrewAI: no telemetry, tracing, prompts or version check, and no reading of .env files.
-CREWAI_ENV = {
-    "CREWAI_DISABLE_TELEMETRY": "true", "OTEL_SDK_DISABLED": "true",
-    "CREWAI_TRACING_ENABLED": "false", "CREWAI_TESTING": "true", "CREWAI_DISABLE_VERSION_CHECK": "true",
-    "PYTHON_DOTENV_DISABLED": "true",
-}
 CANCEL_TIMEOUT = 5.5  # the agent's process waits 5 s itself
 PACKAGES_TIMEOUT = 60  # for running work to end, where its packages cannot be replaced
 
@@ -41,14 +37,12 @@ def base_env() -> dict[str, str]:
     return {k: v for k, v in os.environ.items() if k in PASSED_ON or k.startswith("LC_")} | system.EXTRA
 
 
-def agent_env(agent: Agent, storage: Path) -> dict[str, str]:
+def agent_env(agent: Agent, state: Path) -> dict[str, str]:
     env = base_env()
     for name in agent.env:
         if name in os.environ and allowed_variable(name):
             env[name] = os.environ[name]
-    if agent.framework == "crewai":
-        env |= CREWAI_ENV | {"CREWAI_STORAGE_DIR": str(storage)}
-    return env
+    return env | agent.kind.environment(agent, state)
 
 
 def uv_path() -> str:
@@ -130,7 +124,7 @@ class Worker:
         try:
             self.process, self.group = await system.start(
                 python, str(WORKER),
-                env=agent_env(self.agent, checkpoint.with_name(f"{self.agent.id}.crewai")) | (extra_env or {}),
+                env=agent_env(self.agent, checkpoint.parent) | (extra_env or {}),
                 cwd=self.agent.directory,
                 stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE, limit=64 * 1024 * 1024,
             )
@@ -141,12 +135,16 @@ class Worker:
         self._loaded = asyncio.get_running_loop().create_future()
         self._reader = asyncio.create_task(self._read())
         self._send({
-            "op": "load", "framework": self.agent.framework, "agent_dir": str(self.agent.directory),
+            "op": "load", "protocol": PROTOCOL, "framework": self.agent.framework, "adapter": self.agent.kind.adapter,
+            "agent_dir": str(self.agent.directory),
             "name": self.agent.name, "env": self.agent.env, "entry": self.agent.entry,
             "input": self.agent.input, "output": self.agent.output, "model": self.agent.model, "checkpoint": str(checkpoint),
         })
         reply = await self._loaded
-        if state_dir is not None and reply.get("type") == "loaded" and not self.agent.missing_variable():
+        same = reply.get("protocol") == PROTOCOL
+        if reply.get("ok") and not same:
+            reply = {"ok": False, "problem": f"{self.agent.name} speaks another version of the contract than agent-dock"}
+        if state_dir is not None and same and not self.agent.missing_variable():
             remember_load(state_dir, self.agent, None if reply["ok"] else reply["problem"])
         if not reply.get("ok"):
             await self.stop()
@@ -210,7 +208,7 @@ class Worker:
         """Stops a run; kills the whole process when the run does not stop."""
         if not self.alive:
             return
-        if self.agent.own_process:  # nothing else runs in it, and a crew cannot stop by itself
+        if not self.agent.kind.shared:  # nothing else runs in it, and not every kind can stop by itself
             await self.kill()
             return
         future = self._cancels[run_id] = asyncio.get_running_loop().create_future()
@@ -254,7 +252,8 @@ async def inspect(agent: Agent, state_dir: Path) -> dict:
             info = worker.info
             return {
                 "ok": True, "input": info["input"], "output": info["output"], "inputs": info["inputs"],
-                "warnings": info.get("warnings", []), **await worker.describe(),
+                "warnings": info.get("warnings", []), "abilities": info["abilities"],
+                **(await worker.describe() if "picture" in info["abilities"] else {}),
             }
         except AgentError as error:
             return {"ok": False, "problem": str(error), "where": error.where}
@@ -305,8 +304,8 @@ class Inspector:
 class Pool:
     """The agents' processes, started when needed and stopped when idle.
 
-    A graph's conversations share one process. A running crew has one to itself, because only
-    killing it can stop a crew; up to `crew_processes` per agent, then messages wait their turn.
+    The conversations of a kind that is `shared` have one process together. A run of another kind has one to
+    itself, because only killing it can stop such a run; up to `crew_processes` per agent, then messages wait their turn.
     """
 
     def __init__(self, state_dir: Path, idle_seconds: float, crew_processes: int) -> None:
@@ -324,7 +323,7 @@ class Pool:
     async def acquire(self, agent: Agent) -> Worker:
         if agent.id in self.leaving:
             raise AgentError("This agent no longer exists")
-        return await (self._acquire_own(agent) if agent.own_process else self._acquire_shared(agent))
+        return await (self._acquire_shared(agent) if agent.kind.shared else self._acquire_own(agent))
 
     async def _acquire_shared(self, agent: Agent) -> Worker:
         async with self._locks.setdefault(agent.id, asyncio.Lock()):
@@ -361,7 +360,7 @@ class Pool:
         for worker in workers:
             worker.retired = worker.retired or worker.version != version
         self._sweep(agent.id)
-        return next((w for w in workers if not w.retired and (not w.agent.own_process or w.users == 0)), None)
+        return next((w for w in workers if not w.retired and (w.agent.kind.shared or w.users == 0)), None)
 
     def retire(self, agent_id: str) -> None:
         """Files of the agent changed. Work in progress is left to finish."""
@@ -406,7 +405,7 @@ class Pool:
     def release(self, worker: Worker) -> None:
         worker.users -= 1
         worker.last_used = time.monotonic()
-        if worker.agent.own_process:
+        if not worker.agent.kind.shared:
             self._slots[worker.agent.id].release()
         if worker.retired:
             self._sweep(worker.agent.id)

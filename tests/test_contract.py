@@ -1,0 +1,87 @@
+"""What every kind of agent must do, whatever it is made with. The agents are in samples.py."""
+
+import re
+import time
+from concurrent.futures import ThreadPoolExecutor
+
+import pytest
+
+from dock.kinds import KINDS
+from helpers import reply_of, said, state_of, wait_until
+from samples import WRITE, write_sample
+
+ABILITIES = {"stream", "steps", "ask", "models", "keeps", "history", "shared", "picture", "usage"}
+
+
+@pytest.fixture(params=sorted(KINDS))
+def sample(request, server, tmp_path):
+    """(kind, the running service, the agent's folder, what it noted)"""
+    if request.param == "crewai":
+        request.getfixturevalue("crew_environment")
+    directory = write_sample(request.param, tmp_path / "agents")
+    lines = directory / "lines"
+    return request.param, server, directory, lambda: lines.read_text().splitlines() if lines.exists() else []
+
+
+def test_every_kind_has_a_sample():
+    assert set(WRITE) == set(KINDS)
+
+
+def test_it_loads_and_a_broken_one_is_explained(sample):
+    kind, server, directory, _ = sample
+    dock = server()
+    inside = dock.http.get("/agents/sample/inside").json()
+    assert inside["ok"], inside
+    abilities = set(inside["abilities"])
+    assert abilities <= ABILITIES and not {"keeps", "history"} <= abilities
+    assert ("shared" in abilities) == KINDS[kind].shared  # needed before a process runs, so it is said twice
+    assert ("picture" in abilities) == bool(inside.get("graph") or inside.get("crew"))
+    listed = dock.http.get("/agents").json()
+    assert listed["agents"][0]["framework"] == kind and listed["kinds"][kind]["name"] == KINDS[kind].name
+
+    [code] = [f for f in directory.glob("*.py") if f.name == KINDS[kind].file]
+    code.write_text("\nimport nothing_like_it\n", encoding="utf-8")
+    inside = dock.http.get("/agents/sample/inside").json()
+    assert (inside["ok"], inside["problem"], inside["where"]) == (False, "No module named 'nothing_like_it'", {"file": code.name, "line": 2})
+    failed = dock.send("sample", "c", "hi")
+    assert state_of(failed) == "FAILED" and "nothing_like_it" in said(failed)
+
+
+def test_replies_failures_a_crash_and_a_restart(sample):
+    kind, server, _, lines = sample
+    dock = server()
+    with ThreadPoolExecutor() as pool:
+        both = [pool.submit(lambda c=c: list(dock.stream("sample", c, f"slow {c}", message_id="m1"))) for c in ("c1", "c2")]
+        for events, context in zip([f.result() for f in both], ("c1", "c2")):
+            assert state_of(events[-1]["statusUpdate"]) == "COMPLETED"
+            text = "".join(p["text"] for e in events if "artifactUpdate" in e for p in e["artifactUpdate"]["artifact"]["parts"])
+            assert text == f"got slow {context}"
+            assert [e["statusUpdate"]["metadata"]["step"] for e in events if "step" in e.get("statusUpdate", {}).get("metadata", {})] == ["Work"]
+    for message, problem in (("boom", "it broke"), ("crash", "The agent's process stopped")):
+        failed = dock.send("sample", "c1", message)
+        assert (state_of(failed), said(failed)) == ("FAILED", problem)
+        assert reply_of(dock.send("sample", "c1", f"after {message}")) == f"got after {message}"
+    dock.stop()
+
+    dock = server()
+    assert dock.context("sample", "c1") == {"known": True, "waiting": False}
+    assert reply_of(dock.send("sample", "c1", "slow c1", message_id="m1")) == "got slow c1"
+    assert lines().count("start slow c1") == 1
+    assert reply_of(dock.send("sample", "c1", "new")) == "got new"
+
+
+def test_stop_ends_one_run_and_leaves_the_others(sample):
+    kind, server, _, lines = sample
+    dock = server()
+    hanging, other = dock.stream("sample", "c1", "hang"), dock.stream("sample", "c2", "slow other")
+    task_id = next(hanging)["task"]["id"]
+    next(other)
+    wait_until(lambda: {"start hang", "start slow other"} <= set(lines()), 60)
+    started = time.monotonic()
+    assert state_of(dock.rpc("sample", "CancelTask", {"id": task_id})["result"]) == "CANCELED"
+    assert time.monotonic() - started < 4
+    assert state_of(list(hanging)[-1]["statusUpdate"]) == "CANCELED"
+    assert state_of(list(other)[-1]["statusUpdate"]) == "COMPLETED"
+    assert reply_of(dock.send("sample", "c1", "next")) == "got next"
+    [stopped] = [r for r in dock.http.get("/agents/sample/runs").json()["runs"] if r["message"] == "hang"]
+    assert stopped["status"] == "cancelled"

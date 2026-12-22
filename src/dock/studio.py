@@ -20,7 +20,7 @@ from starlette.requests import Request
 from starlette.responses import JSONResponse
 from starlette.routing import Route
 
-from dock import files, starters, system
+from dock import files, kinds, starters, system
 from dock.agents import ID_PATTERN, Agent, load_agent
 from dock.config import Settings
 from dock.files import FileProblem
@@ -208,7 +208,7 @@ class Studio:
 
     async def create(self, request: Request, body: dict) -> dict:
         agent_id = self.new_id(body)
-        made = starters.files_for(str(body.get("kind")), agent_id, body)
+        made = kinds.files_for(str(body.get("kind")), agent_id, body)
 
         def fill(folder: Path) -> None:
             for name, text in made.items():

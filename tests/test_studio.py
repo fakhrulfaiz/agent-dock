@@ -14,7 +14,7 @@ from pathlib import Path
 import pytest
 import yaml
 
-from dock import files, starters, system
+from dock import files, kinds, starters, system
 from dock.ledger import HISTORY, Ledger
 from dock.process import base_env, uv_path
 from dock.studio import with_setting
@@ -171,7 +171,7 @@ def test_an_agent_made_by_the_form_runs_can_be_changed_and_goes_to_the_trash(ser
 
 
 def test_a_crew_made_by_the_form(crew_environment, tmp_path):
-    made = starters.crew("team", {
+    made = kinds.crewai.crew("team", {
         "name": "Team", "model": "m", "key": "K",
         "members": [{"role": 'Boss" {x}\n', "goal": HOSTILE, "backstory": "b", "tools": ["calculator"]},
                     {"role": "llm", "goal": "g", "backstory": "b"}],
@@ -241,7 +241,7 @@ def test_text_becomes_a_string_and_settings_keep_the_rest_of_the_file():
 
 
 def test_starter_tools(monkeypatch, tmp_path):
-    (tmp_path / "tools.py").write_text(starters.tools_file(list(starters.TOOLS), "langgraph"), encoding="utf-8")
+    (tmp_path / "tools.py").write_text(starters.tools_file(list(starters.TOOLS), kinds.langgraph.TOOL), encoding="utf-8")
     monkeypatch.setitem(sys.modules, "langchain_core.tools", types.SimpleNamespace(tool=lambda f: f))
     spec = importlib.util.spec_from_file_location("starter_tools", tmp_path / "tools.py")
     tools = importlib.util.module_from_spec(spec)

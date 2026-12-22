@@ -1,0 +1,42 @@
+"""What the service knows about a kind of agent before a process of it runs."""
+
+from __future__ import annotations
+
+import re
+from collections.abc import Callable
+from dataclasses import dataclass
+from pathlib import Path
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from dock.agents import Agent
+
+
+@dataclass(frozen=True)
+class Starter:
+    """A new agent: writes its files from what a person filled in."""
+
+    id: str
+    name: str
+    make: Callable[[str, dict], dict[str, str]]  # (id of the agent, the form) -> text by file name
+    blank: bool = False  # nothing to fill in: it opens in the editor
+
+
+def has_entry(agent: Agent) -> None:
+    if not re.fullmatch(r"[\w.]+:\w+", agent.entry):
+        raise ValueError("entry in agent.yaml must look like module:object")
+
+
+@dataclass(frozen=True)
+class Kind:
+    name: str  # for people
+    adapter: str  # its module in worker/
+    file: str  # where its code usually is
+    starters: tuple[Starter, ...]
+    shared: bool = False  # one process serves several runs at once; the ability `shared` says the same
+    input_label: str | None = None  # what `input` in agent.yaml names; None when it is not used
+    output: bool = False  # whether `output` in agent.yaml is used
+    # Raises ValueError with one sentence: a wrong setting, or something missing on this computer.
+    check: Callable[[Agent], None] = has_entry
+    # Extra variables for its process, given the folder with its saved state.
+    environment: Callable[[Agent, Path], dict[str, str]] = lambda agent, state: {}

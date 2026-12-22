@@ -5,9 +5,10 @@ import { picture } from './graph.js'
 import { field, forget, naming, newAgent } from './new.js'
 
 const TABS = [['graph', 'Graph'], ['code', 'Code'], ['runs', 'Runs'], ['settings', 'Settings']]
-let agents = [], runs = [], canEdit = false, timer = null, view = null
+let agents = [], runs = [], canEdit = false, kinds = {}, starters = [], timer = null, view = null
 const chats = new Map(), looks = new Map(), drafts = new Map() // drafts: "agent path" -> { text, version, saved }
 
+const kindOf = (a) => kinds[a.framework] ?? { name: a.framework }
 const agentOf = (id) => agents.find((a) => a.id === id)
 const link = (id, tab = 'graph', rest = '') => `#/a/${id}/${tab}${rest && `/${encodeURIComponent(rest)}`}`
 const go = (hash) => { if (location.hash === hash) route(); else location.hash = hash }
@@ -37,7 +38,7 @@ function look(id, fresh = false) {
   const asked = get(of(id, `/inside${fresh ? '?fresh=1' : ''}`))
   const it = { version, asked, ok: true }
   looks.set(id, it)
-  asked.then((inside) => { it.ok = inside.ok; drawAgents(); if (view?.id === id) view.head?.() }, () => {})
+  asked.then((inside) => { it.ok = inside.ok; it.plain = inside.ok && !inside.abilities.includes('picture'); drawAgents(); if (view?.id === id) view.head?.() }, () => {})
   asked.catch(() => { if (looks.get(id)?.asked === asked) looks.delete(id) })
   return asked
 }
@@ -55,7 +56,7 @@ function drawAgents() {
   $('agents').dataset.now = now
   const focused = document.activeElement?.dataset?.agent
   $('agents').replaceChildren(...rows.map((r) => el('li', {}, el('a', { href: link(r.id), 'data-agent': r.id, 'aria-current': r.open ? 'page' : null },
-    el('span', { class: 'name' }, r.name), el('span', { class: 'sub' }, el('span', { class: `state ${r.state}` }, r.state === 'ready' ? (r.framework === 'crewai' ? 'CrewAI' : 'LangGraph') : r.busy > 1 ? `Running ${r.busy}` : { needs_key: 'Needs a key', failed: 'Failed', running: 'Running' }[r.state]))))),
+    el('span', { class: 'name' }, r.name), el('span', { class: 'sub' }, el('span', { class: `state ${r.state}` }, r.state === 'ready' ? kindOf(r).name : r.busy > 1 ? `Running ${r.busy}` : { needs_key: 'Needs a key', failed: 'Failed', running: 'Running' }[r.state]))))),
   ...(rows.length ? [] : [el('li', { class: 'empty' }, words ? 'No match' : 'No agents')]))
   if (focused) $('agents').querySelector(`[data-agent="${CSS.escape(focused)}"]`)?.focus()
 }
@@ -65,7 +66,7 @@ async function refresh() {
   try {
     const [a, r] = await Promise.all([get('/agents'), get('/runs')])
     const before = view && agentOf(view.id)
-    agents = a.agents; runs = r.runs; canEdit = a.edit === true
+    agents = a.agents; runs = r.runs; canEdit = a.edit === true; kinds = a.kinds; starters = a.starters
     $('new').hidden = !canEdit; $('lost').hidden = true
     for (const [id, chat] of chats) { const agent = agentOf(id); if (agent) chat.update(agent); else if (!chat.busy) chats.delete(id) }
     drawAgents()
@@ -99,7 +100,7 @@ function openAgent(id, tab, rest) {
   const head = () => {
     const a = agentOf(id); if (!a) return
     name.textContent = a.name
-    state.replaceChildren(mark(stateOf(a)), el('span', { class: 'muted' }, a.framework === 'crewai' ? 'CrewAI' : 'LangGraph', a.model ? ` · ${a.model}` : ''))
+    state.replaceChildren(mark(stateOf(a)), el('span', { class: 'muted' }, kindOf(a).name, a.model ? ` · ${a.model}` : ''))
   }
   const drawTrouble = async () => {
     const lines = [], a = agentOf(id)
@@ -158,6 +159,7 @@ function graphTab(mine, id, body) {
       if (view !== mine || asked === inside) return
       inside = asked
       if (!inside.ok) { drawing = null; bottom.hidden = true; canvas.replaceChildren(el('p', { class: 'empty' }, 'No graph while the agent does not load')); caption.replaceChildren(); return }
+      if (!inside.abilities.includes('picture')) { drawing = null; bottom.hidden = true; canvas.replaceChildren(el('p', { class: 'empty' }, `A ${kindOf(agentOf(id)).name} agent has no graph`)); caption.replaceChildren(); return }
       drawing = picture(inside, pick)
       canvas.replaceChildren(drawing.root); fit(); live()
       if (picked) { const node = canvas.querySelector(`[data-path="${CSS.escape(picked)}"]`); if (node) node.dispatchEvent(new MouseEvent('click')); else bottom.hidden = true }
@@ -246,7 +248,7 @@ function codeTab(mine, id, body, rest) {
     sync(); drawFiles()
     if (line) code.goto(Number(line))
   }
-  const main = () => listed.find((f) => ['graph.py', 'crew.py'].includes(f.path))?.path ?? 'agent.yaml'
+  const main = () => listed.find((f) => f.path === kindOf(agentOf(id)).file)?.path ?? 'agent.yaml'
   list().then(() => show(rest || main())).catch((e) => { if (view === mine) pane.replaceChildren(el('p', { class: 'empty' }, e.message)) })
   return {
     follow: (target) => { show(target || main()); return true },
@@ -284,6 +286,7 @@ function runsTab(mine, id, body, rest) {
     const r = await get(of(id, `/runs/${encodeURIComponent(run)}`)), now = JSON.stringify(r)
     if (view !== mine || chosen !== run || now === detail) return
     detail = now
+    const plain = looks.get(id)?.plain
     const took = Math.max(0.001, (r.ended ?? Date.now() / 1000) - r.started), running = r.status === 'running'
     const steps = r.steps.map((s) => {
       const bar = el('span', { class: `bar-of ${s.state}` }), share = (n) => `${Math.min(100, Math.max(0, n * 100))}%`
@@ -291,7 +294,7 @@ function runsTab(mine, id, body, rest) {
       const depth = s.path.split(':').length - 1, name = el('span', { class: 'who' }, s.name); name.style.paddingLeft = `${depth * 14}px`
       return el('li', {}, name, el('span', { class: 'track' }, bar), el('span', { class: 'num' }, s.seconds === undefined ? '…' : duration(s.seconds)), mark(s.state))
     })
-    bottom.replaceChildren(el('div', { class: 'bar' }, el('h3', {}, clock(r.started)), mark(r.status), el('span', { class: 'grow' }), r.steps.length ? button('Show on graph', () => { mine.pinned = { steps: r.steps, state: r.status, started: r.started, seconds: took }; go(link(id)) }) : null, iconButton('Close run', 'x', () => go(link(id, 'runs')))),
+    bottom.replaceChildren(el('div', { class: 'bar' }, el('h3', {}, clock(r.started)), mark(r.status), el('span', { class: 'grow' }), r.steps.length && !plain ? button('Show on graph', () => { mine.pinned = { steps: r.steps, state: r.status, started: r.started, seconds: took }; go(link(id)) }) : null, iconButton('Close run', 'x', () => go(link(id, 'runs')))),
       el('div', { class: 'body' }, prose('Message', r.message), steps.length ? [el('h4', {}, 'Steps'), el('ol', { class: 'timeline' }, steps)] : null,
         running ? null : prose({ failed: 'Error', input_required: 'Question' }[r.status] ?? 'Reply', r.output)))
     bottom.hidden = false
@@ -305,12 +308,12 @@ function runsTab(mine, id, body, rest) {
 function settingsTab(mine, id, body) {
   const sheet = el('div', { class: 'sheet' }); body.append(sheet)
   const load = async () => {
-    const agent = agentOf(id), [inside, file] = await Promise.all([look(id), get(filePath(id, 'agent.yaml'))])
+    const agent = agentOf(id), kind = kindOf(agent), [inside, file] = await Promise.all([look(id), get(filePath(id, 'agent.yaml'))])
     if (view !== mine) return
     const text = (value, props) => el('input', { value: value ?? '', disabled: !canEdit, ...props })
     const inputs = {
       name: text(agent.name === id ? '' : agent.name, { placeholder: id }), description: text(agent.description), model: text(agent.model, { class: 'mono' }), models: text(agent.models.join(', '), { class: 'mono' }),
-      input: text(inside.input_setting, { class: 'mono', placeholder: inside.input ?? '' }), output: text(inside.output_setting, { class: 'mono', placeholder: inside.output ?? '', disabled: !canEdit || agent.framework === 'crewai' }),
+      input: text(inside.input_setting, { class: 'mono', placeholder: inside.input ?? '' }), output: text(inside.output_setting, { class: 'mono', placeholder: inside.output ?? '', disabled: !canEdit || !kind.output }),
       env: text(inside.env.map((e) => e.name).join(', '), { class: 'mono' }),
     }
     const lists = ['models', 'env'], before = Object.fromEntries(Object.entries(inputs).map(([k, i]) => [k, i.value]))
@@ -321,7 +324,7 @@ function settingsTab(mine, id, body) {
       const values = Object.fromEntries(changed().map((k) => [k, lists.includes(k) ? inputs[k].value.split(',').map((v) => v.trim()).filter(Boolean) : inputs[k].value]))
       try { await send('PUT', of(id, '/settings'), { version: file.version, values }); announce('Saved'); mine.form = null; await refresh(); mine.changed() } catch (error) { problem.textContent = error.message; problem.hidden = false; save.disabled = false }
     } }, el('div', { class: 'pair' }, field('Name', inputs.name), field('Description', inputs.description)), el('div', { class: 'pair' }, field('Default model', inputs.model), field('Models to choose from', inputs.models)),
-    el('div', { class: 'pair' }, field(agent.framework === 'crewai' ? 'Placeholder the message fills' : 'Field the message goes in', inputs.input), field('Field the reply comes from', inputs.output)), field('Key variables', inputs.env), problem, canEdit ? el('div', { class: 'row' }, save) : null)
+    kind.input_label ? el('div', { class: 'pair' }, field(kind.input_label, inputs.input), field('Field the reply comes from', inputs.output)) : null, field('Key variables', inputs.env), problem, canEdit ? el('div', { class: 'row' }, save) : null)
     mine.form = () => changed().length > 0
     sheet.replaceChildren(form,
       el('dl', { class: 'facts' }, el('dt', {}, 'Keys'), el('dd', {}, inside.env.length ? inside.env.map((e) => el('span', { class: `chip ${e.set ? 'set' : 'missing'}` }, el('span', { class: 'mono' }, e.name), e.set ? ' set' : ' not set')) : 'none'),
@@ -394,7 +397,7 @@ function route() {
   if (agent) openAgent(id, TABS.some(([t]) => t === tab) ? tab : 'graph', rest)
   else {
     view?.leave?.(); view = null
-    if (id === 'new' && canEdit) $('view').replaceChildren(el('div', { class: 'tab settings' }, newAgent(async (made, blank) => { await refresh(); go(link(made, blank ? 'code' : 'graph')) })))
+    if (id === 'new' && canEdit) $('view').replaceChildren(el('div', { class: 'tab settings' }, newAgent(starters, async (made, blank) => { await refresh(); go(link(made, blank ? 'code' : 'graph')) })))
     else if (id === 'activity') openActivity()
     else if (agents.length && !id) { location.replace(link(agents[0].id)); return }
     else if (id) { location.replace('#/'); return }

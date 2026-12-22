@@ -1,0 +1,27 @@
+"""The kinds of agents. No other code of the service or the page knows their names. See docs/design/contract.md."""
+
+from dock.files import FileProblem
+from dock.kinds import crewai, langgraph
+from dock.kinds.kind import Kind, Starter
+
+KINDS: dict[str, Kind] = {"langgraph": langgraph.KIND, "crewai": crewai.KIND}  # by `framework` in agent.yaml
+DEFAULT = "langgraph"
+# Forms first, then those that open in the editor.
+STARTERS: list[Starter] = sorted((s for kind in KINDS.values() for s in kind.starters), key=lambda s: s.blank)
+
+
+def files_for(starter: str, agent_id: str, data: dict) -> dict[str, str]:
+    """The files of a new agent."""
+    for one in STARTERS:
+        if one.id == starter:
+            return one.make(agent_id, data)
+    raise FileProblem("There is no such kind of agent")
+
+
+def for_page() -> dict:
+    return {
+        "kinds": {
+            key: {"name": k.name, "file": k.file, "input_label": k.input_label, "output": k.output} for key, k in KINDS.items()
+        },
+        "starters": [{"id": s.id, "name": s.name, "blank": s.blank} for s in STARTERS],
+    }

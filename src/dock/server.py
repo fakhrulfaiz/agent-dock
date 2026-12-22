@@ -35,6 +35,7 @@ from starlette.routing import Route
 from dock.agents import Agent, list_agents, load_agent, status_of
 from dock.config import Settings
 from dock.executor import DockExecutor, DockHandler
+from dock.kinds import for_page
 from dock.ledger import Ledger
 from dock.process import Pool
 from dock.studio import Studio
@@ -192,7 +193,7 @@ def create_app(settings: Settings, token: str):
                 "framework": agent.framework, "state": state, "problem": problem,
                 "model": agent.model, "models": agent.models, "version": agent.fingerprint(),
             })
-        return JSONResponse({"agents": rows, "edit": settings.edit})
+        return JSONResponse({"agents": rows, "edit": settings.edit, **for_page()})
 
     async def card(request):
         agent = agent_of(request)

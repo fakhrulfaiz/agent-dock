@@ -178,7 +178,10 @@ class Adapter:
         saver = await self._saver_context.__aenter__()
         await saver.setup()
         self.graph = builder.compile(checkpointer=saver)
-        return {"input": self.input, "output": self.output, "inputs": list(inputs), "outputs": list(outputs)}
+        abilities = ["steps", "ask", "models", "keeps", "shared", "picture", "usage", *(["stream"] if self.final else [])]
+        return {
+            "input": self.input, "output": self.output, "inputs": list(inputs), "outputs": list(outputs), "abilities": abilities,
+        }
 
     def describe(self) -> dict:
         return {"graph": describe_graph(self.builder, self.directory)}

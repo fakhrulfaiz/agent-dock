@@ -19,7 +19,7 @@ import threading
 import time
 import traceback
 
-ADAPTERS = {"langgraph": "_dock_langgraph", "crewai": "_dock_crewai"}
+PROTOCOL = 1  # of docs/design/contract.md; the service has the same number
 CANCEL_GRACE = 5.0
 HOME_FOLDER = os.getcwd()  # the agent's folder; its code may change the working directory
 
@@ -87,14 +87,16 @@ async def serve(inbox: asyncio.Queue, send) -> None:
         op = command["op"]
         if op == "load":
             try:
-                module = importlib.import_module(ADAPTERS[command["framework"]])
+                if command.get("protocol") != PROTOCOL:
+                    raise RuntimeError("agent-dock was updated while it ran. Restart it")
+                module = importlib.import_module(command["adapter"])
                 adapter = module.Adapter()
                 info = await adapter.load(command)
-                send({"type": "loaded", "ok": True, **info})
+                send({"type": "loaded", "ok": True, "protocol": PROTOCOL, **info})
             except Exception as error:
                 traceback.print_exc()
                 send({
-                    "type": "loaded", "ok": False, "problem": describe(error, command),
+                    "type": "loaded", "ok": False, "protocol": PROTOCOL, "problem": describe(error, command),
                     "where": where(error, HOME_FOLDER),
                 })
         elif op == "describe":

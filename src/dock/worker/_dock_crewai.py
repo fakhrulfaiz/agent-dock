@@ -149,13 +149,17 @@ class Adapter:
             )
         return {
             "input": self.input, "output": "the last task", "inputs": names, "outputs": ["raw"], "warnings": warnings,
+            "abilities": ["steps", "picture", "usage", *(["models"] if self.takes_model() else [])],
         }
+
+    def takes_model(self) -> bool:
+        return callable(self.entry) and "model" in inspect.signature(self.entry).parameters
 
     def build(self, model: str | None) -> Crew:
         """A crew no other run uses."""
         crew = self.entry
         if callable(crew):
-            crew = crew(model=model) if "model" in inspect.signature(crew).parameters else crew()
+            crew = crew(model=model) if self.takes_model() else crew()
         if not isinstance(crew, Crew):
             raise Problem("entry must be a Crew, or a function that returns one")
         if crew is self.first:

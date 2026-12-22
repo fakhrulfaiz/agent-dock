@@ -10,16 +10,12 @@ from pathlib import Path
 
 import yaml
 
+from dock.config import allowed_variable
+from dock.kinds import DEFAULT, KINDS, Kind
+
 ID_PATTERN = re.compile(r"[a-z0-9][a-z0-9-]{0,62}")
-VARIABLE_PATTERN = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
-FRAMEWORKS = ("langgraph", "crewai")
 SKIPPED = {".venv", "__pycache__", ".git"}
 CODE = (".py", ".yaml", ".yml", ".toml")  # an agent may write other files into its own folder
-
-
-def allowed_variable(name: str) -> bool:
-    """Whether agent.yaml may ask for it. Windows does not tell upper from lower case."""
-    return bool(VARIABLE_PATTERN.fullmatch(name)) and not name.upper().startswith("DOCK_")
 
 
 @dataclass
@@ -28,7 +24,7 @@ class Agent:
     directory: Path
     name: str
     description: str = ""
-    framework: str = "langgraph"
+    framework: str = DEFAULT
     entry: str = ""
     input: str | None = None
     output: str | None = None
@@ -38,9 +34,8 @@ class Agent:
     problem: str | None = None  # agent.yaml itself is wrong
 
     @property
-    def own_process(self) -> bool:
-        """Each run needs a process to itself."""
-        return self.framework == "crewai"
+    def kind(self) -> Kind:
+        return KINDS[self.framework]
 
     def missing_variable(self) -> str | None:
         return next((v for v in self.env if not os.environ.get(v)), None)
@@ -82,10 +77,9 @@ def load_agent(agents_dir: Path, agent_id: str) -> Agent | None:
             if not isinstance(value, list) or not all(isinstance(v, str) for v in value):
                 raise ValueError(f"{key} in agent.yaml must be a list of names")
             setattr(agent, key, value)
-        if agent.framework not in FRAMEWORKS:
-            raise ValueError(f"Framework '{agent.framework}' is not supported (use {' or '.join(FRAMEWORKS)})")
-        if not re.fullmatch(r"[\w.]+:\w+", agent.entry):
-            raise ValueError("entry in agent.yaml must look like module:object")
+        if agent.framework not in KINDS:
+            raise ValueError(f"Framework '{agent.framework}' is not supported (use {' or '.join(KINDS)})")
+        agent.kind.check(agent)
         for variable in agent.env:
             if not allowed_variable(variable):
                 raise ValueError(f"'{variable}' cannot be listed in env")

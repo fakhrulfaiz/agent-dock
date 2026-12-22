@@ -2,7 +2,6 @@
 import { announce, el, iconButton, button, send } from './lib.js'
 
 const TOOLS = [['current_time', 'Current time'], ['calculator', 'Calculator'], ['fetch_page', 'Fetch a web page']]
-const KINDS = [['chat', 'Chat agent'], ['crew', 'Crew'], ['langgraph', 'Blank LangGraph'], ['crewai', 'Blank CrewAI']]
 const PROVIDERS = { deepseek: ['DeepSeek', 'deepseek-chat', 'DEEPSEEK_API_KEY'], openai: ['OpenAI', 'gpt-4o-mini', 'OPENAI_API_KEY'], compatible: ['OpenAI-compatible', '', ''] }
 export const idFrom = (name) => name.normalize('NFKD').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 63).replace(/-+$/, '')
 export function field(label, input, note) { input.setAttribute('aria-label', label); return el('label', { class: 'field' }, el('span', {}, label), input, note ? el('small', {}, note) : null) }
@@ -19,14 +18,14 @@ export function naming(name = '') {
 const draft = { kind: 'chat', forms: {} } // survives a look at another page
 export function forget() { draft.kind = 'chat'; draft.forms = {} }
 
-export function newAgent(done) {
+export function newAgent(starters, done) {
   const show = (kind) => {
     draft.kind = kind
-    draft.forms[kind] ??= form(kind, (id) => { delete draft.forms[kind]; done(id, kind === 'langgraph' || kind === 'crewai') })
+    draft.forms[kind] ??= form(kind, (id) => { delete draft.forms[kind]; done(id, starters.find((s) => s.id === kind).blank) })
     body.replaceChildren(draft.forms[kind])
     for (const b of kinds.children) b.setAttribute('aria-pressed', String(b.dataset.kind === kind))
   }
-  const kinds = el('div', { class: 'segments', role: 'group', 'aria-label': 'Kind' }, KINDS.map(([kind, label]) => button(label, () => show(kind), { 'data-kind': kind })))
+  const kinds = el('div', { class: 'segments', role: 'group', 'aria-label': 'Kind' }, starters.map(({ id, name }) => button(name, () => show(id), { 'data-kind': id })))
   const body = el('div')
   const node = el('div', { class: 'sheet new' }, el('h2', {}, 'New agent'), kinds, body)
   show(draft.kind)

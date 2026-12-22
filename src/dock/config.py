@@ -3,8 +3,17 @@
 from __future__ import annotations
 
 import os
+import re
 from dataclasses import dataclass
 from pathlib import Path
+
+
+VARIABLE_PATTERN = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
+
+
+def allowed_variable(name: str) -> bool:
+    """Whether agent.yaml may ask for it. Windows does not tell upper from lower case."""
+    return bool(VARIABLE_PATTERN.fullmatch(name)) and not name.upper().startswith("DOCK_")
 
 
 def number(name: str, default: str, kind: type = int):
