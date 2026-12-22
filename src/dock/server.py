@@ -213,7 +213,7 @@ def create_app(settings: Settings, token: str):
             state, problem = status_of(settings.state_dir, agent)
             rows.append({
                 "id": agent.id, "name": agent.name, "description": agent.description,
-                "framework": agent.framework, "state": state, "problem": problem,
+                "framework": agent.framework, "icon": agent.program or (agent.kind.icon if agent.framework in KINDS else ""), "state": state, "problem": problem,
                 "model": agent.model, "models": agent.models, "version": agent.fingerprint(),
             })
         return JSONResponse({"agents": rows, "edit": settings.edit, **for_page()})

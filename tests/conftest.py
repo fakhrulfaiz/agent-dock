@@ -4,7 +4,7 @@ import sys
 import pytest
 
 from dock.process import uv_path
-from helpers import CREW_PROJECT, Server
+from helpers import CREW_PROJECT, EXAMPLES, Server
 
 sys.path.append(str(CREW_PROJECT.parents[1] / "src/dock/worker"))  # where an agent's process finds the adapters
 
@@ -12,6 +12,16 @@ sys.path.append(str(CREW_PROJECT.parents[1] / "src/dock/worker"))  # where an ag
 @pytest.fixture(scope="session")
 def crew_environment():
     subprocess.run([uv_path(), "sync", "--quiet", "--project", CREW_PROJECT], check=True)
+
+
+@pytest.fixture(scope="session")
+def adk_environment():
+    subprocess.run([uv_path(), "sync", "--quiet", "--project", EXAMPLES / "language-desk"], check=True)
+
+
+@pytest.fixture(scope="session")
+def pydantic_ai_environment():
+    subprocess.run([uv_path(), "sync", "--quiet", "--project", EXAMPLES / "reminders"], check=True)
 
 
 @pytest.fixture

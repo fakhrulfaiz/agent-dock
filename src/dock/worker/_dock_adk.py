@@ -1,0 +1,386 @@
+"""Google ADK adapter: an agent, a tree of agents, or a Workflow, with its sessions in a file."""
+
+from __future__ import annotations
+
+import asyncio
+import contextlib
+import contextvars
+import importlib
+import inspect
+import json
+import os
+import sys
+import textwrap
+import warnings
+from pathlib import Path
+
+warnings.filterwarnings("ignore", module=r"google\.adk")  # that parts of it are new or old; not for the person
+
+from google.adk.agents import BaseAgent, LlmAgent, LoopAgent, ParallelAgent, SequentialAgent
+from google.adk.agents.run_config import RunConfig, StreamingMode
+from google.adk.apps import App
+from google.adk.plugins.base_plugin import BasePlugin
+from google.adk.runners import Runner
+from google.adk.sessions.sqlite_session_service import SqliteSessionService
+from google.adk.tools.base_tool import BaseTool
+from google.adk.tools.function_tool import FunctionTool
+from google.adk.workflow import START, Workflow
+from google.genai import types
+
+try:  # a tool that blocks would hold up every other conversation, so it gets a thread
+    from google.adk.utils._sync_runner import use_sync_callable_runner
+except ImportError:  # another version of ADK; there such tools run as ADK runs them
+    use_sync_callable_runner = None
+
+USER, APP = "person", "dock"
+ASKS = {"adk_request_input", "adk_request_confirmation"}
+YES = {"y", "yes", "ok", "approve", "approved", "allow", "true"}
+FLOWS = (SequentialAgent, ParallelAgent, LoopAgent)
+
+
+class Problem(Exception):
+    """Something the author of the agent has to fix."""
+
+
+def as_text(value) -> str:
+    if value is None:
+        return ""
+    return value if isinstance(value, str) else json.dumps(value, default=str, ensure_ascii=False)
+
+
+def text_of(event) -> str:
+    parts = event.content.parts if event.content and event.content.parts else []
+    return "".join(p.text for p in parts if p.text and not p.thought)
+
+
+# ---------- the picture ----------
+
+
+def describe_tool(tool) -> dict:
+    if not isinstance(tool, BaseTool):
+        if not callable(tool):  # a set of tools, which may have to be asked for over the network
+            return {"name": type(tool).__name__, "description": "", "args": []}
+        tool = FunctionTool(tool)
+    arguments = []
+    try:
+        about = tool._get_declaration()
+        schema = about.parameters_json_schema or (about.parameters.model_dump(exclude_none=True, mode="json") if about.parameters else {})
+        arguments = [
+            {"name": name, "type": str(s.get("type", "any")).lower(), "description": s.get("description") or "",
+             "default": repr(s["default"]) if s.get("default") is not None else None}
+            for name, s in (schema.get("properties") or {}).items()
+        ]
+    except Exception:
+        pass
+    return {"name": tool.name, "description": inspect.cleandoc(tool.description or ""), "args": arguments}
+
+
+def model_name(agent) -> str:
+    model = agent.model
+    return model if isinstance(model, str) else str(getattr(model, "model", "") or type(model).__name__)
+
+
+class Picture:
+    """Nodes and lines, and the place of each agent by its name."""
+
+    def __init__(self, root, directory: Path) -> None:
+        self.directory, self.places = directory, {}
+        self.graph = self.flow(root, "") if isinstance(root, (*FLOWS, Workflow)) else self.around(root)
+
+    def around(self, agent) -> dict:
+        nodes, edges = [{"id": "__start__", "kind": "start"}], [{"from": "__start__", "to": agent.name}]
+        self.put(agent, "", nodes, edges, "__end__")
+        return {"nodes": [*nodes, {"id": "__end__", "kind": "end"}], "edges": edges}
+
+    def put(self, agent, above: str, nodes: list, edges: list, end: str | None) -> None:
+        """One agent or node with its tools and the agents it can hand over to; a line leads on from each to `end`."""
+        name = agent.name
+        self.places[name] = above + name
+        if isinstance(agent, (*FLOWS, Workflow)):
+            nodes.append({"id": name, "kind": "graph", "graph": self.flow(agent, f"{above}{name}:")})
+        elif isinstance(agent, LlmAgent):
+            texts = [("Instructions", agent.instruction), ("For all agents", agent.global_instruction)]
+            nodes.append({
+                "id": name, "kind": "agent", "sub": model_name(agent), "about": agent.description or "",
+                "prompts": [{"name": label, "text": text} for label, text in texts if isinstance(text, str) and text],
+            })
+            if agent.tools:
+                nodes.append({"id": f"{name} tools", "title": "Tools", "kind": "tools", "tools": [describe_tool(t) for t in agent.tools]})
+                edges += [{"from": name, "to": f"{name} tools", "conditional": True}, {"from": f"{name} tools", "to": name}]
+        else:
+            nodes.append({"id": name, "kind": "step", **self.function(agent)})
+        if end:
+            edges.append({"from": name, "to": end})
+        for one in () if isinstance(agent, (*FLOWS, Workflow)) else getattr(agent, "sub_agents", ()):
+            edges.append({"from": name, "to": one.name, "conditional": True, "label": "hands over"})
+            self.put(one, above, nodes, edges, end)
+
+    def flow(self, agent, above: str) -> dict:
+        nodes, edges = [{"id": "__start__", "kind": "start"}], []
+        if isinstance(agent, Workflow):
+            there = {}
+            for edge in agent.graph.edges if agent.graph else ():
+                for one in (edge.from_node, edge.to_node):
+                    if one is not START and one.name not in there:
+                        there[one.name] = one
+                        self.put(one, above, nodes, edges, None)
+                routes = edge.route if isinstance(edge.route, list) else [edge.route] if edge.route is not None else []
+                edges.append({"from": "__start__" if edge.from_node is START else edge.from_node.name, "to": edge.to_node.name,
+                              "conditional": bool(routes), "label": ", ".join(map(str, routes))})
+            goes_on = {e["from"] for e in edges if not e["to"].endswith(" tools")}
+            edges += [{"from": name, "to": "__end__"} for name in there if name not in goes_on]
+        else:
+            before, together = "__start__", isinstance(agent, ParallelAgent)
+            for one in agent.sub_agents:
+                edges.append({"from": before, "to": one.name})
+                self.put(one, above, nodes, edges, "__end__" if together else None)
+                before = before if together else one.name
+            if not together:
+                edges.append({"from": before, "to": "__end__"})
+                if isinstance(agent, LoopAgent) and agent.sub_agents:
+                    times = f"up to {agent.max_iterations} times" if agent.max_iterations else "again"
+                    edges.append({"from": before, "to": agent.sub_agents[0].name, "conditional": True, "label": times})
+        return {"nodes": [*nodes, {"id": "__end__", "kind": "end"}], "edges": edges}
+
+    def function(self, node) -> dict:
+        function = getattr(node, "_func", None)
+        if function is None:
+            return {"sub": type(node).__name__}
+        try:
+            path = Path(inspect.getsourcefile(function)).resolve().relative_to(self.directory.resolve())
+            lines, line = inspect.getsourcelines(function)
+        except (TypeError, ValueError, OSError):
+            return {"kind": "function"}
+        return {"kind": "function", "file": path.as_posix(), "line": line, "source": textwrap.dedent("".join(lines))}
+
+
+def final_agents(agent) -> list[str]:
+    """Whose words are the reply. Several only when they work side by side at the end."""
+    if isinstance(agent, ParallelAgent):
+        return [name for one in agent.sub_agents for name in final_agents(one)]
+    if isinstance(agent, (SequentialAgent, LoopAgent)):
+        return final_agents(agent.sub_agents[-1]) if agent.sub_agents else []
+    if isinstance(agent, Workflow):
+        edges = agent.graph.edges if agent.graph else []
+        first = {e.from_node.name for e in edges}
+        return [name for name, one in {e.to_node.name: e.to_node for e in edges if e.to_node.name not in first}.items() for name in final_agents(one)]
+    return [agent.name]
+
+
+# ---------- a run ----------
+
+
+class Steps(BasePlugin):
+    """Says when an agent or a tool starts and ends."""
+
+    def __init__(self, emit, places: dict[str, str]) -> None:
+        super().__init__(name="dock_steps")
+        self.emit, self.places = emit, places
+        self.open: dict[tuple, tuple[str, str]] = {}  # (kind, name, branch or call) -> (id, path)
+        self.count = 0
+        self.asked = False  # a person has to answer before it goes on
+
+    def start(self, key: tuple, name: str, path: str, parent: str | None = None) -> None:
+        self.count += 1
+        step = f"step-{self.count}"
+        if parent is None and ":" in path:
+            above = path.rsplit(":", 1)[0]
+            parent = next((i for i, p in reversed(self.open.values()) if p == above), None)
+        self.open[key] = (step, path)
+        self.emit({"type": "node" if key[0] == "tool" or ":" in path else "step", "node": name, "id": step, "path": path, "state": "running",
+                   **({"parent": parent} if parent else {})})
+
+    def end(self, key: tuple, state: str = "done", **more) -> None:
+        if key in self.open:
+            self.emit({"type": "node", "id": self.open.pop(key)[0], "state": state, **more})
+
+    def of_agent(self, name: str) -> str | None:
+        return next((i for key, (i, _) in reversed(self.open.items()) if key[:2] == ("agent", name)), None)
+
+    def close(self, state: str) -> None:
+        for key in reversed(list(self.open)):
+            self.end(key, state)
+
+    async def before_agent_callback(self, *, agent, callback_context):
+        if path := self.places.get(agent.name):
+            above = getattr(agent, "parent_agent", None)
+            parent = self.of_agent(above.name) if above is not None and isinstance(above, LlmAgent) else None
+            self.start(("agent", agent.name, callback_context._invocation_context.branch), agent.name, path, parent)
+
+    async def after_agent_callback(self, *, agent, callback_context):
+        self.end(("agent", agent.name, callback_context._invocation_context.branch), "waiting" if self.asked else "done")
+
+    async def before_tool_callback(self, *, tool, tool_args, tool_context):
+        if (name := tool_context.agent_name) in self.places:
+            self.start(("tool", tool.name, tool_context.function_call_id), tool.name, f"{self.places[name]} tools", self.of_agent(name))
+
+    async def after_tool_callback(self, *, tool, tool_args, tool_context, result):
+        waiting = bool(getattr(tool_context.actions, "requested_tool_confirmations", None))
+        self.asked = self.asked or waiting
+        self.end(("tool", tool.name, tool_context.function_call_id), "waiting" if waiting else "done")
+
+    async def on_tool_error_callback(self, *, tool, tool_args, tool_context, error):
+        self.end(("tool", tool.name, tool_context.function_call_id), "failed")
+
+    def seen(self, event) -> None:
+        """Nodes of a Workflow that are no agents are only heard of when they have ended."""
+        path = [part.split("@")[0] for part in event.node_info.path.split("/")]
+        name = path[-1]
+        if len(path) < 2 or name not in self.places or self.of_agent(name) or (event.output is None and not event.get_function_calls()):
+            return
+        self.start(("node", name, None), name, self.places[name])
+        self.end(("node", name, None), "waiting" if event.long_running_tool_ids else "done")
+
+
+class Usage:
+    def __init__(self) -> None:
+        self.seen: list = []
+
+    def total(self) -> dict | None:
+        if not self.seen:
+            return None
+        add = lambda name: sum(getattr(u, name, None) or 0 for u in self.seen)
+        return {"input_tokens": add("prompt_token_count"), "output_tokens": add("candidates_token_count") + add("thoughts_token_count"),
+                "cached_tokens": add("cached_content_token_count")}
+
+
+def question_of(call) -> str:
+    given = call.args or {}
+    if call.name == "adk_request_input":
+        return as_text(given.get("message")) or "It needs an answer to go on"
+    original = given.get("originalFunctionCall") or {}
+    values = ", ".join(f"{k}: {as_text(v)}" for k, v in (original.get("args") or {}).items())
+    return f"Allow {original.get('name', 'this tool')}{f' ({values})' if values else ''}? (yes or no)"
+
+
+async def in_thread(function, arguments: dict):
+    context = contextvars.copy_context()
+
+    def call():
+        with use_sync_callable_runner(None):
+            return function(**arguments)
+
+    return await asyncio.get_running_loop().run_in_executor(None, lambda: context.run(call))
+
+
+async def in_threads(stream):
+    with use_sync_callable_runner(in_thread) if use_sync_callable_runner else contextlib.nullcontext():
+        async for event in stream:
+            yield event
+
+
+class Adapter:
+    async def load(self, config: dict) -> dict:
+        directory = config["agent_dir"]
+        os.chdir(directory)
+        sys.path.insert(0, directory)
+        module, _, name = config["entry"].partition(":")
+        self.entry, self.word = getattr(importlib.import_module(module), name, None), config["entry"]
+        root = self.build(config.get("model")).root_agent
+        self.picture = Picture(root, Path(directory))
+        self.sessions = SqliteSessionService(config["checkpoint"])
+        return {
+            "input": "message", "output": "the last agent's words", "inputs": ["message"], "outputs": ["text"],
+            "abilities": ["steps", "stream", "ask", "keeps", "shared", "picture", "usage", *(["models"] if self.takes_model() else [])],
+        }
+
+    def takes_model(self) -> bool:
+        return inspect.isfunction(self.entry) and "model" in inspect.signature(self.entry).parameters
+
+    def build(self, model: str | None) -> App:
+        made = self.entry
+        if inspect.isfunction(made):
+            made = made(model=model) if self.takes_model() else made()
+        if isinstance(made, App):
+            return made
+        if not isinstance(made, (BaseAgent, Workflow)):
+            raise Problem(f"entry '{self.word}' must be an ADK agent, a Workflow, an App, or a function that returns one")
+        return App(name=APP, root_agent=made)
+
+    def describe(self) -> dict:
+        return {"graph": self.picture.graph}
+
+    async def pending(self, session) -> list:
+        """Questions nobody has answered yet."""
+        calls, answered = [], set()
+        for event in session.events if session else ():
+            if event.actions.rewind_before_invocation_id:
+                calls = []
+            calls += [c for c in event.get_function_calls() if c.name in ASKS and c.id in (event.long_running_tool_ids or ())]
+            answered |= {r.id for r in event.get_function_responses()}
+        return [c for c in calls if c.id not in answered]
+
+    async def run(self, request: dict, emit) -> None:
+        app = self.build(request.get("model"))
+        steps, usage = Steps(emit, self.picture.places), Usage()
+        app = app.model_copy(update={"plugins": [*app.plugins, steps]})
+        runner = Runner(app=app, session_service=self.sessions, auto_create_session=True)
+        who = {"user_id": USER, "session_id": request["context"]}
+        text = "\n\n".join(m["text"] for m in request["messages"])
+        session = await self.sessions.get_session(app_name=runner.app_name, **who)
+        waiting = await self.pending(session)
+        if request.get("resume") and waiting:
+            call = waiting[0]
+            answer = {"confirmed": text.strip().lower() in YES} if call.name == "adk_request_confirmation" else {"result": text}
+            part = types.Part(function_response=types.FunctionResponse(id=call.id, name=call.name, response=answer))
+        else:
+            if session and session.events and not self.complete(session.events[-1]):
+                # Left halfway by a stop or a failure: a model would trip over a call without its result.
+                await runner.rewind_async(**who, rewind_before_invocation_id=session.events[-1].invocation_id)
+            if not (session and session.events) and request.get("history"):
+                text = f"Earlier in this conversation:\n{request['history']}\n\nNew message:\n{text}"
+            part = types.Part(text=text)
+
+        final = final_agents(app.root_agent)
+        agents = final if len(final) > 1 else None
+        replies: dict[str, str] = {}
+        streamed, whole, asks, failed = "", False, [], None
+        stream = runner.run_async(**who, new_message=types.Content(role="user", parts=[part]), run_config=RunConfig(streaming_mode=StreamingMode.SSE))
+        try:
+            async for event in in_threads(stream):
+                if event.author == "user":
+                    continue
+                words = text_of(event)
+                if event.partial:
+                    if words and not whole and agents is None and self.speaks(event.author, final):
+                        streamed += words
+                        emit({"type": "token", "text": words})
+                    continue
+                whole = whole or bool(streamed)
+                steps.seen(event)
+                if event.usage_metadata:
+                    usage.seen.append(event.usage_metadata)
+                asks += [c for c in event.get_function_calls() if c.name in ASKS and c.id in (event.long_running_tool_ids or ())]
+                if event.error_code and not words:
+                    failed = event.error_message or str(event.error_code)
+                elif event.is_final_response() and (words or event.output is not None):
+                    failed = None
+                    replies.pop(event.author, None)
+                    replies[event.author] = words or as_text(event.output)
+        except BaseException as error:
+            steps.close("failed" if isinstance(error, Exception) else "stopped")
+            raise
+        if asks:
+            steps.close("waiting")
+            emit({"type": "interrupt", "question": question_of(asks[0]), "usage": usage.total()})
+            return
+        if failed:
+            steps.close("failed")
+            raise RuntimeError(failed)
+        steps.close("done")
+        together = [replies[name] for name in agents or () if name in replies]
+        reply = "\n\n".join(together) if len(together) > 1 else next(reversed(replies.values()), "")
+        emit({"type": "done", "reply": reply, "streamed": streamed, "usage": usage.total()})
+
+    def speaks(self, author: str, final: list[str]) -> bool:
+        """The last agent, or one it hands over to."""
+        return author in final or (len(final) == 1 and ":" not in self.picture.places.get(author, ":") and final[0] == self.first)
+
+    @property
+    def first(self) -> str:
+        return next((n["id"] for n in self.picture.graph["nodes"] if n["kind"] == "agent"), "")
+
+    @staticmethod
+    def complete(event) -> bool:
+        return bool(event.actions.rewind_before_invocation_id) or (
+            event.author != "user" and event.is_final_response() and (bool(text_of(event)) or event.output is not None))

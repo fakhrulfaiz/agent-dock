@@ -1,0 +1,7 @@
+name: Language desk
+description: Hands your text to a translator or a proofreader. Made with Google ADK.
+framework: adk
+entry: agent:build
+model: gemini-2.5-flash
+models: [gemini-2.5-flash, gemini-2.5-pro]
+env: [GOOGLE_API_KEY]

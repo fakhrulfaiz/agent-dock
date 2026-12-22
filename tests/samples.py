@@ -11,7 +11,7 @@ import sys
 import textwrap
 from pathlib import Path
 
-from helpers import write_agent, write_crew
+from helpers import write_agent, write_crew, write_with
 
 ACT = """
 import asyncio, os, time
@@ -63,6 +63,36 @@ def build(model=None):
     return Crew(agents=[worker], tasks=[Task(description="Do: {message}", expected_output="text", agent=worker)])
 """
 
+ADK = """
+from google.adk.agents import LlmAgent
+from google.adk.models import BaseLlm, LlmResponse
+from google.genai import types
+from act import act, asyncio
+
+class Fake(BaseLlm):
+    async def generate_content_async(self, request, stream=False):
+        text = request.contents[-1].parts[-1].text
+        await act(text, asyncio.sleep)
+        yield LlmResponse(content=types.Content(role="model", parts=[types.Part(text=f"got {text}")]))
+
+def build():
+    return LlmAgent(name="Work", model=Fake(model="fake"))
+"""
+
+PYDANTIC_AI = """
+from pydantic_ai import Agent
+from pydantic_ai.models.function import FunctionModel
+from act import act, asyncio
+
+async def answer(messages, info):
+    text = messages[-1].parts[-1].content
+    await act(text, asyncio.sleep)
+    yield f"got {text}"
+
+def build():
+    return Agent(FunctionModel(stream_function=answer), name="Work")
+"""
+
 PYTHON = """
 from act import act
 
@@ -79,6 +109,14 @@ def write_langgraph(agents: Path) -> Path:
 
 def write_crewai(agents: Path) -> Path:
     return write_crew(agents, "sample", CREWAI)
+
+
+def write_adk(agents: Path) -> Path:
+    return write_with(agents, "sample", ADK, "language-desk", "adk")
+
+
+def write_pydantic_ai(agents: Path) -> Path:
+    return write_with(agents, "sample", PYDANTIC_AI, "reminders", "pydantic-ai")
 
 
 def write_python(agents: Path) -> Path:
@@ -113,7 +151,7 @@ def fake_programs(folder: Path, *names: str) -> dict[str, str]:
     return {"PATH": f"{folder}{os.pathsep}{os.environ['PATH']}"}
 
 
-WRITE = {"acp": write_acp, "langgraph": write_langgraph, "crewai": write_crewai, "python": write_python}
+WRITE = {"acp": write_acp, "langgraph": write_langgraph, "crewai": write_crewai, "adk": write_adk, "pydantic-ai": write_pydantic_ai, "python": write_python}
 
 
 def write_sample(kind: str, agents: Path) -> Path:

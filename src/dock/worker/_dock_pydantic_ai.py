@@ -1,0 +1,173 @@
+"""Pydantic AI adapter: an Agent, whose messages are kept in a file."""
+
+from __future__ import annotations
+
+import importlib
+import inspect
+import json
+import os
+import sqlite3
+import sys
+
+from pydantic_ai import Agent, DeferredToolRequests, DeferredToolResults
+from pydantic_ai.messages import (
+    FunctionToolCallEvent,
+    FunctionToolResultEvent,
+    ModelMessagesTypeAdapter,
+    PartDeltaEvent,
+    PartStartEvent,
+    RetryPromptPart,
+    TextPart,
+    TextPartDelta,
+)
+from pydantic_core import to_json
+
+YES = {"y", "yes", "ok", "approve", "approved", "allow", "true"}
+
+
+class Problem(Exception):
+    """Something the author of the agent has to fix."""
+
+
+def as_text(value) -> str:
+    return "" if value is None else value if isinstance(value, str) else to_json(value, fallback=str).decode()
+
+
+class Kept:
+    """The messages of every conversation, and the tool calls that wait for a yes."""
+
+    def __init__(self, path: str) -> None:
+        self.file = sqlite3.connect(path)
+        self.file.execute("CREATE TABLE IF NOT EXISTS conversations (id TEXT PRIMARY KEY, messages BLOB NOT NULL, asks TEXT NOT NULL)")
+
+    def get(self, conversation: str) -> tuple[list, list[str]]:
+        found = self.file.execute("SELECT messages, asks FROM conversations WHERE id = ?", (conversation,)).fetchone()
+        return (ModelMessagesTypeAdapter.validate_json(found[0]), json.loads(found[1])) if found else ([], [])
+
+    def put(self, conversation: str, messages: bytes, asks: list[str]) -> None:
+        with self.file:
+            self.file.execute("INSERT OR REPLACE INTO conversations VALUES (?, ?, ?)", (conversation, messages, json.dumps(asks)))
+
+
+def tools_of(agent: Agent) -> list:
+    """The tools written in Python. Those of a server would have to be asked for over the network."""
+    return [tool for one in agent.toolsets for tool in (getattr(one, "tools", None) or {}).values() if hasattr(tool, "function_schema")]
+
+
+def describe_tool(tool) -> dict:
+    schema = tool.function_schema.json_schema
+    return {"name": tool.name, "description": tool.description or "", "args": [
+        {"name": name, "type": str(s.get("type", "any")), "description": s.get("description", ""), "default": repr(s["default"]) if "default" in s else None}
+        for name, s in (schema.get("properties") or {}).items()
+    ]}
+
+
+class Adapter:
+    async def load(self, config: dict) -> dict:
+        directory = config["agent_dir"]
+        os.chdir(directory)
+        sys.path.insert(0, directory)
+        module, _, self.variable = config["entry"].partition(":")
+        self.word, self.entry = config["entry"], getattr(importlib.import_module(module), self.variable, None)
+        self.agent = self.build(config.get("model"))
+        self.name = self.agent.name or self.variable
+        self.kept = Kept(config["checkpoint"])
+        return {
+            "input": "message", "output": "the agent's output", "inputs": ["message"], "outputs": ["output"],
+            "abilities": ["steps", "stream", "ask", "keeps", "shared", "picture", "usage", *(["models"] if self.takes_model() else [])],
+        }
+
+    def takes_model(self) -> bool:
+        return inspect.isfunction(self.entry) and "model" in inspect.signature(self.entry).parameters
+
+    def build(self, model: str | None) -> Agent:
+        made = self.entry
+        if inspect.isfunction(made):
+            made = made(model=model) if self.takes_model() else made()
+        if not isinstance(made, Agent):
+            raise Problem(f"entry '{self.word}' must be a Pydantic AI Agent, or a function that returns one")
+        return made
+
+    def describe(self) -> dict:
+        agent, name = self.agent, self.name
+        texts = [one.instruction for one in getattr(agent, "_instructions", ()) if isinstance(getattr(one, "instruction", None), str)]
+        texts += [text for text in getattr(agent, "_system_prompts", ()) if isinstance(text, str)]
+        model = agent.model
+        nodes = [{"id": "__start__", "kind": "start"}, {
+            "id": name, "kind": "agent", "about": getattr(agent, "description", None) or "",
+            "sub": model if isinstance(model, str) else str(getattr(model, "model_name", "") or "no model"),
+            "prompts": [{"name": "Instructions", "text": text} for text in texts],
+        }]
+        edges = [{"from": "__start__", "to": name}]
+        if tools := tools_of(agent):
+            nodes.append({"id": f"{name} tools", "title": "Tools", "kind": "tools", "tools": [describe_tool(t) for t in tools]})
+            edges += [{"from": name, "to": f"{name} tools", "conditional": True}, {"from": f"{name} tools", "to": name}]
+        return {"graph": {"nodes": [*nodes, {"id": "__end__", "kind": "end"}], "edges": [*edges, {"from": name, "to": "__end__"}]}}
+
+    async def run(self, request: dict, emit) -> None:
+        agent, name = self.build(request.get("model")), self.name
+        messages, asks = self.kept.get(request["context"])
+        text = "\n\n".join(m["text"] for m in request["messages"])
+        options: dict = {}
+        if request.get("resume") and asks:
+            yes = text.strip().lower() in YES
+            options["deferred_tool_results"], prompt = DeferredToolResults(approvals={call: yes for call in asks}), None
+        else:
+            if asks:  # nobody answered: that message and what came of it are left out
+                messages = self.before_question(messages)
+            if not messages and request.get("history"):
+                text = f"Earlier in this conversation:\n{request['history']}\n\nNew message:\n{text}"
+            prompt = text
+        if any(tool.requires_approval for tool in tools_of(agent)):
+            options["output_type"] = [agent.output_type, DeferredToolRequests]
+
+        open_: dict[str, str] = {}  # tool call -> step
+        count, streamed, whole = 1, "", False
+        emit({"type": "step", "node": name, "id": "agent", "path": name, "state": "running"})
+        try:
+            async with agent.run_stream_events(prompt, message_history=messages or None, **options) as events:
+                async for event in events:
+                    piece = ""
+                    if isinstance(event, PartStartEvent) and isinstance(event.part, TextPart):
+                        whole = whole or bool(streamed)
+                        piece = event.part.content
+                    elif isinstance(event, PartDeltaEvent) and isinstance(event.delta, TextPartDelta):
+                        piece = event.delta.content_delta
+                    elif isinstance(event, FunctionToolCallEvent):
+                        count += 1
+                        open_[event.part.tool_call_id] = step = f"tool-{count}"
+                        emit({"type": "node", "node": event.part.tool_name, "id": step, "path": f"{name} tools", "state": "running", "parent": "agent"})
+                    elif isinstance(event, FunctionToolResultEvent) and (step := open_.pop(event.part.tool_call_id, None)):
+                        emit({"type": "node", "id": step, "state": "failed" if isinstance(event.part, RetryPromptPart) else "done"})
+                    if piece and not whole:
+                        streamed += piece
+                        emit({"type": "token", "text": piece})
+                result = events.result
+        except BaseException as error:
+            for step in [*open_.values(), "agent"]:
+                emit({"type": "node", "id": step, "state": "failed" if isinstance(error, Exception) else "stopped"})
+            raise
+        spent = result.usage
+        usage = {"input_tokens": spent.input_tokens, "output_tokens": spent.output_tokens, "cached_tokens": spent.cache_read_tokens}
+        output = result.output
+        if isinstance(output, DeferredToolRequests):
+            if output.calls or not output.approvals:
+                raise Problem(f"The tool {output.calls[0].tool_name if output.calls else ''} is run elsewhere, which does not work here")
+            for step in [*open_.values(), "agent"]:
+                emit({"type": "node", "id": step, "state": "waiting"})
+            self.kept.put(request["context"], result.all_messages_json(), [call.tool_call_id for call in output.approvals])
+            wanted = [f"{c.tool_name} ({', '.join(f'{k}: {as_text(v)}' for k, v in c.args_as_dict().items())})".replace(" ()", "") for c in output.approvals]
+            emit({"type": "interrupt", "question": f"Allow {' and '.join(wanted)}? (yes or no)", "usage": usage})
+            return
+        self.kept.put(request["context"], result.all_messages_json(), [])
+        for step in [*open_.values(), "agent"]:
+            emit({"type": "node", "id": step, "state": "done"})
+        emit({"type": "done", "reply": as_text(output), "streamed": streamed, "usage": usage})
+
+    @staticmethod
+    def before_question(messages: list) -> list:
+        """The messages without the last thing a person wrote and all that followed."""
+        for i in range(len(messages) - 1, -1, -1):
+            if any(getattr(part, "part_kind", "") == "user-prompt" for part in getattr(messages[i], "parts", ())):
+                return messages[:i]
+        return []

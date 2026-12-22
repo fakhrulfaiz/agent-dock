@@ -15,8 +15,8 @@ ABILITIES = {"stream", "steps", "ask", "models", "keeps", "history", "waits", "o
 @pytest.fixture(params=sorted(KINDS))
 def sample(request, server, tmp_path):
     """(kind, the running service, the agent's folder, what it noted)"""
-    if request.param == "crewai":
-        request.getfixturevalue("crew_environment")
+    if fixture := {"crewai": "crew_environment", "adk": "adk_environment", "pydantic-ai": "pydantic_ai_environment"}.get(request.param):
+        request.getfixturevalue(fixture)
     directory = write_sample(request.param, tmp_path / "agents")
     lines = directory / "lines"
     if request.param == "acp":

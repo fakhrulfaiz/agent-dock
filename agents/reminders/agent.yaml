@@ -1,0 +1,6 @@
+name: Reminders
+description: Keeps a list of reminders, and asks before it deletes one. Made with Pydantic AI.
+framework: pydantic-ai
+entry: agent:build
+model: deepseek-chat
+env: [DEEPSEEK_API_KEY]

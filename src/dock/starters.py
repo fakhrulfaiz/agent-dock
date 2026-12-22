@@ -23,11 +23,19 @@ MAX_ITEMS = 20
 
 TIME_ZONES = "tzdata==2026.6; sys_platform == 'win32'"  # Linux has its own, Windows none
 PROVIDERS = {
-    "deepseek": {"package": "langchain-deepseek==1.2.1", "class": "ChatDeepSeek", "module": "langchain_deepseek", "crew": "deepseek"},
-    "openai": {"package": "langchain-openai==1.8.11", "class": "ChatOpenAI", "module": "langchain_openai", "crew": "openai"},
+    "deepseek": {
+        "package": "langchain-deepseek==1.2.1", "class": "ChatDeepSeek", "module": "langchain_deepseek", "crew": "deepseek",
+        "adk": "deepseek", "pydantic": "DeepSeekProvider", "pydantic_module": "deepseek",
+    },
+    "openai": {
+        "package": "langchain-openai==1.8.11", "class": "ChatOpenAI", "module": "langchain_openai", "crew": "openai",
+        "adk": "openai", "pydantic": "OpenAIProvider", "pydantic_module": "openai",
+    },
 }
 PROVIDERS["compatible"] = PROVIDERS["openai"]  # the same protocol at another address
-PROVIDER_NAMES = {"deepseek": "DeepSeek", "openai": "OpenAI", "compatible": "OpenAI-compatible"}
+PROVIDERS["gemini"] = {}  # only for ADK, which has it built in
+PROVIDER_NAMES = {"gemini": "Gemini", "deepseek": "DeepSeek", "openai": "OpenAI", "compatible": "OpenAI-compatible"}
+USUAL = ("deepseek", "openai", "compatible")
 
 
 def literal(text: str) -> str:
@@ -79,9 +87,9 @@ def tools_field(data: dict) -> list[str]:
 class Model:
     """The model part of the form."""
 
-    def __init__(self, data: dict) -> None:
-        self.provider = data.get("provider") or "deepseek"
-        if self.provider not in PROVIDERS:
+    def __init__(self, data: dict, providers: tuple[str, ...] = USUAL) -> None:
+        self.provider = data.get("provider") or providers[0]
+        if self.provider not in providers:
             raise FileProblem("There is no such provider")
         self.name = text_field(data, "model", "Model", one_line=True)
         if not MODEL_NAME.fullmatch(self.name):

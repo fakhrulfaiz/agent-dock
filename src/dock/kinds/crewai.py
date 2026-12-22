@@ -96,10 +96,10 @@ def blank(agent_id: str, data: dict) -> dict[str, str]:
 
 
 KIND = Kind(
-    name="CrewAI", picture=True, editor=Editor, adapter="_dock_crewai", file="crew.py", environment=environment,
+    name="CrewAI", picture=True, editor=Editor, icon="crewai", adapter="_dock_crewai", file="crew.py", environment=environment,
     input_label="Placeholder the message fills",
     starters=(
-        Starter("crew", "Crew", crew, about="Several members who work through a list of tasks. You describe them here, without code."),
+        Starter("crew", "Crew", crew, form="crew", about="Several members who work through a list of tasks. You describe them here, without code."),
         Starter("crewai", "Blank CrewAI", blank, blank=True, about="A very small crew in Python that opens in Code."),
     ),
 )

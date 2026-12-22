@@ -158,11 +158,11 @@ def tools_field(value: list[str] = (), required: bool = False, when: dict | None
                  choices=[(name, starters.TOOL_NAMES[name]) for name in starters.TOOLS])
 
 
-def model_fields(when: dict | None = None, providers: Iterable[str] = ("deepseek", "openai", "compatible")) -> list[Field]:
+def model_fields(when: dict | None = None, providers: tuple[str, ...] = starters.USUAL) -> list[Field]:
     """Which model, for an agent that has none to go by."""
     other = {**(when or {}), "provider": "compatible"}
     return [
-        Field("provider", "Provider", "choice", next(iter(providers)), choices=[(p, starters.PROVIDER_NAMES[p]) for p in providers], when=when),
+        Field("provider", "Provider", "choice", providers[0], choices=[(p, starters.PROVIDER_NAMES[p]) for p in providers], when=when),
         Field("model", "Model", value="", when=when),
         Field("key", "Key variable", value="", note="Such as DEEPSEEK_API_KEY. The name, not the key itself", required=False, when=when),
         Field("address", "Address", value="", note="Such as http://127.0.0.1:11434/v1", when=other),

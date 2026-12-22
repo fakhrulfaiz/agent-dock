@@ -8,6 +8,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from dock.starters import USUAL
+
 if TYPE_CHECKING:
     from dock.agents import Agent
 
@@ -21,6 +23,8 @@ class Starter:
     make: Callable[[str, dict], dict[str, str]]  # (id of the agent, the form) -> text by file name
     blank: bool = False  # nothing to fill in: it opens in the editor
     choices: Sequence[dict] = ()  # what its form on the page offers
+    form: str = ""  # the part of the page's form it needs; empty for the usual name and description
+    providers: Sequence[str] = USUAL  # of models, when its form asks for one
     about: str = ""  # one sentence for a person who has to choose
 
 
@@ -45,6 +49,7 @@ class Kind:
     adapter: str  # its module in worker/
     file: str  # where its code usually is
     starters: tuple[Starter, ...]
+    icon: str = ""  # what the page draws for it; an agent with a `program` has the one of that
     shared: bool = False  # one process serves several runs at once; the ability `shared` says the same
     processes: int | None = None  # most at once for one agent; None is DOCK_CREW_PROCESSES
     stops: bool = False  # a run can be stopped without ending the process; true of every kind that is `shared`

@@ -18,7 +18,8 @@ import httpx
 import psutil
 
 TOKEN = "t" * 40
-CREW_PROJECT = Path(__file__).parents[1] / "agents" / "research-crew"
+EXAMPLES = Path(__file__).parents[1] / "agents"
+CREW_PROJECT = EXAMPLES / "research-crew"
 
 
 def write_agent(agents: Path, agent_id: str, code: str, extra: str = "") -> Path:
@@ -39,6 +40,18 @@ def write_crew(agents: Path, agent_id: str, code: str, entry: str = "crew:build"
     for name in ("pyproject.toml", "uv.lock"):
         shutil.copy(CREW_PROJECT / name, directory)
     link(directory / ".venv", CREW_PROJECT / ".venv")
+    return directory
+
+
+def write_with(agents: Path, agent_id: str, code: str, example: str, framework: str, extra: str = "") -> Path:
+    """An agent that shares the environment of an example."""
+    directory = agents / agent_id
+    directory.mkdir(parents=True)
+    (directory / "agent.yaml").write_text(f"name: {agent_id.title()}\nframework: {framework}\nentry: agent:build\n{extra}", encoding="utf-8")
+    (directory / "agent.py").write_text(textwrap.dedent(code), encoding="utf-8")
+    for name in ("pyproject.toml", "uv.lock"):
+        shutil.copy(EXAMPLES / example / name, directory)
+    link(directory / ".venv", EXAMPLES / example / ".venv")
     return directory
 
 

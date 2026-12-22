@@ -1,0 +1,144 @@
+"""What only Google ADK and Pydantic AI do: their picture, their questions, and going on after a stop."""
+
+import time
+
+from helpers import EXAMPLES, reply_of, said, state_of, write_with
+
+ADK = """
+import asyncio, time
+from google.adk.agents import LlmAgent, SequentialAgent, ParallelAgent
+from google.adk.models import BaseLlm, LlmResponse
+from google.adk.tools.function_tool import FunctionTool
+from google.genai import types
+
+class Fake(BaseLlm):
+    async def generate_content_async(self, request, stream=False):
+        said = [p for c in request.contents for p in c.parts]
+        last = said[-1].text or ""
+        call = lambda name, **a: LlmResponse(content=types.Content(role="model", parts=[types.Part(function_call=types.FunctionCall(name=name, args=a))]))
+        if last.startswith("pay"):
+            yield call("pay", amount=5)
+        elif last.startswith("nap"):
+            yield call("nap")
+        elif last.startswith("move") and "transfer_to_agent" in request.tools_dict:
+            yield call("transfer_to_agent", agent_name="second")
+        else:
+            words = [f"{self.model} saw ", str(sum(1 for p in said if p.text and p.text.startswith(("pay", "nap", "move", "hi"))))]
+            for word in words if stream else []:
+                yield LlmResponse(partial=True, content=types.Content(role="model", parts=[types.Part(text=word)]))
+            yield LlmResponse(content=types.Content(role="model", parts=[types.Part(text="".join(words))]),
+                              usage_metadata=types.GenerateContentResponseUsageMetadata(prompt_token_count=3, candidates_token_count=2))
+
+def pay(amount: int) -> str:
+    '''Pays an amount.'''
+    return f"paid {amount}"
+
+def nap() -> str:
+    '''Sleeps.'''
+    time.sleep(30)
+
+def build(model: str | None):
+    second = LlmAgent(name="second", model=Fake(model="two"), description="the second")
+    return LlmAgent(name="first", model=Fake(model=model or "one"), instruction="Be kind", tools=[FunctionTool(pay, require_confirmation=True), nap], sub_agents=[second])
+
+def flow():
+    one = lambda name: LlmAgent(name=name, model=Fake(model=name))
+    return SequentialAgent(name="all", sub_agents=[one("plan"), ParallelAgent(name="both", sub_agents=[one("left"), one("right")])])
+"""
+
+PYDANTIC_AI = """
+from pydantic_ai import Agent, Tool
+from pydantic_ai.models.function import DeltaToolCall, FunctionModel
+
+async def answer(messages, info):
+    last = messages[-1].parts[-1]
+    if last.part_kind == "user-prompt" and last.content.startswith("pay"):
+        yield {0: DeltaToolCall(name="pay", json_args='{"amount": 5}', tool_call_id="c")}
+    elif last.part_kind == "user-prompt":
+        yield "you wrote "
+        yield str(sum(p.part_kind == "user-prompt" for m in messages for p in m.parts))
+    else:
+        yield f"then: {last.content}"
+
+def pay(amount: int) -> str:
+    '''Pays an amount.'''
+    return f"paid {amount}"
+
+def build():
+    return Agent(FunctionModel(stream_function=answer), name="payer", instructions="Be kind", tools=[Tool(pay, requires_approval=True)])
+"""
+
+
+def steps(dock, agent="one", run=0):
+    listed = dock.http.get(f"/agents/{agent}/runs").json()["runs"]
+    return [(s["path"], s["state"]) for s in dock.http.get(f"/agents/{agent}/runs/{listed[run]['id']}").json()["steps"]]
+
+
+def test_an_adk_agent_asks_hands_over_and_goes_on_after_a_stop(adk_environment, server, tmp_path):
+    write_with(tmp_path / "agents", "one", ADK, "language-desk", "adk", "models: [one, three]\n")
+    dock = server()
+    graph = dock.http.get("/agents/one/inside").json()["graph"]
+    nodes = {n["id"]: n for n in graph["nodes"]}
+    assert list(nodes) == ["__start__", "first", "first tools", "second", "__end__"]
+    assert nodes["first"]["prompts"] == [{"name": "Instructions", "text": "Be kind"}]
+    assert [(t["name"], [(a["name"], a["type"]) for a in t["args"]]) for t in nodes["first tools"]["tools"]] == [("pay", [("amount", "integer")]), ("nap", [])]
+    assert ("first", "second") in [(e["from"], e["to"]) for e in graph["edges"]]
+
+    streamed = list(dock.stream("one", "c", "hi"))
+    assert "".join(p["text"] for e in streamed if "artifactUpdate" in e for p in e["artifactUpdate"]["artifact"]["parts"]) == "one saw 1"
+    asked = dock.send("one", "c", "pay")
+    assert state_of(asked) == "INPUT_REQUIRED" and said(asked) == "Allow pay (amount: 5)? (yes or no)"
+    assert steps(dock) == [("first", "waiting"), ("first tools", "waiting")]
+    assert reply_of(dock.send("one", "c", "yes", task_id=asked["id"])) == "one saw 2"
+    assert reply_of(dock.send("one", "c", "move")) == "two saw 3"
+    assert [path for path, _ in steps(dock)] == ["first", "first tools", "second"]
+    assert reply_of(dock.send("one", "new", "hi", model="three")) == "three saw 1"
+
+    napping = dock.stream("one", "new", "nap")
+    task = next(napping)["task"]["id"]
+    time.sleep(1.5)
+    assert reply_of(dock.send("one", "beside", "hi")) == "one saw 1"  # a tool that blocks holds up nobody else
+    dock.rpc("one", "CancelTask", {"id": task})
+    assert state_of(list(napping)[-1]["statusUpdate"]) == "CANCELED"
+    dock.stop()
+    assert reply_of(server().send("one", "new", "hi")) == "one saw 2"  # without the message that was stopped
+
+
+def test_the_flow_of_adk_agents_is_shown_and_reported(adk_environment, server, tmp_path):
+    folder = write_with(tmp_path / "agents", "one", ADK, "language-desk", "adk")
+    (folder / "agent.yaml").write_text("framework: adk\nentry: agent:flow\n")
+    dock = server()
+    graph = dock.http.get("/agents/one/inside").json()["graph"]
+    assert [(e["from"], e["to"]) for e in graph["edges"]] == [("__start__", "plan"), ("plan", "both"), ("both", "__end__")]
+    assert [n["id"] for n in graph["nodes"][2]["graph"]["nodes"]] == ["__start__", "left", "right", "__end__"]
+    assert reply_of(dock.send("one", "c", "hi")) == "left saw 1\n\nright saw 1"
+    assert sorted(steps(dock)) == [("both", "done"), ("both:left", "done"), ("both:right", "done"), ("plan", "done")]
+
+
+def test_a_pydantic_ai_agent_asks_and_remembers(pydantic_ai_environment, server, tmp_path):
+    write_with(tmp_path / "agents", "one", PYDANTIC_AI, "reminders", "pydantic-ai")
+    dock = server()
+    nodes = {n["id"]: n for n in dock.http.get("/agents/one/inside").json()["graph"]["nodes"]}
+    assert nodes["payer"]["prompts"][0]["text"] == "Be kind" and nodes["payer tools"]["tools"][0]["args"][0]["type"] == "integer"
+    assert reply_of(dock.send("one", "c", "hi")) == "you wrote 1"
+    asked = dock.send("one", "c", "pay")
+    assert state_of(asked) == "INPUT_REQUIRED" and said(asked) == "Allow pay (amount: 5)? (yes or no)"
+    dock.stop()
+    dock = server()  # the question is still there
+    assert reply_of(dock.send("one", "c", "yes", task_id=asked["id"])) == "then: paid 5"
+    assert steps(dock)[-1] == ("payer tools", "done")
+    assert "denied" in reply_of(dock.send("one", "c", "no", task_id=dock.send("one", "c", "pay")["id"]))
+    assert reply_of(dock.send("one", "c", "hi")) == "you wrote 4"
+
+
+def test_the_examples_load(adk_environment, pydantic_ai_environment, server, tmp_path):
+    from helpers import link
+    import shutil
+
+    for name in ("language-desk", "reminders"):
+        shutil.copytree(EXAMPLES / name, tmp_path / "agents" / name, ignore=shutil.ignore_patterns(".venv", "__pycache__"))
+        link(tmp_path / "agents" / name / ".venv", EXAMPLES / name / ".venv")
+    dock = server({"DEEPSEEK_API_KEY": "k", "GOOGLE_API_KEY": "k"})
+    for name, count in (("language-desk", 5), ("reminders", 4)):
+        inside = dock.http.get(f"/agents/{name}/inside").json()
+        assert inside["ok"] and len(inside["graph"]["nodes"]) == count, inside
