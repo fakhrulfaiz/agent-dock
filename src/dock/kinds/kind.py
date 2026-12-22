@@ -63,6 +63,7 @@ class Kind:
     packages: tuple[str, ...] = ()  # what an agent of this kind always needs
     made_by: tuple[str, tuple[str, ...]] | None = None  # the package and the names that make its entry, to recognise code from elsewhere
     docs: str = ""  # the list of pages (llms.txt) of its official documentation
+    tools_note: str = ""  # how its code gets the tools of MCP servers, when it does not get them by itself
     editor: Callable | None = None  # changes what the picture shows, see dock.edit; made from the agent and its files
     # Raises ValueError with one sentence: a wrong setting, or something missing on this computer.
     check: Callable[[Agent], None] = has_entry

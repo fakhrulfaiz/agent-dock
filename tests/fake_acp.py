@@ -2,12 +2,14 @@
 
 import json
 import os
+import subprocess
 import sys
 import threading
 import time
 from pathlib import Path
 
 SESSIONS = Path("../sessions")  # beside the folder it works in, as a real one keeps them elsewhere
+SERVERS = []  # as the service named them
 answers, stopped, lock = {}, threading.Event(), threading.Lock()
 OPTIONS = [{"id": "model", "category": "model", "type": "select", "currentValue": "small",
            "options": [{"name": "All", "options": [{"value": "small"}, {"value": "big", "name": "Big one"}]}]}, {"id": "how", "category": "mode", "type": "select", "currentValue": "auto"}]
@@ -42,6 +44,23 @@ def ask(session, number, command, content=None, **more):
             f.write(f"{command}\n")
         update(session, "tool_call_update", toolCallId=f"t{number}", status="completed", content=[{"type": "content", "content": {"type": "text", "text": "it worked"}}])
     return outcome
+
+
+def use_tool(name, values):
+    """Uses a tool of the MCP server it was told about, as a real one does."""
+    about = SERVERS[-1]
+    with subprocess.Popen([about["command"], *about["args"]], env=os.environ | {e["name"]: e["value"] for e in about["env"]},
+                          stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True) as server:
+        def ask_it(number, method, **params):
+            server.stdin.write(json.dumps({"jsonrpc": "2.0", "id": number, "method": method, "params": params}) + "\n")
+            server.stdin.flush()
+            return json.loads(server.stdout.readline())["result"]
+
+        ask_it(1, "initialize", protocolVersion="2025-06-18", capabilities={}, clientInfo={"name": "fake", "version": "1"})
+        assert name in [t["name"] for t in ask_it(2, "tools/list")["tools"]]
+        result = ask_it(3, "tools/call", name=name, arguments=json.loads(values))
+        server.stdin.close()
+    return result["content"][0]["text"]
 
 
 def spend(session, amount):
@@ -89,6 +108,8 @@ def prompt(number, session, text):
     elif text.startswith("delete"):
         Path(text.split()[1]).unlink()
         say(session, "deleted")
+    elif text.startswith("shop_"):
+        say(session, use_tool(*text.split(" ", 1)))
     elif text == "spend odd":
         for cost in ("much", {"amount": -1, "currency": "USD"}, {"amount": float("nan"), "currency": "USD"}):
             update(session, "usage_update", used=1, size=0, cost=cost)
@@ -128,6 +149,7 @@ for line in sys.stdin:
     if method == "initialize":
         send(id=number, result={"protocolVersion": 1, "agentCapabilities": {"loadSession": True, "sessionCapabilities": {"delete": {}}}})
     elif method == "session/new":
+        SERVERS[:] = params["mcpServers"]
         SESSIONS.mkdir(exist_ok=True)
         session = f"s{len(list(SESSIONS.iterdir()))}"
         (SESSIONS / session).touch()
@@ -136,6 +158,7 @@ for line in sys.stdin:
         (SESSIONS / params["sessionId"]).unlink()
         send(id=number, result={})
     elif method == "session/load":
+        SERVERS[:] = params["mcpServers"]
         if not (SESSIONS / params["sessionId"]).exists():
             send(id=number, error={"code": -32002, "message": "Resource not found"})
             continue

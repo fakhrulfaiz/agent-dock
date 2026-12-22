@@ -148,6 +148,7 @@ export type Kind = {
   code?: boolean
   icon?: string
   edits?: boolean // on its picture
+  tools_note?: string // how its code gets the tools of MCP servers
   input_label?: string
   output?: boolean
   settings?: {

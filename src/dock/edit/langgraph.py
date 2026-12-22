@@ -6,12 +6,12 @@ import ast
 import keyword
 import re
 
-from dock.edit import Action, Field, Offers, Project, filled, model_fields, tools_field
+from dock.edit import Action, Field, Offers, Project, filled, model_fields, servers_field, tools_field
 from dock.edit.pieces import (
     Piece, change_function, file_field, found_functions, function_in, good_name, new_tool, put_function, text_of, tool_fields,
 )
 from dock.edit.routers import RULES, Router, chooser, routers_in
-from dock.edit.source import called, names_in, option, text_in
+from dock.edit.source import called, from_server, names_in, option, text_in
 from dock.files import FileProblem
 from dock.starters import TOOLS, Model, literal
 
@@ -220,7 +220,8 @@ class Editor:
             if self.llm() is None:
                 fields += model_fields(MODEL)
         if models and places:
-            fields += [tools_field(required=True, when=TOOL_NODE), Field("after", "Used by", "choice", models[-1][0], choices=models, when=TOOL_NODE)]
+            servers = servers_field(self.agent.mcp, when=TOOL_NODE)
+            fields += [tools_field(required=not servers, when=TOOL_NODE), *servers, Field("after", "Used by", "choice", models[-1][0], choices=models, when=TOOL_NODE)]
         if places:
             ends = [a for a, b in self.edges if b == END and a in dict(places)]
             before = ends[-1] if ends else places[-1][0]
@@ -244,7 +245,10 @@ class Editor:
         does = self.does[name]
         if called(does) == "ToolNode":
             listed = self.tool_list(does)
-            return [tools_field([t for t in TOOLS if t in names_in(listed)], len(set(names_in(listed)) - set(TOOLS)) == 0)] if listed is not None else []
+            if listed is None:
+                return []
+            servers = servers_field(self.agent.mcp, [name for e in listed.elts if (name := from_server(e))])
+            return [tools_field([t for t in TOOLS if t in names_in(listed)], not servers and not set(names_in(listed)) - set(TOOLS)), *servers]
         prompt = self.prompt(name)
         return [Field("prompt", "Prompt", "text", prompt.value.strip())] if prompt is not None else []
 
@@ -683,13 +687,15 @@ class Editor:
         return f'{about["class"]}(model=config["configurable"].get("model", {literal(model.name)}), {model.arguments()}, stream_usage=True)'
 
     def give_tools(self, name: str, values: dict) -> str:
-        source, model, tools = self.source, values["after"], values["tools"]
+        source, model, tools, servers = self.source, values["after"], values["tools"], values.get("servers") or []
+        if not tools and not servers:
+            raise FileProblem("Choose at least one of the tools")
         listed = self.constant(name.upper())
         self.project.tools(source, tools, TOOL)
         source.need("langgraph.prebuilt", "ToolNode", "tools_condition")
         call = self.chat_call(model)
         source.changes.append((source.span(call)[1],) * 2 + (f".bind_tools({listed})",))
-        source.add_before(self.function(model), f"{listed} = [{', '.join(tools)}]\n\n\n")
+        source.add_before(self.function(model), f"{listed} = [{', '.join([*tools, *self.of_servers(servers)])}]\n\n\n")
         source.add_after(self.last(self.nodes.values()), f"{self.builder}.add_node({literal(name)}, ToolNode({listed}))\n")
         after = self.after(model)
         goes = after[0] if after else END
@@ -700,6 +706,11 @@ class Editor:
             source.add_after(self.last([*self.nodes.values(), *self.edges.values()]), lines)
         self.want({name}, [(name, model)], gone=[(model, goes)])
         return f"{model} can use the tools, and goes on when it needs none"
+
+    def of_servers(self, names: list[str]) -> list[str]:
+        if names:
+            self.source.need("dock_tools", "mcp_tools")
+        return [f'*mcp_tools("{name}")' for name in names]
 
     def do_connect(self, at: str, values: dict) -> str:
         to = values["to"]
@@ -841,7 +852,15 @@ class Editor:
         listed = self.tool_list(does)
         there, chosen = names_in(listed), values["tools"]
         self.project.tools(source, [t for t in chosen if t not in there], TOOL)
-        source.set_list(listed, [t for t in there if t not in TOOLS or t in chosen] + [t for t in chosen if t not in there])
+        kept = [t for t in there if t not in TOOLS or t in chosen] + [t for t in chosen if t not in there]
+        if "servers" in values:
+            before = {name: ast.unparse(e) for e in listed.elts if (name := from_server(e))}
+            offered, wanted = {s.name for s in self.agent.mcp}, values["servers"]
+            kept = [t for t in kept if t not in [code for name, code in before.items() if name in offered and name not in wanted]]
+            kept += self.of_servers([name for name in wanted if name not in before])
+        if not kept:
+            raise FileProblem("Choose at least one of the tools")
+        source.set_list(listed, kept)
         return ""
 
     def clean_up(self, name: str) -> str:

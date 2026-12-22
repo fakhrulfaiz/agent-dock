@@ -116,6 +116,7 @@ Read [what that allows](docs/security.md#editing-on-the-page) first.
 - Prompts, tools and code of every agent, one click away
 - Nodes, crew members and agents that you add, connect and remove on the picture. You see the code before it is saved
 - New agents from a form, and an editor for their files
+- Tools of MCP servers for every agent, each off, allowed, or asking you first
 - A history of runs with steps, times and tokens, and a Stop button
 - Conversations that survive a restart, and agents that ask a question and wait for the answer
 - Live steps, streamed replies, token counts and a choice of models
@@ -133,6 +134,7 @@ Read [what that allows](docs/security.md#editing-on-the-page) first.
 | [Python functions](docs/python-agents.md) | An agent without a framework: history, steps, streaming |
 | [Coding agents](docs/coding-agents.md) | OpenCode, Codex, Claude, Gemini CLI and Pi in a folder of yours |
 | [Connect a coding agent](docs/connect-a-coding-agent.md) | Claude Code, OpenCode or Agentry builds your agents: MCP, skills, commands |
+| [MCP servers](docs/mcp-servers.md) | Tools of other programs for your agents, and which ask you first |
 | [agent.yaml](docs/agent-yaml.md) | Every field |
 | [The web page](docs/admin-page.md) | Graph, code, runs, and making agents without code |
 | [Use it from your app](docs/use-from-your-app.md) | curl, Python and JavaScript |

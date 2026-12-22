@@ -20,6 +20,8 @@ import threading
 import time
 import traceback
 
+import dock_tools
+
 PROTOCOL = 1  # of docs/design/contract.md; the service has the same number
 CANCEL_GRACE = 5.0
 HOME_FOLDER = os.getcwd()  # the agent's folder; its code may change the working directory
@@ -72,9 +74,14 @@ def main() -> None:
     def read() -> None:
         # A thread, so the parent's death is noticed even while the loop is blocked.
         for line in commands:
-            loop.call_soon_threadsafe(inbox.put_nowait, json.loads(line))
+            command = json.loads(line)
+            if command["op"] == "result":  # here, as agent code may hold up the loop while it waits for this
+                dock_tools.take(command)
+            else:
+                loop.call_soon_threadsafe(inbox.put_nowait, command)
         die()
 
+    dock_tools.start(send)
     threading.Thread(target=read, daemon=True).start()
     loop.run_until_complete(serve(inbox, send))
 
@@ -90,6 +97,7 @@ async def serve(inbox: asyncio.Queue, send) -> None:
             try:
                 if command.get("protocol") != PROTOCOL:
                     raise RuntimeError("agent-dock was updated while it ran. Restart it")
+                dock_tools.offered[:] = command.get("tools") or []
                 module = importlib.import_module(command["adapter"])
                 adapter = module.Adapter()
                 info = await adapter.load(command)
@@ -112,9 +120,12 @@ async def serve(inbox: asyncio.Queue, send) -> None:
             futures: set = set()
             context = contextvars.copy_context()
             context.run(current_run.set, futures)
+            context.run(dock_tools.current.set, run_id)
+            dock_tools.running.add(run_id)
             task = asyncio.create_task(run(adapter, command, send), context=context)
             runs[run_id] = (task, futures)
             task.add_done_callback(lambda done, key=run_id: done.cancelled() or runs.pop(key, None))
+            task.add_done_callback(lambda done, key=run_id: dock_tools.end(key))
         elif op == "cancel":
             waiting = asyncio.create_task(cancel(command["run"], runs, send))
             background.add(waiting)
@@ -142,6 +153,7 @@ async def cancel(run_id: str, runs: dict, send) -> None:
     task, futures = runs.get(run_id, (None, set()))
     clean = True
     if task is not None:
+        dock_tools.end(run_id)  # a thread may be waiting for a tool
         task.cancel()
         deadline = time.monotonic() + CANCEL_GRACE
         while time.monotonic() < deadline and not (task.done() and all(f.done() for f in list(futures))):

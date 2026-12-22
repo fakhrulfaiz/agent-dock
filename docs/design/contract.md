@@ -11,9 +11,10 @@ Unknown fields are ignored. When its input closes, the process ends itself and e
 
 | `op` | Fields | Answer |
 |---|---|---|
-| `load` | `protocol`, `framework`, `name`, `agent_dir`, `entry`, `input`, `output`, `model`, `env` (names only), `checkpoint` (a file for its saved state), `options` (what only this kind needs), `adapter` (for the Python worker only) | `loaded` |
+| `load` | `protocol`, `framework`, `name`, `agent_dir`, `entry`, `input`, `output`, `model`, `env` (names only), `checkpoint` (a file for its saved state), `options` (what only this kind needs), `tools` (of MCP servers: a list of `name`, `server`, `description` and `schema`), `adapter` (for the Python worker only) | `loaded` |
 | `describe` | none. Only sent to a kind with `picture` or `offers` | `described` |
 | `run` | `run`, `context` (the conversation), `messages` (a list of `id` and `text`), `model`, `resume`, `history`, `earlier` | the events of the run |
+| `result` | `run`, `id` (of a `call`), `ok`, `text`: what the tool answered, or why it was not used | none |
 | `cancel` | `run`. Only sent to a kind that can stop a run itself; the process of any other kind is ended instead | `cancelled` |
 
 - `resume` is true when the conversation waits for an answer.
@@ -45,6 +46,8 @@ Each has `run` and `type`. A run ends in exactly one of `done`, `interrupt` or `
 | `token` | `text`, the next piece of the reply |
 | `plan` | `entries`, a list of `text` and `state` (`pending`, `running` or `done`). Replaces the plan before it |
 | `spent` | `cost`: `amount` and `currency` of this run so far, or null, and `context`: `used` and `size` in tokens, or null. Replaces the one before it |
+| `call` | `id`, `name`, `arguments`. Asks the service to use one of `tools`. The `result` may take long, as a person may be asked. Not an end of the run |
+| `uncall` | `id`. Nobody waits for that `result` any more |
 | `interrupt` | `question`, `usage`, and `ask` when there are choices: `text` (the question without them), `choices` (a list of `name` and `kind`), `step` (the id of the step it is about) |
 | `done` | `reply`, `streamed` (all pieces together), `usage` |
 | `error` | `message`, one sentence without the values of keys, and `where` |

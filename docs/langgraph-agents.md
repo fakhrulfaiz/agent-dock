@@ -92,6 +92,10 @@ working on at that moment, though what they had saved is kept.
 
 After a stop, the next message starts the graph from the beginning, with the saved state.
 
+## Tools of MCP servers
+
+`from dock_tools import mcp_tools`, then `TOOLS = [*mcp_tools("github")]`. See [MCP servers](mcp-servers.md#how-each-kind-of-agent-uses-them).
+
 ## Limits
 
 - Text only. No files or images in or out.

@@ -15,6 +15,8 @@ import time
 from collections.abc import Callable
 from pathlib import Path
 
+import dock_tools
+
 # Importing CrewAI writes a login key and a settings folder into the home folder, and reads a saved
 # `crewai login` from there. Show it another one while it does; the agent's code gets the real one.
 HOME = ("HOME", "USERPROFILE", "LOCALAPPDATA") if os.name == "nt" else ("HOME",)
@@ -153,6 +155,38 @@ def choose_input(names: list[str], named: str | None, filled_by_code: bool) -> s
     return names[0]
 
 
+def from_servers() -> list:
+    """The tools of the crew's MCP servers."""
+    if not dock_tools.offered:
+        return []
+    from crewai.tools import BaseTool
+    from crewai.utilities.pydantic_schema_utils import create_model_from_schema
+
+    def one(about: dict) -> BaseTool:
+        class ServerTool(BaseTool):
+            def _run(self, **arguments) -> str:
+                # A model fills what it leaves out with null, which a server may refuse.
+                needed = about["schema"].get("required") or []
+                return dock_tools.use_and_wait(about["name"], {k: v for k, v in arguments.items() if v is not None or k in needed})
+
+        return ServerTool(name=about["name"], description=about["description"], args_schema=create_model_from_schema(about["schema"]),
+                          cache_function=lambda *_: False)
+
+    return [one(about) for about in dock_tools.offered]
+
+
+def give(crew: Crew, tools: list) -> None:
+    """Every member gets the tools. A task that names tools of its own keeps to those."""
+    new = {tool.name for tool in tools}
+    members = {id(m): m for m in [*crew.agents, *(t.agent for t in crew.tasks if t.agent is not None)]}
+    before = {key: [t.name for t in m.tools or []] for key, m in members.items()}
+    for task in crew.tasks:
+        if task.tools and task.agent is not None and [t.name for t in task.tools] == before[id(task.agent)]:  # it took them from its member
+            task.tools = [*(t for t in task.tools if t.name not in new), *tools]
+    for member in members.values():
+        member.tools = [*(t for t in member.tools or [] if t.name not in new), *tools]
+
+
 def describe_tool(tool) -> dict:
     try:
         properties = tool.args_schema.model_json_schema().get("properties", {})
@@ -173,6 +207,7 @@ class Adapter:
         module_name, _, attribute = config["entry"].partition(":")
         self.entry = getattr(importlib.import_module(module_name), attribute, None)
         self.first: Crew | None = None
+        self.tools = from_servers()
         self.first = await asyncio.to_thread(self.build, config.get("model"))
         names = placeholders(self.first)
         self.input = choose_input(names, config.get("input"), bool(self.first.before_kickoff_callbacks))
@@ -201,6 +236,8 @@ class Adapter:
             crew = crew.copy()
         if any(task.human_input for task in crew.tasks):
             raise Problem("A task has human_input=True, which waits for a terminal. Remove it")
+        if self.tools:
+            give(crew, self.tools)
         # Code can turn these on whatever the environment says. They send the run to CrewAI.
         crew.tracing = crew.share_crew = False
         set_tracing_enabled(False)

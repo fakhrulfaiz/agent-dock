@@ -83,9 +83,11 @@ Open one to see its steps and the reply. Click a step to see it on the graph.
 
 The fields of [`agent.yaml`](agent-yaml.md), which keys are set (never their values) and the packages.
 
+**MCP servers** gives the agent tools of other programs, and says for each whether it asks you first. See [MCP servers](mcp-servers.md).
+
 ## Activity
 
-Questions of coding agents that wait for you, and everything the service works on now, for all agents. You can stop each. Below are the last
+Questions that wait for you, and everything the service works on now, for all agents. You can stop each. Below are the last
 50 errors since the service started, with links to the line and the run. Full details of an error are in the terminal where the service runs.
 
 ## Editing

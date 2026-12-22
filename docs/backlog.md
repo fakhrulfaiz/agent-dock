@@ -41,7 +41,7 @@ Today an agent runs as you and can read what you can. That suits your own code, 
 
 | Item | Size | Notes |
 |---|---|---|
-| **MCP servers** | M | Listed in `agent.yaml` and given to the agent as tools, for every kind of agent |
+| **Sign in to MCP servers** | M | For servers that want a sign-in through the browser instead of a token |
 | **Agentry's tools and apps** | L | An agent opts in to chosen tools. Agentry keeps the sign-ins and asks for approval as usual |
 | **Agents that call each other** | M | One agent uses another as a tool, with a limit on depth and on loops |
 | **Model connections** | L | The service holds a provider's address and key, passes an agent's requests on and counts the tokens. The agent never gets the real key. Off unless the agent asks for it |

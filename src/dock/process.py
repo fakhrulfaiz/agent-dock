@@ -14,13 +14,13 @@ from pathlib import Path
 
 from dock import system
 from dock.agents import Agent, remember_load
-from dock.config import allowed_variable
+from dock.config import allowed_variable, base_env
+from dock.servers import ServerProblem, Servers, Tool
 
 log = logging.getLogger("dock")
 
 PROTOCOL = 1  # of docs/design/contract.md; the worker has the same number
 WORKER = Path(__file__).parent / "worker" / "_dock_worker.py"
-PASSED_ON = (*system.ENVIRONMENT, "UV_CACHE_DIR", "UV_PYTHON_INSTALL_DIR")
 CANCEL_TIMEOUT = 5.5  # the agent's process waits 5 s itself
 PACKAGES_TIMEOUT = 60  # for running work to end, where its packages cannot be replaced
 
@@ -31,10 +31,6 @@ class AgentError(Exception):
     def __init__(self, message: str, where: dict | None = None) -> None:
         super().__init__(message)
         self.where = where
-
-
-def base_env() -> dict[str, str]:
-    return {k: v for k, v in os.environ.items() if k in PASSED_ON or k.startswith("LC_")} | system.EXTRA
 
 
 def agent_env(agent: Agent, state: Path) -> dict[str, str]:
@@ -100,8 +96,11 @@ LIVING: set[Worker] = set()  # those whose process may still run
 
 
 class Worker:
-    def __init__(self, agent: Agent) -> None:
-        self.agent = agent
+    def __init__(self, agent: Agent, servers: Servers | None = None) -> None:
+        self.agent, self.servers = agent, servers
+        self.tools: dict[str, Tool] = {}  # of its MCP servers, by the name the agent knows
+        self.gone: list[str] = []
+        self.given_up: set[str] = set()  # tool calls the agent no longer waits for
         self.version = agent.fingerprint()
         self.retired = False  # its files changed: it finishes what it is doing and takes nothing new
         self.info: dict = {}
@@ -121,6 +120,13 @@ class Worker:
 
     async def start(self, checkpoint: Path, state_dir: Path | None = None, extra_env: dict | None = None) -> None:
         python = await interpreter(self.agent)
+        if self.servers is not None and self.agent.mcp:
+            try:
+                self.tools, self.gone = await self.servers.tools_for(self.agent.directory, self.agent.mcp)
+            except ServerProblem as problem:
+                if extra_env is None:
+                    raise AgentError(str(problem)) from problem
+                self.gone = [str(problem)]  # only a look: the rest can still be seen
         try:
             options = self.agent.kind.options(self.agent)
         except OSError as error:
@@ -143,7 +149,7 @@ class Worker:
             "agent_dir": str(self.agent.directory),
             "name": self.agent.name, "env": self.agent.env, "entry": self.agent.entry,
             "input": self.agent.input, "output": self.agent.output, "model": self.agent.model, "checkpoint": str(checkpoint),
-            "options": options,
+            "options": options, "tools": [tool.for_agent() for tool in self.tools.values()],
         })
         reply = await self._loaded
         same = reply.get("protocol") == PROTOCOL
@@ -176,6 +182,8 @@ class Worker:
                     future = self._cancels.get(event["run"])
                     if future and not future.done():
                         future.set_result(event["clean"])
+                elif event["type"] == "uncall":
+                    self.given_up.add(event["id"])
                 elif queue := self._runs.get(event["run"]):
                     queue.put_nowait(event)
         except ConnectionError:  # how Windows may say that the process has ended
@@ -205,6 +213,11 @@ class Worker:
         queue = self._runs[run_id] = asyncio.Queue()
         self._send({"op": "run", "run": run_id, "name": self.agent.name, "env": self.agent.env, **request})
         return queue
+
+    def answer(self, run_id: str, call: str, ok: bool, text: str) -> None:
+        """The result of a tool the agent wanted to use."""
+        if self.alive:
+            self._send({"op": "result", "run": run_id, "id": call, "ok": ok, "text": text})
 
     def forget(self, run_id: str) -> None:
         self._runs.pop(run_id, None)
@@ -246,18 +259,18 @@ class Worker:
         await self.kill()
 
 
-async def inspect(agent: Agent, state_dir: Path) -> dict:
+async def inspect(agent: Agent, state_dir: Path, servers: Servers | None = None) -> dict:
     """Loads the agent in a process of its own, takes no message, and says what is in it."""
     # Code that wants a key while loading gets a stand-in, so an agent can be seen before its keys are set.
     missing = {name: "not-set" for name in agent.env if not os.environ.get(name)}
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as scratch:
-        worker = Worker(agent)
+        worker = Worker(agent, servers)
         try:
             await worker.start(Path(scratch) / "checkpoints.sqlite3", state_dir, missing)
             info = worker.info
             return {
                 "ok": True, "input": info["input"], "output": info["output"], "inputs": info["inputs"],
-                "warnings": info.get("warnings", []), "abilities": info["abilities"],
+                "warnings": [*info.get("warnings", []), *worker.gone], "abilities": info["abilities"],
                 **(await worker.describe() if {"picture", "offers"} & set(info["abilities"]) else {}),
             }
         except AgentError as error:
@@ -269,8 +282,8 @@ async def inspect(agent: Agent, state_dir: Path) -> dict:
 class Inspector:
     """What is in each agent, remembered until its files change."""
 
-    def __init__(self, state_dir: Path) -> None:
-        self.state_dir = state_dir
+    def __init__(self, state_dir: Path, servers: Servers | None = None) -> None:
+        self.state_dir, self.servers = state_dir, servers
         self.known: dict[str, tuple[str, dict]] = {}
         self.working: dict[str, asyncio.Task] = {}
 
@@ -292,7 +305,7 @@ class Inspector:
 
     async def _look(self, agent: Agent, version: str) -> dict:
         try:
-            result = await inspect(agent, self.state_dir)
+            result = await inspect(agent, self.state_dir, self.servers)
             self.known[agent.id] = (version, result)
             return result
         finally:
@@ -313,7 +326,8 @@ class Pool:
     itself, because only killing it can stop such a run; up to `crew_processes` per agent, then messages wait their turn.
     """
 
-    def __init__(self, state_dir: Path, idle_seconds: float, crew_processes: int) -> None:
+    def __init__(self, state_dir: Path, idle_seconds: float, crew_processes: int, servers: Servers | None = None) -> None:
+        self.servers = servers
         self.state_dir = state_dir
         self.idle_seconds = idle_seconds
         self.crew_processes = crew_processes
@@ -393,7 +407,7 @@ class Pool:
 
     def _start(self, agent: Agent) -> asyncio.Task:
         async def start() -> Worker:
-            worker = Worker(agent)
+            worker = Worker(agent, self.servers)
             try:
                 await worker.start(self.state_dir / f"{agent.id}.checkpoints.sqlite3", self.state_dir)
             except BaseException:

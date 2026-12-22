@@ -133,7 +133,7 @@ def test_a_conversation_is_kept_whole(tmp_path):
     long = "x" * (MAX_MESSAGE + 1)
     for i in range(HISTORY + 3):
         ledger.accept(f"r{i}", "a" if i == 0 else "b", f"t{i}", [f"m{i}"], long)
-        ledger.finish(f"r{i}", "completed", str(i), said=long)
+        ledger.finish(f"r{i}", "completed", str(i), said=(long, str(i)))
     assert ledger.details("r0") is None
     assert ledger.conversation("a") == [{"role": "user", "content": long}, {"role": "assistant", "content": "0"}]
     latest = ledger.conversation("b")

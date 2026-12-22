@@ -7,6 +7,20 @@ import re
 from dataclasses import dataclass
 from pathlib import Path
 
+from dock import system
+
+PASSED_ON = (*system.ENVIRONMENT, "UV_CACHE_DIR", "UV_PYTHON_INSTALL_DIR")
+
+
+def base_env() -> dict[str, str]:
+    """The variables that every program the service starts may have. None of them is a key."""
+    return {k: v for k, v in os.environ.items() if k in PASSED_ON or k.startswith("LC_")} | system.EXTRA
+
+
+def words(command: str) -> list[str]:
+    """The parts of a command. Quotes keep words together, and a backslash is only a backslash, as in the paths of Windows."""
+    return [a or b or c for a, b, c in re.findall(r'"([^"]*)"|\'([^\']*)\'|(\S+)', command)]
+
 
 VARIABLE_PATTERN = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
 

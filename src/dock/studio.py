@@ -26,6 +26,8 @@ from dock.edit import Project
 from dock.files import FileProblem
 from dock.helper import Helper
 from dock.process import Inspector, Pool
+from dock.servers import Server, ServerProblem, Servers
+from dock.servers import read as read_servers
 
 log = logging.getLogger("dock")
 
@@ -46,10 +48,10 @@ def not_copied(folder: str, names: list[str]) -> set[str]:
 
 
 class Studio:
-    def __init__(self, settings: Settings, pool: Pool, hosted: dict, host: Callable, helper: Helper) -> None:
-        self.helper = helper
+    def __init__(self, settings: Settings, pool: Pool, hosted: dict, host: Callable, helper: Helper, servers: Servers) -> None:
+        self.helper, self.servers = helper, servers
         self.settings, self.pool, self.hosted, self.host = settings, pool, hosted, host
-        self.inspector = Inspector(settings.state_dir)
+        self.inspector = Inspector(settings.state_dir, servers)
         self.one_at_a_time = asyncio.Lock()
 
     # ---------- what every route does ----------
@@ -191,6 +193,48 @@ class Studio:
         self.changed(agent.id)
         return saved
 
+    # ---------- MCP servers ----------
+
+    async def tool_servers(self, request: Request, agent: Agent) -> dict:
+        """The agent's MCP servers, and what each offers now."""
+        about = await asyncio.to_thread(files.read, agent.directory, "agent.yaml")
+        found = await asyncio.gather(*(self.offer(agent, server) for server in agent.mcp))
+        return {"version": about["version"], "problem": agent.problem, "servers": [
+            {"name": s.name, **self.written(s), "missing": s.missing(), **offer} for s, offer in zip(agent.mcp, found)
+        ]}
+
+    async def offer(self, agent: Agent, server: Server) -> dict:
+        try:
+            return {"problem": None, "offers": (await self.servers.look(agent.directory, server))["tools"]}
+        except ServerProblem as problem:
+            return {"problem": str(problem), "offers": []}
+
+    async def try_server(self, request: Request, body: dict) -> dict:
+        """What a server offers, before it is saved. With a command, this runs it."""
+        [server] = self.servers_in({str(body.get("name")): body.get("server")})
+        return {"server": self.written(server), **await self.offer(self.agent_of(request), server)}
+
+    @staticmethod
+    def written(server: Server) -> dict:
+        return {key: list(value) if isinstance(value := getattr(server, key), tuple) else value for key in ("url", "token", "command", "env", "tools", "ask")}
+
+    @staticmethod
+    def servers_in(value) -> list[Server]:
+        try:
+            return read_servers(value)
+        except ValueError as error:
+            raise FileProblem(str(error)) from None
+
+    async def save_servers(self, request: Request, body: dict) -> dict:
+        agent, version = self.agent_of(request), body.get("version")
+        if not isinstance(version, str) or not isinstance(body.get("servers"), dict):
+            raise FileProblem("Send version and servers")
+        found = {s.name: {key: value for key, value in self.written(s).items() if value} for s in self.servers_in(body["servers"])}
+        text = starters.with_setting(await self.text(agent, "agent.yaml"), "mcp", found)
+        saved = await self.change(files.write, agent.directory, "agent.yaml", text, version)
+        self.changed(agent.id)
+        return saved
+
     async def edits(self, request: Request, agent: Agent) -> dict:
         """What can be added, changed and removed on the picture."""
         return await asyncio.to_thread(lambda: self.editor(agent)[0].offers().for_page())
@@ -312,6 +356,7 @@ class Studio:
                 await entry.executor.close_questions("The agent was deleted")
             await self.helper.discard(agent)
             await self.pool.settled(agent.id)
+            await self.servers.leave(agent.directory)
             trash = self.trash(agent.id)
             await self.change(self.to_trash, agent, trash)
             if (entry := self.hosted.pop(agent.id, None)) is not None:
@@ -357,6 +402,9 @@ class Studio:
             Route(one, self.writes(self.delete), methods=["DELETE"]),
             Route(f"{one}/duplicate", self.writes(self.duplicate), methods=["POST"]),
             Route(f"{one}/settings", self.writes(self.save_settings), methods=["PUT"]),
+            Route(f"{one}/mcp", self.reads(self.tool_servers), methods=["GET"]),
+            Route(f"{one}/mcp", self.writes(self.save_servers), methods=["PUT"]),
+            Route(f"{one}/mcp/try", self.writes(self.try_server), methods=["POST"]),
             Route(f"{one}/inside", self.reads(self.look)),
             Route(f"{one}/edits", self.reads(self.edits), methods=["GET"]),
             Route(f"{one}/edits", self.writes(self.edit), methods=["POST"]),

@@ -1,6 +1,9 @@
 """Changes on the picture: the code they write has to load and run, and what is not clear is left alone."""
 
+import json
 import shutil
+import sys
+from pathlib import Path
 
 from helpers import EXAMPLES, link, reply_of, write_agent
 
@@ -48,6 +51,35 @@ MODEL = ChatFake(model="fake")
 
 def talk(state):
     return {"messages": [AIMessage(f"said {len(state['messages'])}")]}
+
+builder = StateGraph(MessagesState)
+builder.add_node("talk", talk)
+builder.add_edge(START, "talk")
+builder.add_edge("talk", END)
+"""
+
+CALLER = """
+from langchain_core.language_models import BaseChatModel
+from langchain_core.messages import AIMessage
+from langchain_core.outputs import ChatGeneration, ChatResult
+
+class ChatFake(BaseChatModel):
+    _llm_type = "fake"
+
+    def bind_tools(self, tools, **kwargs):
+        return self
+
+    def _generate(self, messages, *args, **kwargs):
+        last = messages[-1]
+        answer = AIMessage(last.content) if last.type == "tool" else AIMessage("", tool_calls=[{"name": "shop_look", "args": {"word": "tea"}, "id": "1"}])
+        return ChatResult(generations=[ChatGeneration(message=answer)])
+"""
+CALLS = """
+from langchain_fake import ChatFake
+from langgraph.graph import END, START, MessagesState, StateGraph
+
+async def talk(state):
+    return {"messages": [await ChatFake().ainvoke(state["messages"])]}
 
 builder = StateGraph(MessagesState)
 builder.add_node("talk", talk)
@@ -227,3 +259,24 @@ def test_the_agent_of_pydantic_ai(pydantic_ai_environment, server, tmp_path):
     nodes = {n["id"]: n for n in bench.picture()["graph"]["nodes"]}
     assert nodes["keeper"]["prompts"][0]["text"] == "Be brief"
     assert [t["name"] for t in nodes["keeper tools"]["tools"]] == ["list_reminders", "add_reminder", "delete_reminder", "current_time"]
+
+
+def test_a_model_gets_the_tools_of_an_mcp_server(server, tmp_path):
+    shop = json.dumps([sys.executable, str(Path(__file__).with_name("mcp_server.py")), "stdio"])
+    directory = write_agent(tmp_path / "agents", "pair", CALLS, f"mcp:\n  shop: {{command: {shop}, tools: [look]}}\n  bare: {{url: 'https://example.com'}}\n")
+    (directory / "langchain_fake.py").write_text(CALLER, encoding="utf-8")
+    dock = server({"DOCK_EDIT": "1", "SHOP_KEY": "k"})
+    bench = Bench(dock, "pair")
+    add = next(a for a in dock.http.get(bench.url).json()["board"] if a["id"] == "add")
+    [servers] = [f for f in add["fields"] if f["name"] == "servers"]
+    assert servers["choices"] == [["shop", "shop"]]  # a server without a tool that is on has nothing to give
+    assert "at least one" in bench.ask("add", name="helpers", what="tools", tools=[], after="talk").json()["error"]
+    bench.do("add", name="helpers", what="tools", tools=["calculator"], servers=["shop"], after="talk")
+    nodes = {n["id"]: n for n in bench.picture()["graph"]["nodes"]}
+    assert [t["name"] for t in nodes["helpers"]["tools"]] == ["calculator", "shop_look"]
+    done = dock.send("pair", "c", "hi")
+    assert reply_of(done) == "found tea", done["status"]
+    bench.do("change", "helpers", tools=[], servers=["shop"])
+    assert 'HELPERS = [*mcp_tools("shop")]' in (directory / "graph.py").read_text()
+    bench.do("change", "helpers", tools=["calculator"], servers=[])
+    assert "HELPERS = [calculator]" in (directory / "graph.py").read_text()

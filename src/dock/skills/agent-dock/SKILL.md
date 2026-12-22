@@ -32,6 +32,19 @@ dependencies = ["langgraph==1.3.5"]  # every package with an exact version
 package = false
 ```
 
+Tools of MCP servers, for any framework. The person decides which: put what changes, sends or deletes something under `ask`.
+
+```yaml
+mcp:
+  github:
+    url: https://example.com/mcp   # or command: npx -y some-server
+    token: GITHUB_TOKEN            # the name of the variable; for a command use env: [NAME]
+    tools: [search_issues]         # may be used at once
+    ask: [create_issue]            # asks the person first
+```
+
+The agent knows them as `github_search_issues`. They come by themselves, except in LangGraph and in a Python function.
+
 ## Rules
 
 - Imports start at the agent's folder: `from tools import search` finds tools.py beside agent.yaml.

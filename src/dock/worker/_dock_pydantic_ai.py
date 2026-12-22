@@ -9,7 +9,8 @@ import os
 import sqlite3
 import sys
 
-from pydantic_ai import Agent, DeferredToolRequests, DeferredToolResults
+import dock_tools
+from pydantic_ai import Agent, DeferredToolRequests, DeferredToolResults, FunctionToolset, Tool
 from pydantic_ai.messages import (
     FunctionToolCallEvent,
     FunctionToolResultEvent,
@@ -62,6 +63,17 @@ def describe_tool(tool) -> dict:
     ]}
 
 
+def from_servers() -> list[FunctionToolset]:
+    """The tools of the agent's MCP servers."""
+    def one(name: str):
+        async def use(**arguments) -> str:
+            return await dock_tools.use(name, arguments)
+        return use
+
+    found = [Tool.from_schema(one(t["name"]), t["name"], t["description"], t["schema"]) for t in dock_tools.offered]
+    return [FunctionToolset(found)] if found else []
+
+
 class Adapter:
     async def load(self, config: dict) -> dict:
         directory = config["agent_dir"]
@@ -71,6 +83,7 @@ class Adapter:
         self.word, self.entry = config["entry"], getattr(importlib.import_module(module), self.variable, None)
         self.agent = self.build(config.get("model"))
         self.name = self.agent.name or self.variable
+        self.more = from_servers()
         self.kept = Kept(config["checkpoint"])
         return {
             "input": "message", "output": "the agent's output", "inputs": ["message"], "outputs": ["output"],
@@ -99,8 +112,8 @@ class Adapter:
             "prompts": [{"name": "Instructions", "text": text} for text in texts],
         }]
         edges = [{"from": "__start__", "to": name}]
-        if tools := tools_of(agent):
-            nodes.append({"id": f"{name} tools", "title": "Tools", "kind": "tools", "tools": [describe_tool(t) for t in tools]})
+        if tools := [*map(describe_tool, tools_of(agent)), *map(dock_tools.described, dock_tools.offered)]:
+            nodes.append({"id": f"{name} tools", "title": "Tools", "kind": "tools", "tools": tools})
             edges += [{"from": name, "to": f"{name} tools", "conditional": True}, {"from": f"{name} tools", "to": name}]
         return {"graph": {"nodes": [*nodes, {"id": "__end__", "kind": "end"}], "edges": [*edges, {"from": name, "to": "__end__"}]}}
 
@@ -125,7 +138,7 @@ class Adapter:
         count, streamed, whole = 1, "", False
         emit({"type": "step", "node": name, "id": "agent", "path": name, "state": "running"})
         try:
-            async with agent.run_stream_events(prompt, message_history=messages or None, **options) as events:
+            async with agent.run_stream_events(prompt, message_history=messages or None, toolsets=self.more or None, **options) as events:
                 async for event in events:
                     piece = ""
                     if isinstance(event, PartStartEvent) and isinstance(event.part, TextPart):

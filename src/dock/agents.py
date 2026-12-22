@@ -13,6 +13,8 @@ import yaml
 from dock.config import allowed_variable
 from dock.files import leads_out
 from dock.kinds import DEFAULT, KINDS, Kind
+from dock.servers import Server
+from dock.servers import read as read_servers
 
 ID_PATTERN = re.compile(r"[a-z0-9][a-z0-9-]{0,62}")
 SKIPPED = {".venv", "__pycache__", ".git"}
@@ -35,6 +37,7 @@ class Agent:
     program: str | None = None
     folder: str | None = None
     asks: str | None = None
+    mcp: list[Server] = field(default_factory=list)  # servers with tools for it
     problem: str | None = None  # agent.yaml itself is wrong
     # Only for a coding agent that changes a copy of another agent (dock.helper), never from agent.yaml.
     rules: str = ""  # said before the first message of a conversation
@@ -45,7 +48,7 @@ class Agent:
         return KINDS[self.framework]
 
     def missing_variable(self) -> str | None:
-        return next((v for v in self.env if not os.environ.get(v)), None)
+        return next((v for v in (*self.env, *(v for s in self.mcp for v in s.variables)) if not os.environ.get(v)), None)
 
     def offers(self, model: str) -> bool:
         """Whether a caller may choose it. When the agent's program knows its models, that says no to a wrong one itself."""
@@ -95,6 +98,7 @@ def load_agent(agents_dir: Path, agent_id: str) -> Agent | None:
             setattr(agent, key, value)
         if agent.framework not in KINDS:
             raise ValueError(f"Framework '{agent.framework}' is not supported (use {' or '.join(KINDS)})")
+        agent.mcp = read_servers(data.get("mcp"))
         agent.kind.check(agent)
         for variable in agent.env:
             if not allowed_variable(variable):

@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import re
 import time
 import uuid
 from collections.abc import Awaitable, Callable
@@ -39,7 +40,41 @@ BUSY = "This conversation is busy with an earlier message"
 UNFINISHED = "The earlier message was already received and its run did not finish"
 MAX_ID = 512
 MAX_STEPS = 500  # kept of one run
+MAX_SHOWN = 4000  # characters of what a tool would get, in a question
 MAX_WORK = 1_000_000  # characters kept of what the steps of one run did
+
+
+CHOICES = [
+    {"name": "Allow once", "kind": "allow_once"},
+    {"name": "Allow in this conversation", "kind": "allow_always"},
+    {"name": "Do not allow", "kind": "reject_once"},
+]
+
+
+def chosen(answer: str) -> str | None:
+    """The kind of choice an answer names: its number, its name, or a plain yes or no. None when that is not clear."""
+    answer = " ".join(answer.split()).casefold().rstrip(".!")
+    for number, choice in enumerate(CHOICES, 1):
+        if answer in (str(number), choice["name"].casefold()):
+            return choice["kind"]
+    return {"yes": "allow_once", "no": "reject_once"}.get(answer)
+
+
+class Work:
+    """A run in the agent's process. It goes on while a person is asked about a tool, over several messages."""
+
+    def __init__(self, run_id: str, events: asyncio.Queue, message: str) -> None:
+        self.id, self.events, self.message = run_id, events, message
+        self.asks: list[dict] = []  # tools it wants to use, that a person has to allow
+        self.calls: set[asyncio.Task] = set()  # tools it is using
+        self.said = ""  # all of the reply so far
+        self.told = 0  # how much of that was in the replies to earlier messages
+        self.cost: dict | None = None  # what it cost in earlier messages
+        self.steps: list[dict] = []  # still open when it stopped to ask
+
+    def end(self) -> None:
+        for call in self.calls:
+            call.cancel()
 
 
 class Run:
@@ -53,7 +88,7 @@ class Run:
         self.step: str | None = None
         self.steps: dict[str, dict] = {}  # by the id of the piece of work
         self.message = ""
-        self.events: asyncio.Queue | None = None  # what the agent tells
+        self.work: Work | None = None
         self.spent: dict | None = None  # what it cost so far, when the agent says so
         self.cancelled = False
         self.cancel_sent = asyncio.Event()
@@ -79,15 +114,18 @@ class Run:
         return step
 
     def spend(self, event: dict) -> None:
-        self.spent = {"cost": event.get("cost"), "context": event.get("context")}
+        cost, before = event.get("cost"), self.work.cost if self.work else None
+        if cost and before and before["currency"] == cost["currency"]:  # the agent counts from the start of its run
+            cost = {**cost, "amount": round(cost["amount"] - before["amount"], 9)}
+        self.spent = {"cost": cost, "context": event.get("context")}
 
     def costs(self) -> dict:
         return {"spent": self.spent} if self.spent else {}
 
     def spend_rest(self) -> None:
         """What was told and nobody has read yet."""
-        while self.events is not None and not self.events.empty():
-            if (event := self.events.get_nowait())["type"] == "spent":
+        while self.work is not None and not self.work.events.empty():
+            if (event := self.work.events.get_nowait())["type"] == "spent":
                 self.spend(event)
 
     def end_steps(self, state: str) -> list[dict]:
@@ -112,6 +150,7 @@ class Question:
     message: str
     started: float = field(default_factory=time.time)
     timer: asyncio.Task | None = None
+    work: Work | None = None  # when it is about a tool, and the run goes on after the answer
 
 
 class Reply:
@@ -183,6 +222,7 @@ class DockExecutor(AgentExecutor):
         self.runs: dict[str, Run] = {}  # task id -> run, those waiting for an earlier one to stop included
         self.busy: dict[str, Run] = {}  # context id -> its one run
         self.questions: dict[str, Question] = {}  # by context id
+        self.allowed: set[tuple[str, str]] = set()  # (context id, tool) a person allowed for a whole conversation
 
     async def execute(self, context: RequestContext, event_queue: EventQueue) -> None:
         reply = Reply(event_queue, context.task_id, context.context_id)
@@ -222,9 +262,10 @@ class DockExecutor(AgentExecutor):
 
     # ---------- questions that hold a process ----------
 
-    def _hold(self, run: Run, text: str) -> None:
-        run.worker.forget(run.id)
-        question = self.questions[run.context_id] = Question(run.task_id, run.worker, text, run.message)
+    def _hold(self, run: Run, text: str, work: Work | None = None) -> None:
+        if work is None:
+            run.worker.forget(run.work.id)
+        question = self.questions[run.context_id] = Question(run.task_id, run.worker, text, run.message, work=work)
         question.timer = asyncio.create_task(self._nobody_answers(run.context_id))
         run.worker = None  # not to be released with the run
 
@@ -232,14 +273,14 @@ class DockExecutor(AgentExecutor):
         await asyncio.sleep(self.settings.answer_seconds)
         await self.close_question(context_id, "Nobody answered")
 
-    def _held(self, context_id: str) -> Worker | None:
-        """The process that waits for this message."""
+    def _held(self, context_id: str) -> Question | None:
+        """The question this message answers."""
         question = self.questions.pop(context_id, None)
         if question is None:
             return None
         question.timer.cancel()
         if question.worker.alive:
-            return question.worker
+            return question
         self.pool.release(question.worker)
         text = f"{question.worker.agent.name} ended while it waited for an answer. Send a new message"
         self.ledger.close_question(question.task_id, "failed", text)
@@ -254,7 +295,12 @@ class DockExecutor(AgentExecutor):
             question.timer.cancel()
         self.ledger.close_question(question.task_id, "failed" if text else "cancelled", text)
         try:
-            await question.worker.kill()
+            if question.work is None:
+                await question.worker.kill()
+            else:  # other conversations may be in the same process
+                question.work.end()
+                await question.worker.cancel(question.work.id)
+                question.worker.forget(question.work.id)
         finally:
             self.pool.release(question.worker)
         if text:
@@ -271,7 +317,9 @@ class DockExecutor(AgentExecutor):
 
     def _release(self, run: Run) -> None:
         if run.worker is not None:
-            run.worker.forget(run.id)
+            if run.work is not None:
+                run.work.end()
+                run.worker.forget(run.work.id)
             self.pool.release(run.worker)
             run.worker = None
         if self.busy.get(run.context_id) is run:
@@ -312,23 +360,34 @@ class DockExecutor(AgentExecutor):
             choices = ", ".join(agent.models) or "none"
             raise AgentError(f"{agent.name} does not offer the model '{model[:100]}' (choices: {choices})")
 
-        run.worker = self._held(run.context_id) or await self.pool.acquire(agent)
-        if run.cancelled:  # stopped while the agent was starting
+        question = self._held(run.context_id)
+        run.worker = question.worker if question else await self.pool.acquire(agent)
+        if question and question.work:
+            run.work = question.work
+        elif run.cancelled:  # stopped while the agent was starting
             return
         known = self.ledger.context(run.context_id)
         self.ledger.accept(run.id, run.context_id, run.task_id, [m["id"] for m in new], run.message, model or agent.model)
         run.accepted = True
         kept_here = "history" in run.worker.info["abilities"]
-        if kept_here and history and not known:
+        if run.work:
+            await self._answered(run, reply, chosen(run.message))
+        elif kept_here and history and not known:
             self.ledger.remember(run.context_id, "user", f"Earlier in this conversation:\n{history}")
-        events = run.events = run.worker.run(
+        run.work = run.work or Work(run.id, run.worker.run(
             run.id, context=run.context_id, messages=new, model=model or agent.model,
             resume=bool(known and known["waiting_task"]), history=None if known else history,
             **({"earlier": self.ledger.conversation(run.context_id)} if kept_here else {}),
-        )
+        ), run.message)
+        work, worker = run.work, run.worker
 
         while True:
-            event = await events.get()
+            while work.asks and work.asks[0]["id"] in worker.given_up:
+                work.asks.pop(0)
+            if work.asks and not run.cancelled:
+                await self._ask(run, reply)
+                return
+            event = await work.events.get()
             if event["type"] == "spent":
                 run.spend(event)
                 if not run.cancelled:
@@ -346,7 +405,10 @@ class DockExecutor(AgentExecutor):
                 await reply.status(TaskState.TASK_STATE_WORKING, metadata={"node": run.note(event)})
             elif kind == "plan":
                 await reply.status(TaskState.TASK_STATE_WORKING, metadata={"plan": event["entries"]})
+            elif kind == "call":
+                self._tool(run, event)
             elif kind == "token":
+                work.said += event["text"]
                 await reply.chunk(event["text"])
             elif kind == "error":
                 await self._fail(run, reply, event["message"], event.get("where"))
@@ -365,15 +427,92 @@ class DockExecutor(AgentExecutor):
             ask = {"ask": event["ask"]} if event.get("ask") else {}
             await reply.status(TaskState.TASK_STATE_INPUT_REQUIRED, event["question"], {**(metadata or {}), **ask} or None)
             return
-        text = event["reply"]
-        self.ledger.finish(run.id, "completed", text, event.get("usage"), run.end_steps("done"), run.message if kept_here else None, spent=run.spent)
+        text, streamed = event["reply"], event["streamed"]
+        if work.told and text.startswith(work.said[:work.told]):  # the rest was in the reply to an earlier message
+            text, streamed = text[work.told:].lstrip("\n"), streamed[work.told:].lstrip("\n")
+        self.ledger.finish(run.id, "completed", text, event.get("usage"), run.end_steps("done"), (work.message, event["reply"]) if kept_here else None, spent=run.spent)
         self._release(run)
-        if reply.started and event["streamed"] == text:
+        if reply.started and streamed == text and not work.told:
             await reply.text("", append=True, last=True)
         elif text or reply.started:
             # Not streamed, or what streamed differs from the reply: this replaces it.
             await reply.text(text, append=False, last=True)
         await reply.status(TaskState.TASK_STATE_COMPLETED, metadata=metadata)
+
+    # ---------- tools of MCP servers ----------
+
+    def _tool(self, run: Run, event: dict) -> None:
+        """The agent wants to use a tool: at once, or when a person allows it."""
+        worker, work = run.worker, run.work
+        tool, arguments = worker.tools.get(event.get("name")), event.get("arguments")
+        if tool is None or not isinstance(arguments, dict):
+            worker.answer(work.id, event["id"], False, "There is no such tool" if tool is None else "The arguments must be an object")
+        elif tool.asks and (run.context_id, tool.name) not in self.allowed:
+            work.asks.append(event)
+        else:
+            self._use(worker, work, event)
+
+    def _use(self, worker: Worker, work: Work, event: dict) -> None:
+        async def use() -> None:
+            ok, text = await worker.servers.call(worker.agent.directory, worker.tools[event["name"]], event["arguments"])
+            worker.answer(work.id, event["id"], ok, text)
+
+        def ended(task: asyncio.Task) -> None:
+            work.calls.discard(task)
+            if not task.cancelled() and (error := task.exception()):
+                log.error("The tool %s of %s failed", event["name"], self.agent_id, exc_info=error)
+                worker.answer(work.id, event["id"], False, "The tool failed; see the service log")
+
+        task = asyncio.create_task(use())
+        work.calls.add(task)
+        task.add_done_callback(ended)
+
+    async def _ask(self, run: Run, reply: Reply) -> None:
+        """Ends this message with a question. The agent's run goes on in its process, and waits for the tool."""
+        work, event = run.work, run.work.asks[0]
+        tool = run.worker.tools[event["name"]]
+        shown = json.dumps(event["arguments"], ensure_ascii=False, indent=2) if event["arguments"] else ""
+        if len(shown) > MAX_SHOWN:
+            shown = f"{shown[:MAX_SHOWN]}\n… and {len(shown) - MAX_SHOWN} more characters"
+        fence = "`" * max(3, 1 + max((len(part) for part in re.findall("`+", shown)), default=0))
+        text = f"{run.worker.agent.name} wants to use **{tool.original}** of {tool.server.name}:" + (f"\n\n{fence}json\n{shown}\n{fence}" if shown else "")
+        question = text + "\n\n" + "\n".join(f"{i}. {choice['name']}" for i, choice in enumerate(CHOICES, 1))
+        ask = {"text": text, "choices": CHOICES, "step": None, "tool": tool.name}
+        work.steps = [dict(step) for step in run.steps.values() if step["state"] == "running"]
+        work.told = len(work.said)
+        if (cost := (run.spent or {}).get("cost")):
+            before = work.cost["amount"] if work.cost and work.cost["currency"] == cost["currency"] else 0
+            work.cost = {**cost, "amount": round(before + cost["amount"], 9)}
+        self.ledger.finish(run.id, "input_required", question, None, run.end_steps("waiting"), ask=ask, spent=run.spent)
+        self._hold(run, question, work)
+        self._release(run)
+        await reply.status(TaskState.TASK_STATE_INPUT_REQUIRED, question, {**run.costs(), "ask": ask})
+
+    async def _answered(self, run: Run, reply: Reply, choice: str | None) -> None:
+        """Goes on with a run that waited for a person."""
+        work, worker = run.work, run.worker
+        event = work.asks[0]
+        if choice is None and event["id"] not in worker.given_up:
+            return  # not clear, so the same question comes again
+        for step in work.steps:
+            run.steps[step["id"]] = step = {**step, "started": time.time()}
+            await reply.status(TaskState.TASK_STATE_WORKING, metadata={"node": step, **({} if step.get("parent") else {"step": step["name"]})})
+        work.steps = []
+        if event["id"] in worker.given_up:
+            log.warning("%s did not wait for the answer about %s", self.agent_id, event["name"])
+            return
+        if run.cancelled:  # stopped just now
+            return
+        work.asks.pop(0)
+        if choice == "reject_once":
+            worker.answer(work.id, event["id"], False, "The person did not allow this. Do not try it again in another way")
+            return
+        if choice == "allow_always":
+            self.allowed.add((run.context_id, event["name"]))
+            for other in [e for e in work.asks if e["name"] == event["name"]]:
+                work.asks.remove(other)
+                self._use(worker, work, other)
+        self._use(worker, work, event)
 
     async def _replay(self, run: Run, reply: Reply, earlier) -> None:
         """Every message was accepted before: run nothing again."""
@@ -398,7 +537,8 @@ class DockExecutor(AgentExecutor):
         run.cancelled = True
         try:
             if run.accepted:
-                await run.worker.cancel(run.id)
+                run.work.end()
+                await run.worker.cancel(run.work.id)
                 run.spend_rest()
                 self.ledger.finish(run.id, "cancelled", steps=run.end_steps("stopped"), spent=run.spent)
             self._release(run)

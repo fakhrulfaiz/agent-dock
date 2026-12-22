@@ -44,6 +44,7 @@ from dock.helper import Helper
 from dock.kinds import KINDS, for_page
 from dock.ledger import Ledger
 from dock.process import Pool
+from dock.servers import Servers
 from dock.studio import Studio
 
 log = logging.getLogger("dock")
@@ -134,11 +135,10 @@ class Hosted:
         await self.store.initialize()  # here, or two first messages at once both try it
         for task_id in self.ledger.fail_unfinished():
             await self.fail_task(task_id)
-        if self.waits:  # the process that asked is gone
-            for task_id in self.ledger.questions():
-                text = "agent-dock stopped before anybody answered"
-                self.ledger.close_question(task_id, "failed", text)
-                await self.fail_task(task_id, text)
+        for task_id in self.ledger.questions(held=not self.waits):  # the process that asked is gone
+            text = "agent-dock stopped before anybody answered"
+            self.ledger.close_question(task_id, "failed", text)
+            await self.fail_task(task_id, text)
 
     async def fail_task(self, task_id: str, text: str = "") -> None:
         context = ServerCallContext()
@@ -162,7 +162,8 @@ class Hosted:
 def create_app(settings: Settings, token: str):
     check_token(token)
     settings.prepare_state()
-    pool = Pool(settings.state_dir, settings.idle_seconds, settings.crew_processes)
+    servers = Servers(settings.idle_seconds)
+    pool = Pool(settings.state_dir, settings.idle_seconds, settings.crew_processes, servers)
     hosted: dict[str, Hosted] = {}
     creating = asyncio.Lock()
     recent_errors: deque[dict] = deque(maxlen=MAX_ERRORS)
@@ -184,8 +185,8 @@ def create_app(settings: Settings, token: str):
     def not_found():
         return JSONResponse({"error": "no such agent"}, 404)
 
-    helper = Helper(settings, Hosted, on_error)
-    studio = Studio(settings, pool, hosted, host, helper)
+    helper = Helper(settings, Hosted, on_error, servers)
+    studio = Studio(settings, pool, hosted, host, helper, servers)
     connection = Connection(settings)
 
     async def page(request):
@@ -244,7 +245,7 @@ def create_app(settings: Settings, token: str):
 
     @contextlib.asynccontextmanager
     async def lifespan(app):
-        reapers = [asyncio.create_task(one.reap_forever()) for one in (pool, helper.pool)]
+        reapers = [asyncio.create_task(one.reap_forever()) for one in (pool, helper.pool, servers)]
         try:
             async with connection.run(app):
                 yield
@@ -256,6 +257,7 @@ def create_app(settings: Settings, token: str):
                 await entry.close()
             await studio.inspector.close()
             await pool.close()
+            await servers.close()
 
     app = Starlette(
         routes=[

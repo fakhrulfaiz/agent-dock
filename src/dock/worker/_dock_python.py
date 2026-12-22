@@ -7,6 +7,8 @@ import importlib
 import inspect
 import sys
 
+import dock_tools
+
 
 class Problem(Exception):
     """Something the author of the agent has to fix."""
@@ -19,6 +21,7 @@ class Context:
         self.history: list[dict] = request.get("earlier") or []  # {"role": "user" or "assistant", "content": text}
         self.conversation_id: str = request["context"]
         self.model: str | None = request.get("model")
+        self.tools: list[dict] = dock_tools.offered  # of its MCP servers: `name`, `server`, `description` and `schema`
         self._emit = emit
         self._steps = 0
 
@@ -31,6 +34,10 @@ class Context:
         self._steps += 1
         step = f"step-{self._steps}"
         self._emit({"type": "step", "node": name, "id": step, "path": step, "state": "running"})
+
+    def use(self, tool: str, **arguments) -> str:
+        """Uses a tool of an MCP server and returns its answer as text. In an async function: `await asyncio.to_thread(context.use, …)`."""
+        return dock_tools.use_and_wait(tool, arguments)
 
     def _end(self, state: str) -> None:
         if self._steps:

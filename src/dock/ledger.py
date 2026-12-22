@@ -118,9 +118,9 @@ class Ledger:
         return [dict(row) for row in reversed(rows)]
 
     def finish(self, run_id: str, status: str, output: str | None = None, usage: dict | None = None,
-               steps: list[dict] | None = None, said: str | None = None,
+               steps: list[dict] | None = None, said: tuple[str, str] | None = None,
                where: dict | None = None, ask: dict | None = None, spent: dict | None = None) -> None:
-        """`said`: the message, when it and the reply belong in the conversation kept here."""
+        """`said`: the message and the whole reply, when they belong in the conversation kept here."""
         with self.db:
             self.db.execute("BEGIN")
             self.db.execute(
@@ -129,8 +129,8 @@ class Ledger:
             )
             if said is not None:
                 [context_id] = self.db.execute("SELECT context FROM runs WHERE id=?", (run_id,)).fetchone()
-                self.remember(context_id, "user", said)
-                self.remember(context_id, "assistant", output or "")
+                self.remember(context_id, "user", said[0])
+                self.remember(context_id, "assistant", said[1])
             # Older rows stay, so that a repeated message is still known, but not what was said.
             self.db.execute(
                 "UPDATE runs SET started=NULL, message=NULL, steps=NULL, usage=NULL, place=NULL, ask=NULL, spent=NULL WHERE started IS NOT NULL AND id NOT IN "
@@ -153,9 +153,11 @@ class Ledger:
             self.db.execute("UPDATE runs SET status=?, output=? WHERE task=? AND status='input_required'", (status, text, task_id))
             self.stop_waiting(task_id)
 
-    def questions(self) -> list[str]:
-        """The tasks that wait for an answer."""
-        return [r["waiting_task"] for r in self.db.execute("SELECT waiting_task FROM contexts WHERE waiting_task IS NOT NULL")]
+    def questions(self, held: bool = False) -> list[str]:
+        """The tasks that wait for an answer. `held`: only those whose question holds the process, whatever the kind."""
+        rows = self.db.execute("SELECT waiting_task, (SELECT ask FROM runs WHERE task=waiting_task AND status='input_required') AS ask "
+                               "FROM contexts WHERE waiting_task IS NOT NULL")
+        return [r["waiting_task"] for r in rows if not held or (json.loads(r["ask"] or "null") or {}).get("tool")]
 
     def fail_unfinished(self) -> list[str]:
         """Runs a previous service process left behind. Returns their task ids."""

@@ -33,6 +33,9 @@ the service.
 
 ## Loading an agent
 
+**github could not be reached**, **github refused the token in GITHUB_TOKEN**, **github did not answer in time**
+An [MCP server](mcp-servers.md) of the agent has a problem. Correct it under **Settings**, or remove the server there.
+
 **uv is not installed**
 The service cannot find `uv`. Install it, or start the service from a terminal where `uv --version`
 works.

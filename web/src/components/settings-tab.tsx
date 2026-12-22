@@ -3,6 +3,7 @@ import { useEffect, useState } from "react"
 import { Card, Field, Problem, Quiet } from "@/components/form"
 import { ModelPicker } from "@/components/model-picker"
 import { Naming } from "@/components/naming"
+import { ToolServers } from "@/components/tool-servers"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select"
@@ -44,6 +45,7 @@ export function SettingsTab({ agent }: { agent: Agent }) {
     <div className="h-full overflow-y-auto">
       <div className="grid max-w-4xl gap-4 p-4">
         <Settings key={loaded.version} {...loaded} />
+        <ToolServers key={`${agent.id} mcp`} agent={agent} />
         <Facts agent={loaded.agent} inside={loaded.inside} />
         {dock.canEdit && (
           <>

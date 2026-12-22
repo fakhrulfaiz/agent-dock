@@ -25,6 +25,7 @@ env: [DEEPSEEK_API_KEY]
 | `model` | none | The model used when the caller does not choose one |
 | `models` | none | The models a caller may choose. A [coding agent](coding-agents.md#models) without it offers all its program has |
 | `env` | none | Environment variables the agent may see |
+| `mcp` | none | [MCP servers](mcp-servers.md) whose tools the agent may use |
 | `program` | none | Coding agent only, and required there: `opencode`, `codex`, `claude`, `gemini` or `pi` |
 | `folder` | `work` in the agent's folder | Coding agent only. [Where it works](coding-agents.md#the-folder) |
 | `asks` | none | Only for `program: pi`, which needs [`never`](coding-agents.md#pi-does-not-ask) |

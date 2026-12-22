@@ -16,6 +16,7 @@ from pathlib import Path
 
 warnings.filterwarnings("ignore", module=r"google\.adk")  # that parts of it are new or old; not for the person
 
+import dock_tools
 from google.adk.agents import BaseAgent, LlmAgent, LoopAgent, ParallelAgent, SequentialAgent
 from google.adk.agents.run_config import RunConfig, StreamingMode
 from google.adk.apps import App
@@ -57,6 +58,8 @@ def text_of(event) -> str:
 
 
 def describe_tool(tool) -> dict:
+    if isinstance(tool, ServerTool):
+        return dock_tools.described(tool.about)
     if not isinstance(tool, BaseTool):
         if not callable(tool):  # a set of tools, which may have to be asked for over the network
             return {"name": type(tool).__name__, "description": "", "args": []}
@@ -73,6 +76,32 @@ def describe_tool(tool) -> dict:
     except Exception:
         pass
     return {"name": tool.name, "description": inspect.cleandoc(tool.description or ""), "args": arguments}
+
+
+class ServerTool(BaseTool):
+    """A tool of one of the agent's MCP servers."""
+
+    def __init__(self, about: dict) -> None:
+        super().__init__(name=about["name"], description=about["description"])
+        self.about = about
+
+    def _get_declaration(self) -> types.FunctionDeclaration:
+        return types.FunctionDeclaration(name=self.name, description=self.description, parameters_json_schema=self.about["schema"])
+
+    async def run_async(self, *, args: dict, tool_context) -> str:
+        return await dock_tools.use(self.name, args)
+
+
+def everyone(agent, seen: set | None = None) -> list[LlmAgent]:
+    """Every agent with a model in this one, itself included."""
+    seen = set() if seen is None else seen
+    if id(agent) in seen:
+        return []
+    seen.add(id(agent))
+    inside = list(getattr(agent, "sub_agents", None) or ())
+    if isinstance(agent, Workflow) and agent.graph:
+        inside += [node for edge in agent.graph.edges for node in (edge.from_node, edge.to_node)]
+    return [*([agent] if isinstance(agent, LlmAgent) else []), *(one for other in inside for one in everyone(other, seen))]
 
 
 def model_name(agent) -> str:
@@ -291,6 +320,9 @@ class Adapter:
         made = self.entry
         if inspect.isfunction(made):
             made = made(model=model) if self.takes_model() else made()
+        for agent in everyone(made.root_agent if isinstance(made, App) else made) if dock_tools.offered else ():
+            if not any(isinstance(tool, ServerTool) for tool in agent.tools):
+                agent.tools = [*agent.tools, *map(ServerTool, dock_tools.offered)]
         if isinstance(made, App):
             return made
         if not isinstance(made, (BaseAgent, Workflow)):

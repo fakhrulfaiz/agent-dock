@@ -9,7 +9,7 @@ import sys
 from dock.files import FileProblem
 
 STANDARD = sys.stdlib_module_names
-LOCAL = ("tools",)  # the agent's own file, after the packages
+LOCAL = ("tools", "dock_tools")  # the agent's own file and that of agent-dock, after the packages
 
 
 def text_in(node: ast.AST | None) -> str | None:
@@ -27,9 +27,15 @@ def option(call: ast.Call, name: str) -> ast.expr | None:
     return next((k.value for k in call.keywords if k.arg == name), None)
 
 
+def from_server(node: ast.AST) -> str | None:
+    """The MCP server of `*mcp_tools("github")` in a list of tools."""
+    call = node.value if isinstance(node, ast.Starred) else None
+    return text_in(call.args[0]) if called(call) == "mcp_tools" and len(call.args) == 1 else None
+
+
 def names_in(node: ast.AST | None) -> list[str] | None:
     """The names of a list such as [a, b], or None when it is anything else. What is not a name, such as Tool(a), comes as its code."""
-    if isinstance(node, (ast.List, ast.Tuple)) and not any(isinstance(e, ast.Starred) for e in node.elts):
+    if isinstance(node, (ast.List, ast.Tuple)) and not any(isinstance(e, ast.Starred) and called(e.value) != "mcp_tools" for e in node.elts):
         return [ast.unparse(e) for e in node.elts]
     return None
 

@@ -121,13 +121,15 @@ def settings(**values) -> str:
     return "".join(setting(name, value) for name, value in values.items() if value)
 
 
-def setting(name: str, value: str | list) -> str:
-    """One line of agent.yaml."""
+def setting(name: str, value: str | list | dict) -> str:
+    """One setting of agent.yaml: a line, or for named parts a line for each."""
+    if isinstance(value, dict):
+        return yaml.safe_dump({name: value}, allow_unicode=True, width=10_000_000, sort_keys=False, default_flow_style=None)
     dumped = yaml.safe_dump([value], allow_unicode=True, width=10_000_000, default_flow_style=True)
     return f"{name}: {dumped.strip()[1:-1]}\n"
 
 
-def with_setting(text: str, name: str, value: str | list) -> str:
+def with_setting(text: str, name: str, value: str | list | dict) -> str:
     """The YAML text with one top-level setting replaced, added, or (when empty) removed."""
     if text.count("\n") == text.count("\r\n") > 0:  # written on Windows; stays that way
         return with_setting(text.replace("\r\n", "\n"), name, value).replace("\n", "\r\n")

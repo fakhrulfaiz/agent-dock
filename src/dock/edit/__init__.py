@@ -159,6 +159,12 @@ def tools_field(value: list[str] = (), required: bool = False, when: dict | None
                  choices=[(name, starters.TOOL_NAMES[name]) for name in starters.TOOLS])
 
 
+def servers_field(servers: list, value: list[str] = (), when: dict | None = None) -> list[Field]:
+    """The agent's MCP servers, for the kind of agent whose code has to name them."""
+    names = [s.name for s in servers if s.tools or s.ask]
+    return [Field("servers", "MCP servers", "tools", list(value), "With the tools allowed in Settings", required=False, when=when, choices=[(n, n) for n in names])] if names else []
+
+
 def model_fields(when: dict | None = None, providers: tuple[str, ...] = starters.USUAL) -> list[Field]:
     """Which model, for an agent that has none to go by."""
     fields = [Field("provider", "Provider", "choice", providers[0], choices=[(p, starters.PROVIDER_NAMES[p]) for p in providers], when=when)]
@@ -206,7 +212,10 @@ def filled(action: Action, values: dict) -> dict:
         if one.name not in values and one.value:
             values = {**values, one.name: one.value}
         if one.type == "tools":
-            found[one.name] = starters.tools_field({"tools": values.get(one.name)})
+            chosen = values.get(one.name) or []
+            if not isinstance(chosen, list) or any(v not in dict(one.choices) for v in chosen):
+                raise FileProblem("There is no such tool")
+            found[one.name] = [name for name, _ in one.choices if name in chosen]
             if one.required and not found[one.name]:
                 raise FileProblem(f"Choose at least one of the {one.label.lower()}")
         elif one.type == "ways":

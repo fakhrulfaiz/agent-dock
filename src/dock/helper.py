@@ -14,6 +14,7 @@ from dock.agents import Agent, list_agents, load_agent
 from dock.config import Settings
 from dock.files import FileProblem
 from dock.process import Pool, inspect
+from dock.servers import Servers
 
 COPY = "work"  # the folder of the copy; where a coding agent works unless told otherwise
 LOCK = "uv.lock"  # copied, so the copy has the same packages, but never part of a change
@@ -53,7 +54,8 @@ def texts(root: Path) -> dict[str, dict]:
 
 
 class Helper:
-    def __init__(self, settings: Settings, hosted: Callable, on_error: Callable) -> None:
+    def __init__(self, settings: Settings, hosted: Callable, on_error: Callable, servers: Servers) -> None:
+        self.servers = servers
         self.agents_dir = settings.agents_dir
         # Beside the agents' own conversations, so an agent and its helper are never mixed up.
         self.settings = replace(settings, agents_dir=settings.state_dir / "ask", state_dir=settings.state_dir / "ask-state")
@@ -188,7 +190,7 @@ class Helper:
             return {"ok": False, "problem": "There is no agent.yaml", "where": None}
         if copy.problem:
             return {"ok": False, "problem": copy.problem, "where": {"file": "agent.yaml", "line": 1}}
-        found = await inspect(replace(copy, name=agent.name), self.settings.state_dir)
+        found = await inspect(replace(copy, name=agent.name), self.settings.state_dir, self.servers)
         return {key: found.get(key) for key in ("ok", "problem", "where", "warnings")}
 
     def save(self, agent: Agent, shown, trash: Path) -> dict:

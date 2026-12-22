@@ -9,11 +9,15 @@ from __future__ import annotations
 import asyncio
 import difflib
 import json
+import math
 import os
 import re
-import math
+import secrets
 import sqlite3
 import sys
+from pathlib import Path
+
+import dock_tools
 
 LIMIT = 64 * 1024 * 1024  # one line of the program
 SIGN_IN = -32000
@@ -138,6 +142,64 @@ def reported(update: dict) -> tuple[dict | None, dict | None]:
     return total, {"used": used, "size": size} if type(used) is int and type(size) is int and used >= 0 and size > 0 else None
 
 
+class Bridge:
+    """Where the MCP server that a coding agent starts (_dock_mcp_bridge.py) brings its calls, over a port of this computer."""
+
+    def __init__(self) -> None:
+        self.secrets: dict[str, str] = {}  # secret -> conversation
+        self.runs: dict[str, str] = {}  # conversation -> its run now
+        self.server: asyncio.Server | None = None
+
+    def servers(self, context: str) -> list[dict]:
+        """What a program is told about MCP servers when it starts or continues a conversation."""
+        if self.server is None:
+            return []
+        secret = secrets.token_urlsafe(24)
+        self.secrets[secret] = context
+        port = self.server.sockets[0].getsockname()[1]
+        return [{"name": "agent-dock", "command": sys.executable, "args": [str(Path(__file__).with_name("_dock_mcp_bridge.py"))],
+                 "env": [{"name": "DOCK_BRIDGE", "value": f"{port}:{secret}"}]}]
+
+    async def open(self) -> None:
+        if dock_tools.offered:
+            self.server = await asyncio.start_server(self.serve, "127.0.0.1", 0, limit=LIMIT)
+
+    async def serve(self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
+        calls: dict[object, asyncio.Task] = {}
+
+        def send(message: dict) -> None:
+            writer.write((json.dumps(message) + "\n").encode())
+
+        async def use(asked: dict) -> None:
+            try:
+                while context not in self.runs:  # a person is being asked about something else of the same conversation
+                    await asyncio.sleep(0.05)
+                text = await dock_tools.use(str(asked["name"]), asked["arguments"], self.runs[context])
+            except dock_tools.Stopped:
+                text = "Error: The person stopped this"
+            send({"id": asked["id"], "text": text})
+
+        try:
+            context = self.secrets.get(json.loads(await reader.readline()).get("secret"))
+            if context is None:
+                return
+            send({"tools": dock_tools.offered})
+            while line := await reader.readline():
+                asked = json.loads(line)
+                if "cancel" in asked:
+                    if task := calls.pop(asked["cancel"], None):
+                        task.cancel()
+                    continue
+                task = calls[asked["id"]] = asyncio.create_task(use(asked))
+                task.add_done_callback(lambda _, key=asked["id"]: calls.pop(key, None))
+        except (ConnectionError, ValueError):
+            pass
+        finally:
+            for task in list(calls.values()):
+                task.cancel()
+            writer.close()
+
+
 class Adapter:
     async def load(self, config: dict) -> dict:
         options = config["options"]
@@ -150,6 +212,8 @@ class Adapter:
         self.turns: dict[str, Turn] = {}  # by session
         self.open: dict[str, dict] = {}  # sessions this program has loaded, with their `configOptions` and `modes`
         self.ready = False
+        self.bridge = Bridge()
+        await self.bridge.open()
         try:
             self.process = await asyncio.create_subprocess_exec(
                 *options["command"], cwd=self.folder, limit=LIMIT, env=os.environ | options["env"],
@@ -275,10 +339,9 @@ class Adapter:
 
     async def session(self, context: str) -> tuple[str, bool]:
         """The program's session for a conversation, and whether it is new."""
-        place = {"cwd": self.folder, "mcpServers": []}
         row = self.db.execute("SELECT session FROM sessions WHERE context=?", (context,)).fetchone()
         if row is None:
-            made = await self.ask("session/new", place)
+            made = await self.ask("session/new", {"cwd": self.folder, "mcpServers": self.bridge.servers(context)})
             session = made["sessionId"]
             self.db.execute("INSERT INTO sessions (context, session, cost) VALUES (?,?,0)", (context, session))
             self.open[session] = made
@@ -289,7 +352,7 @@ class Adapter:
             if self.resume is None:
                 raise Problem(lost)
             try:
-                found = await self.ask(self.resume, {"sessionId": session, **place})
+                found = await self.ask(self.resume, {"sessionId": session, "cwd": self.folder, "mcpServers": self.bridge.servers(context)})
             except Refused as error:
                 if error.code == SIGN_IN:
                     raise
@@ -335,6 +398,7 @@ class Adapter:
 
     async def run(self, request: dict, emit) -> None:
         text = "\n\n".join(m["text"] for m in request["messages"])
+        self.bridge.runs[request["context"]] = request["run"]
         try:
             row = self.db.execute("SELECT session FROM sessions WHERE context=?", (request["context"],)).fetchone()
             turn = self.turns.get(row[0]) if row else None
@@ -371,6 +435,8 @@ class Adapter:
             await self.follow(session, turn, emit)
         except Refused as error:
             raise self.explained(error) from error
+        finally:
+            self.bridge.runs.pop(request["context"], None)
 
     def spend(self, session: str, total: dict | None) -> float | None:
         """Keeps the total of a session, and returns what was added since the last time. None when that cannot be known."""

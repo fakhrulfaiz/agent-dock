@@ -26,7 +26,7 @@ def files_for(starter: str, agent_id: str, data: dict) -> dict[str, str]:
 def for_page() -> dict:
     return {
         "kinds": {
-            key: {"name": k.name, "file": k.file, "input_label": k.input_label, "output": k.output, "code": k.code, "icon": k.icon, "picture": k.picture, "edits": k.editor is not None,
+            key: {"name": k.name, "file": k.file, "input_label": k.input_label, "output": k.output, "code": k.code, "icon": k.icon, "picture": k.picture, "edits": k.editor is not None, "tools_note": k.tools_note,
                   "settings": [{"name": s.name, "label": s.label, "hint": s.hint, "choices": s.choices} for s in k.settings]} for key, k in KINDS.items()
         },
         "starters": [

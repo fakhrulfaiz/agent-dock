@@ -1,0 +1,342 @@
+"""MCP servers of agents: `mcp` in agent.yaml, and the service's connections to them. See docs/design/tools.md.
+
+The service connects, not the agent. So an agent of every kind and language gets the same tools, a token never
+reaches its process, and a person can be asked before a tool is used.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import contextlib
+import hashlib
+import json
+import logging
+import os
+import re
+import time
+from dataclasses import dataclass
+from pathlib import Path
+from urllib.parse import urlsplit
+
+import httpx2
+from mcp import Client, StdioServerParameters
+from mcp.client.streamable_http import streamable_http_client
+
+from dock.config import allowed_variable, base_env, words
+
+log = logging.getLogger("dock")
+
+NAME = re.compile(r"[a-z0-9][a-z0-9_-]{0,30}")
+HERE = {"localhost", "127.0.0.1", "::1"}
+CONNECT_TIMEOUT = 30  # a command may have to download itself first
+CALL_TIMEOUT = 300
+MAX_TEXT = 200_000  # characters of a result that the agent gets
+MAX_SERVERS = 20
+FIELDS = {"url", "token", "command", "env", "tools", "ask"}
+
+
+class ServerProblem(Exception):
+    """One sentence for a person."""
+
+
+@dataclass(frozen=True)
+class Server:
+    """One entry of `mcp` in agent.yaml."""
+
+    name: str
+    url: str = ""
+    token: str = ""  # the name of a variable
+    command: tuple[str, ...] = ()
+    env: tuple[str, ...] = ()  # names of variables for the command
+    tools: tuple[str, ...] = ()  # those the agent may use
+    ask: tuple[str, ...] = ()  # those a person is asked about each time
+
+    @property
+    def variables(self) -> tuple[str, ...]:
+        return (self.token, *self.env) if self.token else self.env
+
+    def missing(self) -> str | None:
+        return next((v for v in self.variables if not os.environ.get(v)), None)
+
+    def same_place(self) -> tuple:
+        return self.name, self.url, self.token, self.command, self.env
+
+
+@dataclass(frozen=True)
+class Tool:
+    """A tool as an agent gets it."""
+
+    name: str  # with the name of its server, so it is unlike the agent's own tools
+    server: Server
+    original: str
+    description: str
+    schema: dict
+    asks: bool
+
+    def for_agent(self) -> dict:
+        return {"name": self.name, "server": self.server.name, "description": self.description, "schema": self.schema}
+
+
+def read(value) -> list[Server]:
+    """`mcp` of agent.yaml. Raises ValueError with one sentence."""
+    if value is None:
+        return []
+    if not isinstance(value, dict) or len(value) > MAX_SERVERS:
+        raise ValueError(f"mcp in agent.yaml must be a list of at most {MAX_SERVERS} servers by name")
+    return [one(name, about) for name, about in value.items()]
+
+
+def one(name, about) -> Server:
+    if not isinstance(name, str) or not NAME.fullmatch(name):
+        raise ValueError("The name of an MCP server has only small letters, numbers, - and _")
+    if not isinstance(about, dict):
+        raise ValueError(f"mcp server {name} needs a url or a command")
+    if unknown := set(map(str, about)) - FIELDS:
+        raise ValueError(f"mcp server {name} has the unknown setting '{sorted(unknown)[0][:50]}'")
+    url, token, command = about.get("url") or "", about.get("token") or "", about.get("command") or []
+    if not isinstance(url, str) or not isinstance(token, str):
+        raise ValueError(f"url and token of mcp server {name} must be text")
+    command = words(command) if isinstance(command, str) else command
+    lists = {"command": command, **{key: about.get(key) or [] for key in ("env", "tools", "ask")}}
+    for key, listed in lists.items():
+        if not isinstance(listed, list) or not all(isinstance(v, str) and v for v in listed):
+            raise ValueError(f"{key} of mcp server {name} must be a list of names")
+    if bool(url) == bool(command):
+        raise ValueError(f"mcp server {name} needs a url or a command, and not both")
+    if url:
+        try:
+            place = urlsplit(url)
+            host = place.hostname
+        except ValueError:
+            host = None
+        if not host or place.scheme not in ("http", "https"):
+            raise ValueError(f"The url of mcp server {name} must start with http:// or https://")
+        if place.username or place.password:
+            raise ValueError(f"The url of mcp server {name} must not hold a password. Name its variable in token")
+        if token and place.scheme == "http" and host not in HERE:
+            raise ValueError(f"A token for mcp server {name} is only sent to an https:// address")
+        if lists["env"]:
+            raise ValueError(f"env of mcp server {name} is only for a command. Use token")
+    elif token:
+        raise ValueError(f"token of mcp server {name} is only for a url. List the variable in env")
+    for variable in (token, *lists["env"]) if token else lists["env"]:
+        if not allowed_variable(variable):
+            raise ValueError(f"mcp server {name} needs the name of a variable, such as GITHUB_TOKEN, not the token itself")
+    if both := set(lists["tools"]) & set(lists["ask"]):
+        raise ValueError(f"mcp server {name} has {sorted(both)[0][:100]} both in tools and in ask")
+    return Server(name, url, token, **{key: tuple(listed) for key, listed in lists.items()})
+
+
+def name_for(server: str, tool: str) -> str:
+    """A name every model takes: letters, numbers, - and _, at most 64."""
+    name = re.sub(r"[^A-Za-z0-9_-]", "_", f"{server}_{tool}")
+    return name if len(name) <= 64 else f"{name[:57]}_{hashlib.sha256(name.encode()).hexdigest()[:6]}"
+
+
+def innermost(error: BaseException) -> BaseException:
+    while isinstance(error, BaseExceptionGroup):
+        error = error.exceptions[0]
+    return error
+
+
+def text_of(result) -> str:
+    """What a tool answered, as text for a model."""
+    parts = []
+    for part in result.content or []:
+        if part.type == "text":
+            parts.append(part.text)
+        elif part.type == "resource" and getattr(part.resource, "text", None) is not None:
+            parts.append(part.resource.text)
+        elif part.type == "resource_link":
+            parts.append(str(part.uri))
+        else:
+            parts.append(f"[{part.type}, which cannot be shown as text]")
+    text = "\n\n".join(parts)
+    if not text and result.structured_content is not None:
+        text = json.dumps(result.structured_content, ensure_ascii=False)
+    return text if len(text) <= MAX_TEXT else text[:MAX_TEXT] + "\n\n[The rest was left out, as it is too long]"
+
+
+class Connection:
+    """An open connection to one server, for one agent. It lives in a task of its own, as the library needs."""
+
+    def __init__(self, server: Server, folder: Path) -> None:
+        self.server, self.folder = server, folder
+        self.client: Client | None = None
+        self.refused = False
+        self.users, self.last_used = 0, time.monotonic()
+        self.listed: list | None = None
+        self._end = asyncio.Event()
+        self._ready: asyncio.Future = asyncio.get_running_loop().create_future()
+        self._task = asyncio.create_task(self._live())
+
+    @property
+    def alive(self) -> bool:
+        return not self._task.done()
+
+    @contextlib.asynccontextmanager
+    async def _place(self):
+        if self.server.command:
+            command, *rest = self.server.command
+            env = base_env() | {name: os.environ[name] for name in self.server.env if name in os.environ}
+            yield StdioServerParameters(command=command, args=rest, env=env, cwd=self.folder)
+            return
+
+        async def look(response) -> None:
+            self.refused = self.refused or response.status_code in (401, 403)
+
+        headers = {"Authorization": f"Bearer {os.environ[self.server.token]}"} if self.server.token else {}
+        async with httpx2.AsyncClient(headers=headers, timeout=httpx2.Timeout(30, read=CALL_TIMEOUT), event_hooks={"response": [look]}) as http:
+            yield streamable_http_client(self.server.url, http_client=http)
+
+    async def _live(self) -> None:
+        try:
+            async with self._place() as place, Client(place, read_timeout_seconds=CALL_TIMEOUT) as client:
+                self.client = client
+                self._ready.set_result(None)
+                await self._end.wait()
+        except asyncio.CancelledError:
+            if not self._ready.done():
+                self._ready.set_exception(ServerProblem(f"{self.server.name} was closed"))
+        except Exception as error:
+            problem = self.explained(error)
+            log.warning("MCP server %s: %s", self.server.name, problem)
+            if not self._ready.done():
+                self._ready.set_exception(problem)
+        finally:
+            self.client = None
+            if self._ready.done():
+                self._ready.exception()  # looked at, in case nobody waits for it
+
+    def explained(self, error: BaseException) -> ServerProblem:
+        """One sentence, without the values of its variables."""
+        error, name = innermost(error), self.server.name
+        if isinstance(error, ServerProblem):
+            return error
+        if self.refused:
+            return ServerProblem(f"{name} refused the token in {self.server.token}" if self.server.token else f"{name} needs a token")
+        if isinstance(error, FileNotFoundError):
+            return ServerProblem(f"{name} could not be started: {self.server.command[0]} is not installed here")
+        if isinstance(error, TimeoutError):
+            return ServerProblem(f"{name} did not answer in time")
+        if isinstance(error, httpx2.TransportError):
+            return ServerProblem(f"{name} could not be reached")
+        text = (str(error).strip().splitlines() or [type(error).__name__])[0][:300]
+        for variable in self.server.variables:
+            if len(value := os.environ.get(variable, "")) >= 6:
+                text = text.replace(value, "***")
+        return ServerProblem(f"{name}: {text}")
+
+    @contextlib.asynccontextmanager
+    async def use(self):
+        """The client, once it is there. When the connection ends meanwhile, waiting ends too."""
+        self.users += 1
+        try:
+            try:
+                await asyncio.wait_for(asyncio.shield(self._ready), CONNECT_TIMEOUT)
+            except TimeoutError as error:
+                self._task.cancel()
+                raise self.explained(error) from None
+            if self.client is None:
+                raise ServerProblem(f"{self.server.name} ended the connection")
+            try:
+                yield self.client
+            except Exception as error:
+                raise self.explained(error) from error
+        finally:
+            self.users -= 1
+            self.last_used = time.monotonic()
+
+    async def tools(self, fresh: bool = False) -> list:
+        if self.listed is None or fresh:
+            async with self.use() as client:
+                found, cursor = [], None
+                while True:
+                    page = await asyncio.wait_for(client.list_tools(cursor=cursor), CONNECT_TIMEOUT)
+                    found += page.tools
+                    cursor = page.next_cursor
+                    if not cursor or len(found) > 1000:
+                        break
+            self.listed = found
+        return self.listed
+
+    async def close(self) -> None:
+        self._end.set()
+        done, _ = await asyncio.wait([self._task], timeout=5)
+        if not done:
+            self._task.cancel()
+            await asyncio.wait([self._task], timeout=5)
+
+
+class Servers:
+    """The connections of all agents. One is opened when it is needed, and closed when nobody used it for a while."""
+
+    def __init__(self, idle_seconds: float) -> None:
+        self.idle_seconds = idle_seconds
+        self.open: dict[tuple, Connection] = {}
+
+    def connection(self, folder: Path, server: Server) -> Connection:
+        if variable := server.missing():
+            raise ServerProblem(f"{server.name} needs {variable}")
+        key = (str(folder), *server.same_place())
+        found = self.open.get(key)
+        if found is None or not found.alive:
+            found = self.open[key] = Connection(server, folder)
+        return found
+
+    async def tools_for(self, folder: Path, servers: list[Server]) -> tuple[dict[str, Tool], list[str]]:
+        """What an agent may use, by the name it has there, and what is in agent.yaml but no longer at the server."""
+        wanted = [s for s in servers if s.tools or s.ask]
+        lists = await asyncio.gather(*(self._list(folder, s) for s in wanted), return_exceptions=True)
+        found, gone = {}, []
+        for server, listed in zip(wanted, lists):
+            if isinstance(listed, BaseException):
+                raise listed
+            there = {t.name: t for t in listed}
+            for original in (*server.tools, *server.ask):
+                if original not in there:
+                    gone.append(f"{server.name} has no tool {original} any more")
+                    continue
+                about, name = there[original], name_for(server.name, original)
+                found[name] = Tool(name, server, original, about.description or about.title or original, about.input_schema, original in server.ask)
+        return found, gone
+
+    async def _list(self, folder: Path, server: Server) -> list:
+        return await self.connection(folder, server).tools()
+
+    async def look(self, folder: Path, server: Server) -> dict:
+        """What a server offers, for a person who chooses."""
+        listed = await self.connection(folder, server).tools(fresh=True)
+        return {"tools": [
+            {"name": t.name, "description": (t.description or t.title or "").strip(), "reads": bool(t.annotations and t.annotations.read_only_hint)} for t in listed
+        ]}
+
+    async def call(self, folder: Path, tool: Tool, arguments: dict) -> tuple[bool, str]:
+        """Uses a tool once. It is never tried again by itself, as it may have done its work."""
+        try:
+            async with self.connection(folder, tool.server).use() as client:
+                result = await client.call_tool(tool.original, arguments)
+            return not result.is_error, text_of(result)
+        except ServerProblem as problem:
+            return False, str(problem)
+
+    async def sweep(self) -> None:
+        now = time.monotonic()
+        for key, one_ in list(self.open.items()):
+            if not one_.alive or (one_.users == 0 and now - one_.last_used >= self.idle_seconds):
+                self.open.pop(key, None)
+                await one_.close()
+
+    async def reap_forever(self) -> None:
+        while True:
+            await asyncio.sleep(min(30.0, max(self.idle_seconds / 4, 0.1)))
+            await self.sweep()
+
+    async def leave(self, folder: Path) -> None:
+        """Ends the connections of one agent, whose folder is about to go."""
+        for key in [k for k in self.open if k[0] == str(folder)]:
+            await self.open.pop(key).close()
+
+    async def close(self) -> None:
+        await asyncio.gather(*(one_.close() for one_ in self.open.values()))
+        self.open.clear()
