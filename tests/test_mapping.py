@@ -73,7 +73,7 @@ def test_streamed_reply_has_no_inner_text_and_usage_is_reported(server, tmp_path
     assert len(chunks) > 2  # streamed
     assert "".join(c["artifact"]["parts"][0]["text"] for c in chunks) == "the final answer"
     statuses = [e["statusUpdate"] for e in events if "statusUpdate" in e]
-    assert [s["metadata"]["step"] for s in statuses[:-1]] == ["think", "answer"]
+    assert [s["metadata"]["step"] for s in statuses[:-1] if "step" in s["metadata"]] == ["think", "answer"]
     assert statuses[-1]["metadata"]["usage"] == {"input_tokens": 3, "output_tokens": 4, "cached_tokens": 0}
 
 

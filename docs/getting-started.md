@@ -88,8 +88,9 @@ To add a package later, to an agent that has a `pyproject.toml`:
 uv add --project agents/chat requests
 ```
 
-New folders appear on the page at once. After you change the code of an agent that has already
-been used, restart the service.
+New folders appear on the page at once, and the next message uses your changed code.
+
+You can also [make agents on the page](admin-page.md#new-agent), without writing code.
 
 ## Next
 

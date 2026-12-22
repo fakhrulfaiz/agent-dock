@@ -85,7 +85,14 @@ Add the header `A2A-Version: 1.0`.
 
 ## Other surprises
 
-**My code change has no effect.** The agent's process is still running the old code. Restart the service.
+**My code change has no effect.** A run that had already started finishes with the old code. The next message
+uses the new one. Changes to files other than `.py`, `.yaml` and `.toml`, such as a prompt in a text file that is read
+at the start, need a restart of the service.
+
+**There is no New button, or "Editing is off".** Start the service with `DOCK_EDIT=1`. See
+[Editing](admin-page.md#editing).
+
+**A node shows no prompt.** The prompt is put together while the agent runs. Look in the Code tab.
 
 **The reply does not stream.** Only some graphs can. See
 [Streaming the reply](langgraph-agents.md#streaming-the-reply). Crews never stream.

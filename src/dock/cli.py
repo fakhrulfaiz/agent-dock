@@ -71,10 +71,10 @@ async def run(settings: Settings, agent: Agent, message: str, model: str | None)
                     model=model or agent.model, resume=resume, history=None,
                 )
                 shown = ""
-                while (event := await events.get())["type"] in ("step", "token"):
+                while (event := await events.get())["type"] in ("step", "node", "token"):
                     if event["type"] == "step":
                         print(f"[{event['node']}]", file=sys.stderr)
-                    else:
+                    elif event["type"] == "token":
                         shown += event["text"]
                         print(event["text"], end="", flush=True)
                 worker.forget(run_id)

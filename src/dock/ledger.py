@@ -2,8 +2,15 @@
 
 from __future__ import annotations
 
+import json
 import sqlite3
+import time
 from pathlib import Path
+
+HISTORY = 200  # runs of an agent shown with their message and steps
+MAX_MESSAGE = 4000
+# Added to the table since the first version; a run without `started` is from before that.
+DETAILS = {"started": "REAL", "ended": "REAL", "message": "TEXT", "model": "TEXT", "usage": "TEXT", "steps": "TEXT"}
 
 
 class Ledger:
@@ -21,6 +28,10 @@ class Ledger:
               id TEXT PRIMARY KEY, context TEXT, task TEXT, status TEXT, output TEXT);
             """
         )
+        have = {row["name"] for row in self.db.execute("PRAGMA table_info(runs)")}
+        for name, kind in DETAILS.items():
+            if name not in have:
+                self.db.execute(f"ALTER TABLE runs ADD COLUMN {name} {kind}")
 
     def context(self, context_id: str) -> sqlite3.Row | None:
         return self.db.execute("SELECT * FROM contexts WHERE id=?", (context_id,)).fetchone()
@@ -32,21 +43,58 @@ class Ledger:
             (context_id, message_id),
         ).fetchone()
 
-    def accept(self, run_id: str, context_id: str, task_id: str, message_ids: list[str]) -> None:
+    def accept(self, run_id: str, context_id: str, task_id: str, message_ids: list[str],
+               message: str = "", model: str | None = None) -> None:
         """Stored before the graph runs, in one step."""
         with self.db:
             self.db.execute("BEGIN")
             self.db.execute("INSERT OR IGNORE INTO contexts (id) VALUES (?)", (context_id,))
             self.db.execute("UPDATE contexts SET waiting_task=NULL, question=NULL WHERE id=?", (context_id,))
-            self.db.execute("INSERT INTO runs VALUES (?,?,?,'running',NULL)", (run_id, context_id, task_id))
+            self.db.execute(
+                "INSERT INTO runs (id, context, task, status, started, message, model) VALUES (?,?,?,'running',?,?,?)",
+                (run_id, context_id, task_id, time.time(), message[:MAX_MESSAGE], model),
+            )
             self.db.executemany(
                 "INSERT INTO messages VALUES (?,?,?)", [(context_id, m, run_id) for m in message_ids]
             )
 
-    def finish(self, run_id: str, status: str, output: str | None = None) -> None:
+    def refuse(self, run_id: str, context_id: str, task_id: str, message: str, problem: str) -> None:
+        """A run that failed before the agent saw the message. The message may be sent again."""
+        now = time.time()
+        self.db.execute(
+            "INSERT INTO runs (id, context, task, status, output, started, ended, message) "
+            "VALUES (?,?,?,'failed',?,?,?,?)",
+            (run_id, context_id, task_id, problem, now, now, message[:MAX_MESSAGE]),
+        )
+
+    def history(self) -> list[dict]:
+        """The latest runs, newest first, without their steps and full reply."""
+        rows = self.db.execute(
+            "SELECT id, context, status, started, ended, substr(message, 1, 200) AS message, "
+            "substr(output, 1, 200) AS output, model, usage FROM runs WHERE started IS NOT NULL "
+            "ORDER BY started DESC LIMIT ?", (HISTORY,),
+        )
+        return [{**dict(row), "usage": json.loads(row["usage"] or "null")} for row in rows]
+
+    def details(self, run_id: str) -> dict | None:
+        row = self.db.execute("SELECT * FROM runs WHERE id=? AND started IS NOT NULL", (run_id,)).fetchone()
+        if row is None:
+            return None
+        return {**dict(row), "usage": json.loads(row["usage"] or "null"), "steps": json.loads(row["steps"] or "[]")}
+
+    def finish(self, run_id: str, status: str, output: str | None = None, usage: dict | None = None,
+               steps: list[dict] | None = None) -> None:
         with self.db:
             self.db.execute("BEGIN")
-            self.db.execute("UPDATE runs SET status=?, output=? WHERE id=?", (status, output, run_id))
+            self.db.execute(
+                "UPDATE runs SET status=?, output=?, ended=?, usage=?, steps=? WHERE id=?",
+                (status, output, time.time(), usage and json.dumps(usage), steps and json.dumps(steps), run_id),
+            )
+            # Older rows stay, so that a repeated message is still known, but not what was said.
+            self.db.execute(
+                "UPDATE runs SET started=NULL, message=NULL, steps=NULL, usage=NULL WHERE started IS NOT NULL AND id NOT IN "
+                "(SELECT id FROM runs WHERE started IS NOT NULL ORDER BY started DESC LIMIT ?)", (HISTORY,),
+            )
             if status == "input_required":
                 self.db.execute(
                     "UPDATE contexts SET question=?, waiting_task=(SELECT task FROM runs WHERE id=?) "

@@ -14,16 +14,34 @@ An agent gets only the environment variables its `agent.yaml` lists, plus basic 
 `HOME`. It never gets the token of agent-dock. This prevents mistakes, such as a key ending up in the
 wrong agent. It does not stop code that is out to do harm, which could read the same files you can.
 
+## Editing on the page
+
+Without `DOCK_EDIT=1`, the page and its API can read an agent's files but not change them.
+
+With it, everyone who has the token can write code that then runs as you. That is as much power as a
+terminal on this computer. Use it on your own computer. On a server, leave it off, unless only you have the
+token.
+
+What still holds when it is on:
+
+- Only text files inside an agent's own folder can be read or written. Links out of the folder,
+  `.env` files, keys and databases are refused.
+- Another website open in your browser cannot make changes for you.
+- Values of environment variables are never shown, only whether they are set.
+- A deleted agent or file goes to `trash` in the state folder. Empty it yourself.
+
+Opening an agent on the page loads its code, just like `dock check` does.
+
 ## The token
 
-Everyone with the token can use every agent, see what is running, stop it and continue any
+Everyone with the token can use every agent, read its files and past runs, see what is running, stop it and continue any
 conversation whose id they know. There are no separate users.
 
 - Make it long and random: `openssl rand -hex 32`.
 - Do not put it in a web page or an app you give to others. Let your own server make the calls.
 - To change it, restart the service with a new one.
 
-Two addresses work without it: the sign-in page `/`, which contains no data, and `/healthz`.
+These work without it: the page itself (`/` and `/page/`), which contains no data, and `/healthz`.
 
 ## This computer only, by default
 
@@ -54,5 +72,5 @@ anything else on the server.
 - CrewAI's own telemetry and tracing are switched off. With a crew that uses `memory=True`, CrewAI sends
   text to OpenAI by default. See [CrewAI agents](crewai-agents.md#a-warning-about-memory).
 
-Conversations are saved unencrypted in the `state` folder, which only your user can open. Delete the
+Conversations and past runs are saved unencrypted in the `state` folder, which only your user can open. Delete the
 folder while the service is stopped to erase them all.

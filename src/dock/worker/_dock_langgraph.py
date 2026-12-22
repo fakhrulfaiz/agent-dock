@@ -9,12 +9,15 @@ import os
 import sys
 import types
 import typing
+from pathlib import Path
 
 from langchain_core.callbacks import BaseCallbackHandler
 from langchain_core.messages import AIMessage, AIMessageChunk, HumanMessage
 from langgraph.checkpoint.sqlite.aio import AsyncSqliteSaver
 from langgraph.graph import END, StateGraph
 from langgraph.types import Command
+
+from _dock_graph_view import describe_graph
 
 
 class Problem(Exception):
@@ -142,6 +145,17 @@ class Usage(BaseCallbackHandler):
         }
 
 
+async def without_open_ends(stream, active: dict, inside: set, emit):
+    """The stream; when it breaks, says which nodes were at work."""
+    try:
+        async for event in stream:
+            yield event
+    except Exception:
+        for key in [*active, *inside]:
+            emit({"type": "node", "id": key, "state": "failed"})
+        raise
+
+
 class Adapter:
     async def load(self, config: dict) -> dict:
         directory = config["agent_dir"]
@@ -151,6 +165,7 @@ class Adapter:
         builder = getattr(importlib.import_module(module_name), attribute, None)
         if not isinstance(builder, StateGraph):
             raise Problem(f"entry '{config['entry']}' must be an uncompiled StateGraph")
+        self.builder, self.directory = builder, Path(directory)
         builder.compile()  # reports a graph with no way in, unknown nodes, and so on
         inputs = fields_of(builder.input_schema)
         outputs = fields_of(builder.output_schema)
@@ -164,6 +179,9 @@ class Adapter:
         await saver.setup()
         self.graph = builder.compile(checkpointer=saver)
         return {"input": self.input, "output": self.output, "inputs": list(inputs), "outputs": list(outputs)}
+
+    def describe(self) -> dict:
+        return {"graph": describe_graph(self.builder, self.directory)}
 
     async def run(self, request: dict, emit) -> None:
         usage = Usage()
@@ -192,17 +210,27 @@ class Adapter:
                 graph_input = {self.input: joined}
         before = {m.id for m in state.values.get("messages", [])} if self.output == "messages" else set()
 
-        active: dict[str, str] = {}  # task id -> node
+        active: dict[str, str] = {}  # task id -> node, of the graph itself
+        inside: set[str] = set()  # the same for graphs inside it
         streamed, streamed_id = "", None
-        stream = self.graph.astream(graph_input, config, stream_mode=["tasks", "messages"])
-        async for mode, data in stream:
+        stream = self.graph.astream(graph_input, config, stream_mode=["tasks", "messages"], subgraphs=True)
+        async for space, mode, data in without_open_ends(stream, active, inside, emit):
             if mode == "tasks":
+                key, name = data["id"], data["name"]
                 if "input" in data:
-                    active[data["id"]] = data["name"]
-                    if not data["name"].startswith("__"):
-                        emit({"type": "step", "node": data["name"]})
+                    if space:
+                        inside.add(key)
+                    else:
+                        active[key] = name
+                    if not name.startswith("__"):
+                        # The path a node has in the picture: the graphs it is in, then its name.
+                        path = ":".join([*(part.rsplit(":", 1)[0] for part in space), name])
+                        emit({"type": "node" if space else "step", "node": name, "id": key, "path": path, "state": "running"})
                 else:
-                    active.pop(data["id"], None)
+                    active.pop(key, None)
+                    inside.discard(key)
+                    state = "failed" if data.get("error") else "waiting" if data.get("interrupts") else "done"
+                    emit({"type": "node", "id": key, "state": state})
                 continue
             message, meta = data
             node = meta.get("langgraph_node")

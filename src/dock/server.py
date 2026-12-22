@@ -3,12 +3,9 @@
 from __future__ import annotations
 
 import asyncio
-import base64
 import contextlib
-import hashlib
 import hmac
 import logging
-import re
 import time
 from collections import deque
 from collections.abc import Callable
@@ -31,7 +28,7 @@ from a2a.types import (
 from sqlalchemy.ext.asyncio import create_async_engine
 from starlette.applications import Starlette
 from starlette.requests import Request
-from starlette.responses import HTMLResponse, JSONResponse
+from starlette.responses import JSONResponse, Response
 from starlette.routing import Route
 
 from dock.agents import Agent, list_agents, load_agent, status_of
@@ -39,12 +36,17 @@ from dock.config import Settings
 from dock.executor import DockExecutor, DockHandler
 from dock.ledger import Ledger
 from dock.process import Pool
+from dock.studio import Studio
 
 log = logging.getLogger("dock")
 
 MIN_TOKEN = 32
 MAX_ERRORS = 50
-OPEN_PATHS = ("/", "/healthz")  # the admin page holds no data; what it shows needs the token
+PAGE = Path(__file__).parent / "page"
+KINDS = {".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8"}
+# The page itself holds no data; everything it shows needs the token.
+PAGE_PATHS = {"/": PAGE / "index.html"} | {f"/page/{f.name}": f for f in PAGE.iterdir() if f.suffix in KINDS}
+OPEN_PATHS = {"/healthz", *PAGE_PATHS}
 
 # A resumed task has to lead its stream again; the SDK calls that an error.
 logging.getLogger("a2a.server.agent_execution.active_task").addFilter(
@@ -92,22 +94,16 @@ def card_for(agent: Agent, url: str) -> AgentCard:
     )
 
 
-def admin_page() -> HTMLResponse:
-    """One file. Only its own script and style may run."""
-    html = (Path(__file__).parent / "admin.html").read_text(encoding="utf-8")
-
-    def hash_of(tag: str) -> str:
-        text = re.search(f"<{tag}>(.*?)</{tag}>", html, re.DOTALL)[1]
-        return "'sha256-" + base64.b64encode(hashlib.sha256(text.encode()).digest()).decode() + "'"
-
-    return HTMLResponse(html, headers={
+def page_file(path: Path) -> Response:
+    """Only the page's own files may run in it."""
+    return Response(path.read_bytes(), media_type=KINDS[path.suffix], headers={
         "Cache-Control": "no-store",
         "X-Frame-Options": "DENY",
         "X-Content-Type-Options": "nosniff",
         "Referrer-Policy": "no-referrer",
         "Content-Security-Policy": (
-            f"default-src 'none'; script-src {hash_of('script')}; style-src {hash_of('style')}; "
-            "connect-src 'self'; img-src data:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+            "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src data:; "
+            "base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
         ),
     })
 
@@ -148,7 +144,6 @@ def create_app(settings: Settings, token: str):
     hosted: dict[str, Hosted] = {}
     creating = asyncio.Lock()
     recent_errors: deque[dict] = deque(maxlen=MAX_ERRORS)
-    page = admin_page()
 
     def on_error(agent_id: str, message: str) -> None:
         recent_errors.appendleft({"time": time.time(), "agent": agent_id, "message": message})
@@ -167,13 +162,16 @@ def create_app(settings: Settings, token: str):
     def not_found():
         return JSONResponse({"error": "no such agent"}, 404)
 
-    async def admin(request):
-        return page
+    studio = Studio(settings, pool, hosted, host)
+
+    async def page(request):
+        return page_file(PAGE_PATHS[request.url.path])
 
     async def runs(request):
         rows = [
             {"agent": agent_id, "task": run.task_id, "context": run.context_id, "state": run.state,
-             "step": run.step, "started": run.started}
+             "step": run.step, "started": run.started, "message": run.message[:200],
+             "steps": list(run.steps.values())}
             for agent_id, entry in hosted.items() for run in entry.executor.runs.values()
         ]
         return JSONResponse({"runs": sorted(rows, key=lambda row: row["started"])})
@@ -191,9 +189,9 @@ def create_app(settings: Settings, token: str):
             rows.append({
                 "id": agent.id, "name": agent.name, "description": agent.description,
                 "framework": agent.framework, "state": state, "problem": problem,
-                "model": agent.model, "models": agent.models,
+                "model": agent.model, "models": agent.models, "version": agent.fingerprint(),
             })
-        return JSONResponse({"agents": rows})
+        return JSONResponse({"agents": rows, "edit": settings.edit})
 
     async def card(request):
         agent = agent_of(request)
@@ -224,18 +222,20 @@ def create_app(settings: Settings, token: str):
             reaper.cancel()
             for entry in hosted.values():
                 await entry.close()
+            await studio.inspector.close()
             await pool.close()
 
     app = Starlette(
         routes=[
-            Route("/", admin),
+            *(Route(path, page) for path in PAGE_PATHS),
             Route("/healthz", healthz),
             Route("/runs", runs),
             Route("/errors", errors),
-            Route("/agents", agents),
+            Route("/agents", agents, methods=["GET"]),
             Route("/agents/{agent_id}/.well-known/agent-card.json", card),
             Route("/agents/{agent_id}/a2a", rpc, methods=["POST"]),
             Route("/agents/{agent_id}/contexts/{context_id:path}", context_info),
+            *studio.routes(),
         ],
         lifespan=lifespan,
     )

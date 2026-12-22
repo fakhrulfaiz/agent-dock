@@ -17,7 +17,13 @@ home = os.environ.get("HOME")
 os.environ["HOME"] = os.environ["CREWAI_STORAGE_DIR"]
 
 from crewai import Crew
-from crewai.events import LLMCallCompletedEvent, TaskStartedEvent, crewai_event_bus
+from crewai.events import (
+    LLMCallCompletedEvent,
+    TaskCompletedEvent,
+    TaskFailedEvent,
+    TaskStartedEvent,
+    crewai_event_bus,
+)
 from crewai.events.listeners.tracing.utils import set_tracing_enabled
 from crewai.types.usage_metrics import UsageMetrics
 
@@ -40,7 +46,11 @@ class Run:
 
     def __init__(self, emit: Callable[[dict], None]) -> None:
         self.emit = emit
+        self.tasks: list = []
         self.usage: dict[str, UsageMetrics] = {}  # by event, as handlers run in several threads
+
+    def path(self, task) -> str:
+        return next((f"task-{i}" for i, one in enumerate(self.tasks) if one is task), "")
 
     def total(self) -> dict | None:
         if not self.usage:
@@ -57,7 +67,22 @@ class Run:
 @crewai_event_bus.on(TaskStartedEvent)
 def task_started(source, event) -> None:
     if run := Run.current.get():
-        run.emit({"type": "step", "node": source.agent.role.strip()})
+        run.emit({
+            "type": "step", "node": source.agent.role.strip(), "id": str(id(source)), "path": run.path(source),
+            "state": "running",
+        })
+
+
+@crewai_event_bus.on(TaskCompletedEvent)
+def task_completed(source, event) -> None:
+    if run := Run.current.get():
+        run.emit({"type": "node", "id": str(id(source)), "state": "done"})
+
+
+@crewai_event_bus.on(TaskFailedEvent)
+def task_failed(source, event) -> None:
+    if run := Run.current.get():
+        run.emit({"type": "node", "id": str(id(source)), "state": "failed"})
 
 
 @crewai_event_bus.on(LLMCallCompletedEvent)
@@ -89,6 +114,20 @@ def choose_input(names: list[str], named: str | None, filled_by_code: bool) -> s
             "Set input in agent.yaml to the one the message goes in"
         )
     return names[0]
+
+
+def describe_tool(tool) -> dict:
+    try:
+        properties = tool.args_schema.model_json_schema().get("properties", {})
+    except Exception:
+        properties = {}
+    # CrewAI puts the name and the arguments in front of the author's text.
+    text = str(tool.description or "").rsplit("Tool Description:", 1)[-1].strip()
+    return {"name": tool.name, "description": text, "args": [
+        {"name": name, "type": str(s.get("type", "any")), "description": s.get("description", ""),
+         "default": repr(s["default"]) if "default" in s else None}
+        for name, s in properties.items()
+    ]}
 
 
 class Adapter:
@@ -127,13 +166,46 @@ class Adapter:
         crew.stream = False  # kickoff() would return before the work is done
         return crew
 
+    def describe(self) -> dict:
+        crew = self.first
+        members = list(crew.agents)
+        for task in crew.tasks:
+            if task.agent is not None and not any(task.agent is m for m in members):
+                members.append(task.agent)
+
+        def place(one, among) -> int | None:
+            return next((i for i, other in enumerate(among) if other is one), None)
+
+        in_order = str(getattr(crew.process, "value", crew.process)) == "sequential"
+        tasks = []
+        for i, task in enumerate(crew.tasks):
+            # With no context named, a crew that works in order hands each task the results before it.
+            named = isinstance(task.context, list)
+            context = [place(t, crew.tasks) for t in task.context] if named else list(range(i)) if in_order else []
+            tasks.append({
+                "name": task.name or "", "description": task.description, "expected_output": task.expected_output,
+                "agent": place(task.agent, members), "context": [c for c in context if c is not None], "named": named,
+                "tools": [describe_tool(t) for t in task.tools or []],
+            })
+        return {"crew": {
+            "process": str(getattr(crew.process, "value", crew.process)),
+            "members": [
+                {"role": m.role, "goal": m.goal, "backstory": m.backstory, "model": str(getattr(m.llm, "model", "") or ""),
+                 "tools": [describe_tool(t) for t in m.tools or []]}
+                for m in members
+            ],
+            "tasks": tasks,
+        }}
+
     async def run(self, request: dict, emit) -> None:
         run = Run(emit)
         text = "\n\n".join(m["text"] for m in request["messages"])
 
         def work() -> str:
             Run.current.set(run)
-            result = self.build(request.get("model")).kickoff(inputs={self.input: text})
+            crew = self.build(request.get("model"))
+            run.tasks = list(crew.tasks)
+            result = crew.kickoff(inputs={self.input: text})
             crewai_event_bus.flush(timeout=5)
             return str(getattr(result, "raw", result))
 

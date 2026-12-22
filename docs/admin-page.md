@@ -1,40 +1,98 @@
 # The web page
 
-agent-dock has a small web page of its own. Start the service and open <http://127.0.0.1:8790>.
+agent-dock has a web page of its own. Start the service and open <http://127.0.0.1:8790>.
 
 Sign in with the value of `DOCK_TOKEN`. The browser keeps it until you close the tab or sign out.
 
-## Agents
+![A graph while it works](images/graph.png)
 
-![The list of agents](images/agents.png)
+Your agents are on the left, the open agent is in the middle, and the chat is on the right. Drag the
+line beside the chat to make it wider, or close it. On a small screen you see one of the three at a time.
 
-The list shows every folder in `agents/` and its state:
+Each agent has a state. **Needs a key** means that an environment variable from its `env` list has no
+value. **Failed** means that its code does not load.
 
-- **Ready**: you can send it a message.
-- **Needs a key**: an environment variable from its `env` list has no value.
-- **Failed**: something is wrong with the agent. The reason is written below.
+## Chat
 
-A mistake in an agent's code shows up after its first message, or after `uv run dock check <id>`.
+Enter sends a message, Shift+Enter starts a new line. You see each step as it happens, then the reply
+and the number of tokens, if the agent reports it. When an agent asks a question, your next message is
+the answer. If the agent offers several models, choose one under the message box.
 
-## Chat with an agent
+**Stop** ends the work. **+** starts a new conversation. A reload also starts a new one.
 
-![An agent asking a question](images/question.png)
+## Graph
 
-Click an agent and write a message. Enter sends it, Shift+Enter starts a new line.
+For a LangGraph agent this is its real graph, read from your code. A dashed arrow is a choice, with its
+name on it. A graph inside the graph is drawn as a box around its own nodes. For a crew you see the
+members and their tasks, in order.
 
-You see each step as it happens, then the reply and the number of tokens, if the agent reports it.
-When an agent asks a question, your next message is the answer. If the agent offers several models,
-choose one under the message box.
+During a run the nodes light up, and show how long they took and which one failed or waits for an answer.
+Work started by another app is shown too.
 
-**Stop** ends the work. **New conversation** starts over. The page does not keep old conversations:
-a reload starts a new one.
+Click a node to look inside:
 
-## Running
+- a function: its code, and the prompts it uses
+- a tools node: each tool with its description and arguments
+- a crew member: role, goal, backstory, model and tools
+- a task: description, expected output, who does it and which results it gets
 
-Everything the service is working on now, including messages from your apps and from Agentry. You
-can stop any of it here.
+Prompts are shown when they can be read from the code: a text in the node itself, or a named constant it
+uses. A prompt that is put together while the agent runs is not shown. Look in **Code** for it.
 
-## Errors
+## Code
 
-The last 50 errors since the service started. The full details of an error are in the terminal
-where the service runs.
+The agent's files. Without [editing](#editing) you can only read them. Files with keys, databases,
+names that start with a dot, and files over 512 KB are left out.
+
+## Runs
+
+The last 200 messages to this agent, from any app: when, the result, how long it took, tokens and model.
+Open one to see its steps and the reply. **Show on graph** paints the run onto the graph.
+
+## Settings
+
+The fields of [`agent.yaml`](agent-yaml.md), which keys are set (never their values) and the packages.
+
+## Activity
+
+Everything the service works on now, for all agents, with a Stop button for each. Below it are the last
+50 errors since the service started. Full details of an error are in the terminal where the service runs.
+
+## Editing
+
+You can make and change agents on the page. This is off until you start the service with:
+
+```sh
+DOCK_EDIT=1 uv run dock serve
+```
+
+Read [Security](security.md#editing-on-the-page) first. Whoever has the token can then run code as you.
+
+### New agent
+
+![The form for a new agent](images/new-agent.png)
+
+- **Chat agent**: a prompt, a model and tools. It becomes a LangGraph agent.
+- **Crew**: members and tasks. Write `{message}` where the person's message belongs.
+- **Blank LangGraph** and **Blank CrewAI**: a very small agent that opens in Code.
+
+**Key variable** is the name of an environment variable, not the key itself. Set the variable where you
+start the service. With **OpenAI-compatible** you can use any service with the same API, also a model on
+your own computer.
+
+There are three tools to start with: the current time, a calculator, and one that fetches a web page.
+That last one refuses addresses on your computer and your local network.
+
+The form writes ordinary files in `agents/<folder>`. After that they are yours to change, here or in your
+own editor.
+
+### Change an agent
+
+Save with the button or Ctrl+S. The page then loads the agent and shows an error with its line. The
+next message uses the new code. Work that is already running finishes with the old code.
+
+If the file was changed in another editor meanwhile, nothing is overwritten. You choose which one to keep.
+
+**Check** loads the agent again. In **Settings** you can duplicate or delete it. Deleting moves the folder
+and its conversations to `trash` in the state folder. To get an agent back, move its `agent` folder
+back into `agents`.

@@ -9,6 +9,7 @@ import os
 import shutil
 import signal
 import sys
+import tempfile
 import time
 from pathlib import Path
 
@@ -28,7 +29,11 @@ CANCEL_TIMEOUT = 5.5  # the agent's process waits 5 s itself
 
 
 class AgentError(Exception):
-    """A problem in words that can be shown to the person."""
+    """A problem in words that can be shown to the person, and the line of the agent it comes from."""
+
+    def __init__(self, message: str, where: dict | None = None) -> None:
+        super().__init__(message)
+        self.where = where
 
 
 def base_env() -> dict[str, str]:
@@ -81,6 +86,8 @@ def kill_group(pid: int) -> None:
 class Worker:
     def __init__(self, agent: Agent) -> None:
         self.agent = agent
+        self.version = agent.fingerprint()
+        self.retired = False  # its files changed: it finishes what it is doing and takes nothing new
         self.info: dict = {}
         self.users = 0
         self.last_used = time.monotonic()
@@ -88,17 +95,19 @@ class Worker:
         self._runs: dict[str, asyncio.Queue] = {}
         self._cancels: dict[str, asyncio.Future] = {}
         self._loaded: asyncio.Future | None = None
+        self._described: asyncio.Future | None = None
         self._reader: asyncio.Task | None = None
 
     @property
     def alive(self) -> bool:
         return self.process is not None and self.process.returncode is None and not self._reader.done()
 
-    async def start(self, checkpoint: Path, state_dir: Path | None = None) -> None:
+    async def start(self, checkpoint: Path, state_dir: Path | None = None, extra_env: dict | None = None) -> None:
         python = await interpreter(self.agent)
         self.process = await asyncio.create_subprocess_exec(
             python, str(WORKER),
-            env=agent_env(self.agent, checkpoint.with_name(f"{self.agent.id}.crewai")), cwd=self.agent.directory,
+            env=agent_env(self.agent, checkpoint.with_name(f"{self.agent.id}.crewai")) | (extra_env or {}),
+            cwd=self.agent.directory,
             stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE, stderr=sys.stderr,
             start_new_session=True, limit=64 * 1024 * 1024,
         )
@@ -114,8 +123,16 @@ class Worker:
             remember_load(state_dir, self.agent, None if reply["ok"] else reply["problem"])
         if not reply.get("ok"):
             await self.stop()
-            raise AgentError(reply.get("problem") or f"{self.agent.name} did not start; see the service log")
+            raise AgentError(reply.get("problem") or f"{self.agent.name} did not start; see the service log", reply.get("where"))
         self.info = reply
+
+    async def describe(self) -> dict:
+        self._described = asyncio.get_running_loop().create_future()
+        self._send({"op": "describe"})
+        reply = await self._described
+        if "view" not in reply:
+            raise AgentError(reply.get("problem", "The agent's process stopped"))
+        return reply["view"]
 
     async def _read(self) -> None:
         try:
@@ -123,6 +140,8 @@ class Worker:
                 event = json.loads(line)
                 if event["type"] == "loaded":
                     self._loaded.set_result(event)
+                elif event["type"] == "described":
+                    self._described.set_result(event)
                 elif event["type"] == "cancelled":
                     future = self._cancels.get(event["run"])
                     if future and not future.done():
@@ -135,6 +154,8 @@ class Worker:
             kill_group(self.process.pid)
             if not self._loaded.done():
                 self._loaded.set_result({"ok": False})
+            if self._described is not None and not self._described.done():
+                self._described.set_result({})
             for queue in self._runs.values():
                 queue.put_nowait({"type": "error", "message": "The agent's process stopped"})
             for future in self._cancels.values():
@@ -191,6 +212,59 @@ class Worker:
         await self.kill()
 
 
+async def inspect(agent: Agent, state_dir: Path) -> dict:
+    """Loads the agent in a process of its own, takes no message, and says what is in it."""
+    # Code that wants a key while loading gets a stand-in, so an agent can be seen before its keys are set.
+    missing = {name: "not-set" for name in agent.env if not os.environ.get(name)}
+    with tempfile.TemporaryDirectory() as scratch:
+        worker = Worker(agent)
+        try:
+            await worker.start(Path(scratch) / "checkpoints.sqlite3", state_dir, missing)
+            info = worker.info
+            return {
+                "ok": True, "input": info["input"], "output": info["output"], "inputs": info["inputs"],
+                "warnings": info.get("warnings", []), **await worker.describe(),
+            }
+        except AgentError as error:
+            return {"ok": False, "problem": str(error), "where": error.where}
+        finally:
+            await worker.stop()
+
+
+class Inspector:
+    """What is in each agent, remembered until its files change."""
+
+    def __init__(self, state_dir: Path) -> None:
+        self.state_dir = state_dir
+        self.known: dict[str, tuple[str, dict]] = {}
+        self.working: dict[str, asyncio.Task] = {}
+
+    async def look(self, agent: Agent, fresh: bool = False) -> dict:
+        version = agent.fingerprint()
+        known = self.known.get(agent.id)
+        if known and known[0] == version and not fresh:
+            return known[1]
+        task = self.working.get(f"{agent.id} {version}")
+        if task is None:
+            task = asyncio.create_task(self._look(agent, version))
+            self.working[f"{agent.id} {version}"] = task
+        return await asyncio.shield(task)
+
+    async def _look(self, agent: Agent, version: str) -> dict:
+        try:
+            result = await inspect(agent, self.state_dir)
+            self.known[agent.id] = (version, result)
+            return result
+        finally:
+            self.working.pop(f"{agent.id} {version}", None)
+
+    async def close(self) -> None:
+        tasks = list(self.working.values())
+        for task in tasks:
+            task.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)
+
+
 class Pool:
     """The agents' processes, started when needed and stopped when idle.
 
@@ -204,7 +278,8 @@ class Pool:
         self.crew_processes = crew_processes
         self.workers: dict[str, list[Worker]] = {}
         self._starting: set[asyncio.Task] = set()
-        self._shared_start: dict[str, asyncio.Task] = {}
+        self._shared_start: dict[str, tuple[str, asyncio.Task]] = {}
+        self._stopping: set[asyncio.Task] = set()
         self._locks: dict[str, asyncio.Lock] = {}
         self._slots: dict[str, asyncio.Semaphore] = {}
 
@@ -213,11 +288,13 @@ class Pool:
 
     async def _acquire_shared(self, agent: Agent) -> Worker:
         async with self._locks.setdefault(agent.id, asyncio.Lock()):
-            worker = self._living(agent.id)
+            worker = self._living(agent)
             if worker is None:
-                task = self._shared_start.get(agent.id)
-                if task is None or task.done():
-                    task = self._shared_start[agent.id] = self._start(agent)
+                version = agent.fingerprint()
+                started, task = self._shared_start.get(agent.id, ("", None))
+                if task is None or task.done() or started != version:
+                    task = self._start(agent)
+                    self._shared_start[agent.id] = (version, task)
                 worker = await asyncio.shield(task)  # a stopped message must not stop a start
             worker.users += 1
             return worker
@@ -225,7 +302,7 @@ class Pool:
     async def _acquire_own(self, agent: Agent) -> Worker:
         slot = self._slots.setdefault(agent.id, asyncio.Semaphore(self.crew_processes))
         await slot.acquire()  # first come, first served
-        worker = self._living(agent.id)
+        worker = self._living(agent)
         if worker is None:
             task = self._start(agent)
             try:
@@ -237,10 +314,35 @@ class Pool:
         worker.users += 1
         return worker
 
-    def _living(self, agent_id: str) -> Worker | None:
-        """A process that can take a run now."""
-        workers = self.workers[agent_id] = [w for w in self.workers.get(agent_id, []) if w.alive]
-        return next((w for w in workers if not w.agent.own_process or w.users == 0), None)
+    def _living(self, agent: Agent) -> Worker | None:
+        """A process that can take a run now, with the agent's files as they are now."""
+        version = agent.fingerprint()
+        workers = self.workers[agent.id] = [w for w in self.workers.get(agent.id, []) if w.alive]
+        for worker in workers:
+            worker.retired = worker.retired or worker.version != version
+        self._sweep(agent.id)
+        return next((w for w in workers if not w.retired and (not w.agent.own_process or w.users == 0)), None)
+
+    def retire(self, agent_id: str) -> None:
+        """Files of the agent changed. Work in progress is left to finish."""
+        for worker in self.workers.get(agent_id, []):
+            worker.retired = True
+        self._shared_start.pop(agent_id, None)
+        self._sweep(agent_id)
+
+    def _sweep(self, agent_id: str) -> None:
+        for worker in [w for w in self.workers.get(agent_id, []) if w.retired and w.users == 0]:
+            self.workers[agent_id].remove(worker)
+            task = asyncio.create_task(worker.stop(), name=agent_id)
+            self._stopping.add(task)
+            task.add_done_callback(self._stopping.discard)
+
+    async def settled(self, agent_id: str) -> None:
+        """Waits until nothing of the agent is starting or stopping."""
+        self.retire(agent_id)
+        while tasks := [t for t in (*self._starting, *self._stopping) if t.get_name() == agent_id]:
+            await asyncio.wait(tasks)
+            self.retire(agent_id)
 
     def _start(self, agent: Agent) -> asyncio.Task:
         async def start() -> Worker:
@@ -253,7 +355,7 @@ class Pool:
             self.workers.setdefault(agent.id, []).append(worker)
             return worker
 
-        task = asyncio.create_task(start())
+        task = asyncio.create_task(start(), name=agent.id)
         self._starting.add(task)
         task.add_done_callback(self._starting.discard)
         return task
@@ -263,6 +365,8 @@ class Pool:
         worker.last_used = time.monotonic()
         if worker.agent.own_process:
             self._slots[worker.agent.id].release()
+        if worker.retired:
+            self._sweep(worker.agent.id)
 
     async def reap_forever(self) -> None:
         while True:
@@ -280,5 +384,5 @@ class Pool:
         for task in starting:
             task.cancel()
         await asyncio.gather(*starting, return_exceptions=True)
-        await asyncio.gather(*(w.stop() for workers in self.workers.values() for w in workers))
+        await asyncio.gather(*self._stopping, *(w.stop() for workers in self.workers.values() for w in workers))
         self.workers.clear()

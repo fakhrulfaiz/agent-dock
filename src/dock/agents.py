@@ -14,6 +14,7 @@ ID_PATTERN = re.compile(r"[a-z0-9][a-z0-9-]{0,62}")
 VARIABLE_PATTERN = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
 FRAMEWORKS = ("langgraph", "crewai")
 SKIPPED = {".venv", "__pycache__", ".git"}
+CODE = (".py", ".yaml", ".yml", ".toml")  # an agent may write other files into its own folder
 
 
 @dataclass
@@ -40,11 +41,13 @@ class Agent:
         return next((v for v in self.env if not os.environ.get(v)), None)
 
     def fingerprint(self) -> str:
-        """Changes when a file of the agent changes."""
+        """Changes when the agent's code changes."""
         newest, count = 0, 0
         for root, directories, files in os.walk(self.directory):
             directories[:] = [d for d in directories if d not in SKIPPED]
             for name in files:
+                if not name.endswith(CODE):
+                    continue
                 try:
                     newest = max(newest, os.stat(os.path.join(root, name)).st_mtime_ns)
                     count += 1

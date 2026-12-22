@@ -23,6 +23,7 @@ class Settings:
     port: int
     idle_seconds: float
     crew_processes: int = 4
+    edit: bool = False  # the page may write agents, which is running code as this user
 
     @classmethod
     def from_env(cls) -> "Settings":
@@ -36,6 +37,7 @@ class Settings:
             port=number("DOCK_PORT", "8790"),
             idle_seconds=number("DOCK_IDLE_MINUTES", "15", float) * 60,
             crew_processes=crew_processes,
+            edit=os.environ.get("DOCK_EDIT") == "1",
         )
 
     def prepare_state(self) -> None:

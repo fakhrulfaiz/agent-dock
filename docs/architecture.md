@@ -107,6 +107,13 @@ A process starts with an agent's first message and stays for the next ones. Afte
 work it is closed. A LangGraph agent has one process for all its conversations. A CrewAI agent has as
 many as it has crews running, up to 4, and keeps idle ones ready for the next message.
 
+When a Python, YAML or TOML file of an agent changes, the next message starts a new process with the new code.
+The old one finishes its work and closes.
+
+To draw a graph on the page, the service starts the agent once in a separate process, asks what is inside, and
+closes it. No model is called for this. Keys that are not set get a stand-in value there, so that you can look at an
+agent before you have a key.
+
 ## Saved state
 
 Everything is in the `state` folder, separately for each agent:
@@ -114,6 +121,7 @@ Everything is in the `state` folder, separately for each agent:
 - **Conversations** of LangGraph agents: the graph's state after each step.
 - **Tasks**: each message, how it ended and its reply.
 - **Message ids** that were accepted, and how their runs ended.
+- **Runs**: the last 200 with their steps, times and tokens.
 - **CrewAI's files**, such as a crew's memory.
 
 The files are SQLite databases. To make a backup, stop the service and copy the folder. If the service

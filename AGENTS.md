@@ -6,7 +6,10 @@ Read `README.md` and `docs/architecture.md` first. This file holds only what the
 
 - `src/dock/`: the service. `agents.py` reads `agent.yaml`, `server.py` has the routes, `executor.py`
   turns A2A requests into runs, `ledger.py` remembers message ids, `process.py` starts and stops agent
-  processes, `admin.html` is the whole web page.
+  processes, `studio.py` has the routes for looking into and changing agents, `files.py` is the only code that
+  touches an agent's files for them, `starters.py` writes new agents.
+- `src/dock/page/`: the web page. Plain ES modules, no build step and no outside resources. The content
+  policy is strict: no inline styles or scripts, and text from agents goes in as text, never as HTML.
 - `src/dock/worker/`: runs inside an agent's process, in the agent's own environment. It may import only
   the standard library and the agent's framework, never `dock`.
 - `agents/`: the examples. `plugin/`: the DeepSeek Harness plugin for Agentry (TypeScript).
@@ -25,6 +28,7 @@ cd plugin && pnpm install --ignore-workspace && pnpm typecheck && pnpm test   # 
 - Work on `develop`. Push only when asked.
 - Dependencies are pinned to exact versions. The service must not depend on `crewai`.
 - The person sees one plain sentence for a problem. The trace goes to the log.
+- Every route in `studio.py` that writes goes through its editing check (`DOCK_EDIT`, JSON, Origin).
 - Nothing may send a user's data anywhere except where the agent's own code sends it. Keep CrewAI's
   telemetry, tracing and `.env` loading off (`CREWAI_ENV` in `process.py`).
 - `README.md` and `docs/` are for people who use agent-dock: plain English, no history, no design notes.

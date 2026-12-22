@@ -36,6 +36,7 @@ log = logging.getLogger("dock")
 BUSY = "This conversation is busy with an earlier message"
 UNFINISHED = "The earlier message was already received and its run did not finish"
 MAX_ID = 512
+MAX_STEPS = 500  # kept of one run
 
 
 class Run:
@@ -47,6 +48,8 @@ class Run:
         self.accepted = False
         self.started = time.time()
         self.step: str | None = None
+        self.steps: dict[str, dict] = {}  # by the id of the piece of work
+        self.message = ""
         self.cancelled = False
         self.cancel_sent = asyncio.Event()
         self.released = asyncio.Event()
@@ -54,6 +57,27 @@ class Run:
     @property
     def state(self) -> str:
         return "stopping" if self.cancelled else "running" if self.accepted else "waiting"
+
+    def note(self, event: dict) -> dict:
+        """Takes in the start or the end of a step; returns it as clients see it."""
+        now = time.time()
+        if event["state"] == "running":
+            step = {"id": event["id"], "path": event["path"], "name": event["node"], "state": "running", "started": now}
+            if len(self.steps) < MAX_STEPS:
+                self.steps[event["id"]] = step
+            return step
+        step = self.steps.get(event["id"])
+        if step is None:
+            return {"id": event["id"], "state": event["state"]}
+        step |= {"state": event["state"], "seconds": round(now - step["started"], 3)}
+        return step
+
+    def end_steps(self, state: str) -> list[dict]:
+        """The steps, those still open closed with `state`."""
+        for step in self.steps.values():
+            if step["state"] == "running":
+                step |= {"state": state, "seconds": round(time.time() - step["started"], 3)}
+        return list(self.steps.values())
 
 
 class Reply:
@@ -152,7 +176,8 @@ class DockExecutor(AgentExecutor):
             if not isinstance(error, AgentError):
                 log.exception("Run of %s failed", self.agent_id)
             if not run.cancelled:
-                await self._fail(run, reply, (str(error).splitlines() or [type(error).__name__])[0])
+                text = (str(error).splitlines() or [type(error).__name__])[0]
+                await self._fail(run, reply, text, getattr(error, "where", None))
         finally:
             self._release(run)
             if run.cancelled:
@@ -170,12 +195,14 @@ class DockExecutor(AgentExecutor):
             del self.runs[run.task_id]
         run.released.set()
 
-    async def _fail(self, run: Run, reply: Reply, text: str) -> None:
+    async def _fail(self, run: Run, reply: Reply, text: str, where: dict | None = None) -> None:
         if run.accepted:
-            self.ledger.finish(run.id, "failed")
+            self.ledger.finish(run.id, "failed", text, steps=run.end_steps("failed"))
+        elif run.message:
+            self.ledger.refuse(run.id, run.context_id, run.task_id, run.message, text)
         self.on_error(self.agent_id, text)
         self._release(run)  # free before the client can see the end
-        await reply.status(TaskState.TASK_STATE_FAILED, text)
+        await reply.status(TaskState.TASK_STATE_FAILED, text, {"where": where} if where else None)
 
     async def _run(self, run: Run, message: Message, reply: Reply) -> None:
         if len(run.context_id) > MAX_ID:
@@ -187,6 +214,7 @@ class DockExecutor(AgentExecutor):
             await self._replay(run, reply, earlier[messages[-1]["id"]])
             return
 
+        run.message = "\n\n".join(m["text"] for m in new)
         agent = load_agent(self.settings.agents_dir, self.agent_id)
         if agent is None:
             raise AgentError("This agent no longer exists")
@@ -202,7 +230,7 @@ class DockExecutor(AgentExecutor):
         if run.cancelled:  # stopped while the agent was starting
             return
         known = self.ledger.context(run.context_id)
-        self.ledger.accept(run.id, run.context_id, run.task_id, [m["id"] for m in new])
+        self.ledger.accept(run.id, run.context_id, run.task_id, [m["id"] for m in new], run.message, model or agent.model)
         run.accepted = True
         events = run.worker.run(
             run.id, context=run.context_id, messages=new, model=model or agent.model,
@@ -217,23 +245,29 @@ class DockExecutor(AgentExecutor):
             kind = event["type"]
             if kind == "step":
                 run.step = event["node"]
-                await reply.status(TaskState.TASK_STATE_WORKING, f"{event['node']}", {"step": event["node"]})
+                await reply.status(
+                    TaskState.TASK_STATE_WORKING, f"{event['node']}", {"step": event["node"], "node": run.note(event)}
+                )
+            elif kind == "node":
+                await reply.status(TaskState.TASK_STATE_WORKING, metadata={"node": run.note(event)})
             elif kind == "token":
                 await reply.chunk(event["text"])
             elif kind == "error":
-                await self._fail(run, reply, event["message"])
+                await self._fail(run, reply, event["message"], event.get("where"))
                 return
             else:
                 break
 
         metadata = {"usage": event["usage"]} if event.get("usage") else None
         if kind == "interrupt":
-            self.ledger.finish(run.id, "input_required", event["question"])
+            self.ledger.finish(
+                run.id, "input_required", event["question"], event.get("usage"), run.end_steps("waiting")
+            )
             self._release(run)
             await reply.status(TaskState.TASK_STATE_INPUT_REQUIRED, event["question"], metadata)
             return
         text = event["reply"]
-        self.ledger.finish(run.id, "completed", text)
+        self.ledger.finish(run.id, "completed", text, event.get("usage"), run.end_steps("done"))
         self._release(run)
         if reply.started and event["streamed"] == text:
             await reply.text("", append=True, last=True)
@@ -265,7 +299,7 @@ class DockExecutor(AgentExecutor):
         try:
             if run.accepted:
                 await run.worker.cancel(run.id)
-                self.ledger.finish(run.id, "cancelled")
+                self.ledger.finish(run.id, "cancelled", steps=run.end_steps("stopped"))
             self._release(run)
             await reply.status(TaskState.TASK_STATE_CANCELED)
         finally:

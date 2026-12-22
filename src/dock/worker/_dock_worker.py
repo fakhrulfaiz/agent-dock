@@ -21,6 +21,7 @@ import traceback
 
 ADAPTERS = {"langgraph": "_dock_langgraph", "crewai": "_dock_crewai"}
 CANCEL_GRACE = 5.0
+HOME_FOLDER = os.getcwd()  # the agent's folder; its code may change the working directory
 
 current_run: contextvars.ContextVar[set | None] = contextvars.ContextVar("dock_run", default=None)
 
@@ -89,7 +90,16 @@ async def serve(inbox: asyncio.Queue, send) -> None:
                 send({"type": "loaded", "ok": True, **info})
             except Exception as error:
                 traceback.print_exc()
-                send({"type": "loaded", "ok": False, "problem": describe(error, command)})
+                send({
+                    "type": "loaded", "ok": False, "problem": describe(error, command),
+                    "where": where(error, HOME_FOLDER),
+                })
+        elif op == "describe":
+            try:
+                send({"type": "described", "view": adapter.describe()})
+            except Exception as error:
+                traceback.print_exc()
+                send({"type": "described", "problem": describe(error, command)})
         elif op == "run":
             run_id = command["run"]
             futures: set = set()
@@ -116,7 +126,7 @@ async def run(adapter, command: dict, send) -> None:
         raise
     except BaseException as error:  # agent code may raise anything, SystemExit included
         traceback.print_exc()
-        emit({"type": "error", "message": describe(error, command)})
+        emit({"type": "error", "message": describe(error, command), "where": where(error, HOME_FOLDER)})
 
 
 async def cancel(run_id: str, runs: dict, send) -> None:
@@ -146,6 +156,19 @@ def describe(error: BaseException, command: dict) -> str:
         if len(value) >= 6:
             text = text.replace(value, "***")
     return text[:500]
+
+
+def where(error: BaseException, directory: str) -> dict | None:
+    """The last line of the agent's own files an error went through."""
+    root = os.path.realpath(directory) + os.sep
+    places = [(f.filename, f.lineno) for f in traceback.extract_tb(error.__traceback__)]
+    if isinstance(error, SyntaxError) and error.filename:
+        places.append((error.filename, error.lineno))
+    for name, line in reversed(places):
+        path = os.path.realpath(name)
+        if path.startswith(root) and ".venv" not in path[len(root):].split(os.sep):
+            return {"file": path[len(root):], "line": line or 1}
+    return None
 
 
 if __name__ == "__main__":

@@ -182,6 +182,7 @@ console.log(await send(conversation, 'yes'))
 
 - `task` comes first. Its `id` is what you need to stop the work.
 - `statusUpdate` with `TASK_STATE_WORKING` is a step. Its name is in `metadata.step`.
+  Updates with `metadata.node` instead carry more detail, such as when a step ended. You can skip them.
 - `artifactUpdate` is a piece of the reply. With `append` true, add it to what you have. Otherwise it
   replaces what you have.
 - `statusUpdate` with any other state is the end. `metadata.usage` holds `input_tokens`,
@@ -241,6 +242,8 @@ Two more things can go in `metadata`:
 |---|---|
 | `GET /agents` | All agents, with state, problem and models |
 | `GET /agents/<id>/.well-known/agent-card.json` | The A2A description of one agent |
+| `GET /agents/<id>/runs` | The last 200 runs |
+| `GET /agents/<id>/runs/<run>` | One run with its steps and reply |
 | `GET /agents/<id>/contexts/<contextId>` | `known`: the agent has seen this conversation. `waiting`: it is waiting for an answer |
 | `GET /runs` | What is running now |
 | `GET /errors` | The last 50 errors |

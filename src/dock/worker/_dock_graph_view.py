@@ -1,0 +1,159 @@
+"""What can be said about a LangGraph graph: its nodes, edges, tools, source, and the prompts really found."""
+
+from __future__ import annotations
+
+import ast
+import functools
+import inspect
+import re
+import textwrap
+from pathlib import Path
+
+from langchain_core.messages import BaseMessage
+from langchain_core.prompts import ChatPromptTemplate, PromptTemplate
+from langchain_core.runnables import Runnable, RunnableSequence
+from langgraph.graph import END, START, StateGraph
+from langgraph.prebuilt import ToolNode
+
+MAX_DEPTH = 4
+PROMPT_NAME = re.compile(r"prompt|instruction|system", re.IGNORECASE)
+
+
+def describe_graph(builder: StateGraph, directory: Path, depth: int = 0) -> dict:
+    drawn = builder.compile().get_graph()
+    nodes = []
+    for name in drawn.nodes:
+        if name in (START, END):
+            nodes.append({"id": name, "kind": "start" if name == START else "end"})
+        elif name in builder.nodes:
+            nodes.append({"id": name, **describe_node(builder.nodes[name].runnable, directory, depth)})
+        else:
+            nodes.append({"id": name, "kind": "step"})
+    edges = []
+    for edge in drawn.edges:
+        labels = [str(edge.data)] if edge.data is not None else []
+        if edge.conditional and not labels:
+            labels = labels_of(builder, edge.source, edge.target)
+        edges.append({
+            "from": edge.source, "to": edge.target, "conditional": bool(edge.conditional), "label": ", ".join(labels),
+        })
+    return {"nodes": nodes, "edges": edges}
+
+
+def labels_of(builder: StateGraph, source: str, target: str) -> list[str]:
+    """The answers of a deciding function that lead to `target`, when they are not simply its name."""
+    found = []
+    for branch in builder.branches.get(source, {}).values():
+        for answer, end in (branch.ends or {}).items():
+            if end == target and str(answer) != str(target):
+                found.append(str(answer))
+    return found
+
+
+def describe_node(runnable, directory: Path, depth: int) -> dict:
+    inner = getattr(runnable, "builder", None)
+    if isinstance(inner, StateGraph):
+        return {"kind": "graph", "graph": describe_graph(inner, directory, depth + 1) if depth < MAX_DEPTH else None}
+    if isinstance(runnable, ToolNode):
+        return {"kind": "tools", "tools": [describe_tool(t) for t in runnable.tools_by_name.values()]}
+    function = function_of(runnable)
+    if function is None:
+        return {"kind": "chain" if isinstance(runnable, RunnableSequence) else "step", "prompts": prompts_in(runnable)}
+    return {"kind": "function", **describe_function(function, directory)}
+
+
+def describe_tool(tool) -> dict:
+    try:
+        arguments = [
+            {"name": name, "type": type_of(schema), "description": schema.get("description", ""),
+             "default": repr(schema["default"]) if "default" in schema else None}
+            for name, schema in tool.args.items()
+        ]
+    except Exception:
+        arguments = []
+    return {"name": tool.name, "description": tool.description or "", "args": arguments}
+
+
+def type_of(schema: dict) -> str:
+    if "anyOf" in schema:
+        return " or ".join(type_of(s) for s in schema["anyOf"])
+    return str(schema.get("type") or schema.get("$ref", "any").rsplit("/", 1)[-1])
+
+
+def function_of(runnable):
+    """The author's function behind a node, or None."""
+    function = getattr(runnable, "func", None) or getattr(runnable, "afunc", None)
+    while isinstance(function, functools.partial):  # LangGraph wraps a plain function to run in a thread
+        function = next((a for a in function.args if inspect.isroutine(a)), function.func)
+    if function is None or isinstance(function, Runnable):
+        return None
+    if not (inspect.isfunction(function) or inspect.ismethod(function)):
+        function = getattr(type(function), "__call__", None)
+    return inspect.unwrap(function) if function is not None else None
+
+
+def describe_function(function, directory: Path) -> dict:
+    try:
+        path = Path(inspect.getsourcefile(function)).resolve().relative_to(directory.resolve())
+        lines, line = inspect.getsourcelines(function)
+    except (TypeError, ValueError, OSError):  # not a file of this agent: name where it comes from
+        return {"from": f"{getattr(function, '__module__', '')}.{getattr(function, '__qualname__', '')}".strip(".")}
+    source = textwrap.dedent("".join(lines))
+    code = getattr(function, "__code__", None)
+    return {
+        "file": path.as_posix(), "line": line, "source": source,
+        "asks": code is not None and "interrupt" in code.co_names,
+        "prompts": prompts_used(function, source),
+    }
+
+
+def prompts_used(function, source: str) -> list[dict]:
+    """System messages written in the function, and the named prompts it uses. Nothing is guessed."""
+    found = []
+    names = getattr(getattr(function, "__code__", None), "co_names", ())
+    for name in names:
+        value = getattr(function, "__globals__", {}).get(name)
+        if isinstance(value, str) and PROMPT_NAME.search(name):
+            found.append({"name": name, "text": value})
+        elif isinstance(value, BaseMessage) and value.type == "system" and isinstance(value.content, str):
+            found.append({"name": name, "text": value.content})
+        elif isinstance(value, Runnable):
+            found += [{**p, "name": p["name"] or name} for p in prompts_in(value)]
+    try:
+        tree = ast.parse(source)
+    except SyntaxError:  # a lambda in the middle of a line
+        return found
+    for node in ast.walk(tree):
+        text = None
+        if isinstance(node, ast.Call) and getattr(node.func, "id", getattr(node.func, "attr", "")) == "SystemMessage":
+            text = next((a for a in [*node.args, *(k.value for k in node.keywords if k.arg == "content")]), None)
+        elif isinstance(node, ast.Tuple) and len(node.elts) == 2 and constant(node.elts[0]) == "system":
+            text = node.elts[1]
+        elif isinstance(node, ast.Dict):
+            pairs = {constant(k): v for k, v in zip(node.keys, node.values) if k is not None}
+            if constant(pairs.get("role")) == "system":
+                text = pairs.get("content")
+        if constant(text) is not None:
+            found.append({"name": "", "text": constant(text)})
+    return found
+
+
+def constant(node) -> str | None:
+    return node.value if isinstance(node, ast.Constant) and isinstance(node.value, str) else None
+
+
+def prompts_in(runnable) -> list[dict]:
+    """The prompt templates a chain is made of."""
+    if isinstance(runnable, RunnableSequence):
+        return [p for step in runnable.steps for p in prompts_in(step)]
+    if isinstance(runnable, PromptTemplate):
+        return [{"name": "", "text": runnable.template}]
+    if isinstance(runnable, ChatPromptTemplate):
+        found = []
+        for message in runnable.messages:
+            template = getattr(getattr(message, "prompt", None), "template", None)
+            text = template if isinstance(template, str) else getattr(message, "content", None)
+            if isinstance(text, str):
+                found.append({"name": type(message).__name__.removesuffix("MessagePromptTemplate").lower(), "text": text})
+        return found
+    return []

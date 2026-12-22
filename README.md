@@ -6,7 +6,7 @@ An agent usually starts life as a Python script on your laptop. Put it in an age
 it gets a chat page, a command to try it, and an address your apps can call. Every agent has its own
 Python packages, so two agents that need different versions do not break each other.
 
-![An agent asking a question on the agent-dock page](docs/images/question.png)
+![An agent at work on the agent-dock page: its graph in the middle, the chat on the right](docs/images/graph.png)
 
 ## How it works
 
@@ -88,10 +88,16 @@ builder.add_edge("greet", END)
 
 Now `uv run dock run greeter "Ada"` prints `Hello, Ada!`, and the agent is on the page too.
 
+Or make one on the page without writing code. Start the service with `DOCK_EDIT=1` and press **New**.
+Read [what that allows](docs/security.md#editing-on-the-page) first.
+
 ## Features
 
 - LangGraph graphs and CrewAI crews, side by side, each with its own packages
-- A web page to chat with agents, see what is running and stop it
+- A web page that draws each agent's graph or crew, and lights it up while it works
+- Prompts, tools and code of every agent, one click away
+- New agents from a form, and an editor for their files
+- A history of runs with steps, times and tokens, and a Stop button
 - Conversations that survive a restart, and agents that ask a question and wait for the answer
 - Live steps, streamed replies, token counts and a choice of models
 - Safe retries: the same message sent twice runs once
@@ -104,7 +110,7 @@ Now `uv run dock run greeter "Ada"` prints `Hello, Ada!`, and the agent is on th
 | [LangGraph agents](docs/langgraph-agents.md) | Input, reply, questions, streaming, stopping |
 | [CrewAI agents](docs/crewai-agents.md) | Placeholders, models, steps, limits |
 | [agent.yaml](docs/agent-yaml.md) | Every field |
-| [The web page](docs/admin-page.md) | Chat, running work, errors |
+| [The web page](docs/admin-page.md) | Graph, code, runs, and making agents without code |
 | [Use it from your app](docs/use-from-your-app.md) | curl, Python and JavaScript |
 | [Connect to Agentry](docs/connect-to-agentry.md) | Use your agents in Agentry |
 | [Settings](docs/settings.md) | Every environment variable |

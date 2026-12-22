@@ -1,9 +1,12 @@
 import subprocess
+import sys
 
 import pytest
 
 from dock.process import uv_path
 from helpers import CREW_PROJECT, Server
+
+sys.path.append(str(CREW_PROJECT.parents[1] / "src/dock/worker"))  # where an agent's process finds the adapters
 
 
 @pytest.fixture(scope="session")
