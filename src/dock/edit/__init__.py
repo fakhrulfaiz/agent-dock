@@ -1,0 +1,188 @@
+"""Changing an agent on its picture: what can be changed, and the new text of its files.
+
+Each kind that has a picture may bring an editor. It reads the agent's Python without running it, and changes only what it
+is sure about; everything else is said in one sentence and left to the code. See docs/design/editing.md.
+"""
+
+from __future__ import annotations
+
+import re
+import tomllib
+from collections.abc import Iterable, Sequence
+from dataclasses import asdict, dataclass, field
+from pathlib import Path
+
+import yaml
+
+from dock import files, starters
+from dock.edit.source import Source
+from dock.files import FileProblem
+
+
+@dataclass(frozen=True)
+class Field:
+    """One thing a person fills in. The page draws it by its type and knows nothing else of it."""
+
+    name: str
+    label: str
+    type: str = "line"  # line, text, choice or tools
+    value: str | list[str] = ""
+    note: str = ""
+    required: bool = True
+    choices: Sequence[tuple[str, str]] = ()
+    when: dict[str, str] | None = None  # only shown while other fields have these values
+
+
+@dataclass(frozen=True)
+class Action:
+    id: str
+    label: str
+    fields: Sequence[Field] = ()
+    note: str = ""
+
+
+@dataclass
+class Offers:
+    board: list[Action] = field(default_factory=list)
+    nodes: dict[str, list[Action]] = field(default_factory=dict)  # by the id of the node
+    lines: dict[str, list[Action]] = field(default_factory=dict)  # by "from → to"
+    joins: list[str] = field(default_factory=list)  # nodes that a new line can start from
+    file: str = ""
+
+    def of(self, action: str, at: str) -> Action:
+        for one in self.nodes.get(at) or self.lines.get(at) or [] if at else self.board:
+            if one.id == action:
+                return one
+        raise FileProblem("This cannot be changed here", 422)
+
+    def for_page(self) -> dict:
+        return asdict(self)
+
+
+class Project:
+    """The agent's files while a change is worked out. Nothing is written here."""
+
+    def __init__(self, root: Path) -> None:
+        self.root = root
+        self.known: dict[str, dict | None] = {}
+        self.new: dict[str, str] = {}
+
+    def read(self, path: str) -> str | None:
+        """The text as it will be, with \\n at the end of lines."""
+        if path in self.new:
+            return self.new[path]
+        if path not in self.known:
+            try:
+                self.known[path] = files.read(self.root, path)
+            except FileProblem as problem:
+                if problem.status != 404:
+                    raise
+                self.known[path] = None
+        found = self.known[path]
+        return None if found is None else found["text"].replace("\r\n", "\n")
+
+    def write(self, path: str, text: str) -> None:
+        if text != self.read(path):
+            self.new[path] = text
+
+    def changes(self) -> list[dict]:
+        """Every changed file, before and after. A file written on Windows stays that way."""
+        found = []
+        for path, text in self.new.items():
+            old = self.known[path]
+            before = old["text"] if old else ""
+            windows = before.count("\n") == before.count("\r\n") > 0
+            found.append({"path": path, "version": old["version"] if old else None, "before": before,
+                          "after": text.replace("\n", "\r\n") if windows else text})
+        return found
+
+    # ---------- the agent's other files ----------
+
+    def source(self, path: str) -> Source:
+        text = self.read(path)
+        if text is None:
+            raise FileProblem(f"There is no file {path}", 422)
+        return Source(path, text)
+
+    def module(self, name: str) -> str | None:
+        """The agent's own file behind the name of a module."""
+        base = name.replace(".", "/")
+        return next((p for p in (f"{base}.py", f"{base}/__init__.py") if self.read(p) is not None), None)
+
+    def package(self, wanted: str) -> None:
+        """Adds a package to pyproject.toml. An agent without that file has no packages of its own."""
+        text = self.read("pyproject.toml")
+        if text is None:
+            return
+        name = lambda line: re.split(r"[^\w.-]", line, maxsplit=1)[0].lower().replace("_", "-")
+        try:
+            listed = tomllib.loads(text)["project"].get("dependencies", [])
+            if any(name(one) == name(wanted) for one in listed):
+                return
+            line = f'"{wanted}",'
+            put = lambda m: m[0] + (f"\n  {line}" if text[m.end():m.end() + 1] == "\n" else f"\n  {line}\n" if not listed else f"{line} ")
+            changed = re.sub(r"^dependencies\s*=\s*\[", put, text, count=1, flags=re.MULTILINE)
+            if tomllib.loads(changed)["project"]["dependencies"] != [wanted, *listed]:
+                raise ValueError
+        except (tomllib.TOMLDecodeError, KeyError, TypeError, AttributeError, ValueError):
+            raise FileProblem(f"Add {wanted} to pyproject.toml first. It could not be done here", 422) from None
+        self.write("pyproject.toml", changed)
+
+    def variable(self, name: str) -> None:
+        """Lets the agent have an environment variable."""
+        text = self.read("agent.yaml") or ""
+        listed = (yaml.safe_load(text) or {}).get("env") or []
+        if name and name not in listed:
+            self.write("agent.yaml", starters.with_setting(text, "env", [*listed, name]))
+
+    def tools(self, source: Source, names: Iterable[str], decorator: str) -> None:
+        """Makes the ready tools usable in `source`: writes them to tools.py where they are missing, and imports them."""
+        names = list(names)
+        ready = {a.asname or a.name for n in source._from("tools") for a in n.names}
+        wanted = [n for n in names if n not in ready and n not in source.bound()]
+        text = self.read("tools.py")
+        there = Source("tools.py", text).bound() if text is not None else set()
+        missing = [n for n in wanted if n not in there]
+        if missing and text is None:
+            self.write("tools.py", starters.tools_file(missing, decorator))
+        elif missing:
+            self.write("tools.py", starters.more_tools(text, missing, decorator))
+        if wanted:
+            source.need("tools", *wanted)
+        if "current_time" in missing:
+            self.package(starters.TIME_ZONES)
+
+
+def tools_field(value: list[str] = (), required: bool = False, when: dict | None = None) -> Field:
+    return Field("tools", "Tools", "tools", list(value), required=required, when=when,
+                 choices=[(name, starters.TOOL_NAMES[name]) for name in starters.TOOLS])
+
+
+def model_fields(when: dict | None = None, providers: Iterable[str] = ("deepseek", "openai", "compatible")) -> list[Field]:
+    """Which model, for an agent that has none to go by."""
+    other = {**(when or {}), "provider": "compatible"}
+    return [
+        Field("provider", "Provider", "choice", next(iter(providers)), choices=[(p, starters.PROVIDER_NAMES[p]) for p in providers], when=when),
+        Field("model", "Model", value="", when=when),
+        Field("key", "Key variable", value="", note="Such as DEEPSEEK_API_KEY. The name, not the key itself", required=False, when=when),
+        Field("address", "Address", value="", note="Such as http://127.0.0.1:11434/v1", when=other),
+    ]
+
+
+def filled(action: Action, values: dict) -> dict:
+    """What a person filled in, checked against the fields they were shown."""
+    found: dict = {}
+    for one in action.fields:
+        if one.when and any(found.get(k) != v for k, v in one.when.items()):
+            continue
+        if one.type == "tools":
+            found[one.name] = starters.tools_field({"tools": values.get(one.name)})
+            if one.required and not found[one.name]:
+                raise FileProblem(f"Choose at least one of the {one.label.lower()}")
+        elif one.type == "choice":
+            found[one.name] = values.get(one.name)
+            if found[one.name] not in [value for value, _ in one.choices]:
+                raise FileProblem(f"Choose {one.label.lower()}")
+        else:
+            found[one.name] = starters.text_field(values, one.name, one.label, one.required, one.type == "line")
+    return found

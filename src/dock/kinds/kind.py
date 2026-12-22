@@ -55,6 +55,7 @@ class Kind:
     settings: tuple[Setting, ...] = ()
     input_label: str | None = None  # what `input` in agent.yaml names; None when it is not used
     output: bool = False  # whether `output` in agent.yaml is used
+    editor: Callable | None = None  # changes what the picture shows, see dock.edit; made from the agent and its files
     # Raises ValueError with one sentence: a wrong setting, or something missing on this computer.
     check: Callable[[Agent], None] = has_entry
     # What its adapter needs beside the usual, in `load`.

@@ -6,7 +6,6 @@ import asyncio
 import json
 import logging
 import os
-import re
 import secrets
 import shutil
 import time
@@ -15,7 +14,6 @@ from collections.abc import Callable
 from pathlib import Path
 from urllib.parse import urlsplit
 
-import yaml
 from starlette.requests import Request
 from starlette.responses import JSONResponse
 from starlette.routing import Route
@@ -23,6 +21,7 @@ from starlette.routing import Route
 from dock import files, kinds, starters, system
 from dock.agents import ID_PATTERN, Agent, load_agent
 from dock.config import Settings
+from dock.edit import Project
 from dock.files import FileProblem
 from dock.process import Inspector, Pool
 
@@ -181,10 +180,47 @@ class Studio:
             kind = SETTINGS.get(name)
             if kind is None or not isinstance(value, kind) or (kind is list and not all(isinstance(v, str) for v in value)):
                 raise FileProblem(f"{name} cannot be set to this")
-            text = with_setting(text, name, value)
+            text = starters.with_setting(text, name, value)
         saved = await self.change(files.write, agent.directory, "agent.yaml", text, version)
         self.changed(agent.id)
         return saved
+
+    async def edits(self, request: Request, agent: Agent) -> dict:
+        """What can be added, changed and removed on the picture."""
+        return await asyncio.to_thread(lambda: self.editor(agent)[0].offers().for_page())
+
+    def editor(self, agent: Agent) -> tuple:
+        if agent.problem or agent.framework not in kinds.KINDS or agent.kind.editor is None:
+            raise FileProblem(agent.problem or "This agent can only be changed in the code", 422)
+        project = Project(agent.directory)
+        return agent.kind.editor(agent, project), project
+
+    async def edit(self, request: Request, body: dict) -> dict:
+        """One change on the picture. Without `versions` it only says what would change; with them it is saved."""
+        agent, versions = self.agent_of(request), body.get("versions")
+        action, at, values = body.get("action"), body.get("at") or "", body.get("values") or {}
+        if not isinstance(action, str) or not isinstance(at, str) or not isinstance(values, dict) or not isinstance(versions, dict | None):
+            raise FileProblem("Send action, at and values")
+
+        def work() -> dict:
+            editor, project = self.editor(agent)
+            said = editor.apply(action, at, values)
+            changes = project.changes()
+            if not changes:
+                raise FileProblem("Nothing is different")
+            if versions is None:
+                return {"note": said, "changes": changes}
+            if {c["path"]: c["version"] for c in changes} != versions:
+                raise FileProblem("The files were changed meanwhile", 409)
+            # What the graph needs comes first, so a stop halfway leaves an agent that still works.
+            for change in sorted(changes, key=lambda c: c["path"] == editor.source.path):
+                change["saved"] = files.write(agent.directory, change["path"], change["after"], change["version"])["version"]
+            return {"note": said, "changes": changes}
+
+        done = await self.change(work)
+        if versions is not None:
+            self.changed(agent.id)
+        return done
 
     def new_id(self, body: dict) -> str:
         agent_id = body.get("id")
@@ -228,7 +264,7 @@ class Studio:
     async def duplicate(self, request: Request, body: dict) -> dict:
         agent, agent_id = self.agent_of(request), self.new_id(body)
         name = starters.text_field(body, "name", "Name", one_line=True)
-        text = with_setting(await self.text(agent, "agent.yaml"), "name", name)
+        text = starters.with_setting(await self.text(agent, "agent.yaml"), "name", name)
 
         def fill(folder: Path) -> None:
             shutil.copytree(agent.directory, folder, symlinks=True, ignore=not_copied, dirs_exist_ok=True)
@@ -290,6 +326,8 @@ class Studio:
             Route(f"{one}/duplicate", self.writes(self.duplicate), methods=["POST"]),
             Route(f"{one}/settings", self.writes(self.save_settings), methods=["PUT"]),
             Route(f"{one}/inside", self.reads(self.look)),
+            Route(f"{one}/edits", self.reads(self.edits), methods=["GET"]),
+            Route(f"{one}/edits", self.writes(self.edit), methods=["POST"]),
             Route(f"{one}/runs", self.reads(self.history)),
             Route(f"{one}/runs/{{run_id}}", self.reads(self.run)),
             Route(f"{one}/conversations/{{context_id:path}}", self.reads(self.conversation)),
@@ -298,32 +336,3 @@ class Studio:
             Route(f"{one}/files/{{path:path}}", self.writes(self.save_file), methods=["PUT"]),
             Route(f"{one}/files/{{path:path}}", self.writes(self.remove_file), methods=["DELETE"]),
         ]
-
-
-def with_setting(text: str, name: str, value: str | list) -> str:
-    """The YAML text with one top-level setting replaced, added, or (when empty) removed."""
-    if text.count("\n") == text.count("\r\n") > 0:  # written on Windows; stays that way
-        return with_setting(text.replace("\r\n", "\n"), name, value).replace("\n", "\r\n")
-    if isinstance(value, str):
-        value = value.strip()
-    line = starters.setting(name, value) if value else ""
-    lines = text.splitlines(keepends=True)
-    start = next((i for i, one in enumerate(lines) if re.match(rf"{name}\s*:", one)), None)
-    if start is None:
-        head = text if not text or text.endswith("\n") else text + "\n"
-        changed = head + line
-    else:
-        end = start + 1
-        while end < len(lines) and re.match(r"[ \t]+\S|-(\s|$)|[\]}]", lines[end]):
-            end += 1
-        changed = "".join(lines[:start]) + line + "".join(lines[end:])
-    try:
-        before, after = yaml.safe_load(text) or {}, yaml.safe_load(changed)
-        fine = isinstance(after, dict) and {k: v for k, v in after.items() if k != name} == {
-            k: v for k, v in before.items() if k != name
-        } and (after.get(name) or None) == (value or None)
-    except (yaml.YAMLError, AttributeError):
-        fine = False
-    if not fine:
-        raise FileProblem("agent.yaml is written in a way that cannot be changed here. Change it in the code")
-    return changed

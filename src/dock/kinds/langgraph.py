@@ -3,11 +3,11 @@
 from __future__ import annotations
 
 from dock import starters
+from dock.edit.langgraph import TOOL, Editor
 from dock.kinds.kind import Kind, Starter
 from dock.starters import TIME_ZONES, Model, literal, project, text_field, tools_field
 
 PACKAGES = ["langgraph==1.3.5", "langgraph-checkpoint-sqlite==3.2.0"]
-TOOL = "from langchain_core.tools import tool"
 
 
 def chat_agent(agent_id: str, data: dict) -> dict[str, str]:
@@ -73,7 +73,7 @@ def blank(agent_id: str, data: dict) -> dict[str, str]:
 
 
 KIND = Kind(
-    name="LangGraph", picture=True, adapter="_dock_langgraph", file="graph.py", shared=True,
+    name="LangGraph", picture=True, editor=Editor, adapter="_dock_langgraph", file="graph.py", shared=True,
     input_label="Field the message goes in", output=True,
     starters=(
         Starter("chat", "Chat agent", chat_agent, about="A model with your prompt and a few tools. You describe it here, without code."),

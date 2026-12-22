@@ -2,18 +2,16 @@
 
 from __future__ import annotations
 
-import keyword
-import re
 from pathlib import Path
 
 from dock import starters
+from dock.edit.calls import variable
+from dock.edit.crewai import PLACEHOLDER, TOOL, Editor
 from dock.files import FileProblem
 from dock.kinds.kind import Kind, Starter
 from dock.starters import TIME_ZONES, TOOLS, Model, list_field, literal, project, text_field, tools_field
 
 PACKAGES = ["crewai==1.15.54"]
-TOOL = "from crewai.tools import tool"
-PLACEHOLDER = re.compile(r"\{([A-Za-z_][A-Za-z0-9_\-]*)}")  # what CrewAI fills in
 # No telemetry, tracing, prompts or version check, and no reading of .env files.
 QUIET = {
     "CREWAI_DISABLE_TELEMETRY": "true", "OTEL_SDK_DISABLED": "true",
@@ -24,17 +22,6 @@ QUIET = {
 
 def environment(agent, state: Path) -> dict[str, str]:
     return QUIET | {"CREWAI_STORAGE_DIR": str(state / f"{agent.id}.crewai")}
-
-
-def variable(text: str, fallback: str, taken: set[str]) -> str:
-    name = re.sub(r"[^a-z0-9]+", "_", text.lower()).strip("_")[:30].strip("_")
-    if not name.isidentifier() or keyword.iskeyword(name) or keyword.issoftkeyword(name):
-        name = fallback
-    unique, number = name, 2
-    while unique in taken:
-        unique, number = f"{name}_{number}", number + 1
-    taken.add(unique)
-    return unique
 
 
 def crew(agent_id: str, data: dict) -> dict[str, str]:
@@ -109,7 +96,7 @@ def blank(agent_id: str, data: dict) -> dict[str, str]:
 
 
 KIND = Kind(
-    name="CrewAI", picture=True, adapter="_dock_crewai", file="crew.py", environment=environment,
+    name="CrewAI", picture=True, editor=Editor, adapter="_dock_crewai", file="crew.py", environment=environment,
     input_label="Placeholder the message fills",
     starters=(
         Starter("crew", "Crew", crew, about="Several members who work through a list of tasks. You describe them here, without code."),

@@ -17,7 +17,7 @@ import yaml
 from dock import files, kinds, starters, system
 from dock.ledger import HISTORY, Ledger
 from dock.process import base_env, uv_path
-from dock.studio import with_setting
+from dock.starters import with_setting
 from helpers import link, reply_of, said, state_of, write_agent
 
 EXAMPLES = Path(__file__).parents[1] / "agents"

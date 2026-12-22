@@ -15,7 +15,8 @@ from dock.config import allowed_variable
 from dock.files import FileProblem, encode
 
 HERE = Path(__file__).parent / "starters"
-TOOLS = ("current_time", "calculator", "fetch_page")
+TOOL_NAMES = {"current_time": "Current time", "calculator": "Calculator", "fetch_page": "Fetch a web page"}
+TOOLS = tuple(TOOL_NAMES)
 MODEL_NAME = re.compile(r"[\w.:/@+-]{1,200}")
 MAX_TEXT = 100_000
 MAX_ITEMS = 20
@@ -26,6 +27,7 @@ PROVIDERS = {
     "openai": {"package": "langchain-openai==1.8.11", "class": "ChatOpenAI", "module": "langchain_openai", "crew": "openai"},
 }
 PROVIDERS["compatible"] = PROVIDERS["openai"]  # the same protocol at another address
+PROVIDER_NAMES = {"deepseek": "DeepSeek", "openai": "OpenAI", "compatible": "OpenAI-compatible"}
 
 
 def literal(text: str) -> str:
@@ -112,6 +114,35 @@ def setting(name: str, value: str | list) -> str:
     return f"{name}: {dumped.strip()[1:-1]}\n"
 
 
+def with_setting(text: str, name: str, value: str | list) -> str:
+    """The YAML text with one top-level setting replaced, added, or (when empty) removed."""
+    if text.count("\n") == text.count("\r\n") > 0:  # written on Windows; stays that way
+        return with_setting(text.replace("\r\n", "\n"), name, value).replace("\n", "\r\n")
+    if isinstance(value, str):
+        value = value.strip()
+    line = setting(name, value) if value else ""
+    lines = text.splitlines(keepends=True)
+    start = next((i for i, one in enumerate(lines) if re.match(rf"{name}\s*:", one)), None)
+    if start is None:
+        head = text if not text or text.endswith("\n") else text + "\n"
+        changed = head + line
+    else:
+        end = start + 1
+        while end < len(lines) and re.match(r"[ \t]+\S|-(\s|$)|[\]}]", lines[end]):
+            end += 1
+        changed = "".join(lines[:start]) + line + "".join(lines[end:])
+    try:
+        before, after = yaml.safe_load(text) or {}, yaml.safe_load(changed)
+        fine = isinstance(after, dict) and {k: v for k, v in after.items() if k != name} == {
+            k: v for k, v in before.items() if k != name
+        } and (after.get(name) or None) == (value or None)
+    except (yaml.YAMLError, AttributeError):
+        fine = False
+    if not fine:
+        raise FileProblem("agent.yaml is written in a way that cannot be changed here. Change it in the code")
+    return changed
+
+
 def project(agent_id: str, packages: list[str]) -> str:
     listed = "\n" + "".join(f'  "{p}",\n' for p in packages) if packages else ""
     return (
@@ -132,12 +163,46 @@ def example(file: str) -> str:
     return (HERE / file).read_text(encoding="utf-8")
 
 
-def tools_file(names: list[str], decorator: str) -> str:
-    """tools.py with the chosen starters; the parts are in starters/tools.py. `decorator` imports `tool`."""
+def tool_parts(names: list[str]) -> tuple[list[str], dict[str, str]]:
+    """The imports of the ready tools, in order, and their code by name. They are in starters/tools.py."""
     source = (HERE / "tools.py").read_text(encoding="utf-8")
     parts = dict(re.findall(r"^# --- (\w+)\n(.*?)(?=^# --- |\Z)", source, re.DOTALL | re.MULTILINE))
     imports = {line for name in names for line in parts[f"{name}_imports"].strip().splitlines()}
-    plain = sorted(line for line in imports if line.startswith("import "))
-    named = sorted(line for line in imports if line.startswith("from "))
-    head = "\n".join([*plain, *named]) + "\n\n" + decorator + "\n"
-    return head + "".join("\n\n" + parts[name].strip() + "\n" for name in names)
+    return sorted(imports, key=lambda line: (line.startswith("from "), line)), {name: parts[name].strip() for name in names}
+
+
+def tools_file(names: list[str], decorator: str) -> str:
+    """tools.py with the chosen tools. `decorator` imports `tool`; without it they are plain functions."""
+    imports, parts = tool_parts(names)
+    head = "\n".join(imports) + "\n" + (f"\n{decorator}\n" if decorator else "")
+    return head + "".join("\n\n" + undecorated(part, decorator) + "\n" for part in parts.values())
+
+
+def undecorated(part: str, decorator: str) -> str:
+    return part if decorator else part.replace("@tool\n", "")
+
+
+def more_tools(text: str, names: list[str], decorator: str) -> str:
+    """tools.py with some more of the ready tools at its end."""
+    imports, parts = tool_parts(names)
+    there = {name for node in ast.parse(text).body for name in top_names(node)}
+    for part in parts.values():
+        if taken := there & {name for node in ast.parse(part).body for name in top_names(node)}:
+            raise FileProblem(f"tools.py already uses the name {sorted(taken)[0]} for something else. Add the tool in the code", 422)
+    known = set(text.splitlines())
+    new = [line for line in [*imports, *([decorator] if decorator else [])] if line not in known]
+    lines, there = text.split("\n"), [n for n in ast.parse(text).body if isinstance(n, (ast.Import, ast.ImportFrom)) and getattr(n, "module", "") != "__future__"]
+    plain = [n for n in there if isinstance(n, ast.Import)]
+    # `import x` before the first of the file's own, `from x import y` after the last `import x`.
+    first = there[0].lineno - 1 if there else next((n.end_lineno for n in ast.parse(text).body[:1] if isinstance(n, ast.Expr)), 0)
+    then = plain[-1].end_lineno if plain else first
+    lines[then:then] = [line for line in new if line.startswith("from ")]
+    lines[first:first] = [line for line in new if line.startswith("import ")]
+    text = "\n".join(lines)
+    return text.rstrip("\n") + "\n" + "".join("\n\n" + undecorated(part, decorator) + "\n" for part in parts.values())
+
+
+def top_names(node: ast.stmt) -> set[str]:
+    if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+        return {node.name}
+    return {n.id for n in ast.walk(node) if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Store)}
