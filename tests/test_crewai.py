@@ -71,7 +71,7 @@ def test_replies_steps_usage_and_no_shared_state(server, tmp_path):
     made = write_crew(tmp_path / "agents", "made", FAKE, extra="model: small\nmodels: [small, big]\n")
     write_crew(tmp_path / "agents", "fixed", FAKE, entry="crew:crew")
     home = tmp_path / "home"
-    home.mkdir()
+    (home / "AppData/Local").mkdir(parents=True)  # every home on Windows has it, and Windows looks it up there
     dock = server({"HOME": str(home), "USERPROFILE": str(home), "CREWAI_TRACING_ENABLED": "true"})
 
     # Two conversations at once: neither sees the other's steps, usage or text.
