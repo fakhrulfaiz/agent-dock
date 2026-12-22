@@ -1,7 +1,8 @@
 # Notes for coding agents
 
 Read `README.md` and `docs/architecture.md` first. This file holds only what they do not say.
-Open work is in `docs/backlog.md`; finished items are removed from it.
+Open work is in `docs/backlog.md`; finished items are removed from it. Where it is going, and what to build first, is in
+`docs/design/core.md`.
 
 ## Layout
 
@@ -34,7 +35,7 @@ cd plugin && pnpm install --ignore-workspace && pnpm typecheck && pnpm test   # 
 - Nothing may send a user's data anywhere except where the agent's own code sends it. Keep CrewAI's
   telemetry, tracing and `.env` loading off (`CREWAI_ENV` in `process.py`).
 - `README.md` and `docs/` are for people who use agent-dock: plain English, no history, no design notes.
-  Update them with each change in behaviour, and run the examples you touch.
+  Designs go in `docs/design/`. Update the docs with each change in behaviour, and run the examples you touch.
 
 ## Must not change without changing `plugin/` too
 

@@ -3,31 +3,29 @@
 What agent-dock could do next, most useful first. Nothing here is promised, and the order can change.
 Size: **S** is a day or less, **M** a few days, **L** a week or more.
 
+The order of the core, and what each part means, is in [design/core.md](design/core.md).
+
 ## Now
 
 | Item | Size | Done when |
 |---|---|---|
-| **Windows** | L | Install, run, Stop, crash and edit work on a real Windows computer, and nothing keeps running after the service closes |
+| **The contract and Python functions** | M | LangGraph, CrewAI and a plain `def run(message, context)` pass the same tests. Part 1 of the core |
+| **Windows, on a real computer** | M | Install, run, Stop, crash and edit work there, and nothing keeps running after the service closes. The code is written |
 | **Add-on for the Agentry desktop app** | L | A switch in the app downloads, starts, watches and stops agent-dock |
 | **Container for servers** | M | One image runs beside Agentry, with no public port, and agents and conversations survive an update |
-| **Graphs in Agentry** | M | Agentry shows an agent's graph or crew, from the same data as the page here |
 
 ## Next
 
 ### 1. More kinds of agents
 
-The rest gets cheaper once one small contract is written down: load, describe, run, ask, stop. LangGraph and
-CrewAI move onto it first, and each new kind is then one file and its tests.
-
 | Item | Size | Notes |
 |---|---|---|
-| **The contract** | M | LangGraph and CrewAI pass the same shared tests |
-| **Plain Python function** | S | `def run(message, context)`, normal or streaming, for agents without a framework |
-| **Agents that already speak A2A** | M | Give an address and a token. The agent runs elsewhere, so there is no code, graph or package list to show |
+| **Coding agents** | M | Claude Code, Codex, Gemini CLI, OpenCode and others, with one adapter for the Agent Client Protocol |
+| **Your own program** | M | Any language that speaks the contract, with a JavaScript example. LangGraph.js can run this way |
+| **An agent at an address (A2A)** | M | It runs elsewhere, so there is no code, graph or package list to show |
 | **Google ADK** | M | Its agents, tools and sub-agents, with a picture of the agent tree |
 | **OpenAI Agents SDK** | M | Handoffs show as steps |
 | **Pydantic AI** | M | |
-| **Agents in JavaScript** | L | LangGraph.js first. Needs a Node worker and its own package install |
 
 ### 2. Run in a sandbox
 
@@ -36,6 +34,8 @@ Today an agent runs as you and can read what you can. That suits your own code, 
 - `runs_in: sandbox` in `agent.yaml`, off by default, with a choice on the page. Size **L**.
 - The agent sees only its own folder and the keys it lists. Network access is a separate choice.
 - Limits for memory, processor and time.
+- Stand-ins for keys: the real key is added on the way out, only for the addresses it belongs to.
+- A list of addresses the agent may reach.
 - An optional image per agent, which also solves programs outside Python, such as ffmpeg or a browser.
 - Look first at the sandbox service Agentry already has, before building another one.
 - Done when a test agent that tries to read the home folder, or another agent's keys, cannot.
@@ -65,6 +65,7 @@ Today an agent runs as you and can read what you can. That suits your own code, 
 | **Templates** | S | Research, support desk, document questions, approval flow |
 | **Edit the graph by hand** | L | Only for graphs made on the page. Drawn changes must not damage code written by a person |
 | **Undo for edits** | S | The last versions of each file, with a comparison |
+| **Packages view** | M | Each agent's packages, their size, updates, and a clean-up of what no agent uses |
 | **Restart on change** | S | For people who edit in their own editor |
 
 ### Easier to trust
@@ -74,13 +75,15 @@ Today an agent runs as you and can read what you can. That suits your own code, 
 | **Test cases per agent** | M | Saved messages with what the reply must contain, run on the page or with `dock test` |
 | **Look inside a step** | M | What went in and out of each step, off by default because it stores more of what people write |
 | **Continue from an earlier step** | M | LangGraph keeps the state after each step, so a run can branch from one |
-| **Cost and limits** | M | A price per model, and a daily limit that stops new runs |
+| **Budgets** | M | A price per model and a monthly limit per agent: a warning at 80%, new runs refused at 100% |
+| **Run records** | M | Message, steps, questions and answers, result, time and cost of each run |
 | **Traces for other tools** | S | OpenTelemetry, off by default |
 
 ### Running it for more people
 
 | Item | Size | Notes |
 |---|---|---|
+| **Several docks** | M | One page connected to this computer and a server |
 | **Several tokens** | M | Each with its own agents and rights: use, read, edit |
 | **Limits per agent** | S | Runs at once, longest run, waiting line |
 | **Backup and move** | S | One command each way for agents and conversations, without keys |
