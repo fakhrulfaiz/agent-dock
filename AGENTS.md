@@ -15,6 +15,7 @@ Open work is in `docs/backlog.md`; finished items are removed from it. Where it 
 - `messages.py` checks what programs in other languages send (`kinds/program.py`). Their guide is `docs/any-language.md`, their helper files `starters/dock.mjs` and `starters/dock.go`.
 - `src/dock/edit/`: changes made on the picture, as new Python text. One editor for each kind that has one. See `docs/design/editing.md`.
 - `programs.py` installs coding agents from npm when a person asks, and `signing.py` starts their own sign-in; their pinned versions are in `kinds/acp.py`.
+- `kinds/trimming.py` has how each coding agent starts in Ask without what the person added to it.
 - `folders.py` lists the folders of the computer, for the forms that ask for one.
 - `keys.py` has the keys of agents. Read one only with `keys.value(name)`, never from `os.environ`.
 - `servers.py` connects to the MCP servers of agents; `Work` in `executor.py` is a run that waits for a yes. See `docs/design/tools.md`.

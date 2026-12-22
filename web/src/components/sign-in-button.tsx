@@ -1,5 +1,5 @@
 import { LoaderCircleIcon, LogInIcon } from "lucide-react"
-import { useEffect, useState } from "react"
+import { useEffect, useRef, useState } from "react"
 
 import { Line } from "@/components/connect"
 import { Problem } from "@/components/form"
@@ -35,6 +35,7 @@ export function useChecking(on: boolean, onChecked: (p: Program[]) => void) {
 export function SignInButton(props: {
   program: Program
   account: string // empty: the usual one
+  again?: boolean // there is a sign-in, which may no longer work
   onChecked: (programs: Program[]) => void
 }) {
   const { program, account, onChecked } = props
@@ -127,7 +128,7 @@ export function SignInButton(props: {
         </>
       ) : (
         <>
-          {tried && !busy && (
+          {tried && !busy && !program.finished && (
             <p className="text-warn">
               The sign-in ended before it was finished. Try again.
             </p>
@@ -138,7 +139,9 @@ export function SignInButton(props: {
             ) : (
               <LogInIcon />
             )}
-            {busy ? "Opening…" : `Sign in to ${program.account}`}
+            {busy
+              ? "Opening…"
+              : `Sign in to ${program.account}${props.again ? " again" : ""}`}
           </Button>
         </>
       )}
@@ -156,34 +159,53 @@ export function SignInButton(props: {
   )
 }
 
-/** Above an agent whose account nobody signed in to yet. */
-export function NotSignedIn(props: { needs: NonNullable<Agent["sign_in"]> }) {
-  const { needs } = props
+/** Above an agent whose account nobody signed in to yet, or whose sign-in the program no longer accepts. */
+export function NotSignedIn(props: {
+  uses: NonNullable<Agent["account"]>
+  onAgain: () => void
+}) {
+  const { program: id, account, signed_in: again } = props.uses
   const [programs, setPrograms] = useState<Program[]>([])
+  const [asked, setAsked] = useState(false) // here, so an earlier one does not count
   useEffect(() => {
     get<Found>("/programs").then(
       (found) => setPrograms(found.programs),
       () => {}
     )
   }, [])
-  const program = programs.find((p) => p.id === needs.program)
+  const program = programs.find((p) => p.id === id)
   const done =
     !!program &&
-    (needs.account
-      ? program.accounts.includes(needs.account)
-      : !!program.signed_in)
+    (again
+      ? asked && program.signing_in === null && program.finished === true
+      : account
+        ? program.accounts.includes(account)
+        : !!program.signed_in)
   useChecking(!!program && !done, setPrograms)
+  const { onAgain } = props
+  const told = useRef(false)
+  useEffect(() => {
+    if (!done || !again || told.current) return
+    told.current = true
+    onAgain()
+  }, [done, again, onAgain])
   if (!program || done) return null
+  const who = `${program.account}${account && ` as ${account}`}`
   return (
     <div className="grid gap-2 border-b px-4 py-3 text-sm">
       <p>
-        Nobody is signed in to {program.account}
-        {needs.account && ` as ${needs.account}`} yet.
+        {again
+          ? `${program.account} no longer accepts the sign-in${account && ` as ${account}`}.`
+          : `Nobody is signed in to ${who} yet.`}
       </p>
       <SignInButton
         program={program}
-        account={needs.account}
-        onChecked={setPrograms}
+        account={account}
+        again={again}
+        onChecked={(found) => {
+          setAsked(true)
+          setPrograms(found)
+        }}
       />
     </div>
   )

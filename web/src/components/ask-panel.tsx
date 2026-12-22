@@ -10,7 +10,7 @@ import {
 import { useCallback, useEffect, useRef, useState } from "react"
 
 import { Answer } from "@/components/chat-view"
-import { Problem } from "@/components/form"
+import { Check, Problem } from "@/components/form"
 import { Diff } from "@/components/steps"
 import { Bubble, BubbleContent } from "@/components/ui/bubble"
 import { Button } from "@/components/ui/button"
@@ -27,6 +27,7 @@ import { useWatched } from "@/lib/watched"
 type Choices = {
   choices: { id: string; name: string; program: string; needs: string | null }[]
   choice: string | null
+  own_setup: boolean
 }
 type Found = { changes: FileChange[]; clash: string | null }
 type Checked = { ok: boolean; problem?: string; where?: Where | null }
@@ -353,6 +354,25 @@ export function AskPanel({ agent }: { agent: Agent }) {
                   if (chat.draft.trim() && program) request()
                 }}
               />
+              {program && (
+                <Check
+                  checked={who!.own_setup}
+                  disabled={chat.busy || Boolean(doing)}
+                  onChange={(own_setup) =>
+                    void act("choose", async () =>
+                      setWho(
+                        await send<Choices>("POST", of(id, "/ask"), {
+                          own_setup,
+                        })
+                      )
+                    )
+                  }
+                >
+                  <span title="Off: it starts faster and reads far fewer tokens">
+                    With my own skills, plugins and tools
+                  </span>
+                </Check>
+              )}
               <div className="flex items-center gap-2">
                 {who && who.choices.length > 0 && (
                   <NativeSelect

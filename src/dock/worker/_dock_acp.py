@@ -211,6 +211,8 @@ class Adapter:
         options = config["options"]
         self.name, self.sign_in, self.folder = options["name"], options["sign_in"], options["folder"]
         self.mode, self.rules = options["mode"], options["rules"]
+        self.edits = options.get("edits")
+        self.meta = {"_meta": options["meta"]} if options.get("meta") else {}  # with every session, also one that goes on
         self.db = sqlite3.connect(config["checkpoint"], isolation_level=None)
         prepare(self.db)
         self.waiting: dict[int, asyncio.Future] = {}  # our requests
@@ -250,7 +252,7 @@ class Adapter:
     async def describe(self) -> dict:
         """The models the program has. It only tells them for a session, which is removed again."""
         try:
-            made = await asyncio.wait_for(self.ask("session/new", {"cwd": self.folder, "mcpServers": []}), 30)
+            made = await asyncio.wait_for(self.ask("session/new", {"cwd": self.folder, "mcpServers": [], **self.meta}), 30)
         except TimeoutError as error:
             raise Problem(f"{self.name} did not say which models it has") from error
         except Refused as error:
@@ -347,7 +349,7 @@ class Adapter:
         """The program's session for a conversation, and whether it is new."""
         row = self.db.execute("SELECT session FROM sessions WHERE context=?", (context,)).fetchone()
         if row is None:
-            made = await self.ask("session/new", {"cwd": self.folder, "mcpServers": self.bridge.servers(context)})
+            made = await self.ask("session/new", {"cwd": self.folder, "mcpServers": self.bridge.servers(context), **self.meta})
             session = made["sessionId"]
             self.db.execute("INSERT INTO sessions (context, session, cost) VALUES (?,?,0)", (context, session))
             self.open[session] = made
@@ -358,7 +360,7 @@ class Adapter:
             if self.resume is None:
                 raise Problem(lost)
             try:
-                found = await self.ask(self.resume, {"sessionId": session, "cwd": self.folder, "mcpServers": self.bridge.servers(context)})
+                found = await self.ask(self.resume, {"sessionId": session, "cwd": self.folder, "mcpServers": self.bridge.servers(context), **self.meta})
             except Refused as error:
                 if error.code == SIGN_IN:
                     raise
@@ -398,6 +400,8 @@ class Adapter:
                 self.open[session]["modes"] = modes | {"currentModeId": self.mode}
         except Refused as error:
             print(f"{self.name}: {error}", file=sys.stderr)
+            if self.edits:
+                raise Problem(f"{self.name} does not change files here without asking. Start it once in {self.folder} in a terminal and trust the folder, or remove asks from agent.yaml") from error
             raise Problem(f"{self.name} could not be set to ask before it acts, so agent-dock does not use it") from error
 
     # ---------- runs ----------

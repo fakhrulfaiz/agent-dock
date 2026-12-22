@@ -159,7 +159,7 @@ def test_what_is_refused(server, tmp_path):
         "state": (f"folder: '{tmp_path / 'state'}'\n", "opencode", "holds agents or saved conversations"),
         "silent": ("", "pi", "Pi changes files and runs commands without asking. To accept that, write asks: never"),
         "halfpi": ("asks: never\n", "pi", "pi-acp is not installed. Install it with: npm install -g pi-acp"),
-        "loud": ("asks: never\n", "opencode", "OpenCode asks before it acts"),
+        "loud": ("asks: never\n", "opencode", "OpenCode always asks before it runs commands"),
         "strange": ("", "bash", "program in agent.yaml must be one of"),
         "nomode": ("", "opencode", None),
         "good": (f"folder: '{home}'\n", "opencode", None),
@@ -237,10 +237,10 @@ def test_a_person_signs_in_from_the_page(server, tmp_path):
     fakes = fake_programs(tmp_path / "bin", "claude-agent-acp") | fake_programs(tmp_path / "bin", "claude", script="fake_login.py")
     dock = server(fakes | {"DOCK_EDIT": "1", "HOME": str(home), "USERPROFILE": str(home)})
     assert dock.http.post("/agents", json={"kind": "coding", "name": "Office", "program": "claude", "id": "office", "account": "work"}).status_code == 200
-    needs = lambda: next(a for a in dock.http.get("/agents").json()["agents"] if a["id"] == "office")["sign_in"]
+    needs = lambda: next(a for a in dock.http.get("/agents").json()["agents"] if a["id"] == "office")["account"]
     claude = lambda: next(p for p in dock.http.get("/programs").json()["programs"] if p["id"] == "claude")
     sign_in = lambda account, rest="", program="claude": dock.http.post(f"/programs/{program}/sign-in{rest}", json={"account": account})
-    assert needs() == {"program": "claude", "account": "work"}
+    assert needs() == {"program": "claude", "account": "work", "signed_in": False}
     assert sign_in("../x").status_code == 422 and sign_in("", program="pi").status_code == 422
 
     answer = sign_in("work")
@@ -250,12 +250,12 @@ def test_a_person_signs_in_from_the_page(server, tmp_path):
     assert claude()["signing_in"] == "work" and claude()["accounts"] == []
     (home / ".claude-work" / "finished").touch()
     wait_until(lambda: claude()["signing_in"] is None)
-    assert claude()["accounts"] == ["work"] and needs() is None and claude()["signed_in"] is False
+    assert claude()["accounts"] == ["work"] and needs()["signed_in"] and claude()["finished"] and claude()["signed_in"] is False
 
     assert sign_in("").status_code == 200 and claude()["signing_in"] == ""
     pid = int((home / ".claude" / "pid").read_text())
     assert sign_in("", "/cancel").status_code == 200
-    assert claude()["signing_in"] is None and claude()["signed_in"] is False
+    assert claude()["signing_in"] is None and claude()["signed_in"] is False and not claude()["finished"]
     wait_until(lambda: not running(pid))
 
     (home / ".claude" / "broken").touch()
@@ -270,3 +270,12 @@ def test_a_long_command_is_asked_about_once(monkeypatch):
     ask = lambda title: described({"title": title, "rawInput": {"command": command}})
     assert ask(command) == ask("cat > try.py <<'EOF' import os pri…") == command
     assert ask("Try it") == f"Try it\n{command}"
+
+
+def test_a_coding_agent_that_asks_only_before_commands(server, tmp_path):
+    dock = server(fake_programs(tmp_path / "bin", "gemini") | {"DOCK_EDIT": "1"})
+    form = {"kind": "coding", "name": "Helper", "program": "gemini"}
+    for name, edits in (("careful", False), ("quick", True)):
+        assert dock.http.post("/agents", json={**form, "id": name, "edits": edits}).status_code == 200
+    assert '"mode": "default"' in reply_of(dock.send("careful", "c", "started"))
+    assert '"mode": "autoEdit"' in reply_of(dock.send("quick", "c", "started"))

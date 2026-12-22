@@ -9,6 +9,7 @@ import time
 from pathlib import Path
 
 SESSIONS = Path("../sessions")  # beside the folder it works in, as a real one keeps them elsewhere
+META = {}
 SERVERS = []  # as the service named them
 answers, stopped, lock = {}, threading.Event(), threading.Lock()
 OPTIONS = [{"id": "model", "category": "model", "type": "select", "currentValue": "small",
@@ -85,7 +86,9 @@ def prompt(number, session, text):
         os._exit(3)
     if text.startswith("signed out"):
         return send(id=number, error={"code": -32000, "message": "Authentication required"})
-    if text == "account":
+    if text == "started":
+        say(session, json.dumps({"args": sys.argv[1:], "meta": META, "env": {k: v for k, v in os.environ.items() if k.startswith(("OPENCODE_", "CODEX_", "ENABLE_"))}, "mode": OPTIONS[1]["currentValue"]}))
+    elif text == "account":
         say(session, os.environ.get("CLAUDE_CONFIG_DIR", "the usual one"))
     elif text.startswith("remember"):
         say(session, (SESSIONS / session).read_text().replace("\n", "|"))
@@ -151,6 +154,7 @@ for line in sys.stdin:
     if method == "initialize":
         send(id=number, result={"protocolVersion": 1, "agentCapabilities": {"loadSession": True, "sessionCapabilities": {"delete": {}}}})
     elif method == "session/new":
+        META.update(params.get("_meta") or {})
         SERVERS[:] = params["mcpServers"]
         SESSIONS.mkdir(exist_ok=True)
         session = f"s{len(list(SESSIONS.iterdir()))}"

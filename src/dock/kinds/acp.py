@@ -6,12 +6,14 @@ import json
 import os
 import re
 import shutil
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 
 from dock import starters, system
 from dock.config import allowed_variable, state_dir
 from dock.files import FileProblem
+from dock.kinds import trimming
 from dock.kinds.kind import Kind, Setting, Starter
 
 # Where these programs keep their settings and sign-ins, when it is not the usual place.
@@ -27,7 +29,11 @@ class Program:
     # Its mode that asks the person before it changes files or runs commands. None: it has no such thing.
     mode: str | None
     env: dict[str, str] = field(default_factory=dict)
-    editing: dict[str, str] | None = None  # the same, when it may change files in its folder without asking
+    # The same, when it may change files in its folder without asking: another mode, or other variables.
+    editing_mode: str | None = None
+    editing: dict[str, str] | None = None
+    trusting: tuple[str, ...] = ()  # and to do so in a folder it was never told to trust; only for a copy, which has no settings of the program
+    trim: Callable[[Path, Path], trimming.Trimmed] | None = None  # starts it without what the person added to it
     packages: tuple[str, ...] = ()  # of npm, with their exact versions
     scripts: tuple[str, ...] = ()  # those that have to run something when they are installed
     key: str = ""  # the variable of its API key, when that is all it needs
@@ -61,13 +67,13 @@ OPENCODE = opencode(RULES)
 EDITING = opencode([RULES[0], {"action": "edit", "resource": "*", "effect": "allow"}, *RULES[1:]])  # outside its folder it still asks
 PI = "npm install -g @earendil-works/pi-coding-agent"
 PROGRAMS = {
-    "opencode": Program("OpenCode", ("opencode", "acp"), (("opencode", "curl -fsSL https://opencode.ai/install | bash"),), "opencode auth login", "build", OPENCODE, EDITING,
+    "opencode": Program("OpenCode", ("opencode", "acp"), (("opencode", "curl -fsSL https://opencode.ai/install | bash"),), "opencode auth login", "build", OPENCODE, editing=EDITING, trim=trimming.opencode,
                         packages=("opencode-ai@1.19.6",), scripts=("opencode-ai",)),
-    "codex": Program("Codex", ("codex-acp",), (("codex-acp", "npm install -g @agentclientprotocol/codex-acp"),), "codex login", "read-only", place=("CODEX_HOME", ".codex", "auth.json"),
+    "codex": Program("Codex", ("codex-acp",), (("codex-acp", "npm install -g @agentclientprotocol/codex-acp"),), "codex login", "read-only", editing_mode="workspace-write", trim=trimming.codex, place=("CODEX_HOME", ".codex", "auth.json"),
                      packages=("@agentclientprotocol/codex-acp@2.16.1",)),
-    "claude": Program("Claude Agent", ("claude-agent-acp",), (("claude-agent-acp", "npm install -g @agentclientprotocol/claude-agent-acp"),), "claude auth login", "default", place=("CLAUDE_CONFIG_DIR", ".claude", ".credentials.json"),
+    "claude": Program("Claude Agent", ("claude-agent-acp",), (("claude-agent-acp", "npm install -g @agentclientprotocol/claude-agent-acp"),), "claude auth login", "default", editing_mode="acceptEdits", trim=trimming.claude, place=("CLAUDE_CONFIG_DIR", ".claude", ".credentials.json"),
                       packages=("@agentclientprotocol/claude-agent-acp@0.119.1",), key="ANTHROPIC_API_KEY", key_page="https://platform.claude.com/settings/keys", account="Claude Code", login_with=("claude-agent-acp", "--cli", "auth", "login")),
-    "gemini": Program("Gemini CLI", ("gemini", "--acp"), (("gemini", "npm install -g @google/gemini-cli"),), "gemini", "default",
+    "gemini": Program("Gemini CLI", ("gemini", "--acp"), (("gemini", "npm install -g @google/gemini-cli"),), "gemini", "default", editing_mode="autoEdit", trusting=("--skip-trust",), trim=trimming.gemini,
                       packages=("@google/gemini-cli@0.74.1",), key="GEMINI_API_KEY", key_page="https://aistudio.google.com/apikey"),
     "pi": Program("Pi", ("pi-acp",), (("pi", PI), ("pi-acp", "npm install -g pi-acp")), "pi", None,
                   packages=("@earendil-works/pi-coding-agent@1.11.0", "pi-acp@0.0.36"), then="and type /login"),
@@ -155,20 +161,21 @@ def how_to_sign_in(key: str, account: str | None = None) -> str:
     return ", or ".join(filter(None, (by_page, by_key, by_command)))
 
 
-def needs_sign_in(agent) -> dict | None:
-    """The account nobody signed in to yet. An agent with a key, or with variables of its own, may not need one."""
+def own_account(agent) -> dict | None:
+    """The account of the person it uses, and whether somebody signed in to it. An agent with a key, or with variables of its own, may not need one."""
     program = PROGRAMS.get(agent.program or "")
-    if program is None or program.place is None or (agent.env and not agent.account):
+    if program is None or program.place is None or (agent.env and not agent.account) or (agent.account and not ACCOUNT.fullmatch(agent.account)):
         return None
-    if agent.account and not ACCOUNT.fullmatch(agent.account) or signed_in(program, agent.account):
-        return None
-    return {"program": agent.program, "account": agent.account or ""}
+    return {"program": agent.program, "account": agent.account or "", "signed_in": signed_in(program, agent.account)}
 
 
 def folder_of(agent) -> Path:
     if agent.folder is None:
         return agent.directory / "work"
     return (agent.directory / Path(agent.folder).expanduser()).resolve()
+
+
+COMMANDS = "commands"  # it changes files in its folder without asking
 
 
 def check(agent) -> None:
@@ -178,8 +185,8 @@ def check(agent) -> None:
     for name in ("entry", "input", "output"):
         if getattr(agent, name):
             raise ValueError(f"A coding agent does not use {name} in agent.yaml. Remove it")
-    if program.asks and agent.asks is not None:
-        raise ValueError(f"{program.name} asks before it acts, and asks in agent.yaml cannot change that. Remove it")
+    if program.asks and agent.asks not in (None, "commands"):
+        raise ValueError(f"{program.name} always asks before it runs commands. asks in agent.yaml can only be {COMMANDS}, or left out")
     if not program.asks and agent.asks != "never":
         raise ValueError(f"{program.name} changes files and runs commands without asking. To accept that, write asks: never in agent.yaml")
     if agent.account is not None:
@@ -216,10 +223,18 @@ def options(agent) -> dict:
     others = [a.name for a in list_agents(agent.directory.parent) if a.id != agent.id and not a.problem and a.kind is KIND and folder_of(a) == folder]
     if others:
         warnings.append(f"{', '.join(others)} works in the same folder, and may change files at the same time")
+    edits = agent.edits or agent.asks == COMMANDS
+    env, args, meta = program.editing or program.env if edits else program.env, program.command[1:], None
+    if agent.edits:
+        args = (*args, *program.trusting)
+    if agent.trimmed and program.trim:
+        home = account_folder(program, agent.account) if program.place else trimming.opencode_home()
+        less = program.trim(home, state_dir() / "ask-state" / "without-setup")
+        env, args, meta = trimming.together(env, less.env), (*args, *less.args), less.meta
     return {
         "name": program.name, "sign_in": how_to_sign_in(agent.program, agent.account), "folder": str(folder), "warnings": warnings,
-        "mode": program.mode, "env": program.editing or program.env if agent.edits else program.env, "rules": agent.rules,
-        "command": [found(program.command[0], agent.program), *program.command[1:]],
+        "mode": program.editing_mode or program.mode if edits else program.mode, "env": env, "rules": agent.rules, "meta": meta, "edits": edits,
+        "command": [found(program.command[0], agent.program), *args],
     }
 
 
@@ -242,7 +257,7 @@ def helpers(agents: list) -> list[dict]:
     ]
 
 
-def helper(choice: str, agents: list, agent_id: str, directory: Path, rules: str):
+def helper(choice: str, agents: list, agent_id: str, directory: Path, rules: str, trimmed: bool):
     """The coding agent `choice`, set to work in `directory`/work."""
     from dock.agents import Agent
 
@@ -253,7 +268,7 @@ def helper(choice: str, agents: list, agent_id: str, directory: Path, rules: str
     program = own.program if own else name
     return Agent(
         id=agent_id, directory=directory, name=own.name if own else PROGRAMS[program].name, framework="acp", program=program,
-        model=own.model if own else None, models=own.models if own else [], env=own.env if own else [], other_keys=own.other_keys if own else {}, account=own.account if own else None, rules=rules, edits=True,
+        model=own.model if own else None, models=own.models if own else [], env=own.env if own else [], other_keys=own.other_keys if own else {}, account=own.account if own else None, rules=rules, edits=True, trimmed=trimmed,
     )
 
 
@@ -281,14 +296,14 @@ def coding(agent_id: str, data: dict) -> dict[str, str]:
         raise FileProblem("The name of an account takes small letters, digits and hyphens")
     return {"agent.yaml": starters.about(
         data, framework="acp", program=str(data["program"]), env=env, account=account, folder=starters.text_field(data, "folder", "Folder", False, True),
-        asks=None if program.asks else "never",
+        asks="never" if not program.asks else COMMANDS if data.get("edits") is True else None,
     )}
 
 
 KIND = Kind(
-    name="Coding agent", icon="terminal", adapter="_dock_acp", file="agent.yaml", check=check, options=options, environment=environment, needs_sign_in=needs_sign_in,
+    name="Coding agent", icon="terminal", adapter="_dock_acp", file="agent.yaml", check=check, options=options, environment=environment, own_account=own_account,
     processes=1, waits=True, stops=True, own_models=True, code=False,
-    settings=(Setting("program", "Program", choices=[{"id": key, "name": p.name} for key, p in PROGRAMS.items()]), Setting("folder", "Folder it works in", "work", folder=True), Setting("account", "Account", "the usual one, or a name such as work"), Setting("asks", "Asks before it acts", "never, only for Pi")),
+    settings=(Setting("program", "Program", choices=[{"id": key, "name": p.name} for key, p in PROGRAMS.items()]), Setting("folder", "Folder it works in", "work", folder=True), Setting("account", "Account", "the usual one, or a name such as work"), Setting("asks", "Asks you", choices=[{"id": "", "name": "Before each change and command"}, {"id": COMMANDS, "name": "Only before commands"}, {"id": "never", "name": "Never (only Pi)"}])),
     starters=(Starter("coding", "Coding agent", coding, form="coding", choices=[{"id": key, "name": p.name, "asks": p.asks} for key, p in PROGRAMS.items()],
                       about="A program such as OpenCode that changes files and runs commands in a folder. If it is not on this computer yet, agent-dock can install it."),),
 )

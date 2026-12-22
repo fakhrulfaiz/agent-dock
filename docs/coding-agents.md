@@ -89,6 +89,15 @@ agent-dock switches each program to its mode that asks, also when you use anothe
 If nobody answers within 30 minutes, nothing happens and the message ends with "Nobody answered". Change the time with
 [`DOCK_ANSWER_MINUTES`](settings.md). The same happens when agent-dock stops while a question is open.
 
+### Fewer questions
+
+Choose **Change files in this folder without asking me** when you make the agent, or **Only before commands** in **Settings**. In `agent.yaml` it is
+`asks: commands`. Files outside the folder are still asked for. Codex then also runs commands without asking when they stay in its sandbox: they can
+write only in the folder and in temporary folders, and have no network. Look at what changed under **Work**, or with git.
+Gemini CLI does this only in a folder that you trust: start `gemini` there once in a terminal and say yes.
+
+**Always allow** in a question allows the same kind of action for the rest of that conversation.
+
 ### Pi does not ask
 
 Pi has no permission questions. It changes files and runs commands at once. To use it, say that you accept this:
@@ -100,7 +109,7 @@ asks: never
 folder: ~/code/scratch
 ```
 
-Without `asks: never` the agent does not run. The page always shows that it does not ask.
+Without `asks: never` the agent does not run. The other programs do not take `never`. The page always shows that it does not ask.
 
 ## Conversations
 

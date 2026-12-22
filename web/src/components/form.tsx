@@ -27,6 +27,7 @@ export function Check(props: {
   checked: boolean
   onChange: (checked: boolean) => void
   required?: boolean
+  disabled?: boolean
   children: React.ReactNode
 }) {
   return (
@@ -36,6 +37,7 @@ export function Check(props: {
         className="size-4.5 accent-primary"
         checked={props.checked}
         required={props.required}
+        disabled={props.disabled}
         onChange={(e) => props.onChange(e.target.checked)}
       />
       {props.children}

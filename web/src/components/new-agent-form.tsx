@@ -492,6 +492,12 @@ function CodingPart(
           />
         )}
       </Field>
+      {program?.asks && (
+        <Check checked={form.edits} onChange={(edits) => set({ edits })}>
+          Change files in this folder without asking me. It still asks before
+          commands
+        </Check>
+      )}
       {program && !program.asks && (
         <Check
           required

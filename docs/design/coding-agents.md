@@ -59,7 +59,8 @@ time for each program, for ten minutes. A browser on another computer cannot rea
 - The process has to stay alive while it waits. After 30 minutes the request is refused and the run fails with "Nobody answered".
   When the service stops, the same happens, and the message says so at the next start.
 - These programs start in a mode that decides for the person: OpenCode allows everything, Claude and Codex judge for themselves. So
-  agent-dock sets the mode that asks, before every message: `default` for Claude and Gemini, `read-only` for Codex. OpenCode has no
+  agent-dock sets the mode that asks, before every message: `default` for Claude and Gemini, `read-only` for Codex. With `asks: commands`,
+  and for a copy in Ask, it is the mode that edits without asking: `acceptEdits`, `autoEdit`, `workspace-write`. OpenCode has no
   such mode and gets rules in `OPENCODE_CONFIG_CONTENT`, also for its agent `build`, as rules of a project would win otherwise.
   When the mode cannot be set, the message fails: agent-dock does not go on without it.
 - What the person allowed in the program's own settings is not asked, except for OpenCode. The guide says so.

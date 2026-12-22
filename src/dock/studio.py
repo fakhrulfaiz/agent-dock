@@ -234,7 +234,7 @@ class Studio:
         return self.programs()
 
     def programs(self) -> dict:
-        return {"programs": [{**one, "signing_in": self.sign_ins.account(one["id"])} for one in programs.listed()]}
+        return {"programs": [{**one, "signing_in": self.sign_ins.account(one["id"]), "finished": self.sign_ins.last.get(one["id"])} for one in programs.listed()]}
 
     async def sign_in(self, request: Request, body: dict) -> dict:
         account = body.get("account", "")
@@ -350,7 +350,10 @@ class Studio:
 
     async def ask_choose(self, request: Request, body: dict) -> dict:
         agent = self.agent_of(request)
-        await self.helper.choose(agent, str(body.get("choice")))
+        choice, own_setup = body.get("choice"), body.get("own_setup")
+        if not isinstance(choice, str | None) or not isinstance(own_setup, bool | None) or choice is None and own_setup is None:
+            raise FileProblem("Choose a coding agent, or own_setup as true or false")
+        await self.helper.choose(agent, choice, own_setup)
         return await asyncio.to_thread(self.helper.state, agent)
 
     async def ask_message(self, request: Request):

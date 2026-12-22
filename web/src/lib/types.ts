@@ -53,7 +53,7 @@ export type Agent = {
   model: string | null
   models: string[]
   version: string
-  sign_in: { program: string; account: string } | null // what nobody signed in to yet
+  account: { program: string; account: string; signed_in: boolean } | null // of the person, when it uses one
 }
 export type OtherRun = {
   agent: string
@@ -182,6 +182,7 @@ export type Program = {
   sign_in: string // a command for a terminal, or empty
   signed_in: boolean | null // to the usual account; null when nobody can tell
   accounts: string[] // others the person signed in to
+  finished: boolean | null // whether the last sign-in started here worked
   signing_in: string | null // the account somebody signs in to now; empty for the usual one
   sign_in_as: string | null // the command for another account, with ACCOUNT for its name
   can_install: boolean

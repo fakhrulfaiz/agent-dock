@@ -233,7 +233,7 @@ def create_app(settings: Settings, token: str):
                 "id": agent.id, "name": agent.name, "description": agent.description,
                 "framework": agent.framework, "icon": agent.icon, "state": state, "problem": problem,
                 "model": agent.model, "models": agent.models, "version": agent.fingerprint(),
-                "sign_in": KINDS[agent.framework].needs_sign_in(agent) if agent.framework in KINDS else None,
+                "account": KINDS[agent.framework].own_account(agent) if agent.framework in KINDS else None,
             })
         return JSONResponse({"agents": rows, "edit": settings.edit, "agents_dir": str(settings.agents_dir.resolve()), "updated": page_time() != started_with, **for_page()})
 

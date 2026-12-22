@@ -22,7 +22,9 @@ Things that work for one and not yet for the others. A line goes away when it wo
 | **Sign in with a button** | Claude, Codex | OpenCode, Gemini CLI, Pi. They sign in inside their own terminal screen, so first find out whether each can do it without one | M |
 | **Several accounts** | Claude, Codex | OpenCode, Gemini CLI, Pi. First find out whether each can keep its sign-in in another folder | S each |
 | **An API key in the form** | Claude, Gemini CLI | Codex, OpenCode, Pi. OpenCode and Pi use many providers, so the form has to ask which one | S each |
-| **Ask without the person's own setup** | None | Start Claude, Codex, OpenCode and Gemini CLI without personal skills, plugins and connected tools, with a switch to turn them on. Fewer tokens. Measure before and after. Not Pi: it never asks for permission, so Ask does not offer it | M |
+| **Ask without the person's own setup, tried with a model** | Claude, OpenCode | Codex and Gemini CLI start this way, but nobody was signed in to them. Measure the tokens before and after. Gemini CLI still reads its skills and `GEMINI.md` | S |
+| **Commands without asking, in a sandbox** | Codex | Claude has a sandbox of its own that could be turned on (Linux). OpenCode and Gemini CLI need ours, see **Run in a sandbox**. Find out what Codex does on Windows | M |
+| **Seeing that a sign-in no longer works** | Claude, Codex, after a message or a load fails | Before the first message: **Signed in** only means that the file is there. The other programs show their command | S |
 | **Tried with the real program, up to a finished sign-in** | None | Claude and Codex: a first and a second account. So far only their sign-in page was opened | S |
 | **Tried on a real Windows computer** | None | Sign in (the program opens the browser itself there), **Choose…** with several drives, the width of the chat, installing a coding agent. Part of **Windows, on a real computer** | S |
 

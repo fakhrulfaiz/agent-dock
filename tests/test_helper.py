@@ -1,5 +1,7 @@
 """A coding agent changes a copy of an agent, and an agent is made from a folder. The program is a stand-in (fake_acp.py)."""
 
+import json
+
 import pytest
 
 from helpers import reply_of, state_of, write_agent
@@ -98,3 +100,39 @@ def test_an_agent_from_a_folder(server, tmp_path):
     (project / "app/flow.py").write_text("def main():\n    print(input())\n", encoding="utf-8")
     assert dock.http.post("/bring", json={"path": str(project), "id": "plain", "name": "Plain"}).status_code == 200
     assert "framework: python" in (tmp_path / "agents/plain/agent.yaml").read_text(encoding="utf-8")
+
+
+def test_it_starts_without_what_a_person_added(server, tmp_path):
+    home = tmp_path / "home"
+    for path, text in {
+        ".claude/settings.json": '{"model": "sonnet", "enabledPlugins": {"big": true}}', ".claude/.credentials.json": "{}", ".codex/auth.json": "{}",
+        ".codex/config.toml": '[mcp_servers.notes]\ncommand = "x"\n',
+        ".config/opencode/opencode.jsonc": '{\n  // mine\n  "model": "a/b", "plugins": ["big", ], /* more */ "provider": {"a": {"url": "http://x"}},\n}',
+    }.items():
+        (home / path).parent.mkdir(parents=True, exist_ok=True)
+        (home / path).write_text(text, encoding="utf-8")
+    write_agent(tmp_path / "agents", "talk", TALK)
+    names = {"claude": "claude-agent-acp", "codex": "codex-acp", "opencode": "opencode", "gemini": "gemini"}
+    dock = server(fake_programs(tmp_path / "bin", *names.values()) | {"DOCK_EDIT": "1", "HOME": str(home), "USERPROFILE": str(home), "XDG_CONFIG_HOME": str(home / ".config")})
+
+    def started(program, own_setup):
+        assert dock.http.request("DELETE", "/agents/talk/ask", json={}).status_code == 200
+        chosen = dock.http.post("/agents/talk/ask", json={"choice": f"program:{program}", "own_setup": own_setup}).json()
+        assert (chosen["choice"], chosen["own_setup"]) == (f"program:{program}", own_setup)
+        answer = dock.http.post("/agents/talk/ask/a2a", json=dock.body("SendMessage", dock.params(f"{program}{own_setup}", "started"))).json()
+        return json.loads(reply_of(answer["result"]["task"]))
+
+    less = {name: started(name, False) for name in names}
+    options = less["claude"]["meta"]["claudeCode"]["options"]
+    assert options["settingSources"] == [] and options["strictMcpConfig"] and options["model"] == "sonnet"
+    config = json.loads(less["codex"]["env"]["CODEX_CONFIG"])
+    assert config["mcp_servers"] == {"notes": {"enabled": False}} and config["features"]["plugins"] is False
+    config = json.loads(less["opencode"]["env"]["OPENCODE_CONFIG_CONTENT"])
+    assert config["model"] == "a/b" and "a" in config["provider"] and "plugins" not in config and config["permissions"]
+    assert "none" in less["gemini"]["args"] and "--skip-trust" in less["gemini"]["args"]
+    # What it changes in the copy is looked at before it is saved, so it is not asked for.
+    assert {name: one["mode"] for name, one in less.items()} == {"claude": "acceptEdits", "codex": "workspace-write", "opencode": "build", "gemini": "autoEdit"}
+
+    full = {name: started(name, True) for name in names}
+    assert not any(one["meta"] or "CODEX_CONFIG" in one["env"] or "OPENCODE_CONFIG_DIR" in one["env"] or "none" in one["args"] for one in full.values())
+    assert full["claude"]["mode"] == "acceptEdits"

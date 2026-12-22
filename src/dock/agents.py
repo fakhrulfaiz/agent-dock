@@ -46,6 +46,7 @@ class Agent:
     # Only for a coding agent that changes a copy of another agent (dock.helper), never from agent.yaml.
     rules: str = ""  # said before the first message of a conversation
     edits: bool = False  # it may change files in its folder without asking, as nothing there counts until it is saved
+    trimmed: bool = False  # it starts without the person's own skills, plugins and connected tools
 
     @property
     def kind(self) -> Kind:

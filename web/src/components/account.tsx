@@ -153,7 +153,8 @@ function Accounts(props: {
     ? program.accounts.includes(value)
     : !adding && program.signed_in
   const waits = !ready && (value !== "" || !adding)
-  useChecking(waits, onChecked)
+  const [again, setAgain] = useState(false)
+  useChecking(waits || program.signing_in !== null, onChecked)
   return (
     <div className="grid gap-3">
       <div className="flex flex-wrap gap-2">
@@ -164,6 +165,7 @@ function Accounts(props: {
             const next = e.target.value
             setAdding(next === OTHER)
             setLabel("")
+            setAgain(false)
             onChange(next === OTHER ? "" : next)
           }}
         >
@@ -200,9 +202,29 @@ function Accounts(props: {
       </div>
       <div role="status" className="grid gap-2 text-sm">
         {ready && (
-          <p className="flex items-center gap-1.5 text-ok">
-            <CheckIcon className="size-4" /> Signed in
-          </p>
+          <div className="flex flex-wrap items-center gap-3">
+            <p className="flex items-center gap-1.5 text-ok">
+              <CheckIcon className="size-4" /> Signed in
+            </p>
+            {!again && (
+              <button
+                type="button"
+                className="text-muted-foreground underline underline-offset-3 hover:text-foreground"
+                onClick={() => setAgain(true)}
+              >
+                It does not work any more
+              </button>
+            )}
+          </div>
+        )}
+        {ready && again && (
+          <SignInButton
+            key={value}
+            again
+            program={program}
+            account={value}
+            onChecked={onChecked}
+          />
         )}
         {waits && (
           <>

@@ -40,6 +40,7 @@ class SignIns:
     def __init__(self) -> None:
         self.running: dict[str, SignIn] = {}
         self.starting = asyncio.Lock()
+        self.last: dict[str, bool] = {}  # by program: whether the last one was finished
 
     def account(self, key: str) -> str | None:
         """The account somebody signs in to now."""
@@ -60,6 +61,7 @@ class SignIns:
             raise FileProblem(f"{name} is not installed on this computer, so nobody can sign in to it yet", 422)
         async with self.starting:
             await self.cancel(key)
+            self.last.pop(key, None)
             one = await self.begin(key, account, command)
         link = one.folder / "link"
         for _ in range(FIRST * 10 if system.HANDS_OVER_LINKS else 10):
@@ -98,7 +100,7 @@ class SignIns:
     async def follow(self, key: str, one: SignIn) -> None:
         try:
             async with asyncio.timeout(PATIENCE):
-                await one.process.wait()
+                self.last[key] = await one.process.wait() == 0
         except TimeoutError:
             log.info("Nobody finished the sign-in of %s", PROGRAMS[key].name)
         finally:

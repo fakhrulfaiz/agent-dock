@@ -21,6 +21,9 @@ LOCK = "uv.lock"  # copied, so the copy has the same packages, but never part of
 RULES = """You are changing an agent that runs in agent-dock. Its files are in the current folder.
 Change files in this folder only. It is a copy: the person looks at your changes and saves them, or not.
 Change as little as the request needs, and keep the style of the code. Say shortly at the end what you changed.
+You need not ask before you change files here. What you have to know about agent-dock is below, so do not look for it elsewhere on this computer.
+Do not run or test the agent, and write no scripts for that: the person has a button that checks it, and a chat to try it. Each command has to be
+allowed by the person, so run one only when the request cannot be done without it.
 
 {rules}
 
@@ -93,20 +96,22 @@ class Helper:
         self.must_have_code(agent)
         choices = kinds.helpers(list_agents(self.agents_dir))
         chosen = self.note(agent).get("choice")
-        return {"choices": choices, "choice": chosen if chosen in [c["id"] for c in choices] else choices[0]["id"] if choices else None}
+        return {"choices": choices, "choice": chosen if chosen in [c["id"] for c in choices] else choices[0]["id"] if choices else None,
+                "own_setup": self.note(agent).get("own_setup") is True}
 
     @staticmethod
     def must_have_code(agent: Agent) -> None:
         if agent.framework in kinds.KINDS and not agent.kind.code:
             raise FileProblem("This agent has no code of its own to change", 422)
 
-    async def choose(self, agent: Agent, choice: str) -> None:
+    async def choose(self, agent: Agent, choice: str | None, own_setup: bool | None) -> None:
+        """Which coding agent, and whether it starts with the skills, plugins and tools that the person added to it."""
         self.must_have_code(agent)
-        if choice not in [c["id"] for c in kinds.helpers(list_agents(self.agents_dir))]:
+        if choice is not None and choice not in [c["id"] for c in kinds.helpers(list_agents(self.agents_dir))]:
             raise FileProblem("Choose a coding agent")
         if self.busy(agent):
             raise FileProblem("The coding agent is working. Stop it first", 409)
-        self.keep(agent, choice=choice)
+        self.keep(agent, **({} if choice is None else {"choice": choice}), **({} if own_setup is None else {"own_setup": own_setup}))
         self.pool.retire(agent.id)
 
     def load(self, _: Path, agent_id: str) -> Agent | None:
@@ -114,11 +119,12 @@ class Helper:
         agent = load_agent(self.agents_dir, agent_id)
         if agent is None:
             return None
-        choice = self.state(agent)["choice"]
+        chosen = self.state(agent)
+        choice = chosen["choice"]
         if choice is None:
             raise FileProblem("There is no coding agent on this computer. Add one under New agent first")
         self.renew(agent)
-        return kinds.helper(choice, list_agents(self.agents_dir), agent.id, self.place(agent), RULES.format(rules=self.guide(agent)))
+        return kinds.helper(choice, list_agents(self.agents_dir), agent.id, self.place(agent), RULES.format(rules=self.guide(agent)), not chosen["own_setup"])
 
     @staticmethod
     def guide(agent: Agent) -> str:
@@ -235,15 +241,15 @@ class Helper:
         await asyncio.to_thread(self.remove, agent)
 
     def remove(self, agent: Agent) -> None:
-        choice = self.note(agent).get("choice")
+        kept = {key: value for key, value in self.note(agent).items() if key in ("choice", "own_setup")}
         if self.place(agent).is_dir():
             system.retry(shutil.rmtree, self.place(agent))
         if self.settings.state_dir.is_dir():
             for path in self.settings.state_dir.iterdir():
                 if path.name.startswith(f"{agent.id}."):
                     path.unlink(missing_ok=True) if path.is_file() else shutil.rmtree(path, ignore_errors=True)
-        if choice and agent.directory.is_dir():
-            self.keep(agent, choice=choice)
+        if kept and agent.directory.is_dir():
+            self.keep(agent, **kept)
 
     async def close(self) -> None:
         for entry in self.hosted.values():

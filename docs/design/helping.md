@@ -32,3 +32,12 @@ For people who build agent-dock. What a person can do is in [the web page](../ad
 ## A folder
 
 `bring.py` copies a folder and guesses `framework` and `entry` from the code without running it. The guess may be wrong; loading shows it.
+
+## Without the person's own setup
+
+A coding agent reads its skills, plugins, connected tools and instructions again at every step. For a change to one agent that is most of what it
+reads, and skills can also make it do something else than asked. So Ask starts it without them (`kinds/trimming.py`), each program in its own way:
+Claude with `settingSources: []`, only the MCP servers we name and a short list of tools; Codex with `CODEX_CONFIG`, which turns off features and each
+MCP server of its `config.toml`; OpenCode with an empty `OPENCODE_CONFIG_DIR`; Gemini CLI with `--extensions none`. The model and the providers are
+read from the person's settings and passed on, as another model could cost more. Nothing is written there. One word as an answer took 24,609 tokens
+with the setup of one person and 9,723 without it (Claude), and 11,218 and 5,858 (OpenCode).

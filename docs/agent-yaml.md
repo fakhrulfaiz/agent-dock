@@ -31,7 +31,7 @@ env: [DEEPSEEK_API_KEY]
 | `program` | none | Coding agent only, and required there: `opencode`, `codex`, `claude`, `gemini` or `pi` |
 | `folder` | `work` in the agent's folder | Coding agent only. [Where it works](coding-agents.md#the-folder) |
 | `account` | your usual one | Coding agent only. [Which of your accounts](coding-agents.md#several-accounts) of Claude or Codex it uses, such as `work` |
-| `asks` | none | Only for `program: pi`, which needs [`never`](coding-agents.md#pi-does-not-ask) |
+| `asks` | before each change and command | Coding agent only. [`commands`](coding-agents.md#fewer-questions): it changes files in its folder without asking. Pi needs [`never`](coding-agents.md#pi-does-not-ask) |
 
 ## Models
 

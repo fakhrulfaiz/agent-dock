@@ -379,8 +379,14 @@ function Main(props: {
   const asks = dock.canEdit && dock.kindOf(agent).code !== false
   const asking = dock.isAsking(agent)
   // Then nothing else can be wrong with it yet: the account is named in agent.yaml, and is not there.
-  const signsIn = dock.canEdit && !!agent.sign_in?.account
-  const signedOut = !!agent.sign_in
+  const signsIn =
+    dock.canEdit && !!agent.account?.account && !agent.account.signed_in
+  const signedOut = !!agent.account && !agent.account.signed_in
+  // There is a sign-in, but the program no longer accepts it. The words are those of the adapter (_dock_acp.py).
+  const { last } = useWatched(dock.chat(id))
+  const refused = [inside?.problem, last?.problem].some((words) =>
+    words?.startsWith("Sign in to ")
+  )
   const before = useRef(signedOut)
   useEffect(() => {
     if (before.current && !signedOut) void dock.open(id, true)
@@ -483,10 +489,11 @@ function Main(props: {
           ))}
         </nav>
       </header>
-      {agent.sign_in && dock.canEdit && (
+      {agent.account && dock.canEdit && (signedOut || refused) && (
         <NotSignedIn
-          key={agent.sign_in.program + agent.sign_in.account}
-          needs={agent.sign_in}
+          key={agent.account.program + agent.account.account}
+          uses={agent.account}
+          onAgain={() => void dock.open(id, true)}
         />
       )}
       {look?.problem && <Strip bad>{look.problem}</Strip>}
