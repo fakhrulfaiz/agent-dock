@@ -43,7 +43,7 @@ jobs:
       - run: pnpm build
         working-directory: web
       # The finished page is in the repository, so it must be the one this source makes.
-      - run: test -z "$(git status --porcelain src/dock/page)"
+      - run: git add -A src/dock/page && git diff --cached --exit-code --stat
 
   plugin:
     strategy:
