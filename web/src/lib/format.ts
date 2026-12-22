@@ -15,6 +15,7 @@ export const STATES: Record<string, string> = {
   stopped: "Stopped",
   refused: "Refused",
   completed: "Done",
+  passed: "Passed",
   input_required: "Waiting for you",
   answered: "Answered",
   cancelled: "Stopped",

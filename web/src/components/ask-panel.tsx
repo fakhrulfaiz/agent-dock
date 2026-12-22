@@ -12,6 +12,7 @@ import { useCallback, useEffect, useRef, useState } from "react"
 import { Answer } from "@/components/chat-view"
 import { Check, Problem } from "@/components/form"
 import { Diff } from "@/components/steps"
+import { TryChange } from "@/components/try-change"
 import { Bubble, BubbleContent } from "@/components/ui/bubble"
 import { Button } from "@/components/ui/button"
 import { Message, MessageContent } from "@/components/ui/message"
@@ -28,6 +29,7 @@ type Choices = {
   choices: { id: string; name: string; program: string; needs: string | null }[]
   choice: string | null
   own_setup: boolean
+  run: string | null // the run that the last repair was about
 }
 type Found = { changes: FileChange[]; clash: string | null }
 type Checked = { ok: boolean; problem?: string; where?: Where | null }
@@ -36,6 +38,7 @@ export function AskPanel({ agent }: { agent: Agent }) {
   useWatched(dock)
   const { id } = agent
   const chat = useWatched(dock.helper(id))
+  const about = dock.asking.get(id)
   const [who, setWho] = useState<Choices | null>(null)
   const [found, setFound] = useState<Found>({ changes: [], clash: null })
   const [looking, setLooking] = useState(false)
@@ -67,7 +70,7 @@ export function AskPanel({ agent }: { agent: Agent }) {
 
   useEffect(() => {
     get<Choices>(of(id, "/ask")).then(setWho, (e) => setProblem(messageOf(e)))
-  }, [id])
+  }, [id, about])
   // What it changed is known when it is done, or waits for an answer.
   useEffect(() => {
     if (!chat.busy) compare().catch((e) => setProblem(messageOf(e)))
@@ -91,6 +94,15 @@ export function AskPanel({ agent }: { agent: Agent }) {
       const draft = dock.drafts.get(`${id} ${path}`)
       return draft && draft.text !== draft.saved
     })
+  const tell = (words: string) => {
+    chat.write(words)
+    setLooking(false)
+    requestAnimationFrame(() => {
+      const at = box.current
+      at?.focus()
+      at?.setSelectionRange(at.value.length, at.value.length)
+    })
+  }
   const request = () => {
     setSaved(null)
     setProblem("")
@@ -189,6 +201,9 @@ export function AskPanel({ agent }: { agent: Agent }) {
                 first.
               </p>
             )}
+            {changes.length > 0 && !clash && (
+              <TryChange agent={agent} run={who?.run ?? null} onTell={tell} />
+            )}
           </div>
           <footer className="grid gap-2 border-t p-3">
             {checked &&
@@ -208,11 +223,7 @@ export function AskPanel({ agent }: { agent: Agent }) {
                     onClick={() => {
                       const { problem: why, where } = checked
                       const at = where ? ` (${where.file}:${where.line})` : ""
-                      chat.write(
-                        `It does not load now: ${why}${at}. Repair it.`
-                      )
-                      setLooking(false)
-                      requestAnimationFrame(() => box.current?.focus())
+                      tell(`It does not load now: ${why}${at}. Repair it.`)
                     }}
                   >
                     Ask to repair it
@@ -338,7 +349,7 @@ export function AskPanel({ agent }: { agent: Agent }) {
               <Textarea
                 ref={box}
                 rows={3}
-                className="max-h-48"
+                className="max-h-[40svh]"
                 aria-label="What to change"
                 placeholder="What should change, or what should this node do?"
                 value={chat.draft}

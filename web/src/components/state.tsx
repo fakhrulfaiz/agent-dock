@@ -24,6 +24,7 @@ const ICONS: Record<string, typeof CheckIcon> = {
   input_required: CircleHelpIcon,
   done: CheckIcon,
   completed: CheckIcon,
+  passed: CheckIcon,
   failed: XIcon,
   refused: BanIcon,
   stopped: SquareIcon,
@@ -38,6 +39,7 @@ const COLORS: Record<string, string> = {
   needs_key: "text-warn",
   done: "text-ok",
   completed: "text-ok",
+  passed: "text-ok",
   ready: "text-ok",
   failed: "text-destructive",
 }

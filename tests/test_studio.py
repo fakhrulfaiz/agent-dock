@@ -342,6 +342,7 @@ def test_a_folder_is_chosen_from_a_list(server, tmp_path):
     agents = dock.http.get("/agents").json()["agents_dir"]
     assert look(agents).json()["ours"] and look(str(tmp_path)).json()["ours"]
     assert look("code").status_code == 422 and look(str(home / "none")).status_code == 404 and look("a\0b").status_code == 422
+    dock.stop()
     assert server({}).http.get("/folders").status_code == 403
 
 

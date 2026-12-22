@@ -89,6 +89,8 @@ agent-dock listens on `127.0.0.1`, so other computers cannot reach it.
 
 ## On a server
 
+[Docker](docker.md) is the easiest way: agents then cannot reach the rest of the server.
+
 agent-dock speaks plain HTTP. If you open it to a network, the token and all messages can be read on
 the way. Leave `DOCK_HOST` as it is and put a web server with HTTPS in front, on the same machine. With
 [Caddy](https://caddyserver.com), this is the whole configuration:

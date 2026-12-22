@@ -18,20 +18,22 @@ from starlette.requests import Request
 from starlette.responses import JSONResponse
 from starlette.routing import Route
 
-from dock import files, folders, keys, kinds, limits, makers, making, programs, signing, starters, system
+from dock import cases, files, folders, keys, kinds, limits, makers, making, programs, signing, starters, system, versions
 from dock.agents import Agent, list_agents, load_agent
 from dock.bring import bring, found_folder
 from dock.config import Settings
 from dock.edit import Project
 from dock.files import FileProblem
 from dock.helper import Helper
-from dock.process import Inspector, Pool
+from dock.process import Inspector, Pool, forget_packages
 from dock.servers import Server, ServerProblem, Servers
 from dock.servers import read as read_servers
+from dock.trials import Trials, earlier, report
 
 log = logging.getLogger("dock")
 
 MAX_BODY = 4 * 1024 * 1024
+ON_PAGE = "Changed on the page"
 RECENT = 50  # runs of all agents together
 SETTINGS = {"name": str, "description": str, "model": str, "models": list, "env": list, "input": str, "output": str,
             "program": str, "folder": str, "account": str, "asks": str, "command": str, "build": str, "connection": str, "runs_in": str, "limits": dict}
@@ -55,6 +57,7 @@ class Studio:
         self.inspector = Inspector(settings.state_dir, servers)
         self.one_at_a_time = asyncio.Lock()
         self.sign_ins = signing.SignIns()
+        self.trials = Trials(settings.state_dir, servers)
 
     # ---------- what every route does ----------
 
@@ -112,6 +115,20 @@ class Studio:
 
     def trash(self, name: str) -> Path:
         return self.settings.state_dir / "trash" / f"{time.strftime('%Y%m%d-%H%M%S')}-{secrets.token_hex(3)}-{name}"
+
+    async def rewrite(self, agent: Agent, why: str, work: Callable, *args):
+        """Changes files of an agent, so that there is a version before and after."""
+        def noted():
+            versions.note(self.settings.state_dir, agent)
+            done = work(*args)
+            if (now := load_agent(self.settings.agents_dir, agent.id)) is not None:
+                versions.note(self.settings.state_dir, now, why)
+            return done
+
+        try:
+            return await self.change(noted)
+        finally:
+            self.changed(agent.id)
 
     def changed(self, agent_id: str) -> None:
         """New messages get the files as they are now."""
@@ -183,16 +200,13 @@ class Studio:
         agent, version = self.agent_of(request), body.get("version")
         if not isinstance(body.get("text"), str) or not (version is None or isinstance(version, str)):
             raise FileProblem("Send text and version")
-        saved = await self.change(files.write, agent.directory, request.path_params["path"], body["text"], version)
-        self.changed(agent.id)
-        return saved
+        return await self.rewrite(agent, ON_PAGE, files.write, agent.directory, request.path_params["path"], body["text"], version)
 
     async def remove_file(self, request: Request, body: dict) -> dict:
         agent, path = self.agent_of(request), request.path_params["path"]
         if path == "agent.yaml":
             raise FileProblem("An agent needs its agent.yaml")
-        await self.change(files.remove, agent.directory, path, str(body.get("version")), self.trash(agent.id))
-        self.changed(agent.id)
+        await self.rewrite(agent, ON_PAGE, files.remove, agent.directory, path, str(body.get("version")), self.trash(agent.id))
         return {}
 
     async def save_settings(self, request: Request, body: dict) -> dict:
@@ -211,9 +225,99 @@ class Studio:
                 except ValueError as problem:
                     raise FileProblem(str(problem)) from None
             text = starters.with_setting(text, name, value)
-        saved = await self.change(files.write, agent.directory, "agent.yaml", text, version)
-        self.changed(agent.id)
-        return saved
+        return await self.rewrite(agent, ON_PAGE, files.write, agent.directory, "agent.yaml", text, version)
+
+    # ---------- versions ----------
+
+    async def list_versions(self, request: Request, agent: Agent) -> dict:
+        return {"versions": await self.change(versions.listed, self.settings.state_dir, agent)}
+
+    async def version(self, request: Request, agent: Agent) -> dict:
+        """What going back to it would change."""
+        return await self.change(versions.difference, self.settings.state_dir, agent, request.path_params["number"])
+
+    async def go_back(self, request: Request, body: dict) -> dict:
+        """The agent as it was in an earlier version. That makes a new one, so nothing is lost."""
+        agent, number = self.agent_of(request), request.path_params["number"]
+
+        def work() -> None:
+            found = versions.difference(self.settings.state_dir, agent, number)
+            if found["now"] != body.get("now"):
+                raise FileProblem("The agent was changed meanwhile. Look again", 409)
+            if not found["changes"]:
+                raise FileProblem("The agent is like this already")
+            files.apply(agent.directory, found["changes"], self.trash(agent.id))
+
+        await self.rewrite(agent, f"Back to version {number}", work)
+        return {"number": versions.note(self.settings.state_dir, self.agent_of(request))}
+
+    # ---------- repairing, and tests ----------
+
+    async def run_of(self, agent: Agent, run_id) -> tuple[dict, str]:
+        """A run, and what was said before it in its conversation."""
+        ledger = (await self.host(agent)).ledger
+        found = ledger.details(run_id) if isinstance(run_id, str) else None
+        if found is None:
+            raise FileProblem("There is no such run", 404)
+        return found, earlier(ledger.runs_in(found["context"]), found["id"])
+
+    async def repair(self, request: Request, body: dict) -> dict:
+        """What the coding agent has to know of a run. Nothing is sent: a person reads it first, and may change it."""
+        agent, wrong = self.agent_of(request), body.get("wrong")
+        if not isinstance(wrong, str | None):
+            raise FileProblem("wrong must be text")
+        run, before = await self.run_of(agent, body.get("run"))
+        await self.change(self.helper.repair, agent, run["id"])
+        return {"text": report(run, before, wrong)}
+
+    async def trial(self, request: Request, agent: Agent) -> dict:
+        job = self.trials.jobs.get(agent.id)
+        return {"trial": job.for_page() if job else None}
+
+    async def start_trial(self, request: Request, body: dict) -> dict:
+        """Tries the message of a run, or all kept tests, with the agent as it is or with the change that is not saved yet."""
+        agent, changed, run, before, model = self.agent_of(request), body.get("changed") is True, None, "", None
+        self.helper.must_have_code(agent)
+        if body.get("tests") is True:
+            found, _ = await asyncio.to_thread(cases.read, agent.directory)
+            if not found:
+                raise FileProblem("This agent has no tests yet")
+        else:
+            run, before = await self.run_of(agent, body.get("run"))
+            found, model = [cases.Case(run["message"], before=before)], run["model"]
+        changes = (await self.change(self.helper.changes, agent))["changes"] if changed else None
+        if changes == []:
+            raise FileProblem("Nothing is changed yet")
+        version = await self.change(versions.note, self.settings.state_dir, agent)
+        return {"trial": self.trials.start(agent, found, changes, self.helper.copy_of(agent), run is None, version, run and run["id"], model).for_page()}
+
+    async def stop_trial(self, request: Request, body: dict) -> dict:
+        await self.trials.stop(self.agent_of(request).id)
+        return {}
+
+    async def tests(self, request: Request, agent: Agent) -> dict:
+        try:
+            found, version = await asyncio.to_thread(cases.read, agent.directory)
+            return {"tests": [{"has": [], "lacks": [], **one.written()} for one in found], "version": version, "problem": None}
+        except FileProblem as problem:
+            return {"tests": [], "version": None, "problem": str(problem)}
+
+    async def keep_test(self, request: Request, body: dict) -> dict:
+        """Keeps the message of a run, or another one, as a test."""
+        agent, before = self.agent_of(request), body.get("before")
+        self.helper.must_have_code(agent)
+        if (message := body.get("message")) is None:
+            run, before = await self.run_of(agent, body.get("run"))
+            message = run["message"]
+        await self.change(cases.add, agent.directory, cases.case({"message": message, "has": body.get("has"), "lacks": body.get("lacks"), "before": before}))
+        return await self.tests(request, agent)
+
+    async def save_tests(self, request: Request, body: dict) -> dict:
+        agent, version = self.agent_of(request), body.get("version")
+        if not isinstance(version, str | None):
+            raise FileProblem("Send tests and version")
+        await self.change(cases.replace, agent.directory, body.get("tests"), version)
+        return await self.tests(request, agent)
 
     # ---------- keys ----------
 
@@ -318,9 +422,7 @@ class Studio:
             raise FileProblem("Send version and servers")
         found = {s.name: {key: value for key, value in self.written(s).items() if value} for s in self.servers_in(body["servers"])}
         text = starters.with_setting(await self.text(agent, "agent.yaml"), "mcp", found)
-        saved = await self.change(files.write, agent.directory, "agent.yaml", text, version)
-        self.changed(agent.id)
-        return saved
+        return await self.rewrite(agent, ON_PAGE, files.write, agent.directory, "agent.yaml", text, version)
 
     async def edits(self, request: Request, agent: Agent) -> dict:
         """What can be added, changed and removed on the picture."""
@@ -334,9 +436,9 @@ class Studio:
 
     async def edit(self, request: Request, body: dict) -> dict:
         """One change on the picture. Without `versions` it only says what would change; with them it is saved."""
-        agent, versions = self.agent_of(request), body.get("versions")
+        agent, shown = self.agent_of(request), body.get("versions")
         action, at, values = body.get("action"), body.get("at") or "", body.get("values") or {}
-        if not isinstance(action, str) or not isinstance(at, str) or not isinstance(values, dict) or not isinstance(versions, dict | None):
+        if not isinstance(action, str) or not isinstance(at, str) or not isinstance(values, dict) or not isinstance(shown, dict | None):
             raise FileProblem("Send action, at and values")
 
         def work() -> dict:
@@ -345,19 +447,16 @@ class Studio:
             changes = project.changes()
             if not changes:
                 raise FileProblem("Nothing is different")
-            if versions is None:
+            if shown is None:
                 return {"note": said, "changes": changes}
-            if {c["path"]: c["version"] for c in changes} != versions:
+            if {c["path"]: c["version"] for c in changes} != shown:
                 raise FileProblem("The files were changed meanwhile", 409)
             # What the graph needs comes first, so a stop halfway leaves an agent that still works.
             for change in sorted(changes, key=lambda c: c["path"] == editor.source.path):
                 change["saved"] = files.write(agent.directory, change["path"], change["after"], change["version"])["version"]
             return {"note": said, "changes": changes}
 
-        done = await self.change(work)
-        if versions is not None:
-            self.changed(agent.id)
-        return done
+        return await (self.change(work) if shown is None else self.rewrite(agent, ON_PAGE, work))
 
     async def bring(self, request: Request, body: dict) -> dict:
         """A new agent from a folder on this computer. Its files are copied, so the folder itself stays as it is."""
@@ -404,9 +503,7 @@ class Studio:
 
     async def ask_save(self, request: Request, body: dict) -> dict:
         agent = self.agent_of(request)
-        done = await self.change(self.helper.save, agent, body.get("shown"), self.trash(agent.id))
-        self.changed(agent.id)
-        return done
+        return await self.rewrite(agent, "Changed by a coding agent", self.helper.save, agent, body.get("shown"), self.trash(agent.id))
 
     async def ask_discard(self, request: Request, body: dict) -> dict:
         await self.helper.discard(self.agent_of(request))
@@ -444,6 +541,8 @@ class Studio:
             await self.inspector.close(agent.id)
             if entry is not None:
                 await entry.executor.close_questions("The agent was deleted")
+            await self.trials.stop(agent.id)
+            self.trials.forget(agent.id)
             await self.helper.discard(agent)
             await self.pool.settled(agent.id)
             await self.servers.leave(agent.directory)
@@ -453,6 +552,7 @@ class Studio:
                 await entry.close()
             await self.change(self.state_to_trash, agent, trash)
             limits.book.forget(agent.id)
+            await self.change(forget_packages, agent)
         finally:
             self.pool.leaving.discard(agent.id)
             self.changed(agent.id)
@@ -509,6 +609,16 @@ class Studio:
             Route(f"{one}/inside", self.reads(self.look)),
             Route(f"{one}/edits", self.reads(self.edits), methods=["GET"]),
             Route(f"{one}/edits", self.writes(self.edit), methods=["POST"]),
+            Route(f"{one}/repair", self.writes(self.repair), methods=["POST"]),
+            Route(f"{one}/trial", self.reads(self.trial), methods=["GET"]),
+            Route(f"{one}/trial", self.writes(self.start_trial), methods=["POST"]),
+            Route(f"{one}/trial", self.writes(self.stop_trial), methods=["DELETE"]),
+            Route(f"{one}/tests", self.reads(self.tests), methods=["GET"]),
+            Route(f"{one}/tests", self.writes(self.keep_test), methods=["POST"]),
+            Route(f"{one}/tests", self.writes(self.save_tests), methods=["PUT"]),
+            Route(f"{one}/versions", self.reads(self.list_versions)),
+            Route(f"{one}/versions/{{number:int}}", self.reads(self.version)),
+            Route(f"{one}/versions/{{number:int}}/back", self.writes(self.go_back), methods=["POST"]),
             Route(f"{one}/runs", self.reads(self.history)),
             Route(f"{one}/runs/{{run_id}}", self.reads(self.run)),
             Route(f"{one}/conversations/{{context_id:path}}", self.reads(self.conversation)),

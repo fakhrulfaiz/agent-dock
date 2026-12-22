@@ -1,6 +1,7 @@
 import { useSyncExternalStore } from "react"
 
-export type Tab = "graph" | "work" | "code" | "runs" | "settings"
+export type Tab =
+  "graph" | "work" | "code" | "runs" | "tests" | "versions" | "settings"
 
 /** The address of a part of the page. `rest` is a file with its line, or a run. */
 export const linkTo = (id: string, tab?: Tab, rest?: string) =>

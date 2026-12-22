@@ -10,6 +10,7 @@ agent-dock is set up with environment variables. Only `DOCK_TOKEN` is required, 
 | `DOCK_PORT` | `8790` | The port |
 | `DOCK_AGENTS_DIR` | `./agents` | The folder with your agents |
 | `DOCK_STATE_DIR` | `./state` | Where conversations are saved |
+| `DOCK_PACKAGES_DIR` | in each agent's folder | Where the packages of agents go. For a [container](docker.md), which cannot use those of another system |
 | `DOCK_EDIT` | off | `1` lets the page make, change and delete agents. Read [Security](security.md#editing-on-the-page) first |
 | `DOCK_IDLE_MINUTES` | `15` | How long an unused agent keeps its process before it is closed. The next message starts it again |
 | `DOCK_CREW_PROCESSES` | `4` | How many messages one CrewAI agent, Python function or program works on at once. More messages wait. Each takes memory |
@@ -57,6 +58,11 @@ uv run dock serve
 ```
 
 Settings are read at the start, so restart the service after a change.
+
+## Sending a message from a script
+
+`dock send <agent> "<message>"` sends a message to the service that runs and prints the reply. It uses `DOCK_TOKEN`, and `DOCK_URL` when the service is not at
+the usual address. A timer can [use it](docker.md#a-report-every-morning).
 
 ## Starting it from another program
 

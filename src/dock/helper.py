@@ -13,7 +13,7 @@ from dock import files, kinds, knowledge, system
 from dock.agents import Agent, list_agents, load_agent
 from dock.config import Settings
 from dock.files import FileProblem
-from dock.process import Pool, inspect
+from dock.process import Pool, forget_packages, inspect
 from dock.servers import Servers
 
 COPY = "work"  # the folder of the copy; where a coding agent works unless told otherwise
@@ -70,6 +70,9 @@ class Helper:
     def place(self, agent: Agent) -> Path:
         return self.settings.agents_dir / agent.id
 
+    def copy_of(self, agent: Agent) -> Path:
+        return self.place(agent) / COPY
+
     def note(self, agent: Agent) -> dict:
         """The chosen coding agent, and the versions the copy was made from."""
         try:
@@ -97,7 +100,7 @@ class Helper:
         choices = kinds.helpers(list_agents(self.agents_dir))
         chosen = self.note(agent).get("choice")
         return {"choices": choices, "choice": chosen if chosen in [c["id"] for c in choices] else choices[0]["id"] if choices else None,
-                "own_setup": self.note(agent).get("own_setup") is True}
+                "own_setup": self.note(agent).get("own_setup") is True, "run": self.note(agent).get("run")}
 
     @staticmethod
     def must_have_code(agent: Agent) -> None:
@@ -131,6 +134,11 @@ class Helper:
         """What it has to know. An agent that does not load may need another framework than it says."""
         text = knowledge.guide(agent.framework if not agent.problem and agent.framework in knowledge.frameworks() else None)
         return f"{text}\n\nLists of the official pages, if you can read the web:\n" + "\n".join(f"- {name}: {address}" for name, address in knowledge.sources().items())
+
+    def repair(self, agent: Agent, run_id: str) -> None:
+        """Remembers which run the request is about, to try its message again after the change."""
+        self.must_have_code(agent)
+        self.keep(agent, run=run_id)
 
     async def host(self, agent: Agent):
         self.must_have_code(agent)
@@ -213,13 +221,7 @@ class Helper:
             raise FileProblem("Nothing is different")
         if shown != {c["path"]: [c["version"], c["becomes"]] for c in changes}:
             raise FileProblem("The files were changed meanwhile", 409)
-        # agent.yaml names the entry, so what it names comes first.
-        for change in sorted(changes, key=lambda c: c["path"] == "agent.yaml"):
-            if change["after"] is None:
-                files.remove(agent.directory, change["path"], change["version"], trash.with_name(f"{trash.name}-{changes.index(change)}"))
-                change["saved"] = None
-            else:
-                change["saved"] = files.write(agent.directory, change["path"], change["after"], change["version"])["version"]
+        files.apply(agent.directory, changes, trash)
         base = self.note(agent).get("base", {})
         for change in changes:
             base[change["path"]] = change["saved"]
@@ -242,6 +244,7 @@ class Helper:
 
     def remove(self, agent: Agent) -> None:
         kept = {key: value for key, value in self.note(agent).items() if key in ("choice", "own_setup")}
+        forget_packages(replace(agent, directory=self.place(agent) / COPY))
         if self.place(agent).is_dir():
             system.retry(shutil.rmtree, self.place(agent))
         if self.settings.state_dir.is_dir():

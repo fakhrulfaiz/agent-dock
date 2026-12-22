@@ -23,7 +23,15 @@ def sandboxes(tmp_path):
 
 @pytest.fixture
 def start(server, sandboxes):
-    return lambda **more: server({"DOCK_SANDBOX_URL": sandboxes.url, "AGENTRY_SANDBOX_KEY": fake_sandbox.KEY, "DOCK_EDIT": "1", **more})
+    started = []
+
+    def make(**more):
+        if started:
+            started[-1].stop()  # one service for each state folder
+        started.append(server({"DOCK_SANDBOX_URL": sandboxes.url, "AGENTRY_SANDBOX_KEY": fake_sandbox.KEY, "DOCK_EDIT": "1", **more}))
+        return started[-1]
+
+    return make
 
 
 def there(directory, **settings):

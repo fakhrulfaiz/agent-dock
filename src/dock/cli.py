@@ -1,4 +1,4 @@
-"""dock serve | check | run | new | bring | skills | docs"""
+"""dock serve | send | check | test | run | new | bring | skills | docs"""
 
 from __future__ import annotations
 
@@ -12,6 +12,7 @@ import tempfile
 import threading
 import uuid
 from pathlib import Path
+from urllib.parse import quote
 
 from dock.agents import Agent, load_agent
 from dock.config import Settings
@@ -160,6 +161,67 @@ def serve(settings: Settings, until_input_ends: bool = False) -> None:
         raise SystemExit(3)
 
 
+def send(agent_id: str, message: str, conversation: str | None) -> int:
+    """A message to an agent of a service that runs, as a timer sends it. The run shows on the page like any other."""
+    import httpx
+
+    address = (os.environ.get("DOCK_URL") or f"http://127.0.0.1:{os.environ.get('DOCK_PORT', '8790')}").rstrip("/")
+
+    def fail(text: str) -> int:
+        print(text, file=sys.stderr)
+        return 1
+
+    if not (token := os.environ.get("DOCK_TOKEN")):
+        return fail("DOCK_TOKEN must be set")
+    asked = {"message": {"messageId": str(uuid.uuid4()), "contextId": conversation or str(uuid.uuid4()), "role": "ROLE_USER", "parts": [{"text": message}]}}
+    try:
+        answer = httpx.post(
+            f"{address}/agents/{quote(agent_id, safe='')}/a2a", json={"jsonrpc": "2.0", "id": 1, "method": "SendMessage", "params": asked},
+            headers={"Authorization": f"Bearer {token}", "A2A-Version": "1.0"}, timeout=httpx.Timeout(None, connect=10),
+        )
+    except httpx.HTTPError:
+        return fail(f"agent-dock does not answer at {address}")
+    if answer.status_code != 200:
+        return fail({401: "The token in DOCK_TOKEN is not the one of that agent-dock", 404: f"No agent '{agent_id}' there"}.get(answer.status_code, f"agent-dock answered {answer.status_code}"))
+    found = answer.json()
+    if "error" in found:
+        return fail(found["error"].get("message", "The message was not accepted"))
+    task = found["result"]["task"]
+    state, said = task["status"]["state"], "".join(p.get("text", "") for p in task["status"].get("message", {}).get("parts", []))
+    if state == "TASK_STATE_COMPLETED":
+        print("".join(p.get("text", "") for a in task.get("artifacts", []) for p in a["parts"]))
+        return 0
+    if state == "TASK_STATE_INPUT_REQUIRED":  # a person can answer on the page
+        print(said)
+        return 2
+    return fail(said or "The run did not finish")
+
+
+async def test(settings: Settings, agent: Agent) -> int:
+    """Its kept tests, each as a message of its own."""
+    from dock import cases, limits
+    from dock.trials import Result, attempt_all
+
+    found, _ = cases.read(agent.directory)
+    if not found:
+        raise SystemExit(f"{agent.name} has no tests yet. They are in {cases.FILE} in its folder")
+    settings.prepare_state()
+    limits.book.open(settings.state_dir)
+    servers, results = Servers(settings.idle_seconds), [Result(one) for one in found]
+    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as scratch:
+        try:
+            for result in results:
+                await attempt_all(agent, [result], Path(scratch), servers)
+                about = result.for_page()
+                print(f"{'ok    ' if about['passed'] else 'failed'}  {' '.join(result.case.message.split())[:100]}", *([f"        {about['why']}"] if about["why"] else []), sep="\n", flush=True)
+        finally:
+            await servers.close()
+            await through.close()
+    passed = sum(result.for_page()["passed"] for result in results)
+    print(f"{passed} of {len(results)} passed")
+    return 0 if passed == len(results) else 1
+
+
 def new(settings: Settings, options) -> None:
     from dock import making
 
@@ -226,10 +288,15 @@ def command() -> None:
         "--until-input-ends", action="store_true", help="stop when the standard input is closed, for a program that starts the service"
     )
     commands.add_parser("check", help="load an agent and report problems").add_argument("id")
+    commands.add_parser("test", help="send an agent the messages in its tests.yaml and check the replies").add_argument("id")
     once = commands.add_parser("run", help="send one message to an agent")
     once.add_argument("id")
     once.add_argument("message")
     once.add_argument("--model")
+    sending = commands.add_parser("send", help="send one message to an agent of a service that runs, for example from a timer")
+    sending.add_argument("id")
+    sending.add_argument("message")
+    sending.add_argument("--conversation", help="a name of your own, to go on with the same conversation each time")
     making = commands.add_parser("new", help="make a small working agent to build on")
     making.add_argument("framework", choices=[*knowledge.frameworks(), *(s.id for s, kind in STARTERS if s.group)])
     making.add_argument("id")
@@ -247,6 +314,8 @@ def command() -> None:
         if hasattr(stream, "reconfigure"):
             stream.reconfigure(encoding="utf-8", errors="backslashreplace")
     options = parser.parse_args()
+    if options.command == "send":
+        raise SystemExit(send(options.id, options.message, options.conversation))
     if options.command == "docs":
         return docs(options)
     if options.command == "skills":
@@ -254,7 +323,7 @@ def command() -> None:
             print(place)
         return
     settings = Settings.from_env()
-    if options.command in ("check", "run") and os.environ.get("DOCK_TOKEN"):  # it opens the keys that were set on the page
+    if options.command in ("check", "run", "test") and os.environ.get("DOCK_TOKEN"):  # it opens the keys that were set on the page
         from dock.keys import keys
 
         keys.open(settings.state_dir, os.environ["DOCK_TOKEN"])
@@ -266,6 +335,8 @@ def command() -> None:
         serve(settings, options.until_input_ends)
         return
     agent = find(settings, options.id)
+    if options.command == "test":
+        raise SystemExit(asyncio.run(test(settings, agent)))
     if options.command == "check":
         raise SystemExit(asyncio.run(check(settings, agent)))
     raise SystemExit(asyncio.run(run(settings, agent, options.message, options.model)))

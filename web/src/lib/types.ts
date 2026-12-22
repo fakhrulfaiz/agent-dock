@@ -219,7 +219,35 @@ export type Spent = {
   cost: { amount: number; currency: string } | null
   context: { used: number; size: number } | null
 }
+/** A message kept as a test. `before`: what was said earlier in its conversation. */
+export type Case = {
+  message: string
+  has: string[]
+  lacks: string[]
+  before?: string
+}
+export type TrialResult = Case & {
+  state: string
+  output: string
+  where: Where | null
+  usage: Usage | null
+  seconds: number | null
+  held: string[] // tools that ask first, so they were left out
+  steps: Step[]
+  passed: boolean | null // null: not over yet
+  why: string | null // why it did not pass
+}
+/** The latest try of an agent. */
+export type Trial = {
+  running: boolean
+  changed: boolean // with a change that is not saved
+  tests: boolean
+  version: number | null
+  run: string | null
+  results: TrialResult[]
+}
 export type PastRun = {
+  version: number | null // of the agent
   id: string
   context: string
   where: Where | null

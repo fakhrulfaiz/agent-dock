@@ -1,0 +1,27 @@
+# agent-dock on a server. First: docs/docker.md
+services:
+  dock:
+    image: agent-dock
+    build: .
+    restart: unless-stopped
+    # On this computer only. To reach it from elsewhere, put a web server with HTTPS in front, or use a tunnel.
+    ports: ["127.0.0.1:${DOCK_PORT:-8790}:8790"]
+    env_file: .env # the token, and the keys of your agents
+    environment:
+      DOCK_TOKEN: ${DOCK_TOKEN:?Put DOCK_TOKEN in the file .env, see docs/docker.md}
+      DOCK_PORT: 8790
+      # For agents that have no limits of their own
+      DOCK_RUN_MINUTES: ${DOCK_RUN_MINUTES:-15}
+      DOCK_DAY_TOKENS: ${DOCK_DAY_TOKENS:-1000000}
+      TZ: ${TZ:-UTC} # when a day begins
+    volumes:
+      - ${DOCK_AGENTS:-./agents}:/agents
+      - data:/data # conversations, saved keys and packages
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    stop_grace_period: 30s
+
+volumes:
+  data:

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import json
 import logging
 import os
@@ -63,12 +64,26 @@ def uv_path() -> str:
     return shutil.which("uv") or shutil.which("uv", path=str(Path.home() / ".local/bin")) or "uv"
 
 
+def environment_of(agent: Agent) -> Path:
+    """Where its packages are: in its own folder, or in DOCK_PACKAGES_DIR, as a container must not use those made for another system."""
+    if place := os.environ.get("DOCK_PACKAGES_DIR"):
+        folder = agent.directory.resolve()  # its copy, for a coding agent, has packages of its own
+        return Path(place).resolve() / f"{folder.name}-{hashlib.sha256(str(folder).encode()).hexdigest()[:8]}"
+    return agent.directory / ".venv"
+
+
+def forget_packages(agent: Agent) -> None:
+    """Those outside of its folder, when it is deleted."""
+    if os.environ.get("DOCK_PACKAGES_DIR") and environment_of(agent).is_dir():
+        system.retry(shutil.rmtree, environment_of(agent))
+
+
 async def uv(agent: Agent, *options: str) -> int:
     """Runs `uv sync` for the agent; returns its exit code."""
     try:
         process, group = await system.start(
             uv_path(), "sync", "--quiet", *options, "--project", str(agent.directory),
-            env=base_env(), stdin=asyncio.subprocess.DEVNULL, stdout=asyncio.subprocess.DEVNULL,
+            env=base_env() | {"UV_PROJECT_ENVIRONMENT": str(environment_of(agent))}, stdin=asyncio.subprocess.DEVNULL, stdout=asyncio.subprocess.DEVNULL,
         )
     except OSError as error:
         log.error("Could not start uv (%s): %s", uv_path(), error)
@@ -83,9 +98,11 @@ async def uv(agent: Agent, *options: str) -> int:
 
 async def interpreter(agent: Agent) -> str:
     """The Python of the agent's own uv environment (ours when it has no pyproject.toml)."""
+    if agent.packages:
+        agent = replace(agent, directory=agent.packages, packages=None)
     if not agent.kind.code or not (agent.directory / "pyproject.toml").is_file():
         return sys.executable
-    python = agent.directory / ".venv" / system.VENV_PYTHON
+    python = environment_of(agent) / system.VENV_PYTHON
     if system.LOCKS_FILES and any(w.agent.directory == agent.directory for w in LIVING):
         if await uv(agent, "--quiet", "--check") == 0:  # it says nothing at all
             return str(python)

@@ -11,7 +11,8 @@ The order of the core, and what each part means, is in [design/core.md](design/c
 |---|---|---|
 | **Windows, on a real computer** | M | Install, run, Stop, crash and edit work there, and nothing keeps running after the service closes. The code is written |
 | **Add-on for the Agentry desktop app** | L | A switch in the app downloads, starts, watches and stops agent-dock |
-| **Container for servers** | M | One image runs beside Agentry, with no public port, and agents and conversations survive an update |
+| **A finished image to download** | S | `docker compose up` fetches it from a registry instead of building it. It needs a decision where, and a release for each version |
+| **Pack agents into an image** | M | `dock build` makes an image with chosen agents and their packages, for Docker, Cloud Run and others |
 
 ## Not the same everywhere yet
 
@@ -31,6 +32,12 @@ Things that work for one and not yet for the others. A line goes away when it wo
 | **Connect other apps** | Claude Code, Codex, OpenCode, Gemini CLI, Agentry | Pi has no MCP of its own. The copied lines are for bash; PowerShell needs `$env:DOCK_TOKEN` | S |
 | **Connect other apps, tried** | Codex and Gemini CLI take the line and save it | Use agent-dock from a signed-in Codex and Gemini CLI | S |
 | **A limit of tokens for each day** | Checked at each request with a connection; otherwise after each message | Python functions, and programs that do not tell their tokens, only with a connection. A failed message without a connection is not counted | S |
+| **In the container** | All frameworks, Python functions | Coding agents, Ask, Node and Go: an image with them. Agents that run in a sandbox: the address of Agentry Sandbox from inside. | S each |
+| **A message from a timer, tried** | `dock send` on Linux and in the container | Windows Task Scheduler on a real computer | S |
+| **Repair, tests and versions** | All frameworks, Python functions, programs | Coding agents have no code to repair, but a test for one (a task in a copy of a folder) would be useful. Agents in a sandbox: written, a try was not run there. Files that are not text are not in a version | M |
+| **Repair, tried** | A stand-in for the coding agent, with a Python function | A real coding agent and a real model | S |
+| **Seeing versions and going back from a coding agent (MCP)** | The page | `connect.py` | S |
+| **Sign in to Gemini CLI** | An API key | Google ended personal sign-ins for it on 18 June 2026; Antigravity CLI takes its place. Say so in the form, and look at Antigravity | S |
 | **Check a key** | DeepSeek, OpenAI, Anthropic, Gemini, with a stand-in for DeepSeek | With real providers. Tokens of MCP servers and keys of other services have no **Check** | S |
 | **State on the page** | LangGraph | CrewAI, Google ADK and Pydantic AI have no list of fields like it. ADK shares values with `output_key`, which could be shown. The state of a graph inside the graph. Seeing it with editing off | S each |
 | **Runs in a sandbox, on the page** | **Settings** of every agent | The forms for a new agent and for one from a folder | S |
@@ -84,7 +91,6 @@ It is there for every kind of agent, see [sandbox.md](sandbox.md). What is left:
 |---|---|---|
 | **Import from Git** | M | A folder can be brought in already. This takes an address, shows the code and packages, and asks, before anything is installed or run |
 | **Templates** | S | Research, support desk, document questions, approval flow |
-| **Undo for edits** | S | The last versions of each file, with a comparison |
 | **Packages view** | M | Each agent's packages, their size, updates, and a clean-up of what no agent uses |
 | **Restart on change** | S | For people who edit in their own editor |
 
@@ -92,7 +98,6 @@ It is there for every kind of agent, see [sandbox.md](sandbox.md). What is left:
 
 | Item | Size | Notes |
 |---|---|---|
-| **Test cases per agent** | M | Saved messages with what the reply must contain, run on the page or with `dock test` |
 | **Look inside a step** | M | What went in and out of each step, off by default because it stores more of what people write |
 | **Continue from an earlier step** | M | LangGraph keeps the state after each step, so a run can branch from one |
 | **Budgets in money** | M | [Limits](limits.md) count tokens per day. A price per model and a limit per month, with a warning at 80% |
@@ -106,7 +111,7 @@ It is there for every kind of agent, see [sandbox.md](sandbox.md). What is left:
 | **Several docks** | M | One page connected to this computer and a server |
 | **Several tokens** | M | Each with its own agents and rights: use, read, edit |
 | **More limits per agent** | S | Runs at once, the waiting line, tokens for one message. How long it may take to start: today only programs have a limit there |
-| **Backup and move** | S | One command each way for agents and conversations, without keys |
+| **Backup and move** | S | The steps for Docker are in [docker.md](docker.md#backup). One command each way for everybody |
 | **PostgreSQL** | L | Only when one computer is no longer enough |
 
 ## Known limits to fix

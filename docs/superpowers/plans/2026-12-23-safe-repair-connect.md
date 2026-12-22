@@ -26,17 +26,17 @@ Commit after each numbered part, when its tests pass. Do not push. AGENTS.md hol
 - [x] Docs, skills, tests: loop is refused at its next call; two calls at once; each kind stops on time (`test_contract.py`)
 
 ## 2. Docker
-- [ ] `Dockerfile`, `compose.yaml`, `.dockerignore`; packages of agents under `/data`, not in the agents folder; not root; amd64 and arm64
+- [x] `Dockerfile`, `compose.yaml`, `.dockerignore`; packages of agents under `/data`, not in the agents folder; not root; amd64 and arm64
 - [x] Copy of a database before its tables change
-- [ ] A real test: start, no token, message, update keeps everything, backup and restore, stop in the middle of a run. A job in CI
-- [ ] `docs/docker.md`, with a schedule started by the computer's timer, for Linux and Windows
+- [x] A real test: start, no token, message, update keeps everything, backup and restore, stop in the middle of a run. A job in CI
+- [x] `docs/docker.md`, with a schedule started by the computer's timer, for Linux and Windows
 
 ## 3. Repair
-- [ ] Versions: `src/dock/versions.py`, `runs.version`, list, compare, go back
-- [ ] Try: one message against the agent or its changed copy, with the old reply beside the new
-- [ ] Repair and "This is wrong" on a run; the first message of Ask with what happened
-- [ ] Saved tests: keep a run, run all, on the page, `dock test`, and for coding agents over MCP
-- [ ] `record: true`: what went in and out of steps, and deleting it
+- [x] Versions: `src/dock/versions.py`, `runs.version`, list, compare, go back
+- [x] Try: one message against the agent or its changed copy, with the old reply beside the new
+- [x] Repair and "This is wrong" on a run; the first message of Ask with what happened
+- [x] Saved tests: keep a run, run all, on the page, `dock test`, and for coding agents over MCP
+- [ ] (after the other session's change of the adapters is merged) `record: true`: what went in and out of steps, and deleting it
 
 ## 4. Ways in for apps
 - [ ] App tokens

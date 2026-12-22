@@ -29,7 +29,7 @@ from a2a.types import (
 from a2a.utils.errors import UnsupportedOperationError
 from google.protobuf.json_format import MessageToDict
 
-from dock.agents import load_agent
+from dock.agents import Agent, load_agent
 from dock.config import Settings
 from dock.ledger import Ledger
 from dock.limits import too_long, used_up
@@ -217,9 +217,9 @@ def user_messages(message: Message) -> tuple[list[dict], str | None, str | None]
 class DockExecutor(AgentExecutor):
     def __init__(self, agent_id: str, settings: Settings, pool: Pool, ledger: Ledger,
                  on_error: Callable[[str, dict], None], fail_task: Callable[[str, str], Awaitable[None]],
-                 load: Callable = load_agent) -> None:
+                 load: Callable = load_agent, note: Callable[[Agent], int | None] = lambda agent: None) -> None:
         self.agent_id, self.settings, self.pool, self.ledger = agent_id, settings, pool, ledger
-        self.on_error, self.fail_task, self.load = on_error, fail_task, load
+        self.on_error, self.fail_task, self.load, self.note = on_error, fail_task, load, note
         self.runs: dict[str, Run] = {}  # task id -> run, those waiting for an earlier one to stop included
         self.busy: dict[str, Run] = {}  # context id -> its one run
         self.questions: dict[str, Question] = {}  # by context id
@@ -371,8 +371,9 @@ class DockExecutor(AgentExecutor):
             run.work = question.work
         elif run.cancelled:  # stopped while the agent was starting
             return
+        version = await asyncio.to_thread(self.note, agent)
         known = self.ledger.context(run.context_id)
-        self.ledger.accept(run.id, run.context_id, run.task_id, [m["id"] for m in new], run.message, model or agent.model)
+        self.ledger.accept(run.id, run.context_id, run.task_id, [m["id"] for m in new], run.message, model or agent.model, version)
         run.accepted = True
         kept_here = "history" in run.worker.info["abilities"]
         if run.work:
@@ -430,8 +431,8 @@ class DockExecutor(AgentExecutor):
             else:
                 break
 
-        if event.get("usage") and worker.access is None:  # else it was counted with each request
-            agent.budget.book.add(agent.budget.who, sum(event["usage"].get(name) or 0 for name in ("input_tokens", "output_tokens")))
+        if worker.access is None:  # else it was counted with each request
+            agent.budget.count(event.get("usage"))
         event["usage"] = event.get("usage") or run.worker.counted()
         metadata = {**({"usage": event["usage"]} if event.get("usage") else {}), **run.costs()} or None
         if kind == "interrupt":

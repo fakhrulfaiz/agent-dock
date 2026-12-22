@@ -36,7 +36,7 @@ from starlette.requests import Request
 from starlette.responses import JSONResponse, Response
 from starlette.routing import Route
 
-from dock import keys, limits
+from dock import keys, limits, versions
 from dock.agents import Agent, list_agents, load_agent, status_of
 from dock.config import Settings
 from dock.connect import Connection
@@ -138,7 +138,8 @@ class Hosted:
         self.ledger = Ledger(state / f"{agent.id}.dock.sqlite3")
         self.engine = create_async_engine(URL.create("sqlite+aiosqlite", database=str(state / f"{agent.id}.tasks.sqlite3")))
         self.store = DatabaseTaskStore(self.engine)
-        self.executor = DockExecutor(agent.id, settings, pool, self.ledger, on_error, self.fail_task, load)
+        note = (lambda agent: versions.note(state, agent)) if load is load_agent else (lambda agent: None)  # a copy has no versions of its own
+        self.executor = DockExecutor(agent.id, settings, pool, self.ledger, on_error, self.fail_task, load, note)
         self.handler = DockHandler(self.executor, self.store, card_for(agent, f"/agents/{agent.id}/a2a"))
         self.dispatcher = JsonRpcDispatcher(request_handler=self.handler)
         self.waits = agent.framework in KINDS and agent.kind.waits
@@ -175,6 +176,7 @@ class Hosted:
 def create_app(settings: Settings, token: str):
     check_token(token)
     settings.prepare_state()
+    claimed = settings.claim_state()
     keys.keys.open(settings.state_dir, token)
     limits.book.open(settings.state_dir)
     servers = Servers(settings.idle_seconds)
@@ -273,12 +275,14 @@ def create_app(settings: Settings, token: str):
             for entry in hosted.values():
                 await entry.close()
             await studio.sign_ins.close()
+            await studio.trials.close()
             await studio.inspector.close()
             await pool.close()
             await servers.close()
             await through.close()
             await sandboxes.close()
             limits.book.close()
+            claimed.close()
 
     app = Starlette(
         routes=[

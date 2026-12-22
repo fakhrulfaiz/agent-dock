@@ -74,6 +74,10 @@ With the agent-dock MCP server: `check_agent`, then `send_message` if the person
 In a terminal in the agent-dock folder: `uv run dock check <id>`, then `uv run dock run <id> "a message"`.
 With neither, say what the person should check.
 
+`tests.yaml` beside agent.yaml has messages that must stay right: `- message: Taxi 30 USD`, with `has: ["30"]` and `lacks: [error]` for words the reply must and must not have.
+After a change run them with `run_tests`, or `uv run dock test <id>` in a terminal, if the person agrees. After a repair, keep the message that failed with `keep_test`.
+Never change a test so that it passes; ask the person when it no longer fits.
+
 ## Looking things up
 
 Do not write a framework's API from memory. Use `search_docs` and `read_docs` of the MCP server, or `uv run dock docs <framework> <words>`.

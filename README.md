@@ -137,7 +137,9 @@ Read [what that allows](docs/security.md#editing-on-the-page) first.
 | [The web page](docs/admin-page.md) | Graph, code, runs, and making agents without code |
 | [Use it from your app](docs/use-from-your-app.md) | curl, Python and JavaScript |
 | [Connect to Agentry](docs/connect-to-agentry.md) | Use your agents in Agentry |
+| [On a server with Docker](docs/docker.md) | Start, update, backup, and a message each morning |
 | [Settings](docs/settings.md) | Every environment variable |
+| [Repair and test an agent](docs/tests.md) | From a failed run to a change that works, and going back |
 | [Limits](docs/limits.md) | How long an agent may work, and how many tokens it may use in a day |
 | [Security](docs/security.md) | Read this before you put it on a server |
 | [Architecture](docs/architecture.md) | How it works inside |

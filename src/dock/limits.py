@@ -92,6 +92,10 @@ class Budget:
     def left(self) -> bool:
         return self.most is None or self.book.used(self.who) + self.book.reserved.get(self.who, 0) < self.most
 
+    def count(self, usage: dict | None) -> None:
+        """What an agent says it used, when its requests do not pass through here."""
+        self.book.add(self.who, sum((usage or {}).get(name) or 0 for name in ("input_tokens", "output_tokens")))
+
     def reserve(self, guess: int) -> Reserved | None:
         """None: nothing is left. The last request may take more than there was, as nobody knows before how long an answer gets."""
         return Reserved(self.book, self.who, guess) if self.left() else None

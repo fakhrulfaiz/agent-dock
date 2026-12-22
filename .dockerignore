@@ -1,0 +1,9 @@
+# Only what the service needs. Never state, keys or .env.
+*
+!pyproject.toml
+!uv.lock
+!README.md
+!LICENSE
+!src
+**/__pycache__
+**/*.pyc

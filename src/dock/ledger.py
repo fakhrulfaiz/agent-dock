@@ -8,7 +8,7 @@ import time
 from pathlib import Path
 
 HISTORY = 200  # runs of an agent shown with their message and steps
-MAX_MESSAGE = 4000
+MAX_MESSAGE = 100_000  # characters kept of it, to send it again
 CUT_OFF = "agent-dock stopped while this was running. It was not started again"
 TURNS = 30  # messages of one conversation that the page can bring back
 # Added to the table since the first version; a run without `started` is from before that.
@@ -16,6 +16,7 @@ DETAILS = {
     "started": "REAL", "ended": "REAL", "message": "TEXT", "model": "TEXT", "usage": "TEXT", "steps": "TEXT",
     "place": "TEXT",  # the file and line that failed
     "ask": "TEXT",  # the choices of its question
+    "version": "INTEGER",  # of the agent, see dock.versions
     "spent": "TEXT",  # what it cost and how full the conversation is, when the program says so
 }
 
@@ -77,15 +78,15 @@ class Ledger:
         ).fetchone()
 
     def accept(self, run_id: str, context_id: str, task_id: str, message_ids: list[str],
-               message: str = "", model: str | None = None) -> None:
+               message: str = "", model: str | None = None, version: int | None = None) -> None:
         """Stored before the graph runs, in one step."""
         with self.db:
             self.db.execute("BEGIN")
             self.db.execute("INSERT OR IGNORE INTO contexts (id) VALUES (?)", (context_id,))
             self.db.execute("UPDATE contexts SET waiting_task=NULL, question=NULL WHERE id=?", (context_id,))
             self.db.execute(
-                "INSERT INTO runs (id, context, task, status, started, message, model) VALUES (?,?,?,'running',?,?,?)",
-                (run_id, context_id, task_id, time.time(), message[:MAX_MESSAGE], model),
+                "INSERT INTO runs (id, context, task, status, started, message, model, version) VALUES (?,?,?,'running',?,?,?,?)",
+                (run_id, context_id, task_id, time.time(), message[:MAX_MESSAGE], model, version),
             )
             self.db.executemany(
                 "INSERT INTO messages VALUES (?,?,?)", [(context_id, m, run_id) for m in message_ids]
@@ -105,7 +106,7 @@ class Ledger:
         """The latest runs, newest first, without their steps and full reply."""
         rows = self.db.execute(
             "SELECT id, context, status, started, ended, substr(message, 1, 200) AS message, "
-            "substr(output, 1, 200) AS output, model, usage, spent, place FROM runs WHERE started IS NOT NULL "
+            "substr(output, 1, 200) AS output, model, usage, spent, place, version FROM runs WHERE started IS NOT NULL "
             "ORDER BY rowid DESC LIMIT ?", (most,),
         )
         return [opened(row) for row in rows]

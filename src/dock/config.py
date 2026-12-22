@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 import re
+import sqlite3
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -72,3 +73,13 @@ class Settings:
 
     def prepare_state(self) -> None:
         self.state_dir.mkdir(parents=True, exist_ok=True, mode=0o700)
+
+    def claim_state(self) -> sqlite3.Connection:
+        """Two services with one state folder would each take the other's runs for those of a crash. The lock goes with the process, however it ends."""
+        lock = sqlite3.connect(self.state_dir / "in-use.sqlite3", timeout=10, isolation_level=None)  # one that is being replaced may take a moment
+        try:
+            lock.execute("BEGIN EXCLUSIVE")
+        except sqlite3.OperationalError:
+            lock.close()
+            raise SystemExit(f"Another agent-dock already uses {self.state_dir}. Stop it first, or set DOCK_STATE_DIR to another folder") from None
+        return lock

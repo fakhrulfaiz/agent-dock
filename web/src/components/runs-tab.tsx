@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from "react"
 
 import { Quiet } from "@/components/form"
 import { Reply } from "@/components/markdown"
+import { useRunActions } from "@/components/run-actions"
 import { State } from "@/components/state"
 import { ChangedFiles, Steps, Tries } from "@/components/steps"
 import { Button } from "@/components/ui/button"
@@ -264,53 +265,65 @@ function Run(props: {
     go(linkTo(agent.id, "graph"))
   }
   const held = chat.busy || chat.loading
+  const actions = useRunActions(agent, found)
   const where =
     found?.where && `${found.where.file}:${Math.round(found.where.line)}`
   return (
     <section
       aria-label="Run"
-      className="from-below flex max-h-[60%] shrink-0 flex-col border-t bg-card"
+      className="from-below @container flex max-h-[60%] shrink-0 flex-col border-t bg-card"
     >
       <header className="flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2">
         <h3 className="text-sm font-semibold">
           {found ? clock(found.started) : "Run"}
         </h3>
         {found && <State state={props.answered ? "answered" : found.status} />}
+        {found?.version && (
+          <a
+            className="text-xs text-muted-foreground underline-offset-3 hover:underline"
+            href={linkTo(agent.id, "versions", String(found.version))}
+          >
+            Version {found.version}
+          </a>
+        )}
         <span className="flex-1" />
-        {found && steps.length > 0 && picture && (
-          <Button variant="outline" size="sm" onClick={() => show(null)}>
-            Show on graph
-          </Button>
-        )}
-        {found && found.context !== chat.context && (
-          <Button
-            variant="outline"
-            size="sm"
-            disabled={held}
-            title="Opens its messages in the chat, to go on from there"
-            onClick={() => dock.resume(agent.id, found.context)}
-          >
-            {found.status === "input_required" && !props.answered
-              ? "Answer"
-              : "Open conversation"}
-          </Button>
-        )}
-        {found && found.status !== "running" && (
-          <Button
-            variant="outline"
-            size="sm"
-            disabled={held}
-            title="Sends the same message in a new conversation"
-            onClick={() => {
-              chat.restart()
-              void chat.send(found.message, found.model)
-              dock.showChat(true)
-              go(linkTo(agent.id))
-            }}
-          >
-            Run again
-          </Button>
-        )}
+        <div className="order-last flex basis-full flex-wrap gap-2 @3xl:order-none @3xl:basis-auto">
+          {actions.buttons}
+          {found && steps.length > 0 && picture && (
+            <Button variant="outline" size="sm" onClick={() => show(null)}>
+              Show on graph
+            </Button>
+          )}
+          {found && found.context !== chat.context && (
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={held}
+              title="Opens its messages in the chat, to go on from there"
+              onClick={() => dock.resume(agent.id, found.context)}
+            >
+              {found.status === "input_required" && !props.answered
+                ? "Answer"
+                : "Open conversation"}
+            </Button>
+          )}
+          {found && found.status !== "running" && (
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={held}
+              title="Sends the same message in a new conversation"
+              onClick={() => {
+                chat.restart()
+                void chat.send(found.message, found.model)
+                dock.showChat(true)
+                go(linkTo(agent.id))
+              }}
+            >
+              Run again
+            </Button>
+          )}
+        </div>
         <Button
           variant="ghost"
           size="icon-sm"
@@ -323,6 +336,7 @@ function Run(props: {
       {problem && !found && <Quiet>{problem}</Quiet>}
       {found && (
         <div className="grid min-h-0 grid-cols-[minmax(0,1fr)] gap-4 overflow-y-auto px-3 pb-4">
+          {actions.form}
           {found.status === "failed" && found.output && (
             <p className="rounded-md bg-bad-wash p-2 text-sm wrap-anywhere text-destructive">
               {found.output}{" "}

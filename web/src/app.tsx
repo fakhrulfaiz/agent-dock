@@ -1,5 +1,7 @@
 import {
   CodeXmlIcon,
+  FlaskConicalIcon,
+  GitCommitVerticalIcon,
   HistoryIcon,
   ListChecksIcon,
   MessageSquareIcon,
@@ -33,6 +35,8 @@ import {
   ResizablePanel,
   ResizablePanelGroup,
 } from "@/components/ui/resizable"
+import { TestsTab } from "@/components/tests-tab"
+import { VersionsTab } from "@/components/versions-tab"
 import { WorkView } from "@/components/work-view"
 import { cancelTask, messageOf } from "@/lib/api"
 import { dock, kept } from "@/lib/dock"
@@ -370,6 +374,12 @@ function Main(props: {
     first,
     ["code", "Code", CodeXmlIcon],
     ["runs", "Runs", HistoryIcon],
+    ...(dock.kindOf(agent).code === false
+      ? []
+      : ([
+          ["tests", "Tests", FlaskConicalIcon],
+          ["versions", "Versions", GitCommitVerticalIcon],
+        ] as Part[])),
     ["settings", "Settings", Settings2Icon],
   ]
   const tab = tabs.find(([name]) => name === props.tab)?.[0] ?? first[0]
@@ -466,7 +476,10 @@ function Main(props: {
             </span>
           </Button>
         </div>
-        <nav aria-label="Agent" className="relative mt-2 -mb-px flex gap-1">
+        <nav
+          aria-label="Agent"
+          className="relative mt-2 -mb-px flex gap-1 overflow-x-auto max-[560px]:gap-0"
+        >
           <Glider to={tab} className="border-b-2 border-primary" />
           {tabs.map(([name, label, Icon]) => (
             <a
@@ -474,7 +487,7 @@ function Main(props: {
               href={linkTo(id, name)}
               aria-current={name === tab ? "page" : undefined}
               className={cn(
-                "flex h-9 items-center gap-1.5 rounded-md px-2.5 text-sm text-muted-foreground transition-colors outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring",
+                "flex h-9 items-center gap-1.5 rounded-md px-2.5 text-sm text-muted-foreground transition-colors outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring max-[560px]:px-1.5",
                 name === tab && "font-medium text-primary hover:text-primary"
               )}
             >
@@ -551,6 +564,8 @@ function Main(props: {
           {tab === "work" && <WorkView agent={agent} />}
           {tab === "code" && <CodeTab agent={agent} rest={rest} />}
           {tab === "runs" && <RunsTab agent={agent} chosen={rest} />}
+          {tab === "tests" && <TestsTab agent={agent} />}
+          {tab === "versions" && <VersionsTab agent={agent} chosen={rest} />}
           {tab === "settings" && <SettingsTab agent={agent} />}
         </div>
         {asking && props.small && (

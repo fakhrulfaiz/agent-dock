@@ -6,6 +6,7 @@ How a file is reached without following a link is in `dock.system`, as it differ
 from __future__ import annotations
 
 import contextlib
+import glob
 import hashlib
 import os
 import re
@@ -111,7 +112,17 @@ def write(root: Path, path: str, text: str, version: str | None) -> dict:
             with contextlib.suppress(OSError):
                 place.unlink(partial)
             raise
+    forget_compiled(root / path)
     return {"path": path, "version": version_of(data)}
+
+
+def forget_compiled(file: Path) -> None:
+    """Python takes its compiled copy for the new one when both have the same size and were saved within the same second."""
+    folder = file.parent / "__pycache__"
+    if file.suffix == ".py" and not leads_out(str(folder)):
+        for compiled in folder.glob(f"{glob.escape(file.stem)}.*.pyc"):
+            with contextlib.suppress(OSError):
+                compiled.unlink()
 
 
 def remove(root: Path, path: str, version: str, trash: Path) -> None:
@@ -122,6 +133,17 @@ def remove(root: Path, path: str, version: str, trash: Path) -> None:
         trash.mkdir(parents=True, mode=0o700)
         (trash / name).write_bytes(data)
         place.unlink(name)
+
+
+def apply(root: Path, changes: list[dict], trash: Path) -> None:
+    """Writes and removes several files, each only when it still has the `version` that was shown. Adds to each what it is `saved` as."""
+    # agent.yaml names the entry, so what it names comes first.
+    for number, change in enumerate(sorted(changes, key=lambda c: c["path"] == "agent.yaml")):
+        if change["after"] is None:
+            remove(root, change["path"], change["version"], trash.with_name(f"{trash.name}-{number}"))
+            change["saved"] = None
+        else:
+            change["saved"] = write(root, change["path"], change["after"], change["version"])["version"]
 
 
 def encode(text: str) -> bytes:

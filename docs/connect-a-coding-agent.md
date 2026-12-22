@@ -52,6 +52,7 @@ To let these programs change agents, start the service with `DOCK_EDIT=1`. Witho
 | `list_docs`, `search_docs`, `read_docs`, `ask_context7` | [Documentation](#documentation) |
 | `create_agent`, `bring_folder` | A new agent, or one from code that is already there |
 | `write_file`, `delete_file` | Files of an agent |
+| `keep_test`, `run_tests`, `test_results` | Messages kept as [tests](tests.md#tests), and how they went |
 | `what_can_change`, `change_picture` | Nodes, routers, the state, members, tasks and tools, as [on the page](admin-page.md#change-the-picture) |
 
 The last three rows need `DOCK_EDIT=1`. Deleting a whole agent is only possible on the page.
