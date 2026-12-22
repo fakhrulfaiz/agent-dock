@@ -190,3 +190,20 @@
   opacity: 0;
   pointer-events: none;
 }
+
+/* Colours of code. */
+.ink-comment {
+  color: var(--muted-foreground);
+}
+.ink-string {
+  color: var(--ok);
+}
+.ink-word {
+  color: light-dark(#7a33a8, #cfa3f0);
+}
+.ink-number {
+  color: var(--warn);
+}
+.ink-name {
+  color: var(--primary);
+}

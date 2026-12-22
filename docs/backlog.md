@@ -9,7 +9,6 @@ The order of the core, and what each part means, is in [design/core.md](design/c
 
 | Item | Size | Done when |
 |---|---|---|
-| **The rest of the new page** | M | `/next/` also has code, runs, settings, activity and New, and takes the place of the old page |
 | **Windows, on a real computer** | M | Install, run, Stop, crash and edit work there, and nothing keeps running after the service closes. The code is written |
 | **Add-on for the Agentry desktop app** | L | A switch in the app downloads, starts, watches and stops agent-dock |
 | **Container for servers** | M | One image runs beside Agentry, with no public port, and agents and conversations survive an update |

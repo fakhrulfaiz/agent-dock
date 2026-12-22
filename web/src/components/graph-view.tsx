@@ -36,7 +36,7 @@ import {
 import { NodeDetails } from "@/components/node-details"
 import { State, StateIcon } from "@/components/state"
 import { dock } from "@/lib/dock"
-import { duration, useNow } from "@/lib/format"
+import { clock, duration, useNow } from "@/lib/format"
 import {
   about,
   crewPicture,
@@ -239,11 +239,13 @@ function Board({ agent, inside }: { agent: Agent; inside: Inside }) {
   const other = dock.runs.find(
     (r) => r.agent === agent.id && r.task !== chat.task
   )
-  const foreign = mine?.state !== "running" && other ? other : null
-  const steps = foreign?.steps ?? mine?.steps ?? []
-  const state = foreign ? "running" : mine?.state
-  const started = foreign?.started ?? mine?.started ?? 0
-  const running = state === "running"
+  const pin = dock.pinned.get(agent.id)
+  const pinned = pin?.turns === chat.turns.length ? pin : null
+  const foreign = !pinned && mine?.state !== "running" && other ? other : null
+  const steps = pinned?.steps ?? foreign?.steps ?? mine?.steps ?? []
+  const state = pinned ? pinned.state : foreign ? "running" : mine?.state
+  const started = pinned?.started ?? foreign?.started ?? mine?.started ?? 0
+  const running = !pinned && state === "running"
   const now = useNow(running)
   const progress = progressOf(
     picture,
@@ -319,14 +321,29 @@ function Board({ agent, inside }: { agent: Agent; inside: Inside }) {
         </ReactFlow>
       </Lights>
       {state && (
-        <div className="pointer-events-none absolute top-3 left-3 flex items-center gap-2 rounded-md border bg-card px-2 py-1 text-xs">
+        <div className="absolute top-3 left-3 flex items-center gap-2 rounded-md border bg-card px-2 py-1 text-xs">
           <State state={state} />
           <span className="text-muted-foreground tabular-nums">
             {duration(
-              running ? Math.max(0, now - started) : (mine?.seconds ?? 0)
+              running
+                ? Math.max(0, now - started)
+                : ((pinned ?? mine)?.seconds ?? 0)
             )}
             {foreign && " · from another client"}
+            {pinned && ` · ${clock(pinned.started)}`}
           </span>
+          {pinned && (
+            <button
+              type="button"
+              className="font-medium text-primary hover:underline"
+              onClick={() => {
+                dock.pinned.delete(agent.id)
+                dock.changed()
+              }}
+            >
+              Clear
+            </button>
+          )}
         </div>
       )}
       {open && (

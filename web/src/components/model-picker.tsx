@@ -21,18 +21,30 @@ export function ModelPicker(props: {
   models: Model[]
   value: string
   onChange: (id: string) => void
+  empty?: string // what no choice means; with it, no choice can be chosen again
+  disabled?: boolean
+  variant?: "ghost" | "outline"
 }) {
   const [open, setOpen] = useState(false)
   const name =
-    props.models.find((m) => m.id === props.value)?.name ?? props.value
+    props.models.find((m) => m.id === props.value)?.name ??
+    (props.value || props.empty || "")
+  const models = props.empty
+    ? [{ id: "", name: props.empty }, ...props.models]
+    : props.models
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger
         render={
           <Button
-            variant="ghost"
+            variant={props.variant ?? "ghost"}
+            disabled={props.disabled}
             size="sm"
-            className="min-w-0 shrink text-muted-foreground"
+            className={
+              props.variant === "outline"
+                ? "h-8 w-full min-w-0 justify-between font-normal"
+                : "min-w-0 shrink text-muted-foreground"
+            }
             aria-label={`Model: ${name || "none"}`}
           />
         }
@@ -46,10 +58,10 @@ export function ModelPicker(props: {
           <CommandList>
             <CommandEmpty>No match</CommandEmpty>
             <CommandGroup>
-              {props.models.map((m) => (
+              {models.map((m) => (
                 <CommandItem
                   key={m.id}
-                  value={m.id}
+                  value={m.id || "none"}
                   keywords={[m.name]}
                   data-checked={m.id === props.value}
                   onSelect={() => {
@@ -59,7 +71,7 @@ export function ModelPicker(props: {
                 >
                   <span className="grid min-w-0">
                     <span className="truncate">{m.name}</span>
-                    {m.name !== m.id && (
+                    {m.id && m.name !== m.id && (
                       <span className="truncate text-xs text-muted-foreground">
                         {m.id}
                       </span>

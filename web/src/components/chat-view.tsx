@@ -1,4 +1,4 @@
-import { ArrowUpIcon, PlusIcon, SquareIcon } from "lucide-react"
+import { ArrowUpIcon, PlusIcon, SquareIcon, XIcon } from "lucide-react"
 import { useRef } from "react"
 
 import { Reply } from "@/components/markdown"
@@ -32,6 +32,7 @@ import {
 import type { Chat, Turn } from "@/lib/chat"
 import { dock } from "@/lib/dock"
 import { duration, useNow } from "@/lib/format"
+import { linkTo } from "@/lib/route"
 import type { Agent, Model } from "@/lib/types"
 import { cn } from "@/lib/utils"
 import { useWatched } from "@/lib/watched"
@@ -55,7 +56,8 @@ function offerOf(agent: Agent) {
   return { models, usual }
 }
 
-export function ChatView({ agent }: { agent: Agent }) {
+export function ChatView(props: { agent: Agent; onHide?: () => void }) {
+  const { agent } = props
   useWatched(dock)
   const chat = useWatched(dock.chat(agent.id))
   const box = useRef<HTMLTextAreaElement>(null)
@@ -66,7 +68,7 @@ export function ChatView({ agent }: { agent: Agent }) {
   return (
     <section aria-label="Chat" className="flex h-full min-h-0 flex-col">
       <header className="flex h-11 shrink-0 items-center justify-between border-b px-3">
-        <h2 className="text-sm font-semibold">Chat</h2>
+        <h2 className="flex-1 text-sm font-semibold">Chat</h2>
         <Button
           variant="ghost"
           size="icon-sm"
@@ -80,6 +82,17 @@ export function ChatView({ agent }: { agent: Agent }) {
         >
           <PlusIcon />
         </Button>
+        {props.onHide && (
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            aria-label="Hide chat"
+            title="Hide chat"
+            onClick={props.onHide}
+          >
+            <XIcon />
+          </Button>
+        )}
       </header>
       <MessageScrollerProvider autoScroll>
         <MessageScroller className="flex-1">
@@ -252,7 +265,11 @@ function Answer(props: {
             {where && (
               <a
                 className="underline underline-offset-3"
-                href={`/#/a/${encodeURIComponent(agent.id)}/code/${encodeURIComponent(`${where.file}:${Math.round(where.line)}`)}`}
+                href={linkTo(
+                  agent.id,
+                  "code",
+                  `${where.file}:${Math.round(where.line)}`
+                )}
               >
                 {where.file}:{Math.round(where.line)}
               </a>

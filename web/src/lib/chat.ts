@@ -1,5 +1,5 @@
 // The conversation with one agent. It goes on while another agent is open.
-import { get, messageOf, newId, of, rpc } from "./api"
+import { cancelTask, get, messageOf, newId, of, rpc } from "./api"
 import type { Ask, PlanEntry, RunState, Step, Where } from "./types"
 import { Watched } from "./watched"
 
@@ -107,10 +107,7 @@ export class Chat extends Watched {
     this.stopping = true
     this.changed()
     try {
-      const { error } = await (
-        await rpc(this.agent, "CancelTask", { id: this.task })
-      ).json()
-      if (error) throw new Error(error.message)
+      await cancelTask(this.agent, this.task)
     } catch (error) {
       this.stopping = false
       turn.problem = messageOf(error)

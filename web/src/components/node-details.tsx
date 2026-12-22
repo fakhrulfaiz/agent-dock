@@ -1,6 +1,8 @@
 import { XIcon } from "lucide-react"
 
+import { Listing } from "@/components/code"
 import { Button } from "@/components/ui/button"
+import { linkTo } from "@/lib/route"
 import type { Agent, Crew, GraphNode, Tool } from "@/lib/types"
 
 const KINDS: Record<string, string> = {
@@ -72,7 +74,7 @@ export function NodeDetails(props: {
             {place && (
               <a
                 className="text-primary hover:underline"
-                href={`/#/a/${encodeURIComponent(props.agent.id)}/code/${encodeURIComponent(place)}`}
+                href={linkTo(props.agent.id, "code", place)}
               >
                 {place}
               </a>
@@ -124,12 +126,11 @@ export function NodeDetails(props: {
             <h4 className="mb-1 text-xs font-medium text-muted-foreground">
               Source
             </h4>
-            <pre
-              tabIndex={0}
-              className="overflow-x-auto rounded-md bg-muted p-2 text-xs leading-5"
-            >
-              {node.source}
-            </pre>
+            <Listing
+              text={node.source}
+              path={node.file ?? ""}
+              line={node.line}
+            />
           </section>
         )}
         <Text label="From" text={node.from} />

@@ -7,11 +7,11 @@ const service = process.env.DOCK_URL ?? "http://127.0.0.1:8790"
 
 // The finished page goes into the service, so people who only use agent-dock need no Node.
 export default defineConfig({
-  base: "/next/",
+  base: "/page/",
   plugins: [react(), tailwindcss()],
   resolve: { alias: { "@": resolve(import.meta.dirname, "./src") } },
   build: {
-    outDir: resolve(import.meta.dirname, "../src/dock/next"),
+    outDir: resolve(import.meta.dirname, "../src/dock/page"),
     emptyOutDir: true,
     license: { fileName: "licenses.md" },
     chunkSizeWarningLimit: 1500,

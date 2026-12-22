@@ -21,8 +21,10 @@ export const token = {
 
 export class ApiError extends Error {
   status: number
-  constructor(message: string, status: number) {
+  version?: string // of a file that changed meanwhile
+  constructor(message: string, status: number, version?: string) {
     super(message)
+    this.version = version
     this.status = status
   }
 }
@@ -58,7 +60,8 @@ export async function request(
     const data = await response.json().catch(() => ({}))
     throw new ApiError(
       data.error || `The service answered ${response.status}`,
-      response.status
+      response.status,
+      data.version
     )
   }
   return response
@@ -66,6 +69,17 @@ export async function request(
 
 export const get = async <T>(path: string): Promise<T> =>
   (await request(path)).json()
+export const send = async <T>(
+  method: "POST" | "PUT" | "DELETE",
+  path: string,
+  body: unknown
+): Promise<T> => (await request(path, { method, body })).json()
+export const cancelTask = async (id: string, task: string) => {
+  const { error } = await (await rpc(id, "CancelTask", { id: task })).json()
+  if (error) throw new ApiError(error.message, 200)
+}
+export const filePath = (id: string, path: string) =>
+  of(id, `/files/${path.split("/").map(encodeURIComponent).join("/")}`)
 export const of = (id: string, rest = "") =>
   `/agents/${encodeURIComponent(id)}${rest}`
 export const rpc = (id: string, method: string, params: unknown) =>

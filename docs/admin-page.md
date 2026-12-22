@@ -2,15 +2,12 @@
 
 agent-dock has a web page of its own. Start the service and open <http://127.0.0.1:8790>.
 
-A new version of the page is at <http://127.0.0.1:8790/next/>. For now it has the chat and the graph, which you can zoom and move. For code,
-runs, settings and new agents it leads you to the page described here.
-
 Sign in with the value of `DOCK_TOKEN`. The browser keeps it until you close the tab or sign out.
 
 ![A graph while it works](images/graph.png)
 
 Your agents are on the left, the open agent is in the middle, and the chat is on the right. Drag the
-line beside the chat to make it wider, or close it. On a small screen you see one of the three at a time.
+line beside the chat to make it wider, or hide it. On a small screen you see one of the three at a time.
 
 Each agent has a state. **Needs a key** means that an environment variable from its `env` list has no
 value. **Failed** means that its code does not load.
@@ -18,7 +15,7 @@ value. **Failed** means that its code does not load.
 ## Chat
 
 Enter sends a message, Shift+Enter starts a new line. You see each step as it happens, then the reply
-and the number of tokens, if the agent reports it. When an agent asks a question, your next message is
+and the number of tokens, if the agent reports it. Replies can use Markdown. Pictures in them are not loaded. When an agent asks a question, your next message is
 the answer. If the agent offers several models, choose one under the message box.
 
 **Stop** ends the work. **+** starts a new conversation. A reload also starts a new one.
@@ -28,6 +25,9 @@ the answer. If the agent offers several models, choose one under the message box
 For a LangGraph agent this is its real graph, read from your code. A dashed arrow is a choice, with its
 name on it. A graph inside the graph is drawn as a box around its own nodes. For a crew you see the
 members and their tasks, in order. Other agents have no graph, and show [Work](#work) in its place.
+
+Turn the wheel to zoom and drag to move. A small map then shows where you are, and the button with four corners shows the whole graph
+again.
 
 During a run the nodes light up, and show how long they took and which one failed or waits for an answer.
 Work started by another app is shown too.

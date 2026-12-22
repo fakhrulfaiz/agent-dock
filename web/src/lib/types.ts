@@ -40,6 +40,7 @@ export type Model = { id: string; name: string }
 export type Agent = {
   id: string
   name: string
+  description: string
   framework: string
   state: "ready" | "needs_key" | "failed"
   model: string | null
@@ -51,6 +52,7 @@ export type OtherRun = {
   task: string
   message: string
   state: string
+  step: string | null
   started: number
   steps: Step[]
 }
@@ -115,5 +117,35 @@ export type Inside = {
   model?: string | null
   graph?: Graph
   crew?: Crew
+  entry?: string
+  input?: string
+  output?: string
+  input_setting?: string
+  output_setting?: string
+  packages: string[] | null
 }
-export type Kind = { name: string; picture?: boolean }
+export type Kind = {
+  name: string
+  picture?: boolean
+  file?: string
+  code?: boolean
+  input_label?: string
+  output?: boolean
+  settings?: { name: string; label: string; hint: string }[]
+}
+export type Starter = {
+  id: string
+  name: string
+  blank: boolean
+  choices: { id: string; name: string; asks: boolean }[]
+}
+export type PastRun = {
+  id: string
+  status: string
+  started: number
+  ended: number | null
+  message: string
+  output: string | null
+  model: string | null
+  usage: { input_tokens: number; output_tokens: number } | null
+}

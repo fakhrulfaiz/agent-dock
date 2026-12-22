@@ -22,6 +22,17 @@ export function duration(seconds: number) {
   return `${Math.floor(seconds / 60)} min ${Math.floor(seconds % 60)} s`
 }
 
+export function clock(seconds: number) {
+  const at = new Date(seconds * 1000)
+  const today = at.toDateString() === new Date().toDateString()
+  return at.toLocaleString(undefined, {
+    ...(today ? {} : { month: "short", day: "numeric" }),
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit",
+  })
+}
+
 /** The time in seconds, moving while `on`. */
 export function useNow(on: boolean) {
   const [now, setNow] = useState(() => Date.now() / 1000)

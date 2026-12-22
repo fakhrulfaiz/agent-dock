@@ -3,6 +3,7 @@ import { State } from "@/components/state"
 import { ChangedFiles, Plan, Steps } from "@/components/steps"
 import { wholeTurns } from "@/lib/chat"
 import { dock } from "@/lib/dock"
+import { linkTo } from "@/lib/route"
 import type { Agent, PlanEntry, Step } from "@/lib/types"
 import { useWatched } from "@/lib/watched"
 
@@ -32,7 +33,13 @@ export function WorkView({ agent }: { agent: Agent }) {
   if (!all.length)
     return (
       <p className="p-4 text-sm text-muted-foreground">
-        Nothing in this conversation yet
+        Nothing in this conversation yet. Earlier work is under{" "}
+        <a
+          className="text-primary underline underline-offset-3"
+          href={linkTo(agent.id, "runs")}
+        >
+          Runs
+        </a>
       </p>
     )
   return (

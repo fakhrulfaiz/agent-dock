@@ -13,12 +13,11 @@ Open work is in `docs/backlog.md`; finished items are removed from it. Where it 
 - `src/dock/kinds/`: one entry for each kind of agent. No other code of the service or the page asks which kind an agent is.
   How a process talks to the service is in `docs/design/contract.md`; keep it, `PROTOCOL` and the adapters together.
 - `src/dock/system/`: everything that differs between Linux and Windows. Put new differences there, not in `if`s elsewhere.
-- `src/dock/page/`: the web page. Plain ES modules, no build step and no outside resources. The content
-  policy is strict: no inline styles or scripts, and text from agents goes in as text, never as HTML.
-- `web/`: the new page (React, TypeScript, Vite, shadcn/ui, React Flow), a trial at `/next/`. It has the chat and the graph; the rest is still
-  in `src/dock/page/`. `pnpm build` writes it to `src/dock/next/`, which is in the repository, so users need no Node: build and commit
-  both together. The same content policy holds: React's `style` is fine, a `<style>` element made by a script is not. Agents' replies are
-  drawn as Markdown, without HTML or pictures. `src/components/ui/` comes from `pnpm dlx shadcn add`.
+- `web/`: the web page (React, TypeScript, Vite, shadcn/ui, React Flow). `pnpm build` writes it to `src/dock/page/`, which is in the
+  repository, so users need no Node: build and commit both together, and never edit `src/dock/page/` by hand. No outside resources. The
+  content policy is strict: React's `style` is fine, inline scripts and a `<style>` element made by a script are not. Text from agents is
+  never HTML; replies are drawn as Markdown, without pictures. `src/components/ui/` comes from `pnpm dlx shadcn add`. What lives longer
+  than a screen (agents, conversations, unsaved files) is in `src/lib/dock.ts` and `src/lib/chat.ts`, outside React.
 - `src/dock/worker/`: runs inside an agent's process, in the agent's own environment. It may import only
   the standard library and the agent's framework, never `dock`.
 - `agents/`: the examples. `plugin/`: the DeepSeek Harness plugin for Agentry (TypeScript).
