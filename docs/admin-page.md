@@ -134,7 +134,7 @@ own editor.
 
 #### Code you already have
 
-Choose **Code I have** and write the full path of the folder, such as a repository you cloned. agent-dock copies its files into `agents`. The folder itself
+Choose **Code I have**, press **Choose…** and open the folder (or type its full path), such as a repository you cloned. agent-dock copies its files into `agents`. The folder itself
 stays as it is. **Create** then loads the agent, which runs its code as you, so only bring in code you trust. `.env` files, keys, databases and hidden files are left out.
 
 If the folder has an `agent.yaml`, it is used. Otherwise agent-dock looks for a graph, a crew or an agent in the code and writes

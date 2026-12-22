@@ -12,6 +12,7 @@ from dock.config import Settings, allowed_variable
 from dock.edit import Project
 from dock.edit.source import called, option, text_in
 from dock.files import FileProblem
+from dock.folders import holds_ours
 from dock.helper import LOCK, copy_file
 from dock.kinds import program
 
@@ -23,9 +24,8 @@ def found_folder(path: str, settings: Settings) -> Path:
     if not place.is_absolute() or not place.is_dir():
         raise FileProblem("Write the full path of a folder on the computer that agent-dock runs on")
     place = place.resolve()
-    for own in (settings.agents_dir, settings.state_dir):
-        if own.is_relative_to(place) or place.is_relative_to(own):
-            raise FileProblem("This folder holds the agents or the saved conversations of agent-dock. Choose another one")
+    if holds_ours(place, settings):
+        raise FileProblem("This folder holds the agents or the saved conversations of agent-dock. Choose another one")
     return place
 
 

@@ -288,7 +288,7 @@ def coding(agent_id: str, data: dict) -> dict[str, str]:
 KIND = Kind(
     name="Coding agent", icon="terminal", adapter="_dock_acp", file="agent.yaml", check=check, options=options, environment=environment, needs_sign_in=needs_sign_in,
     processes=1, waits=True, stops=True, own_models=True, code=False,
-    settings=(Setting("program", "Program", choices=[{"id": key, "name": p.name} for key, p in PROGRAMS.items()]), Setting("folder", "Folder it works in", "work"), Setting("account", "Account", "the usual one, or a name such as work"), Setting("asks", "Asks before it acts", "never, only for Pi")),
+    settings=(Setting("program", "Program", choices=[{"id": key, "name": p.name} for key, p in PROGRAMS.items()]), Setting("folder", "Folder it works in", "work", folder=True), Setting("account", "Account", "the usual one, or a name such as work"), Setting("asks", "Asks before it acts", "never, only for Pi")),
     starters=(Starter("coding", "Coding agent", coding, form="coding", choices=[{"id": key, "name": p.name, "asks": p.asks} for key, p in PROGRAMS.items()],
                       about="A program such as OpenCode that changes files and runs commands in a folder. If it is not on this computer yet, agent-dock can install it."),),
 )

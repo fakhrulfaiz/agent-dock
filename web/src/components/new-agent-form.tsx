@@ -10,6 +10,7 @@ import { useEffect, useState } from "react"
 
 import { Card, Check, Field, Problem } from "@/components/form"
 import { BrandIcon, BrandIcons } from "@/components/brand-icon"
+import { FolderField, Path } from "@/components/folder-field"
 import { Naming } from "@/components/naming"
 import { SignInTo } from "@/components/account"
 import { Button } from "@/components/ui/button"
@@ -21,6 +22,7 @@ import { dock } from "@/lib/dock"
 import {
   emptyAgent,
   FOLDER,
+  inFolder,
   newJob,
   newMember,
   requestOf,
@@ -137,18 +139,14 @@ export function NewAgentForm() {
             title="Your code"
             note="Create also loads it, which runs its code as you. Only bring in code you trust."
           >
-            <Field
-              label="Folder"
-              note="The full path on the computer that agent-dock runs on, such as /home/me/my-agent"
-            >
+            <Field label="Folder">
               {(id) => (
-                <Input
+                <FolderField
                   id={id}
                   required
-                  maxLength={1000}
-                  className="font-mono text-xs"
                   value={form.source}
-                  onChange={(e) => set({ source: e.target.value })}
+                  onChange={(source) => set({ source })}
+                  empty="Choose the folder with your code, or type its full path."
                 />
               )}
             </Field>
@@ -441,6 +439,7 @@ function CodingPart(
 ) {
   const { form, starter, set } = props
   const programs = starter.choices
+  const own = inFolder(dock.agentsDir, form.id || "…")
   const program = programs.find((p) => p.id === form.program)
   return (
     <>
@@ -477,17 +476,19 @@ function CodingPart(
             onChecked={props.onInstalled}
           />
         ))}
-      <Field
-        label="Folder it works in"
-        note="The full path of your project. Empty: a new folder of its own"
-      >
+      <Field label="Folder it works in">
         {(id) => (
-          <Input
+          <FolderField
             id={id}
-            maxLength={1000}
-            className="font-mono text-xs"
             value={form.folder}
-            onChange={(e) => set({ folder: e.target.value })}
+            onChange={(folder) => set({ folder })}
+            base={own}
+            empty={
+              <>
+                If you leave this empty, it gets a new folder:{" "}
+                <Path>{inFolder(own, "work")}</Path>
+              </>
+            }
           />
         )}
       </Field>

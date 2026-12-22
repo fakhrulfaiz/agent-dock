@@ -53,6 +53,10 @@ export const idFrom = (name: string) =>
     .slice(0, 63)
     .replace(/-+$/, "")
 
+/** The path of something in a folder, as the computer of agent-dock writes it. */
+export const inFolder = (folder: string, ...names: string[]) =>
+  [folder, ...names].join(folder.includes("\\") ? "\\" : "/")
+
 export const newMember = (): Member => ({
   key: newId(),
   role: "",

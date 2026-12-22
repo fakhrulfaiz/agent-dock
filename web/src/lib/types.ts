@@ -159,6 +159,7 @@ export type Kind = {
     label: string
     hint: string
     choices: { id: string; name: string }[]
+    folder: boolean
   }[]
 }
 export type Key = {

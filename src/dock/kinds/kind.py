@@ -38,6 +38,7 @@ class Setting:
     label: str
     hint: str = ""
     choices: Sequence[dict] = ()  # `id` and `name`, when only these are possible
+    folder: bool = False  # it is a folder of this computer
 
 
 def has_entry(agent: Agent) -> None:

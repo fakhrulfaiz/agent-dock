@@ -3,6 +3,7 @@ import { useEffect, useState } from "react"
 import { Card, Field, Problem, Quiet } from "@/components/form"
 import { AgentKeys } from "@/components/keys"
 import { ModelPicker } from "@/components/model-picker"
+import { FolderField, Path } from "@/components/folder-field"
 import { Naming } from "@/components/naming"
 import { ToolServers } from "@/components/tool-servers"
 import { Button } from "@/components/ui/button"
@@ -10,7 +11,7 @@ import { Input } from "@/components/ui/input"
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select"
 import { filePath, get, messageOf, of, send } from "@/lib/api"
 import { dock, type Form } from "@/lib/dock"
-import { idFrom } from "@/lib/new-agent"
+import { idFrom, inFolder } from "@/lib/new-agent"
 import { go, linkTo } from "@/lib/route"
 import type { Agent, Inside } from "@/lib/types"
 import { useWatched } from "@/lib/watched"
@@ -159,7 +160,7 @@ function Settings(loaded: Loaded) {
       </Group>
       {extra.length > 0 && (
         <Group title={kind.name}>
-          {extra.map(({ name, label, hint, choices }) =>
+          {extra.map(({ name, label, hint, choices, folder }) =>
             choices.length ? (
               <Field key={name} label={label}>
                 {(id) => (
@@ -176,6 +177,24 @@ function Settings(loaded: Loaded) {
                       </NativeSelectOption>
                     ))}
                   </NativeSelect>
+                )}
+              </Field>
+            ) : folder ? (
+              <Field key={name} label={label} className="sm:col-span-2">
+                {(id) => (
+                  <FolderField
+                    id={id}
+                    disabled={!canEdit}
+                    value={values[name]}
+                    onChange={(path) => set(name, path)}
+                    base={inFolder(dock.agentsDir, agent.id)}
+                    empty={
+                      <>
+                        Empty, so it works in{" "}
+                        <Path>{inFolder(dock.agentsDir, agent.id, hint)}</Path>
+                      </>
+                    }
+                  />
                 )}
               </Field>
             ) : (
@@ -263,7 +282,7 @@ function Facts({ agent, inside }: { agent: Agent; inside: Inside }) {
   return (
     <Card title="What it has">
       <dl className="grid grid-cols-[6rem_minmax(0,1fr)] gap-x-4 gap-y-2 text-sm">
-        {fact("Folder", `agents/${agent.id}`)}
+        {fact("Folder", inFolder(dock.agentsDir, agent.id))}
         {python && fact("Entry", inside.entry || "–")}
         {python &&
           fact(

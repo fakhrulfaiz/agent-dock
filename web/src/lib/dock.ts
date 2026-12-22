@@ -83,6 +83,7 @@ class Dock extends Watched {
   kinds: Record<string, Kind> = {}
   starters: Starter[] = []
   canEdit = false
+  agentsDir = "" // the full path of the agents folder
   updated = false // the page is newer than the service that runs
   tick = 0 // grows each time the service was asked
   pinned = new Map<string, Pinned>()
@@ -290,6 +291,7 @@ class Dock extends Watched {
           starters: Starter[]
           edit: boolean
           updated?: boolean
+          agents_dir?: string
         }>("/agents"),
         get<{ runs: OtherRun[]; questions: OpenQuestion[] }>("/runs"),
       ])
@@ -297,6 +299,7 @@ class Dock extends Watched {
       this.kinds = a.kinds
       this.starters = a.starters
       this.canEdit = a.edit === true
+      this.agentsDir = a.agents_dir ?? "agents"
       this.updated = a.updated !== false // an older one does not say it
       this.tick += 1
       this.runs = r.runs

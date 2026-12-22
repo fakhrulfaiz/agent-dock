@@ -72,6 +72,10 @@ def with_folder(variable: str, folder: str, command: str) -> str:
     return f"mkdir -p {folder} && {variable}={folder} {command}"
 
 
+def roots() -> list[str]:
+    return ["/"]
+
+
 def good_name(name: str) -> bool:
     return True
 

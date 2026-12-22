@@ -18,7 +18,7 @@ from starlette.requests import Request
 from starlette.responses import JSONResponse
 from starlette.routing import Route
 
-from dock import files, keys, kinds, making, programs, signing, starters, system
+from dock import files, folders, keys, kinds, making, programs, signing, starters, system
 from dock.agents import Agent, list_agents, load_agent
 from dock.bring import bring, found_folder
 from dock.config import Settings
@@ -246,6 +246,17 @@ class Studio:
         await self.sign_ins.cancel(request.path_params["program"])
         return self.programs()
 
+    # ---------- choosing a folder ----------
+
+    async def list_folders(self, request: Request) -> JSONResponse:
+        """Only for the forms of the page, so it goes with editing."""
+        try:
+            if not self.settings.edit:
+                raise FileProblem("Editing is off. Start the service with DOCK_EDIT=1", 403)
+            return JSONResponse(await asyncio.to_thread(folders.look, request.query_params.get("path", "").strip(), self.settings))
+        except FileProblem as problem:
+            return JSONResponse({"error": str(problem)}, problem.status)
+
     # ---------- MCP servers ----------
 
     async def tool_servers(self, request: Request, agent: Agent) -> dict:
@@ -445,6 +456,7 @@ class Studio:
             Route("/keys", self.list_keys, methods=["GET"]),
             Route("/keys/{name}", self.writes(self.set_key), methods=["PUT"]),
             Route("/keys/{name}", self.writes(self.remove_key), methods=["DELETE"]),
+            Route("/folders", self.list_folders, methods=["GET"]),
             Route("/programs", self.list_programs, methods=["GET"]),
             Route("/programs/{program}/install", self.writes(self.install_program), methods=["POST"]),
             Route("/programs/{program}/sign-in", self.writes(self.sign_in), methods=["POST"]),

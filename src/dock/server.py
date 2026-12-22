@@ -235,7 +235,7 @@ def create_app(settings: Settings, token: str):
                 "model": agent.model, "models": agent.models, "version": agent.fingerprint(),
                 "sign_in": KINDS[agent.framework].needs_sign_in(agent) if agent.framework in KINDS else None,
             })
-        return JSONResponse({"agents": rows, "edit": settings.edit, "updated": page_time() != started_with, **for_page()})
+        return JSONResponse({"agents": rows, "edit": settings.edit, "agents_dir": str(settings.agents_dir.resolve()), "updated": page_time() != started_with, **for_page()})
 
     async def card(request):
         agent = agent_of(request)

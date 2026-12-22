@@ -58,6 +58,7 @@ The programs are made by others and change often. `pi-acp` is an early version, 
 ## The folder
 
 - The agent starts in `folder`. It must exist. `~` is your home folder, and other paths start at the agent's own folder.
+- On the page, **Choose…** lists the folders of the computer agent-dock runs on. The full path is always shown below the field.
 - Without `folder`, the agent gets an empty folder `work` in its own folder.
 - It cannot be the `agents` or `state` folder, or a folder that contains one of them.
 

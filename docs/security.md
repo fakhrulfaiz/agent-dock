@@ -28,6 +28,7 @@ token.
 
 What still holds when it is on:
 
+- With editing on, the page can list the names of the folders of this computer, so that you can choose one. It shows no files outside the agents.
 - Only text files inside an agent's own folder can be read or written. Links out of the folder,
   `.env` files, keys and databases are refused.
 - On Windows, junctions, drive and network paths, device names such as `NUL`, streams (`a.py:x`), short names

@@ -325,3 +325,21 @@ def test_a_graph_is_there_at_once_after_a_restart(server, tmp_path):
     assert names(settled) == ["new"] and "checking" not in settled and names(look()) == ["new"]
     (folder / "graph.py").write_text("1 / 0")  # other code: nothing old is shown
     assert not look()["ok"] and not (tmp_path / "state/talk.look.json").exists()
+
+
+def test_a_folder_is_chosen_from_a_list(server, tmp_path):
+    home = tmp_path / "home"
+    for name in ("code/app", "Music", ".hidden"):
+        (home / name).mkdir(parents=True)
+    (home / "notes.txt").write_text("no")
+    dock = server({"DOCK_EDIT": "1", "HOME": str(home), "USERPROFILE": str(home)})
+    look = lambda path="": dock.http.get("/folders", params={"path": path})
+    first = look().json()
+    assert first["path"] == str(home.resolve()) and [f["name"] for f in first["folders"]] == ["code", "Music"] and not first["ours"]
+    inner = look(first["folders"][0]["path"]).json()
+    assert inner["parent"] == first["path"] and inner["folders"][0]["path"] == str(home.resolve() / "code" / "app")
+    assert look("~/code").json()["path"] == inner["path"]
+    agents = dock.http.get("/agents").json()["agents_dir"]
+    assert look(agents).json()["ours"] and look(str(tmp_path)).json()["ours"]
+    assert look("code").status_code == 422 and look(str(home / "none")).status_code == 404 and look("a\0b").status_code == 422
+    assert server({}).http.get("/folders").status_code == 403

@@ -1,6 +1,8 @@
 import { Field } from "@/components/form"
 import { Input } from "@/components/ui/input"
-import { idFrom } from "@/lib/new-agent"
+import { dock } from "@/lib/dock"
+import { idFrom, inFolder } from "@/lib/new-agent"
+import { useWatched } from "@/lib/watched"
 
 type Names = { name: string; id: string; idTyped: boolean }
 
@@ -10,6 +12,7 @@ export function Naming<T extends Names>(props: {
   onChange: (value: T) => void
 }) {
   const { value, onChange } = props
+  const { agentsDir } = useWatched(dock)
   return (
     <div className="grid gap-4 sm:grid-cols-2">
       <Field label="Name">
@@ -31,8 +34,8 @@ export function Naming<T extends Names>(props: {
         )}
       </Field>
       <Field
-        label="Folder in agents"
-        note="Follows the name until you type here"
+        label="Name of its folder"
+        note={`Saved in ${inFolder(agentsDir, value.id || "…")}`}
       >
         {(id) => (
           <Input

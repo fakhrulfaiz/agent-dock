@@ -27,7 +27,7 @@ def for_page() -> dict:
     return {
         "kinds": {
             key: {"name": k.name, "file": k.file, "input_label": k.input_label, "output": k.output, "code": k.code, "icon": k.icon, "picture": k.picture, "edits": k.editor is not None, "tools_note": k.tools_note,
-                  "settings": [{"name": s.name, "label": s.label, "hint": s.hint, "choices": s.choices} for s in k.settings]} for key, k in KINDS.items()
+                  "settings": [{"name": s.name, "label": s.label, "hint": s.hint, "choices": s.choices, "folder": s.folder} for s in k.settings]} for key, k in KINDS.items()
         },
         "starters": [
             {"id": s.id, "name": s.name, "blank": s.blank, "form": s.form, "choices": s.choices, "about": s.about, "icon": s.icon or k.icon, "group": s.group or k.name,

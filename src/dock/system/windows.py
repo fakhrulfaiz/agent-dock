@@ -198,6 +198,10 @@ class InUse(OSError):
     """Another program has the file open, or Windows does not let us change it."""
 
 
+def roots() -> list[str]:
+    return os.listdrives()
+
+
 def with_folder(variable: str, folder: str, command: str) -> str:
     """For PowerShell."""
     folder = "'" + folder.replace("'", "''") + "'"

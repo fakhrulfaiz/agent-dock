@@ -32,6 +32,7 @@ export default defineConfig({
         "/errors",
         "/keys",
         "/programs",
+        "/folders",
         "/bring",
         "/mcp",
       ].map((path) => [
