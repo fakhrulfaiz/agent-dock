@@ -3,6 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "description": "DeepSeek Harness plugin: agents run by the agent-dock service answer as models of provider \"dock\"",
+  "license": "MIT",
   "type": "module",
   "main": "./lib/index.js",
   "types": "./lib/index.d.ts",
