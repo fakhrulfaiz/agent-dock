@@ -1,0 +1,74 @@
+"""Keys set on the page: used at once, kept over a restart, and never told."""
+
+import json
+import sys
+from pathlib import Path
+
+from helpers import reply_of, said, state_of
+
+CODE = """
+import os
+def run(message, context):
+    if message == "tool":
+        return context.use("shop_order", what="tea", count=1)
+    return os.environ["SHOP_API_KEY"][::-1]
+"""
+
+
+def write(agents: Path) -> None:
+    folder = agents / "shop"
+    folder.mkdir(parents=True)
+    server = json.dumps([sys.executable, str(Path(__file__).with_name("mcp_server.py")), "stdio"])
+    (folder / "agent.yaml").write_text(
+        f"name: Shop\nframework: python\nentry: agent:run\nenv: [SHOP_API_KEY]\nmcp:\n  shop: {{command: {server}, env: [SHOP_KEY], tools: [order]}}\n", encoding="utf-8")
+    (folder / "agent.py").write_text(CODE, encoding="utf-8")
+
+
+def test_a_key_works_at_once_and_is_never_shown(server, tmp_path):
+    write(tmp_path / "agents")
+    dock = server({"DOCK_EDIT": "1"})
+    put = lambda name, value: dock.http.put(f"/keys/{name}", json={"value": value})
+    assert said(dock.send("shop", "c", "hi")) == "Shop needs SHOP_API_KEY"
+    assert dock.http.get("/agents/shop/inside").json()["missing"] == ["SHOP_API_KEY", "SHOP_KEY"]
+    assert put("SHOP_API_KEY", " first-secret\n").status_code == put("SHOP_KEY", "second-secret").status_code == 200
+    assert reply_of(dock.send("shop", "c", "hi")) == "terces-tsrif"
+    assert reply_of(dock.send("shop", "c", "tool")).startswith("ordered 1 tea with a key")  # its MCP server has one too
+    put("SHOP_API_KEY", "other-secret")
+    assert reply_of(dock.send("shop", "c", "hi")) == "terces-rehto"
+
+    listed = dock.http.get("/keys")
+    assert [(k["name"], k["from"], k["agents"][0]["id"]) for k in listed.json()["keys"]] == [("SHOP_API_KEY", "page", "shop"), ("SHOP_KEY", "page", "shop")]
+    for bad in ("PATH", "DOCK_TOKEN", "a-b"):
+        assert put(bad, "x").status_code == 400
+    assert put("SHOP_KEY", " ").status_code == 400
+    dock.stop()
+    kept = [p.read_bytes() for p in (tmp_path / "state").rglob("*") if p.is_file() and "sqlite" not in p.name] + [(tmp_path / "server.log").read_bytes(), listed.content]
+    assert not any(b"-secret" in one for one in kept)
+
+    dock = server({"DOCK_EDIT": "1", "SHOP_API_KEY": "from-the-start"})
+    assert reply_of(dock.send("shop", "c", "hi")) == "terces-rehto"  # the page comes first
+    assert dock.http.request("DELETE", "/keys/SHOP_API_KEY", json={}).status_code == 200
+    assert reply_of(dock.send("shop", "c", "hi")) == "trats-eht-morf"
+    dock.stop()
+
+    dock = server({})
+    assert dock.http.put("/keys/SHOP_KEY", json={"value": "x"}).status_code == 403
+
+
+def test_with_another_token_the_keys_stay_closed(tmp_path):
+    from dock.keys import FILE, Keys
+
+    keys = Keys()
+    keys.open(tmp_path, "a" * 40)
+    keys.put("ONE_KEY", "secret")
+    again = Keys()
+    again.open(tmp_path, "a" * 40)
+    assert again.value("ONE_KEY") == "secret" and not again.locked
+    other = Keys()
+    other.open(tmp_path, "b" * 40)
+    assert other.value("ONE_KEY") is None and other.locked
+    other.put("TWO_KEY", "second")
+    assert not other.locked and len(list(tmp_path.glob(".keys-*.json"))) == 1  # the closed ones are kept aside
+    (tmp_path / FILE).write_text("[]", encoding="utf-8")
+    other.open(tmp_path, "b" * 40)
+    assert other.locked and other.saved == {}

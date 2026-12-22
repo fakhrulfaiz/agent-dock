@@ -16,6 +16,8 @@ need you, work or are ready. Click the name of a group to fold it.
 Each agent has a state. **Needs a key** means that an environment variable from its `env` list has no
 value. **Failed** means that its code does not load. **Waiting for you** means that it asked a question.
 
+The page is light or dark as your computer is. The sun or moon at the bottom of the list changes that for this browser.
+
 **Load again** reads the agent's files again and tries to load it.
 
 ## Chat
@@ -81,7 +83,9 @@ Open one to see its steps and the reply. Click a step to see it on the graph.
 
 ## Settings
 
-The fields of [`agent.yaml`](agent-yaml.md), which keys are set (never their values) and the packages.
+The fields of [`agent.yaml`](agent-yaml.md) and the packages.
+
+**Keys** shows which keys the agent needs, and sets them without a restart. See [Keys](keys.md).
 
 **MCP servers** gives the agent tools of other programs, and says for each whether it asks you first. See [MCP servers](mcp-servers.md).
 
@@ -118,8 +122,8 @@ Choose what it is made with. LangGraph, CrewAI, Google ADK and Pydantic AI can s
 - [**JavaScript** and **Go**](any-language.md): the same in another language, with a helper file.
 - **Code I have**: [a folder with code](#code-you-already-have) that is already there.
 
-**Key variable** is the name of an environment variable, not the key itself. Set the variable where you
-start the service. With **OpenAI-compatible** you can use any service with the same API, also a model on
+**Key variable** is the name of an environment variable, not the key itself. Set the key
+afterwards under **Settings**. With **OpenAI-compatible** you can use any service with the same API, also a model on
 your own computer.
 
 There are three tools to start with: the current time, a calculator, and one that fetches a web page.

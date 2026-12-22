@@ -10,6 +10,7 @@ from pathlib import Path
 
 import yaml
 
+from dock import keys
 from dock.config import allowed_variable
 from dock.files import leads_out, made_by_tool
 from dock.kinds import DEFAULT, KINDS, Kind
@@ -55,7 +56,12 @@ class Agent:
         return self.kind.logo(self) if self.kind.logo else self.kind.icon
 
     def missing_variable(self) -> str | None:
-        return next((v for v in (*self.env, *(v for s in self.mcp for v in s.variables)) if not os.environ.get(v)), None)
+        return next((v for v in self.variables if not keys.value(v)), None)
+
+    @property
+    def variables(self) -> list[str]:
+        """The keys it needs, those of its MCP servers too."""
+        return list(dict.fromkeys((*self.env, *(v for s in self.mcp for v in s.variables))))
 
     def offers(self, model: str) -> bool:
         """Whether a caller may choose it. When the agent's program knows its models, that says no to a wrong one itself."""

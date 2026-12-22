@@ -44,7 +44,7 @@ A caller who asks for a name that is not listed gets an error with the choices.
 ## Environment variables
 
 An agent sees only a few basic variables, such as `PATH` and `HOME`, and the ones listed in `env`.
-List the names here and set the values where you start agent-dock:
+List the names here and set the values [on the page](keys.md), or where you start agent-dock:
 
 ```sh
 export DEEPSEEK_API_KEY=your-key

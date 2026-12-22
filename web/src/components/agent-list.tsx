@@ -4,6 +4,7 @@ import {
   ChevronRightIcon,
   ListFilterIcon,
   LogOutIcon,
+  KeyRoundIcon,
   PlugIcon,
   PlusIcon,
   SearchIcon,
@@ -15,6 +16,7 @@ import { AgentTile } from "@/components/agent-tile"
 import { BrandIcons } from "@/components/brand-icon"
 import { Glider } from "@/components/glider"
 import { StateIcon } from "@/components/state"
+import { ThemeButton } from "@/components/theme-button"
 import { Button } from "@/components/ui/button"
 import {
   Collapsible,
@@ -303,6 +305,15 @@ export function AgentList(props: { open?: string; page: string }) {
             )}
           </a>
           <a
+            href="#/keys"
+            aria-label="Keys"
+            title="Keys of your agents"
+            aria-current={page === "keys" ? "page" : undefined}
+            className="grid size-8 shrink-0 place-items-center rounded-lg transition-colors outline-none hover:bg-sidebar-accent focus-visible:ring-2 focus-visible:ring-ring aria-[current]:bg-sidebar-accent"
+          >
+            <KeyRoundIcon aria-hidden className="size-4" />
+          </a>
+          <a
             href="#/connect"
             aria-label="Connect"
             title="Connect Agentry or your own coding agent"
@@ -311,6 +322,7 @@ export function AgentList(props: { open?: string; page: string }) {
           >
             <PlugIcon aria-hidden className="size-4" />
           </a>
+          <ThemeButton />
           <Button
             variant="ghost"
             size="icon"

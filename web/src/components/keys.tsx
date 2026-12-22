@@ -1,0 +1,251 @@
+import { useCallback, useEffect, useState } from "react"
+
+import { Card, Problem, Quiet } from "@/components/form"
+import { Button } from "@/components/ui/button"
+import { Input } from "@/components/ui/input"
+import { get, messageOf, send } from "@/lib/api"
+import { dock } from "@/lib/dock"
+import { linkTo } from "@/lib/route"
+
+type Key = {
+  name: string
+  from: "page" | "start" | null
+  agents: { id: string; name: string }[]
+}
+type Listed = { locked: boolean; keys: Key[] }
+
+const FROM = {
+  page: "Set here",
+  start: "Set where agent-dock was started",
+}
+const NOTE =
+  "Saved encrypted on the computer agent-dock runs on, and never shown again."
+const LOCKED =
+  "The saved keys were made with another DOCK_TOKEN and cannot be read. Set them again."
+
+function useKeys(version: string) {
+  const [listed, setListed] = useState<Listed | null>(null)
+  const [problem, setProblem] = useState("")
+  const load = useCallback(
+    () =>
+      get<Listed>("/keys").then(
+        (found) => {
+          setListed(found)
+          setProblem("")
+        },
+        (error) => setProblem(messageOf(error))
+      ),
+    []
+  )
+  useEffect(() => {
+    void load()
+  }, [load, version])
+  return { listed, problem, load }
+}
+
+/** The keys one agent needs, those of its MCP servers too. */
+export function AgentKeys(props: { id: string; version: string }) {
+  const { id } = props
+  const { listed, problem, load } = useKeys(props.version)
+  const mine = listed?.keys.filter((k) => k.agents.some((a) => a.id === id))
+  return (
+    <Card title="Keys" note={NOTE}>
+      <Problem>{problem || (listed?.locked ? LOCKED : "")}</Problem>
+      {mine?.length ? (
+        <Rows
+          keys={mine}
+          besides={id}
+          onChange={async () => {
+            await load()
+            await dock.refresh()
+            await dock.open(id, true)
+          }}
+        />
+      ) : (
+        listed && (
+          <p className="text-sm text-muted-foreground">
+            This agent needs none. Name one in Key variables first.
+          </p>
+        )
+      )}
+    </Card>
+  )
+}
+
+export function KeysPage() {
+  const { listed, problem, load } = useKeys("")
+  if (!listed) return <Quiet>{problem || "Loading…"}</Quiet>
+  return (
+    <div className="h-full overflow-y-auto">
+      <div className="grid max-w-4xl gap-4 p-4">
+        <Card title="Keys" note={NOTE}>
+          <Problem>{problem || (listed.locked ? LOCKED : "")}</Problem>
+          {listed.keys.length ? (
+            <Rows
+              keys={listed.keys}
+              onChange={async () => {
+                await load()
+                await dock.refresh()
+              }}
+            />
+          ) : (
+            <p className="text-sm text-muted-foreground">
+              No agent needs a key yet. An agent names its keys in Settings.
+            </p>
+          )}
+        </Card>
+      </div>
+    </div>
+  )
+}
+
+const Rows = (props: {
+  keys: Key[]
+  besides?: string
+  onChange: () => Promise<void>
+}) => (
+  <ul className="divide-y rounded-lg border">
+    {props.keys.map((key) => (
+      <Row
+        key={key.name}
+        of={key}
+        besides={props.besides}
+        onChange={props.onChange}
+      />
+    ))}
+  </ul>
+)
+
+function Row(props: {
+  of: Key
+  besides?: string
+  onChange: () => Promise<void>
+}) {
+  const { name, from, agents } = props.of
+  const [doing, setDoing] = useState<"" | "set" | "remove">("")
+  const [value, setValue] = useState("")
+  const [busy, setBusy] = useState(false)
+  const [problem, setProblem] = useState("")
+  const others = agents.filter((a) => a.id !== props.besides)
+  const close = () => {
+    setDoing("")
+    setValue("")
+    setProblem("")
+  }
+  const save = async (method: "PUT" | "DELETE", body: object) => {
+    setBusy(true)
+    try {
+      await send(method, `/keys/${encodeURIComponent(name)}`, body)
+      close()
+      await props.onChange()
+    } catch (error) {
+      setProblem(messageOf(error))
+    }
+    setBusy(false)
+  }
+  return (
+    <li className="grid gap-2 px-3 py-2.5">
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+        <div className="min-w-0 flex-1 basis-56">
+          <p className="font-mono text-xs leading-5 font-medium wrap-anywhere">
+            {name}
+          </p>
+          <p className="text-xs text-muted-foreground">
+            <span className={from ? "text-ok" : "text-warn"}>
+              {from ? FROM[from] : "Not set"}
+            </span>
+            {others.length > 0 && (
+              <>
+                . {props.besides ? "Also used by" : "Used by"}{" "}
+                {others.map((a, i) => (
+                  <span key={a.id}>
+                    {i > 0 && ", "}
+                    <a
+                      href={linkTo(a.id, "settings")}
+                      className="underline underline-offset-3"
+                    >
+                      {a.name}
+                    </a>
+                  </span>
+                ))}
+              </>
+            )}
+            {!agents.length && ". No agent uses it"}
+          </p>
+        </div>
+        {dock.canEdit && !doing && (
+          <div className="flex gap-2">
+            {agents.length > 0 && (
+              <Button
+                variant={from ? "outline" : "default"}
+                size="sm"
+                aria-label={`${from ? "Replace" : "Set"} ${name}`}
+                onClick={() => setDoing("set")}
+              >
+                {from ? "Replace" : "Set"}
+              </Button>
+            )}
+            {from === "page" && (
+              <Button
+                variant="ghost"
+                size="sm"
+                aria-label={`Remove ${name}`}
+                onClick={() => setDoing("remove")}
+              >
+                Remove
+              </Button>
+            )}
+          </div>
+        )}
+      </div>
+      {doing === "set" && (
+        <form
+          autoComplete="off"
+          className="flex flex-wrap gap-2"
+          onSubmit={(e) => {
+            e.preventDefault()
+            void save("PUT", { value })
+          }}
+        >
+          <Input
+            type="password"
+            autoFocus
+            required
+            autoComplete="new-password"
+            aria-label={`Value of ${name}`}
+            placeholder="Paste the key"
+            className="min-w-0 flex-1 basis-56 font-mono text-xs"
+            value={value}
+            onChange={(e) => setValue(e.target.value)}
+          />
+          <Button type="submit" disabled={busy || !value.trim()}>
+            Save key
+          </Button>
+          <Button variant="ghost" disabled={busy} onClick={close}>
+            Cancel
+          </Button>
+        </form>
+      )}
+      {doing === "remove" && (
+        <div className="flex flex-wrap items-center gap-2 text-sm">
+          <span className="min-w-0 flex-1 basis-56">
+            Remove this key
+            {agents.length ? " for every agent that uses it" : ""}?
+          </span>
+          <Button
+            variant="destructive"
+            size="sm"
+            disabled={busy}
+            onClick={() => void save("DELETE", {})}
+          >
+            Remove key
+          </Button>
+          <Button variant="outline" size="sm" disabled={busy} onClick={close}>
+            Keep
+          </Button>
+        </div>
+      )}
+      <Problem>{problem}</Problem>
+    </li>
+  )
+}

@@ -35,7 +35,7 @@ In PowerShell a variable holds until you close the window. `Remove-Item Env:DOCK
 
 ## Keys for your agents
 
-Keys such as `DEEPSEEK_API_KEY` are set in the same way, before you start the service. An agent sees
+Keys such as `DEEPSEEK_API_KEY` can be set [on the page](keys.md), or in the same way as these settings, before you start the service. An agent sees
 one only if its [`agent.yaml`](agent-yaml.md#environment-variables) lists it. `.env` files are not
 read. To load one yourself:
 

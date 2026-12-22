@@ -251,6 +251,10 @@ def command() -> None:
             print(place)
         return
     settings = Settings.from_env()
+    if options.command in ("check", "run") and os.environ.get("DOCK_TOKEN"):  # it opens the keys that were set on the page
+        from dock.keys import keys
+
+        keys.open(settings.state_dir, os.environ["DOCK_TOKEN"])
     if options.command == "new":
         return new(settings, options)
     if options.command == "bring":

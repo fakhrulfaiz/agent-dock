@@ -79,7 +79,7 @@ uv run dock run research-crew "Why is the sky blue?"
 `dock check` loads an agent without sending it anything. It shows which field your message goes
 into, where the reply comes from, and any problem. It ends with `OK` when all is well.
 
-If the service was already running, stop it with Ctrl+C and start it again, so that it sees the key.
+You can also set it [on the page](keys.md), without a restart. If you set it here and the service was already running, stop it with Ctrl+C and start it again, so that it sees the key.
 
 ## 5. Make your own
 

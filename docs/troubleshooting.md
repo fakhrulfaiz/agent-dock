@@ -57,7 +57,7 @@ The terminal shows the step and the reason. On Windows a virus scanner may have 
 Windows cannot replace packages in use. Wait for the running work to end, or stop it, then send the message again.
 
 **X needs DEEPSEEK_API_KEY**
-The variable is in the agent's `env` list but has no value. Set it, then restart the service.
+The variable is in the agent's `env` list but has no value. [Set it](keys.md) under **Settings** on the page, or where you start the service, and restart it then.
 
 **x is not installed. Install it with: ...**
 A [coding agent](coding-agents.md#the-programs) needs this program. If you have it, the service cannot find it: start the service from

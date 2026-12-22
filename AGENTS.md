@@ -14,6 +14,7 @@ Open work is in `docs/backlog.md`; finished items are removed from it. Where it 
   How a process talks to the service is in `docs/design/contract.md`; keep it, `PROTOCOL` and the adapters together.
 - `messages.py` checks what programs in other languages send (`kinds/program.py`). Their guide is `docs/any-language.md`, their helper files `starters/dock.mjs` and `starters/dock.go`.
 - `src/dock/edit/`: changes made on the picture, as new Python text. One editor for each kind that has one. See `docs/design/editing.md`.
+- `keys.py` has the keys of agents. Read one only with `keys.value(name)`, never from `os.environ`.
 - `servers.py` connects to the MCP servers of agents; `Work` in `executor.py` is a run that waits for a yes. See `docs/design/tools.md`.
 - `helper.py` lets a coding agent change a copy of an agent, `connect.py` is the MCP server, `knowledge.py` reads our skills (`src/dock/skills/`) and the
   official documentation, `bring.py` makes an agent from a folder. See `docs/design/helping.md`. A change in how agents are made goes into the skills too.

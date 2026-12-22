@@ -12,7 +12,7 @@ import tempfile
 import time
 from pathlib import Path
 
-from dock import system
+from dock import keys, system
 from dock.agents import Agent, remember_load
 from dock.config import allowed_variable, base_env
 from dock.messages import MAX_LINE, BadMessage, checked, explained
@@ -40,8 +40,8 @@ class AgentError(Exception):
 def agent_env(agent: Agent, state: Path) -> dict[str, str]:
     env = base_env()
     for name in agent.env:
-        if name in os.environ and allowed_variable(name):
-            env[name] = os.environ[name]
+        if allowed_variable(name) and (value := keys.value(name)):
+            env[name] = value
     return env | places(agent) | agent.kind.environment(agent, state)
 
 
@@ -173,6 +173,7 @@ class Worker:
         self._loaded: asyncio.Future | None = None
         self._described: asyncio.Future | None = None
         self._reader: asyncio.Task | None = None
+        self._secrets = [keys.value(name) or "" for name in agent.env]  # as they are now; they can be set anew while it runs
         self._words = ""  # the last of what a program that is not ours wrote to stderr
 
     @property
@@ -255,7 +256,7 @@ class Worker:
 
     def _hide(self, text: str) -> str:
         """Without the values of the agent's variables."""
-        for value in (os.environ.get(name, "") for name in self.agent.env):
+        for value in self._secrets:
             if len(value) >= 6:
                 text = text.replace(value, "***")
         return text
@@ -388,7 +389,7 @@ class Worker:
 async def inspect(agent: Agent, state_dir: Path, servers: Servers | None = None) -> dict:
     """Loads the agent in a process of its own, takes no message, and says what is in it."""
     # Code that wants a key while loading gets a stand-in, so an agent can be seen before its keys are set.
-    missing = {name: "not-set" for name in agent.env if not os.environ.get(name)}
+    missing = {name: "not-set" for name in agent.env if not keys.value(name)}
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as scratch:
         worker = Worker(agent, servers)
         try:

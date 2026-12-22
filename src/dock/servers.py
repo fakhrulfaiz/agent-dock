@@ -11,7 +11,6 @@ import contextlib
 import hashlib
 import json
 import logging
-import os
 import re
 import time
 from dataclasses import dataclass
@@ -22,6 +21,7 @@ import httpx2
 from mcp import Client, StdioServerParameters
 from mcp.client.streamable_http import streamable_http_client
 
+from dock import keys
 from dock.config import allowed_variable, base_env, words
 
 log = logging.getLogger("dock")
@@ -56,7 +56,7 @@ class Server:
         return (self.token, *self.env) if self.token else self.env
 
     def missing(self) -> str | None:
-        return next((v for v in self.variables if not os.environ.get(v)), None)
+        return next((v for v in self.variables if not keys.value(v)), None)
 
     def same_place(self) -> tuple:
         return self.name, self.url, self.token, self.command, self.env
@@ -178,14 +178,14 @@ class Connection:
     async def _place(self):
         if self.server.command:
             command, *rest = self.server.command
-            env = base_env() | {name: os.environ[name] for name in self.server.env if name in os.environ}
+            env = base_env() | {name: found for name in self.server.env if (found := keys.value(name))}
             yield StdioServerParameters(command=command, args=rest, env=env, cwd=self.folder)
             return
 
         async def look(response) -> None:
             self.refused = self.refused or response.status_code in (401, 403)
 
-        headers = {"Authorization": f"Bearer {os.environ[self.server.token]}"} if self.server.token else {}
+        headers = {"Authorization": f"Bearer {keys.value(self.server.token)}"} if self.server.token else {}
         async with httpx2.AsyncClient(headers=headers, timeout=httpx2.Timeout(30, read=CALL_TIMEOUT), event_hooks={"response": [look]}) as http:
             yield streamable_http_client(self.server.url, http_client=http)
 
@@ -223,7 +223,7 @@ class Connection:
             return ServerProblem(f"{name} could not be reached")
         text = (str(error).strip().splitlines() or [type(error).__name__])[0][:300]
         for variable in self.server.variables:
-            if len(value := os.environ.get(variable, "")) >= 6:
+            if len(value := keys.value(variable) or "") >= 6:
                 text = text.replace(value, "***")
         return ServerProblem(f"{name}: {text}")
 
@@ -278,7 +278,8 @@ class Servers:
     def connection(self, folder: Path, server: Server) -> Connection:
         if variable := server.missing():
             raise ServerProblem(f"{server.name} needs {variable}")
-        key = (str(folder), *server.same_place())
+        # With another key it is another connection; the one before ends when nobody uses it.
+        key = (str(folder), *server.same_place(), *(keys.value(v) for v in server.variables))
         found = self.open.get(key)
         if found is None or not found.alive:
             found = self.open[key] = Connection(server, folder)

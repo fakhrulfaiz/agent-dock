@@ -1,0 +1,105 @@
+"""The keys of agents: those set on the page, else those agent-dock was started with. See docs/keys.md.
+
+Saved ones are encrypted with a key made from DOCK_TOKEN, so the file alone is of no use. Their values never go to the page or the log.
+"""
+
+from __future__ import annotations
+
+import base64
+import json
+import logging
+import os
+import secrets
+import time
+from pathlib import Path
+
+from cryptography.fernet import Fernet, InvalidToken
+from cryptography.hazmat.primitives.kdf.scrypt import Scrypt
+
+from dock import system
+from dock.config import PASSED_ON, allowed_variable
+from dock.files import FileProblem
+
+log = logging.getLogger("dock")
+
+FILE = ".keys.json"  # with a dot, as the state of an agent begins with its id
+MAX_VALUE = 20_000
+
+
+class Keys:
+    def __init__(self) -> None:
+        self.saved: dict[str, str] = {}
+        self.locked = False  # there are saved keys, made with another token
+        self.path: Path | None = None
+        self.salt, self.cipher = b"", None
+
+    def open(self, state_dir: Path, token: str) -> None:
+        self.__init__()
+        self.path = state_dir / FILE
+        try:
+            about = json.loads(self.path.read_text(encoding="utf-8"))
+            self.salt, sealed = base64.b64decode(about["salt"]), about["keys"].encode()
+        except FileNotFoundError:
+            self._begin(token)
+            return
+        except (OSError, ValueError, KeyError, TypeError, AttributeError):
+            log.exception("The saved keys could not be read")
+            self.locked = True
+            self._begin(token)
+            return
+        self.cipher = self._cipher(token, self.salt)
+        try:
+            self.saved = json.loads(self.cipher.decrypt(sealed))
+        except (InvalidToken, ValueError):
+            log.warning("The saved keys were made with another DOCK_TOKEN and cannot be read. Set them again on the page")
+            self.locked = True
+            self._begin(token)
+
+    def _begin(self, token: str) -> None:
+        self.salt = secrets.token_bytes(16)
+        self.cipher = self._cipher(token, self.salt)
+
+    @staticmethod
+    def _cipher(token: str, salt: bytes) -> Fernet:
+        return Fernet(base64.urlsafe_b64encode(Scrypt(salt=salt, length=32, n=2**15, r=8, p=1).derive(token.encode())))
+
+    def value(self, name: str) -> str | None:
+        """What an agent gets for a variable. Empty is the same as missing."""
+        return self.saved.get(name) or os.environ.get(name) or None
+
+    def origin(self, name: str) -> str | None:
+        return "page" if self.saved.get(name) else "start" if os.environ.get(name) else None
+
+    def put(self, name: str, value) -> None:
+        if not allowed_variable(name) or name.upper() in {n.upper() for n in PASSED_ON} or name.upper().startswith("LC_"):
+            raise FileProblem(f"{name[:100]} cannot be set here")
+        if not isinstance(value, str) or not value.strip() or "\0" in value or len(value) > MAX_VALUE:
+            raise FileProblem("The key is empty" if isinstance(value, str) and not value.strip() else "This cannot be a key")
+        self._write({**self.saved, name: value.strip()})
+
+    def remove(self, name: str) -> None:
+        if name not in self.saved:
+            raise FileProblem("This key was not set on the page", 404)
+        self._write({key: value for key, value in self.saved.items() if key != name})
+
+    def _write(self, saved: dict[str, str]) -> None:
+        partial = self.path.with_name(f"{FILE}.{secrets.token_hex(6)}")
+        text = json.dumps({"salt": base64.b64encode(self.salt).decode(), "keys": self.cipher.encrypt(json.dumps(saved).encode()).decode()})
+        try:
+            if self.locked:  # perhaps the old token comes back
+                system.retry(os.replace, self.path, self.path.with_name(f".keys-{time.strftime('%Y%m%d-%H%M%S')}.json"))
+                self.locked = False
+            with os.fdopen(os.open(partial, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w", encoding="utf-8") as opened:
+                opened.write(text)
+                opened.flush()
+                os.fsync(opened.fileno())
+            system.retry(os.replace, partial, self.path)
+        except OSError as error:
+            partial.unlink(missing_ok=True)
+            log.exception("The keys could not be saved")
+            raise FileProblem("The key could not be saved; see the service log", 500) from error
+        self.saved = saved
+
+
+keys = Keys()  # one for the process, as the environment is
+value = keys.value

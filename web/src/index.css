@@ -4,7 +4,20 @@
 @import "@fontsource-variable/inter";
 @import "@fontsource-variable/jetbrains-mono";
 
-@custom-variant dark (@media (prefers-color-scheme: dark));
+/* As the computer is set, until a person chooses on the page (lib/theme.ts). */
+@custom-variant dark {
+  @media (prefers-color-scheme: dark) {
+    &:where(
+      :root:not([data-theme="light"]),
+      :root:not([data-theme="light"]) *
+    ) {
+      @slot;
+    }
+  }
+  &:where([data-theme="dark"], [data-theme="dark"] *) {
+    @slot;
+  }
+}
 
 @theme inline {
   --font-heading: var(--font-sans);
@@ -99,47 +112,53 @@
   --sidebar-ring: #19398d;
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #080c1a;
-    --foreground: #eef1f8;
-    --card: #121930;
-    --popover: #1b2440;
-    --primary: #8eacff;
-    --primary-foreground: #0c1122;
-    --secondary: #24305a;
+:root {
+  @variant dark {
+    --background: #0a0a0a;
+    --foreground: #f2f2f2;
+    --card: #171717;
+    --popover: #202020;
+    --primary: #9db6ff;
+    --secondary: #2d2d2d;
+    --muted: #232323;
+    --accent: #303030;
+    --border: #303030;
+    --input: #787878;
+    --ring: #9db6ff;
+    --board: #101010;
+    --edge: #808080;
+    --grid: #1a1a1a;
+    --tile: #212121;
+    --sidebar: #0a0a0a;
+    --primary-foreground: #0a0a0a;
     --secondary-foreground: #fafafa;
-    --muted: #1c2543;
-    --muted-foreground: #a6b2d1;
-    --accent: #1b2b60;
+    --muted-foreground: #adadad;
     --accent-foreground: #fafafa;
     --destructive: #ff93a1;
-    --border: #27325a;
-    --input: #6677a8;
-    --ring: #8eacff;
     --ok: #6bd595;
     --warn: #f0b661;
     --strong: #3f66e0;
-    --board: #0c1226;
-    --edge: #6f84bb;
-    --grid: #131b37;
-    --grid-wide: #1d2850;
-    --tile: #18213f;
-    --node-shadow:
-      0 1px 0 rgb(255 255 255 / 0.05) inset, 0 6px 16px rgb(0 0 0 / 0.35);
-    --warn-wash: #2e2515;
-    --bad-wash: #371b24;
-    --sidebar: #080c1a;
-    --sidebar-accent: #17203f;
-    --card-foreground: #eef1f8;
-    --popover-foreground: #eef1f8;
+    --grid-wide: #262626;
+    --warn-wash: #2b2416;
+    --bad-wash: #351c22;
+    --sidebar-accent: #232323;
+    --card-foreground: #f2f2f2;
+    --popover-foreground: #f2f2f2;
     --sidebar-foreground: #fafafa;
     --sidebar-accent-foreground: #fafafa;
-    --sidebar-primary: #7d9ce0;
+    --sidebar-primary: #9db6ff;
     --sidebar-primary-foreground: #0a0a0a;
-    --sidebar-border: #1f294b;
-    --sidebar-ring: #7d9ce0;
+    --sidebar-border: #282828;
+    --sidebar-ring: #9db6ff;
+    --node-shadow:
+      0 1px 0 rgb(255 255 255 / 0.05) inset, 0 6px 16px rgb(0 0 0 / 0.35);
   }
+}
+:root[data-theme="light"] {
+  color-scheme: light;
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
 }
 
 @layer base {

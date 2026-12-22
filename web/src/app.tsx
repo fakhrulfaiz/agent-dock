@@ -20,6 +20,7 @@ import { ChatView } from "@/components/chat-view"
 import { Connect } from "@/components/connect"
 import { CodeTab } from "@/components/code-tab"
 import { GraphView } from "@/components/graph-view"
+import { KeysPage } from "@/components/keys"
 import { NewAgentForm } from "@/components/new-agent-form"
 import { RunsTab } from "@/components/runs-tab"
 import { SettingsTab } from "@/components/settings-tab"
@@ -55,6 +56,7 @@ const TITLES = {
   new: "New agent",
   activity: "Activity",
   connect: "Connect",
+  keys: "Keys",
 }
 
 export function App() {
@@ -64,6 +66,7 @@ export function App() {
   const page =
     route.page === "activity" ||
     route.page === "connect" ||
+    route.page === "keys" ||
     (route.page === "new" && canEdit)
       ? route.page
       : ""
@@ -107,6 +110,8 @@ export function App() {
     <NewAgentForm />
   ) : page === "connect" ? (
     <Connect />
+  ) : page === "keys" ? (
+    <KeysPage />
   ) : page === "activity" ? (
     <Activity />
   ) : (
@@ -345,7 +350,7 @@ function Main(props: { agent: Agent; tab: string; rest: string }) {
   const tab = tabs.find(([name]) => name === props.tab)?.[0] ?? first[0]
   const look = dock.look(id)
   const inside = look?.inside
-  const missing = (inside?.env ?? []).filter((e) => !e.set).map((e) => e.name)
+  const missing = (!look?.busy && inside?.missing) || []
   const asks = dock.canEdit && dock.kindOf(agent).code !== false
   const asking = asks && dock.asking.has(id)
   const place =
@@ -478,8 +483,17 @@ function Main(props: { agent: Agent; tab: string; rest: string }) {
       )}
       {missing.length > 0 && (
         <Strip>
-          Needs {missing.join(", ")}. Set {missing.length > 1 ? "them" : "it"}{" "}
-          where you start agent-dock, then start it again.
+          Needs {missing.join(", ")}.{" "}
+          {dock.canEdit ? (
+            <a
+              className="font-medium underline underline-offset-3"
+              href={linkTo(id, "settings")}
+            >
+              Set {missing.length > 1 ? "them" : "it"} in Settings
+            </a>
+          ) : (
+            `Set ${missing.length > 1 ? "them" : "it"} where you start agent-dock, then start it again.`
+          )}
         </Strip>
       )}
       {(tab === first[0] || tab === "settings") &&

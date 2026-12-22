@@ -36,6 +36,7 @@ from starlette.requests import Request
 from starlette.responses import JSONResponse, Response
 from starlette.routing import Route
 
+from dock import keys
 from dock.agents import Agent, list_agents, load_agent, status_of
 from dock.config import Settings
 from dock.connect import Connection
@@ -162,6 +163,7 @@ class Hosted:
 def create_app(settings: Settings, token: str):
     check_token(token)
     settings.prepare_state()
+    keys.keys.open(settings.state_dir, token)
     servers = Servers(settings.idle_seconds)
     pool = Pool(settings.state_dir, settings.idle_seconds, settings.crew_processes, servers)
     hosted: dict[str, Hosted] = {}

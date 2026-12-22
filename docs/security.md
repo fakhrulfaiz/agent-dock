@@ -16,7 +16,7 @@ into something, so read what it asks.
 
 An agent gets only the environment variables its `agent.yaml` lists, plus basic ones such as `PATH` and
 `HOME`, and on Windows `USERPROFILE` and `APPDATA`. It never gets the token of agent-dock. This prevents mistakes, such as a key ending up in the
-wrong agent. It does not stop code that is out to do harm, which could read the same files you can.
+wrong agent. Keys set on the page are [saved encrypted](keys.md#how-they-are-kept). It does not stop code that is out to do harm, which could read the same files you can.
 
 ## Editing on the page
 

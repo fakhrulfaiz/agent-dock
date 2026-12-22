@@ -44,7 +44,7 @@ mcp:
     ask: [order]
 ```
 
-Set the variables where you start agent-dock, like [other keys](agent-yaml.md#environment-variables). Until they have a value, the page shows
+Set the variables on the page or where you start agent-dock, like [other keys](keys.md). Until they have a value, the page shows
 **Needs a key**. Tools that are in neither list are off, also those the server adds later.
 
 A tool is known to the agent by both names together: `github_search_issues`.

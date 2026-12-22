@@ -18,8 +18,8 @@ from starlette.requests import Request
 from starlette.responses import JSONResponse
 from starlette.routing import Route
 
-from dock import files, kinds, making, starters, system
-from dock.agents import Agent, load_agent
+from dock import files, keys, kinds, making, starters, system
+from dock.agents import Agent, list_agents, load_agent
 from dock.bring import bring, found_folder
 from dock.config import Settings
 from dock.edit import Project
@@ -128,7 +128,8 @@ class Studio:
             pass
         about = {
             "entry": agent.entry, "input_setting": agent.input, "output_setting": agent.output, "packages": packages,
-            "env": [{"name": name, "set": bool(os.environ.get(name))} for name in agent.env],
+            "env": [{"name": name, "set": bool(keys.value(name))} for name in agent.env],
+            "missing": [name for name in agent.variables if not keys.value(name)],
         }
         if agent.framework in kinds.KINDS:
             about |= {s.name: getattr(agent, s.name) for s in agent.kind.settings}
@@ -192,6 +193,34 @@ class Studio:
         saved = await self.change(files.write, agent.directory, "agent.yaml", text, version)
         self.changed(agent.id)
         return saved
+
+    # ---------- keys ----------
+
+    async def list_keys(self, request: Request) -> JSONResponse:
+        """The names of all keys, where each comes from and who uses it. Never a value."""
+        users: dict[str, list[dict]] = {name: [] for name in keys.keys.saved}
+        for agent in list_agents(self.settings.agents_dir):
+            for name in agent.variables:
+                users.setdefault(name, []).append({"id": agent.id, "name": agent.name})
+        return JSONResponse({"locked": keys.keys.locked, "keys": [{"name": name, "from": keys.keys.origin(name), "agents": users[name]} for name in sorted(users)]})
+
+    async def set_key(self, request: Request, body: dict) -> dict:
+        await self.change(keys.keys.put, request.path_params["name"], body.get("value"))
+        self.key_changed(request.path_params["name"])
+        return {}
+
+    async def remove_key(self, request: Request, body: dict) -> dict:
+        await self.change(keys.keys.remove, request.path_params["name"])
+        self.key_changed(request.path_params["name"])
+        return {}
+
+    def key_changed(self, name: str) -> None:
+        """New messages get the new key. What is running keeps the one it has."""
+        for agent in list_agents(self.settings.agents_dir):
+            if name in agent.variables:
+                self.changed(agent.id)
+        for agent_id in list(self.helper.pool.workers):  # the coding agent there may be one with this key
+            self.helper.pool.retire(agent_id)
 
     # ---------- MCP servers ----------
 
@@ -389,6 +418,9 @@ class Studio:
         one = "/agents/{agent_id}"
         return [
             Route("/agents", self.writes(self.create), methods=["POST"]),
+            Route("/keys", self.list_keys, methods=["GET"]),
+            Route("/keys/{name}", self.writes(self.set_key), methods=["PUT"]),
+            Route("/keys/{name}", self.writes(self.remove_key), methods=["DELETE"]),
             Route("/bring", self.writes(self.bring), methods=["POST"]),
             Route(f"{one}/ask", self.reads(self.ask_state), methods=["GET"]),
             Route(f"{one}/ask", self.writes(self.ask_choose), methods=["POST"]),

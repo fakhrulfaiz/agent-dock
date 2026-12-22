@@ -130,6 +130,7 @@ export type Inside = {
   where?: Where
   warnings?: string[]
   env: { name: string; set: boolean }[]
+  missing: string[] // keys without a value, those of its MCP servers too
   models?: Model[]
   model?: string | null
   graph?: Graph

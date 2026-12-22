@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react"
 
 import { Card, Field, Problem, Quiet } from "@/components/form"
+import { AgentKeys } from "@/components/keys"
 import { ModelPicker } from "@/components/model-picker"
 import { Naming } from "@/components/naming"
 import { ToolServers } from "@/components/tool-servers"
@@ -45,6 +46,11 @@ export function SettingsTab({ agent }: { agent: Agent }) {
     <div className="h-full overflow-y-auto">
       <div className="grid max-w-4xl gap-4 p-4">
         <Settings key={loaded.version} {...loaded} />
+        <AgentKeys
+          key={`${agent.id} keys`}
+          id={agent.id}
+          version={agent.version}
+        />
         <ToolServers key={`${agent.id} mcp`} agent={agent} />
         <Facts agent={loaded.agent} inside={loaded.inside} />
         {dock.canEdit && (
@@ -253,19 +259,6 @@ function Facts({ agent, inside }: { agent: Agent; inside: Inside }) {
   return (
     <Card title="What it has">
       <dl className="grid grid-cols-[6rem_minmax(0,1fr)] gap-x-4 gap-y-2 text-sm">
-        {fact(
-          "Keys",
-          inside.env.length
-            ? inside.env.map((e) => (
-                <div key={e.name}>
-                  {e.name}{" "}
-                  <span className={e.set ? "text-ok" : "text-warn"}>
-                    {e.set ? "set" : "not set"}
-                  </span>
-                </div>
-              ))
-            : "none"
-        )}
         {fact("Folder", `agents/${agent.id}`)}
         {python && fact("Entry", inside.entry || "–")}
         {python &&
