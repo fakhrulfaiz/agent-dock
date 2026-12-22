@@ -129,6 +129,8 @@ def load_agent(agents_dir: Path, agent_id: str) -> Agent | None:
         if agent.framework not in KINDS:
             raise ValueError(f"Framework '{agent.framework}' is not supported (use {' or '.join(KINDS)})")
         agent.mcp = read_servers(data.get("mcp"))
+        if data.get("connection") is not None and not agent.kind.connects:  # before it asks to install or sign in
+            raise ValueError("A coding agent cannot have a connection. It uses its own sign-in, or a key in env")
         agent.kind.check(agent)
         for one in agent.env:
             if not all(map(allowed_variable, one.split("=", 1))):
@@ -138,8 +140,6 @@ def load_agent(agents_dir: Path, agent_id: str) -> Agent | None:
         if (wanted := data.get("connection")) is not None:
             if not isinstance(wanted, str):
                 raise ValueError("connection in agent.yaml must be text")
-            if not agent.kind.connects:
-                raise ValueError("A coding agent cannot have a connection. It uses its own sign-in, or a key in env")
             connection = connections.read(wanted)
             if connection.variable in agent.env:
                 raise ValueError(f"{connection.variable} comes from the connection. Remove it from env")
