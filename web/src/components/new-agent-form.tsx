@@ -116,7 +116,10 @@ export function NewAgentForm() {
           )}
         </Card>
         {form.kind === FOLDER && (
-          <Card title="Your code">
+          <Card
+            title="Your code"
+            note="Create also loads it, which runs its code as you. Only bring in code you trust."
+          >
             <Field
               label="Folder"
               note="The full path on the computer that agent-dock runs on, such as /home/me/my-agent"

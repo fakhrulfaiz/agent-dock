@@ -128,7 +128,7 @@ own editor.
 #### Code you already have
 
 Choose **Code I have** and write the full path of the folder, such as a repository you cloned. agent-dock copies its files into `agents`. The folder itself
-stays as it is. `.env` files, keys, databases and hidden files are left out.
+stays as it is. **Create** then loads the agent, which runs its code as you, so only bring in code you trust. `.env` files, keys, databases and hidden files are left out.
 
 If the folder has an `agent.yaml`, it is used. Otherwise agent-dock looks for a graph, a crew or an agent in the code and writes
 `agent.yaml` and, when it is missing, `pyproject.toml`. This is a guess. When the agent does not load, the page says why, and you can
