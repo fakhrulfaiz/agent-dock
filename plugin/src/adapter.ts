@@ -37,7 +37,7 @@ export function tokenUsage(value: unknown): TokenUsage | undefined {
 }
 
 export class DockAdapter extends LlmAdapter {
-  constructor(private readonly client: DockClient, private readonly catalog: Pick<Catalog, 'list' | 'agents'>) {
+  constructor(private readonly client: DockClient, private readonly catalog: Pick<Catalog, 'list' | 'agents'> & Partial<Pick<Catalog, 'offline'>>) {
     super()
   }
 
@@ -50,11 +50,13 @@ export class DockAdapter extends LlmAdapter {
     return resolveRetryPolicy({ mode: 'normal', maxRetries: 0 }, 'agent-dock.retryPolicy')
   }
 
+  /** A model that cannot answer now carries the reason as a warning badge, which Agentry shows. */
   override async listModels(provider: string): Promise<readonly LlmModelInfo[]> {
     const models = new Map<string, LlmModelInfo>()
     for (const agent of await this.catalog.list()) {
+      const problem = this.catalog.offline || agent.problem
       const row = (id: string, name: string): void => {
-        models.set(id, { provider, id, name, ...(agent.description === '' ? {} : { description: agent.description }), inputModalities: ['text'] })
+        models.set(id, { provider, id, name, ...(agent.description === '' ? {} : { description: agent.description }), inputModalities: ['text'], ...(problem ? { badge: { text: problem, tone: 'warning' } } : {}) })
       }
       row(`${MODEL_PREFIX}${agent.id}`, agent.name)
       for (const model of agent.models) row(`${MODEL_PREFIX}${agent.id}@${model}`, `${agent.name} (${model})`)

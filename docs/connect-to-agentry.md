@@ -50,8 +50,10 @@ seconds.
 
 ## Names
 
-Each agent is a model called `dock/<id>`. To use one of the models the agent offers, write
-`dock/<id>@<model>`, for example `dock/chat@deepseek-reasoner`.
+In Agentry an agent is `dock/<id>`, and goes in `runs_on`. `model` is then one of the models the agent
+offers, for example `"runs_on": "dock/chat", "model": "deepseek-reasoner"`. Leave `model` out for the
+agent's own default. `GET /v1/agents/harnesses` lists your agents, their models and, when one cannot
+answer now, why.
 
 ## Try it
 
@@ -62,7 +64,7 @@ curl $AGENTRY/v1/agents/sessions \
   -H "Authorization: Bearer $AGENTRY_KEY" \
   -H "OpenAI-Beta: agents=v1" \
   -H "Content-Type: application/json" \
-  -d '{"agent": {"name": "Expenses", "model": "dock/approve-expense"}, "input": "Taxi 30 USD"}'
+  -d '{"agent": {"name": "Expenses", "runs_on": "dock/approve-expense"}, "input": "Taxi 30 USD"}'
 ```
 
 Open the chat in Agentry to see the question, and answer it there.
@@ -74,7 +76,7 @@ curl $AGENTRY/v1/agents \
   -H "Authorization: Bearer $AGENTRY_KEY" \
   -H "OpenAI-Beta: agents=v1" \
   -H "Content-Type: application/json" \
-  -d '{"name": "Expenses", "description": "Asks before an expense is approved", "model": "dock/approve-expense"}'
+  -d '{"name": "Expenses", "description": "Asks before an expense is approved", "runs_on": "dock/approve-expense"}'
 ```
 
 A bot, made from that saved agent:
@@ -89,8 +91,8 @@ curl $AGENTRY/v1/bots \
 ## Good to know
 
 - Everyone who can sign in to that Agentry can use every agent in your agent-dock.
-- The agent receives only what people write, not Agentry's own instructions. If an existing chat
-  switches to your agent, it also gets the earlier conversation as text, up to the last 20,000 characters.
+- The agent receives only what people write, not Agentry's own instructions.
+- A chat stays with the agent it started with. Start a new chat to use another.
 - A scheduled message arrives with a few extra lines around it, in which Agentry says that it comes from a
   schedule. An agent with a model copes with that. One that expects an exact text may not.
 - When agent-dock is down, the chat shows "Agent dock is not reachable". No other model answers instead.

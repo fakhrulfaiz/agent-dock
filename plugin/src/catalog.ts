@@ -8,6 +8,8 @@ export interface AgentRow {
   name: string
   description: string
   models: string[]
+  /** Why it cannot answer now; empty when it can. */
+  problem: string
 }
 
 /** Checks rows from the service or the cache file; drops what cannot be listed. */
@@ -20,6 +22,7 @@ export function agentRows(value: unknown): AgentRow[] {
       name: typeof row.name === 'string' && row.name !== '' ? row.name : row.id,
       description: typeof row.description === 'string' ? row.description : '',
       models: Array.isArray(row.models) ? row.models.filter((m: unknown): m is string => typeof m === 'string' && m !== '') : [],
+      problem: typeof row.problem === 'string' ? row.problem : '',
     }]
   })
 }
@@ -27,7 +30,8 @@ export function agentRows(value: unknown): AgentRow[] {
 export class Catalog {
   agents: AgentRow[] = []
   private running: Promise<void> | undefined
-  private warned = ''
+  /** Why the service itself does not answer; empty when it does. */
+  offline = ''
 
   constructor(
     private readonly client: DockClient,
@@ -53,15 +57,18 @@ export class Catalog {
   private async load(): Promise<void> {
     try {
       const agents = agentRows(await this.client.agents())
-      this.warned = ''
-      if (JSON.stringify(agents) === JSON.stringify(this.agents)) return
+      const same = JSON.stringify(agents) === JSON.stringify(this.agents)
+      if (same && this.offline === '') return
+      this.offline = ''
       this.agents = agents
-      this.save()
+      if (!same) this.save()
       this.events.changed()
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error)
-      if (message !== this.warned) this.events.warn(message)
-      this.warned = message
+      if (message === this.offline) return
+      this.offline = message
+      this.events.warn(message)
+      this.events.changed()
     }
   }
 

@@ -131,12 +131,16 @@ describe('against a real service', () => {
     await expect(call(adapter(), { ...request('echo', 's8', []), purpose: 'compaction' } as never)).rejects.toThrow('nothing to compact')
   }, 30_000)
 
-  it('keeps the agent list while the service is away', async () => {
+  it('keeps the agent list while the service is away, and says why nothing answers', async () => {
     const file = join(root, 'cache.json')
     const events = { changed: () => {}, warn: () => {} }
     await new Catalog(new DockClient(`http://127.0.0.1:${port}`, TOKEN, timing), file, events).list()
-    const offline = await new Catalog(new DockClient('http://127.0.0.1:1', TOKEN, timing), file, events).list()
+    const client = new DockClient('http://127.0.0.1:1', TOKEN, timing)
+    const away = new Catalog(client, file, events)
+    const offline = await away.list()
     expect(offline.map(a => a.id)).toEqual(['echo', 'failing', 'slow', 'writer'])
+    await away.refresh()
+    expect((await new DockAdapter(client, away).listModels('dock'))[0]).toMatchObject({ id: 'dock/echo', badge: { text: 'Agent dock is not reachable', tone: 'warning' } })
   }, 30_000)
 })
 
