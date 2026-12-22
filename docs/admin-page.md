@@ -56,7 +56,8 @@ the files it changed, its plan, and the commands with their output. Click a line
 
 ## Code
 
-The agent's files. Without [editing](#editing) you can only read them. Files with keys, databases,
+The agent's files in their folders. Click a folder to close it, or its **+** to make a file in it. **New file** also takes a path such as
+`tools/search.py`, and makes the folder. Without [editing](#editing) you can only read them. Files with keys, databases,
 names that start with a dot, and files over 512 KB are left out.
 
 ## Runs

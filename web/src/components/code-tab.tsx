@@ -2,6 +2,7 @@ import { PlusIcon, Trash2Icon } from "lucide-react"
 import { useCallback, useEffect, useState } from "react"
 
 import { Editor } from "@/components/code"
+import { FileTree } from "@/components/file-tree"
 import { Quiet } from "@/components/form"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -10,7 +11,6 @@ import { dock } from "@/lib/dock"
 import { loadFile } from "@/lib/files"
 import { go, linkTo } from "@/lib/route"
 import type { Agent } from "@/lib/types"
-import { cn } from "@/lib/utils"
 import { useWatched } from "@/lib/watched"
 
 const filesOf = async (id: string) =>
@@ -23,6 +23,7 @@ export function CodeTab({ agent, rest }: { agent: Agent; rest: string }) {
   const { id, version } = agent
   const [files, setFiles] = useState<string[] | null>(null)
   const [problem, setProblem] = useState("")
+  const [making, setMaking] = useState<string | null>(null) // the path of a new file
   const list = async () => setFiles(await filesOf(id))
   useEffect(() => {
     let current = true
@@ -42,42 +43,29 @@ export function CodeTab({ agent, rest }: { agent: Agent; rest: string }) {
   if (!files) return <Quiet>Loading…</Quiet>
   return (
     <div className="flex h-full min-h-0 max-[560px]:flex-col">
-      <div className="flex w-48 shrink-0 flex-col gap-1 overflow-y-auto border-r p-2 max-[560px]:max-h-36 max-[560px]:w-full max-[560px]:border-r-0 max-[560px]:border-b">
-        <ul>
-          {files.map((path) => {
-            const draft = dock.drafts.get(`${id} ${path}`)
-            const changed = draft && draft.text !== draft.saved
-            return (
-              <li key={path}>
-                <a
-                  href={linkTo(id, "code", path)}
-                  aria-current={path === open ? "true" : undefined}
-                  className={cn(
-                    "flex min-h-6 items-center justify-between gap-1 rounded-md px-2 py-1 text-xs hover:bg-muted",
-                    path === open && "bg-accent font-medium"
-                  )}
-                >
-                  <span className="wrap-anywhere">{path}</span>
-                  {changed && (
-                    <span className="text-warn" title="Not saved">
-                      ●<span className="sr-only"> not saved</span>
-                    </span>
-                  )}
-                </a>
-              </li>
-            )
-          })}
-        </ul>
+      <div className="flex w-56 shrink-0 flex-col gap-1 overflow-y-auto border-r p-2 max-[560px]:max-h-40 max-[560px]:w-full max-[560px]:border-r-0 max-[560px]:border-b">
         {dock.canEdit && (
           <NewFile
+            id={id}
+            path={making}
+            onPath={setMaking}
             onMade={async (path) => {
               await dock.refresh()
               await list()
               go(linkTo(id, "code", path))
             }}
-            id={id}
           />
         )}
+        <FileTree
+          agent={id}
+          files={files}
+          open={open}
+          unsaved={(path) => {
+            const draft = dock.drafts.get(`${id} ${path}`)
+            return Boolean(draft && draft.text !== draft.saved)
+          }}
+          onNew={dock.canEdit ? setMaking : undefined}
+        />
       </div>
       <File
         key={open}
@@ -96,9 +84,11 @@ export function CodeTab({ agent, rest }: { agent: Agent; rest: string }) {
 
 function NewFile(props: {
   id: string
+  path: string | null
+  onPath: (path: string | null) => void
   onMade: (path: string) => Promise<void>
 }) {
-  const [path, setPath] = useState<string | null>(null)
+  const { path, onPath: setPath } = props
   const [problem, setProblem] = useState("")
   if (path === null)
     return (
@@ -132,8 +122,8 @@ function NewFile(props: {
       <Input
         autoFocus
         required
-        aria-label="File name"
-        placeholder="notes.md"
+        aria-label="File name, with its folder"
+        placeholder="folder/notes.md"
         className="font-mono text-xs"
         value={path}
         onChange={(e) => setPath(e.target.value)}
@@ -141,6 +131,9 @@ function NewFile(props: {
           if (e.key === "Escape") setPath(null)
         }}
       />
+      <p className="mt-1 text-xs text-muted-foreground">
+        Enter makes it. A / puts it in a folder.
+      </p>
       {problem && (
         <p role="alert" className="mt-1 text-xs text-destructive">
           {problem}
@@ -228,7 +221,10 @@ function File(props: {
     <div className="flex min-w-0 flex-1 flex-col">
       <div className="flex h-10 shrink-0 items-center gap-2 border-b px-3">
         <span className="min-w-0 flex-1 truncate font-mono text-xs">
-          {path}
+          <span className="text-muted-foreground">
+            {path.slice(0, path.lastIndexOf("/") + 1)}
+          </span>
+          {path.slice(path.lastIndexOf("/") + 1)}
         </span>
         {note?.kind === "saved" && !changed && (
           <span role="status" className="fades text-xs text-ok">

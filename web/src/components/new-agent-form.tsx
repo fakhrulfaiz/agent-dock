@@ -1,7 +1,7 @@
 import { ArrowDownIcon, ArrowUpIcon, PlusIcon, XIcon } from "lucide-react"
 import { useState } from "react"
 
-import { Check, Field, Problem } from "@/components/form"
+import { Card, Check, Field, Problem } from "@/components/form"
 import { Naming } from "@/components/naming"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -40,7 +40,7 @@ export function NewAgentForm() {
     <div className="h-full overflow-y-auto">
       <form
         autoComplete="off"
-        className="grid max-w-3xl gap-5 p-4"
+        className="grid max-w-4xl gap-5 p-6"
         onSubmit={async (e) => {
           e.preventDefault()
           setBusy(true)
@@ -60,40 +60,64 @@ export function NewAgentForm() {
           setBusy(false)
         }}
       >
-        <h2 className="text-lg font-semibold">New agent</h2>
-        <div role="group" aria-label="Kind" className="flex flex-wrap gap-2">
-          {starters.map(({ id, name }) => (
-            <Button
+        <div>
+          <h2 className="text-xl font-semibold tracking-tight">New agent</h2>
+          <p className="text-sm text-muted-foreground">
+            Choose what to start from. It becomes ordinary files that you can
+            change.
+          </p>
+        </div>
+        <div
+          role="group"
+          aria-label="Kind"
+          className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3"
+        >
+          {starters.map(({ id, name, about }) => (
+            <button
               key={id}
-              size="sm"
-              variant={id === form.kind ? "default" : "outline"}
+              type="button"
               aria-pressed={id === form.kind}
+              className="grid content-start gap-1 rounded-xl border bg-board p-3.5 text-left transition-colors hover:border-primary/60 aria-pressed:border-primary aria-pressed:bg-accent aria-pressed:ring-1 aria-pressed:ring-primary"
               onClick={() => {
                 setProblem("")
                 set({ kind: id })
               }}
             >
-              {name}
-            </Button>
+              <span className="text-sm font-semibold">{name}</span>
+              <span className="text-xs leading-relaxed text-muted-foreground">
+                {about}
+              </span>
+            </button>
           ))}
         </div>
-        <p key={form.kind} className="-mt-2 text-sm text-muted-foreground">
-          {starter?.about}
-        </p>
-        <Naming value={form} onChange={set} />
-        <Field label="Description">
-          {(id) => (
-            <Input
-              id={id}
-              maxLength={500}
-              value={form.description}
-              onChange={(e) => set({ description: e.target.value })}
-            />
-          )}
-        </Field>
-        {form.kind === "chat" && <ChatPart form={form} set={set} />}
-        {form.kind === "crew" && <CrewPart form={form} set={set} />}
-        {form.kind === "coding" && <CodingPart form={form} set={set} />}
+        <Card title="About">
+          <Naming value={form} onChange={set} />
+          <Field label="Description">
+            {(id) => (
+              <Input
+                id={id}
+                maxLength={500}
+                value={form.description}
+                onChange={(e) => set({ description: e.target.value })}
+              />
+            )}
+          </Field>
+        </Card>
+        {form.kind === "chat" && (
+          <Card title="Prompt, model and tools">
+            <ChatPart form={form} set={set} />
+          </Card>
+        )}
+        {form.kind === "crew" && (
+          <Card title="Model, members and tasks">
+            <CrewPart form={form} set={set} />
+          </Card>
+        )}
+        {form.kind === "coding" && (
+          <Card title="Program">
+            <CodingPart form={form} set={set} />
+          </Card>
+        )}
         <Problem>{problem}</Problem>
         <Button type="submit" className="justify-self-start" disabled={busy}>
           Create
@@ -290,7 +314,10 @@ function Rows<T extends { key: string }>(props: {
       <h3 className="text-sm font-semibold">{label}s</h3>
       <ol className="grid gap-3">
         {items.map((item, i) => (
-          <li key={item.key} className="grid gap-3 rounded-lg border p-3">
+          <li
+            key={item.key}
+            className="grid gap-3 rounded-lg border bg-card p-3"
+          >
             <div className="flex items-center gap-1">
               <h4 className="flex-1 text-sm font-medium">
                 {label} {i + 1}

@@ -39,6 +39,8 @@
   --color-ok: var(--ok);
   --color-warn: var(--warn);
   --color-edge: var(--edge);
+  --color-strong: var(--strong);
+  --color-board: var(--board);
   --color-warn-wash: var(--warn-wash);
   --color-bad-wash: var(--bad-wash);
   --radius-sm: calc(var(--radius) * 0.6);
@@ -54,30 +56,32 @@
 :root {
   color-scheme: light dark;
   --radius: 0.5rem;
-  --background: #f3f5fb;
+  --background: #eaeef7;
   --foreground: #0a0a0a;
   --card: #ffffff;
   --popover: #ffffff;
-  --primary: #19398d;
-  --primary-foreground: #f3f5f9;
-  --secondary: #e8ecf6;
+  --primary: #1f44b0;
+  --primary-foreground: #ffffff;
+  --secondary: #e4eaf8;
   --secondary-foreground: #0a0a0a;
-  --muted: #eaedf6;
-  --muted-foreground: #454545;
-  --accent: #e3e8f6;
+  --muted: #eef1f8;
+  --muted-foreground: #4b5263;
+  --accent: #dfe7fb;
   --accent-foreground: #0a0a0a;
   --destructive: #9b0033;
-  --border: #dcdfe8;
-  --input: #858b99;
-  --ring: #19398d;
+  --border: #d6dceb;
+  --input: #858fa6;
+  --ring: #2a55d0;
   --ok: #17692f;
   --warn: #84480a;
-  --edge: #7885a0;
-  --dots: #c9d1e2;
+  --strong: #2450cc;
+  --board: #f5f7fc;
+  --edge: #7483a6;
+  --dots: #c3cce1;
   --warn-wash: #fdf3df;
   --bad-wash: #fbe9ee;
-  --sidebar: #ffffff;
-  --sidebar-accent: #e3e8f6;
+  --sidebar: #eaeef7;
+  --sidebar-accent: #ffffff;
   --card-foreground: #0a0a0a;
   --popover-foreground: #0a0a0a;
   --sidebar-foreground: #0a0a0a;
@@ -90,32 +94,34 @@
 
 @media (prefers-color-scheme: dark) {
   :root {
-    --background: #050505;
-    --foreground: #fafafa;
-    --card: #0f0f0f;
-    --popover: #171717;
-    --primary: #7d9ce0;
-    --primary-foreground: #0a0a0a;
-    --secondary: #262626;
+    --background: #0f1219;
+    --foreground: #eef1f8;
+    --card: #181c26;
+    --popover: #202533;
+    --primary: #8eacff;
+    --primary-foreground: #0c1122;
+    --secondary: #2a3042;
     --secondary-foreground: #fafafa;
-    --muted: #1f1f1f;
-    --muted-foreground: #a6a6a6;
-    --accent: #1c2742;
+    --muted: #242a38;
+    --muted-foreground: #a4adc2;
+    --accent: #263560;
     --accent-foreground: #fafafa;
-    --destructive: #e58491;
-    --border: #2b2b2b;
-    --input: #6f6f6f;
-    --ring: #7d9ce0;
-    --ok: #6cc98a;
-    --warn: #e0a95a;
-    --edge: #63708c;
-    --dots: #2b3140;
-    --warn-wash: #261c0e;
-    --bad-wash: #2c1418;
-    --sidebar: #0a0a0a;
-    --sidebar-accent: #1c2742;
-    --card-foreground: #fafafa;
-    --popover-foreground: #fafafa;
+    --destructive: #ff93a1;
+    --border: #2d3445;
+    --input: #6d7893;
+    --ring: #8eacff;
+    --ok: #6bd595;
+    --warn: #f0b661;
+    --strong: #3f66e0;
+    --board: #12161f;
+    --edge: #7282a8;
+    --dots: #2b3347;
+    --warn-wash: #2e2515;
+    --bad-wash: #371b24;
+    --sidebar: #0f1219;
+    --sidebar-accent: #1d2231;
+    --card-foreground: #eef1f8;
+    --popover-foreground: #eef1f8;
     --sidebar-foreground: #fafafa;
     --sidebar-accent-foreground: #fafafa;
     --sidebar-primary: #7d9ce0;
@@ -189,6 +195,19 @@
   outline: 2px solid var(--ring);
   outline-offset: 3px;
 }
+.react-flow__controls {
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: 0.5rem;
+}
+.react-flow__controls .react-flow__controls-button {
+  background: var(--card);
+  color: var(--foreground);
+  border-color: var(--border);
+}
+.react-flow__controls .react-flow__controls-button:hover {
+  background: var(--muted);
+}
 .react-flow__handle {
   opacity: 0;
   pointer-events: none;
@@ -212,7 +231,7 @@
 }
 
 /* Raised, as in Agentry. */
-[data-slot="button"].bg-primary {
+[data-slot="button"].bg-strong {
   box-shadow:
     inset 0 1px 0 rgb(255 255 255 / 0.14),
     0 1px 2px rgb(16 24 48 / 0.28);
@@ -264,4 +283,30 @@
     opacity: 0;
     visibility: hidden;
   }
+}
+
+/* One colour for each agent and each kind of node. */
+.hue-0 {
+  color: light-dark(#1f44b0, #a9c0ff);
+  background: light-dark(#dbe5ff, #263a78);
+}
+.hue-1 {
+  color: light-dark(#6d28b8, #d9b8ff);
+  background: light-dark(#eedfff, #472a6e);
+}
+.hue-2 {
+  color: light-dark(#0b625c, #7fe3d8);
+  background: light-dark(#cff3ee, #12494a);
+}
+.hue-3 {
+  color: light-dark(#8a4205, #ffc68a);
+  background: light-dark(#ffe6cc, #5a3412);
+}
+.hue-4 {
+  color: light-dark(#a01850, #ffb0cc);
+  background: light-dark(#ffdfea, #66203f);
+}
+.hue-5 {
+  color: light-dark(#1e6530, #96e6a9);
+  background: light-dark(#d8f3dd, #1d4a2b);
 }

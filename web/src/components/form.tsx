@@ -43,6 +43,34 @@ export function Check(props: {
   )
 }
 
+/** A part of a page, on its own ground. */
+export function Card(props: {
+  title: string
+  note?: string
+  className?: string
+  children: React.ReactNode
+}) {
+  const id = useId()
+  return (
+    <section
+      aria-labelledby={id}
+      className="overflow-hidden rounded-xl border bg-board"
+    >
+      <header className="border-b px-4 py-3">
+        <h3 id={id} className="text-sm font-semibold">
+          {props.title}
+        </h3>
+        {props.note && (
+          <p className="text-xs text-muted-foreground">{props.note}</p>
+        )}
+      </header>
+      <div className={cn("grid gap-4 p-4", props.className)}>
+        {props.children}
+      </div>
+    </section>
+  )
+}
+
 export const Problem = ({ children }: { children: React.ReactNode }) =>
   children ? (
     <p role="alert" className="text-sm text-destructive">

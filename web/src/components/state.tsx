@@ -59,11 +59,14 @@ export function StateIcon(props: { state: string; pops?: boolean }) {
   )
 }
 
-export function State({ state }: { state: string }) {
+/** `pill`: on a ground of its own colour, where it is the main thing to see. */
+export function State({ state, pill }: { state: string; pill?: boolean }) {
   return (
     <span
       className={cn(
         "inline-flex items-center gap-1 align-middle text-xs whitespace-nowrap",
+        pill &&
+          "h-5.5 rounded-full bg-[color-mix(in_oklab,currentColor_13%,transparent)] px-2 font-medium",
         COLORS[state] ?? "text-muted-foreground"
       )}
     >

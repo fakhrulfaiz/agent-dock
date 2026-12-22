@@ -81,11 +81,13 @@ export function Activity() {
   }, [tick])
   return (
     <div className="h-full overflow-y-auto">
-      <div className="grid gap-6 p-4">
-        <h2 className="text-lg font-semibold">Activity</h2>
+      <div className="grid gap-4 p-6">
+        <h2 className="text-xl font-semibold tracking-tight">Activity</h2>
         {questions.length > 0 && (
-          <section>
-            <h3 className="mb-2 text-sm font-semibold">Waiting for you</h3>
+          <section className="overflow-hidden rounded-xl border">
+            <h3 className="border-b px-4 py-3 text-sm font-semibold">
+              Waiting for you
+            </h3>
             <Table>
               <Heads names={["Agent", "Message", "Question", "Time", ""]} />
               <TableBody>
@@ -144,8 +146,8 @@ export function Activity() {
             </Table>
           </section>
         )}
-        <section>
-          <h3 className="mb-2 text-sm font-semibold">Running</h3>
+        <section className="overflow-hidden rounded-xl border">
+          <h3 className="border-b px-4 py-3 text-sm font-semibold">Running</h3>
           <Table>
             <Heads names={["Agent", "Message", "State", "Step", "Time", ""]} />
             <TableBody>
@@ -186,8 +188,8 @@ export function Activity() {
           </Table>
           <Problem>{problem}</Problem>
         </section>
-        <section>
-          <h3 className="mb-2 text-sm font-semibold">Errors</h3>
+        <section className="overflow-hidden rounded-xl border">
+          <h3 className="border-b px-4 py-3 text-sm font-semibold">Errors</h3>
           <Table>
             <Heads names={["Time", "Agent", "Error", ""]} />
             <TableBody>

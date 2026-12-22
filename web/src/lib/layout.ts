@@ -77,7 +77,7 @@ function cellOf(node: GraphNode): Cell {
   if (isEnd(node)) return { ...cell, w: 60, h: 26 }
   if (node.kind === "graph" && node.graph) {
     const inner = arrange(node.graph)
-    const w = Math.max(inner.width + 2 * PAD, wide(node.id, NAME) + 130)
+    const w = Math.max(inner.width + 2 * PAD, wide(node.id, NAME) + 138)
     return { ...cell, inner, w, h: inner.height + HEAD + 2 * PAD }
   }
   const text = Math.max(
@@ -85,7 +85,7 @@ function cellOf(node: GraphNode): Cell {
     Math.min(wide(about(node), SUB), 190),
     74
   )
-  return { ...cell, w: Math.min(260, Math.ceil(text) + 68), h: HEIGHT }
+  return { ...cell, w: Math.min(272, Math.ceil(text) + 80), h: HEIGHT }
 }
 
 function arrange(graph: Graph): Part {

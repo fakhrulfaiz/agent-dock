@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react"
 
-import { Field, Problem, Quiet } from "@/components/form"
+import { Card, Field, Problem, Quiet } from "@/components/form"
 import { ModelPicker } from "@/components/model-picker"
 import { Naming } from "@/components/naming"
 import { Button } from "@/components/ui/button"
@@ -42,7 +42,7 @@ export function SettingsTab({ agent }: { agent: Agent }) {
   if (!loaded) return <Quiet>{problem || look?.problem || "Loading…"}</Quiet>
   return (
     <div className="h-full overflow-y-auto">
-      <div className="grid max-w-3xl gap-8 p-4">
+      <div className="grid max-w-4xl gap-4 p-4">
         <Settings key={loaded.version} {...loaded} />
         <Facts agent={loaded.agent} inside={loaded.inside} />
         {dock.canEdit && (
@@ -112,7 +112,7 @@ function Settings(loaded: Loaded) {
   return (
     <form
       autoComplete="off"
-      className="grid gap-6"
+      className="grid gap-4"
       onSubmit={async (e) => {
         e.preventDefault()
         setSaving(true)
@@ -231,14 +231,11 @@ function Settings(loaded: Loaded) {
   )
 }
 
-function Group(props: { title: string; children: React.ReactNode }) {
-  return (
-    <fieldset className="grid gap-4 sm:grid-cols-2">
-      <legend className="mb-3 text-sm font-semibold">{props.title}</legend>
-      {props.children}
-    </fieldset>
-  )
-}
+const Group = (props: { title: string; children: React.ReactNode }) => (
+  <Card title={props.title} className="sm:grid-cols-2">
+    {props.children}
+  </Card>
+)
 
 function Facts({ agent, inside }: { agent: Agent; inside: Inside }) {
   const { code } = dock.kindOf(agent)
@@ -251,30 +248,32 @@ function Facts({ agent, inside }: { agent: Agent; inside: Inside }) {
     </>
   )
   return (
-    <dl className="grid grid-cols-[6rem_minmax(0,1fr)] gap-x-4 gap-y-2 text-sm">
-      {fact(
-        "Keys",
-        inside.env.length
-          ? inside.env.map((e) => (
-              <div key={e.name}>
-                {e.name}{" "}
-                <span className={e.set ? "text-ok" : "text-warn"}>
-                  {e.set ? "set" : "not set"}
-                </span>
-              </div>
-            ))
-          : "none"
-      )}
-      {fact("Folder", `agents/${agent.id}`)}
-      {code && fact("Entry", inside.entry || "–")}
-      {code &&
-        fact(
-          "Packages",
-          inside.packages
-            ? inside.packages.map((p) => <div key={p}>{p}</div>)
-            : "those of agent-dock"
+    <Card title="What it has">
+      <dl className="grid grid-cols-[6rem_minmax(0,1fr)] gap-x-4 gap-y-2 text-sm">
+        {fact(
+          "Keys",
+          inside.env.length
+            ? inside.env.map((e) => (
+                <div key={e.name}>
+                  {e.name}{" "}
+                  <span className={e.set ? "text-ok" : "text-warn"}>
+                    {e.set ? "set" : "not set"}
+                  </span>
+                </div>
+              ))
+            : "none"
         )}
-    </dl>
+        {fact("Folder", `agents/${agent.id}`)}
+        {code && fact("Entry", inside.entry || "–")}
+        {code &&
+          fact(
+            "Packages",
+            inside.packages
+              ? inside.packages.map((p) => <div key={p}>{p}</div>)
+              : "those of agent-dock"
+          )}
+      </dl>
+    </Card>
   )
 }
 
@@ -285,28 +284,29 @@ function Copy({ agent }: { agent: Agent }) {
   })
   const [problem, setProblem] = useState("")
   return (
-    <form
-      autoComplete="off"
-      className="grid gap-4 border-t pt-6"
-      onSubmit={async (e) => {
-        e.preventDefault()
-        const { id, name } = form
-        try {
-          await send("POST", of(agent.id, "/duplicate"), { id, name })
-          await dock.refresh()
-          go(linkTo(id))
-        } catch (error) {
-          setProblem(messageOf(error))
-        }
-      }}
-    >
-      <h3 className="text-sm font-semibold">Duplicate</h3>
-      <Naming value={form} onChange={setForm} />
-      <Problem>{problem}</Problem>
-      <Button type="submit" variant="outline" className="justify-self-start">
-        Duplicate
-      </Button>
-    </form>
+    <Card title="Duplicate">
+      <form
+        autoComplete="off"
+        className="grid gap-4"
+        onSubmit={async (e) => {
+          e.preventDefault()
+          const { id, name } = form
+          try {
+            await send("POST", of(agent.id, "/duplicate"), { id, name })
+            await dock.refresh()
+            go(linkTo(id))
+          } catch (error) {
+            setProblem(messageOf(error))
+          }
+        }}
+      >
+        <Naming value={form} onChange={setForm} />
+        <Problem>{problem}</Problem>
+        <Button type="submit" variant="outline" className="justify-self-start">
+          Duplicate
+        </Button>
+      </form>
+    </Card>
   )
 }
 
@@ -314,43 +314,44 @@ function Delete({ agent }: { agent: Agent }) {
   const [typed, setTyped] = useState("")
   const [problem, setProblem] = useState("")
   return (
-    <form
-      autoComplete="off"
-      className="grid gap-4 border-t pt-6"
-      onSubmit={async (e) => {
-        e.preventDefault()
-        try {
-          await send("DELETE", of(agent.id), { confirm: typed })
-          dock.forget(agent.id)
-          go("#/")
-          await dock.refresh()
-        } catch (error) {
-          setProblem(messageOf(error))
-        }
-      }}
-    >
-      <h3 className="text-sm font-semibold">Delete</h3>
-      <Field
-        label={`Type ${agent.name}`}
-        note="The folder and its conversations move to the trash folder in the state folder."
+    <Card title="Delete">
+      <form
+        autoComplete="off"
+        className="grid gap-4"
+        onSubmit={async (e) => {
+          e.preventDefault()
+          try {
+            await send("DELETE", of(agent.id), { confirm: typed })
+            dock.forget(agent.id)
+            go("#/")
+            await dock.refresh()
+          } catch (error) {
+            setProblem(messageOf(error))
+          }
+        }}
       >
-        {(id) => (
-          <Input
-            id={id}
-            value={typed}
-            onChange={(e) => setTyped(e.target.value)}
-          />
-        )}
-      </Field>
-      <Problem>{problem}</Problem>
-      <Button
-        type="submit"
-        variant="destructive"
-        className="justify-self-start"
-        disabled={typed !== agent.name}
-      >
-        Delete agent
-      </Button>
-    </form>
+        <Field
+          label={`Type ${agent.name}`}
+          note="The folder and its conversations move to the trash folder in the state folder."
+        >
+          {(id) => (
+            <Input
+              id={id}
+              value={typed}
+              onChange={(e) => setTyped(e.target.value)}
+            />
+          )}
+        </Field>
+        <Problem>{problem}</Problem>
+        <Button
+          type="submit"
+          variant="destructive"
+          className="justify-self-start"
+          disabled={typed !== agent.name}
+        >
+          Delete agent
+        </Button>
+      </form>
+    </Card>
   )
 }

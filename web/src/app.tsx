@@ -1,8 +1,17 @@
-import { MessageSquareIcon } from "lucide-react"
+import {
+  CodeXmlIcon,
+  HistoryIcon,
+  ListChecksIcon,
+  MessageSquareIcon,
+  RefreshCwIcon,
+  Settings2Icon,
+  WorkflowIcon,
+} from "lucide-react"
 import { useEffect, useRef, useState, useSyncExternalStore } from "react"
 import { useDefaultLayout } from "react-resizable-panels"
 
 import { Activity } from "@/components/activity"
+import { AgentTile } from "@/components/agent-tile"
 import { AgentList } from "@/components/agent-list"
 import { ChatView } from "@/components/chat-view"
 import { CodeTab } from "@/components/code-tab"
@@ -125,22 +134,24 @@ type Parts = {
   main: React.ReactNode
 }
 
+const PANEL = "overflow-hidden rounded-xl border bg-card shadow-sm"
+
 function Wide({ agent, list, main }: Parts) {
   const { chatOpen } = useWatched(dock)
   const layout = useDefaultLayout({ id: "parts", storage: panels })
   const button = useRef<HTMLButtonElement>(null)
   return (
-    <div className="flex min-h-0 flex-1">
-      <div className="w-56 shrink-0 border-r">{list}</div>
+    <div className="flex min-h-0 flex-1 gap-2 p-2">
+      <div className="w-60 shrink-0">{list}</div>
       {!agent || !chatOpen ? (
-        <div className="relative min-w-0 flex-1">
+        <div className={cn(PANEL, "relative min-w-0 flex-1")}>
           {main}
           {agent && (
             <Button
               ref={button}
               variant="outline"
               size="sm"
-              className="absolute top-2 right-3 z-20"
+              className="absolute top-3.5 right-4 z-20"
               onClick={() => {
                 dock.showChat(true)
                 requestAnimationFrame(() =>
@@ -159,23 +170,29 @@ function Wide({ agent, list, main }: Parts) {
           onLayoutChanged={layout.onLayoutChanged}
         >
           <ResizablePanel id="main" minSize="40%">
-            {main}
+            <div className={cn(PANEL, "h-full")}>{main}</div>
           </ResizablePanel>
-          <ResizableHandle withHandle aria-label="Chat width" />
+          <ResizableHandle
+            withHandle
+            aria-label="Chat width"
+            className="w-2 bg-transparent"
+          />
           <ResizablePanel
             id="chat"
             defaultSize="340px"
             minSize="280px"
             groupResizeBehavior="preserve-pixel-size"
           >
-            <ChatView
-              key={agent.id}
-              agent={agent}
-              onHide={() => {
-                dock.showChat(false)
-                requestAnimationFrame(() => button.current?.focus())
-              }}
-            />
+            <div className={cn(PANEL, "h-full")}>
+              <ChatView
+                key={agent.id}
+                agent={agent}
+                onHide={() => {
+                  dock.showChat(false)
+                  requestAnimationFrame(() => button.current?.focus())
+                }}
+              />
+            </div>
           </ResizablePanel>
         </ResizablePanelGroup>
       )}
@@ -210,7 +227,7 @@ function Small({ agent, list, main }: Parts) {
   return (
     <>
       <div
-        className="min-h-0 flex-1"
+        className="min-h-0 flex-1 bg-card"
         onClick={(e) => {
           if (shown === "agents" && (e.target as Element).closest("a"))
             setPart("main")
@@ -247,7 +264,7 @@ function Strip(props: { bad?: boolean; children: React.ReactNode }) {
     <p
       role={props.bad ? "alert" : undefined}
       className={cn(
-        "from-below border-b px-3 py-1.5 text-sm wrap-anywhere",
+        "from-below border-b px-4 py-2 text-sm wrap-anywhere",
         props.bad ? "bg-bad-wash text-destructive" : "bg-warn-wash text-warn"
       )}
     >
@@ -266,7 +283,7 @@ function Elsewhere({ agent }: { agent: Agent }) {
   if (!open) return null
   const held = chat.busy || chat.loading
   return (
-    <div className="from-below flex flex-wrap items-center gap-2 border-b bg-warn-wash px-3 py-1.5 text-sm">
+    <div className="from-below flex flex-wrap items-center gap-2 border-b bg-warn-wash px-4 py-2 text-sm">
       <span role="status" className="min-w-0 flex-1 text-warn">
         {agent.name} waits for an answer in another conversation: “
         {open.message}”{problem && `. ${problem}`}
@@ -302,14 +319,15 @@ function Main(props: { agent: Agent; tab: string; rest: string }) {
   const { agent, rest } = props
   const { id } = agent
   // Agents without a picture have their work in its place.
-  const first: [Tab, string] = dock.kindOf(agent).picture
-    ? ["graph", "Graph"]
-    : ["work", "Work"]
-  const tabs: [Tab, string][] = [
+  type Part = [Tab, string, typeof WorkflowIcon]
+  const first: Part = dock.kindOf(agent).picture
+    ? ["graph", "Graph", WorkflowIcon]
+    : ["work", "Work", ListChecksIcon]
+  const tabs: Part[] = [
     first,
-    ["code", "Code"],
-    ["runs", "Runs"],
-    ["settings", "Settings"],
+    ["code", "Code", CodeXmlIcon],
+    ["runs", "Runs", HistoryIcon],
+    ["settings", "Settings", Settings2Icon],
   ]
   const tab = tabs.find(([name]) => name === props.tab)?.[0] ?? first[0]
   const look = dock.look(id)
@@ -319,39 +337,37 @@ function Main(props: { agent: Agent; tab: string; rest: string }) {
     inside?.where && `${inside.where.file}:${Math.round(inside.where.line)}`
   return (
     <div className="flex h-full min-h-0 flex-col">
-      <header className="shrink-0 border-b px-3">
-        <div className="flex h-11 items-center gap-3 pr-20">
-          <h2 className="truncate text-sm font-semibold">{agent.name}</h2>
-          <State state={dock.stateOf(agent)} />
-          <span className="truncate text-xs text-muted-foreground">
-            {dock.kindOf(agent).name}
-            {agent.model && ` · ${agent.model}`}
-          </span>
-        </div>
-        <nav aria-label="Agent" className="-mb-px flex items-center gap-4">
-          {tabs.map(([name, label]) => (
-            <a
-              key={name}
-              href={linkTo(id, name)}
-              aria-current={name === tab ? "page" : undefined}
-              className={cn(
-                "border-b-2 border-transparent pb-2 text-sm text-muted-foreground hover:text-foreground",
-                name === tab && "border-primary font-medium text-foreground"
-              )}
+      <header className="shrink-0 border-b px-4 pt-3">
+        <div
+          className={cn(
+            "flex items-center gap-3",
+            !dock.chatOpen && "min-[861px]:pr-20"
+          )}
+        >
+          <AgentTile
+            id={id}
+            name={agent.name}
+            className="size-10 rounded-xl text-lg"
+          />
+          <div className="min-w-0 flex-1">
+            <div className="flex items-center gap-2.5">
+              <h2 className="truncate text-lg leading-6 font-semibold tracking-tight">
+                {agent.name}
+              </h2>
+              <State state={dock.stateOf(agent)} pill />
+            </div>
+            <p
+              className="truncate text-xs leading-5 text-muted-foreground"
+              title={agent.description}
             >
-              {label}
-              {name === "code" && dock.unsaved(id) && (
-                <span className="text-warn"> · unsaved</span>
-              )}
-              {name === "settings" && dock.forms.has(id) && (
-                <span className="text-warn"> · unsaved</span>
-              )}
-            </a>
-          ))}
-          <span className="flex-1" />
+              {[dock.kindOf(agent).name, agent.model, agent.description]
+                .filter(Boolean)
+                .join(" · ")}
+            </p>
+          </div>
           <span
             role="status"
-            className="mb-1.5 truncate text-xs text-muted-foreground"
+            className="hidden shrink-0 text-xs text-muted-foreground min-[1100px]:block"
           >
             {look?.checked &&
               !look.busy &&
@@ -359,15 +375,43 @@ function Main(props: { agent: Agent; tab: string; rest: string }) {
               `${inside.ok ? "Loaded" : "Does not load"} · ${clock(look.checked)}`}
           </span>
           <Button
-            variant="ghost"
-            size="xs"
-            className="mb-1.5"
+            variant="outline"
+            size="sm"
             title="Reads its files again and tries to load it"
             disabled={look?.busy}
             onClick={() => void dock.open(id, true)}
           >
-            {look?.busy ? "Loading…" : "Load again"}
+            <RefreshCwIcon
+              className={cn(
+                look?.busy && "animate-spin motion-reduce:animate-none"
+              )}
+            />
+            <span className="max-[560px]:sr-only">
+              {look?.busy ? "Loading…" : "Load again"}
+            </span>
           </Button>
+        </div>
+        <nav aria-label="Agent" className="mt-2 -mb-px flex gap-1">
+          {tabs.map(([name, label, Icon]) => (
+            <a
+              key={name}
+              href={linkTo(id, name)}
+              aria-current={name === tab ? "page" : undefined}
+              className={cn(
+                "flex h-9 items-center gap-1.5 border-b-2 border-transparent px-2.5 text-sm text-muted-foreground transition-colors hover:text-foreground",
+                name === tab &&
+                  "border-primary font-medium text-primary hover:text-primary"
+              )}
+            >
+              <Icon aria-hidden className="size-4 max-[560px]:hidden" />
+              {label}
+              {(name === "code"
+                ? dock.unsaved(id)
+                : name === "settings" && dock.forms.has(id)) && (
+                <span className="text-warn"> · unsaved</span>
+              )}
+            </a>
+          ))}
         </nav>
       </header>
       {look?.problem && <Strip bad>{look.problem}</Strip>}

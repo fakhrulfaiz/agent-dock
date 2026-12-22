@@ -67,6 +67,15 @@ const ICONS: Record<string, typeof BoxIcon> = {
   task: ListChecksIcon,
 }
 
+const HUE: Record<string, string> = {
+  function: "hue-0",
+  tools: "hue-3",
+  graph: "hue-1",
+  chain: "hue-2",
+  person: "hue-1",
+  task: "hue-2",
+}
+
 const RING: Record<string, string> = {
   running: "border-primary ring-3 ring-primary/25",
   waiting: "border-warn ring-3 ring-warn/25",
@@ -115,17 +124,26 @@ function Box({ data, selected }: NodeProps<BoxNode>) {
       data-path={path}
       data-state={lit?.state}
       className={cn(
-        "flex size-full gap-2 rounded-lg border bg-card px-2.5 text-card-foreground transition-[border-color,box-shadow,color,background-color] duration-200",
-        group ? "h-full items-start bg-card/50 pt-2" : "items-center shadow-xs",
+        "flex size-full gap-2 rounded-lg border bg-card px-2 text-card-foreground transition-[border-color,box-shadow,color,background-color] duration-200",
+        group ? "h-full items-start bg-card/50 pt-2" : "items-center shadow-sm",
         lit && RING[lit.state],
         lights.used &&
           !lit &&
-          "bg-transparent text-muted-foreground shadow-none [&>svg]:opacity-60",
+          "bg-transparent text-muted-foreground shadow-none [&>span]:opacity-60",
         selected && "outline-2 outline-offset-3 outline-ring"
       )}
     >
       <Ends />
-      <Icon aria-hidden className="size-4 shrink-0 text-muted-foreground" />
+      <span
+        aria-hidden
+        className={cn(
+          "grid size-7 shrink-0 place-items-center rounded-md",
+          node.asks ? "hue-4" : (HUE[node.kind] ?? "hue-0"),
+          group && "-mt-1 size-6"
+        )}
+      >
+        <Icon className="size-4" />
+      </span>
       <div className={cn("min-w-0 flex-1", group && "flex gap-2")}>
         <div className="truncate text-[13px] leading-4 font-semibold">
           {title}
@@ -391,7 +409,7 @@ function Board({ agent, inside }: { agent: Agent; inside: Inside }) {
         close()
       }}
     >
-      <div ref={board} className="relative min-w-0 flex-1">
+      <div ref={board} className="relative min-w-0 flex-1 bg-board">
         <Lights value={{ ...progress, used: steps.length > 0, now }}>
           <ReactFlow
             nodes={nodes}
@@ -423,7 +441,7 @@ function Board({ agent, inside }: { agent: Agent; inside: Inside }) {
             }}
             onPaneClick={() => pick(null)}
           >
-            <Background />
+            <Background gap={20} size={1.5} color="var(--dots)" />
             <Controls
               showInteractive={false}
               fitViewOptions={{ padding: "24px", maxZoom: 1 }}
@@ -506,7 +524,7 @@ function Legend({ picture }: { picture: Picture }) {
   ] as const
   if (!kinds.some(([there]) => there)) return null
   return (
-    <ul className="pointer-events-none absolute bottom-3 left-12 flex gap-4 rounded-md bg-background/85 px-2 py-1 text-xs text-muted-foreground">
+    <ul className="pointer-events-none absolute bottom-4 left-14 flex gap-4 rounded-md border bg-card px-2 py-1 text-xs text-muted-foreground">
       {kinds.map(
         ([there, dash, words]) =>
           there && (

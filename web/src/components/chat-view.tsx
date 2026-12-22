@@ -80,8 +80,8 @@ export function ChatView(props: { agent: Agent; onHide?: () => void }) {
           : "Queued: the agent works on another message"
   return (
     <section aria-label="Chat" className="flex h-full min-h-0 flex-col">
-      <header className="flex h-11 shrink-0 items-center justify-between border-b px-3">
-        <h2 className="flex-1 text-sm font-semibold">Chat</h2>
+      <header className="flex h-14 shrink-0 items-center justify-between gap-1 border-b px-4">
+        <h2 className="flex-1 text-[15px] font-semibold">Chat</h2>
         <Button
           variant="ghost"
           size="icon-sm"
@@ -185,7 +185,7 @@ export function ChatView(props: { agent: Agent; onHide?: () => void }) {
             are not saved.
           </p>
         )}
-        <InputGroup className="bg-card">
+        <InputGroup className="rounded-xl bg-board shadow-xs dark:bg-board">
           <InputGroupTextarea
             ref={box}
             id="message"

@@ -21,7 +21,7 @@ function Gutter({ from, count }: { from: number; count: number }) {
   return (
     <pre
       aria-hidden
-      className="sticky left-0 z-10 shrink-0 border-r bg-card px-2 text-right text-muted-foreground select-none"
+      className="sticky left-0 z-10 shrink-0 border-r bg-board px-2 text-right text-muted-foreground select-none"
     >
       {Array.from({ length: count }, (_, i) => from + i).join("\n")}
     </pre>
@@ -43,7 +43,7 @@ export function Listing(props: {
       aria-label="Source"
       tabIndex={0}
       className={cn(
-        "relative flex overflow-x-auto rounded-md border py-1",
+        "relative flex overflow-x-auto rounded-md border bg-board py-1",
         FONT
       )}
     >
@@ -144,7 +144,7 @@ export function Editor(props: {
     <div
       ref={box}
       className={cn(
-        "flex min-h-0 flex-1 overflow-auto bg-card py-1 has-[textarea:focus-visible]:outline-2 has-[textarea:focus-visible]:-outline-offset-2 has-[textarea:focus-visible]:outline-ring",
+        "flex min-h-0 flex-1 overflow-auto bg-board py-1 has-[textarea:focus-visible]:outline-2 has-[textarea:focus-visible]:-outline-offset-2 has-[textarea:focus-visible]:outline-ring",
         FONT
       )}
     >

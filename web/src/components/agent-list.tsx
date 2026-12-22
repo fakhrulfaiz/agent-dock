@@ -1,6 +1,7 @@
-import { ActivityIcon, LogOutIcon, PlusIcon } from "lucide-react"
+import { ActivityIcon, LogOutIcon, PlusIcon, WorkflowIcon } from "lucide-react"
 import { useState } from "react"
 
+import { AgentTile } from "@/components/agent-tile"
 import { StateIcon } from "@/components/state"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -22,13 +23,21 @@ export function AgentList(props: { open?: string; page: string }) {
   return (
     <nav
       aria-label="Agents"
-      className="flex h-full min-h-0 flex-col gap-2 bg-sidebar p-2"
+      className="flex h-full min-h-0 flex-col gap-2 bg-sidebar p-1"
     >
-      <div className="flex items-center justify-between pl-2">
-        <h1 className="text-sm font-semibold">Agent dock</h1>
+      <div className="flex h-10 items-center gap-2 pl-2">
+        <span
+          aria-hidden
+          className="grid size-6 place-items-center rounded-md bg-strong text-white"
+        >
+          <WorkflowIcon className="size-3.5" />
+        </span>
+        <h1 className="flex-1 text-[15px] font-semibold tracking-tight">
+          Agent dock
+        </h1>
         {canEdit && (
           <Button
-            variant={page === "new" ? "secondary" : "ghost"}
+            variant={page === "new" ? "default" : "outline"}
             size="sm"
             nativeButton={false}
             render={<a href="#/new" />}
@@ -54,29 +63,33 @@ export function AgentList(props: { open?: string; page: string }) {
                 href={linkTo(a.id)}
                 aria-current={a.id === open ? "page" : undefined}
                 className={cn(
-                  "block rounded-md px-2 py-1.5 outline-none hover:bg-sidebar-accent focus-visible:ring-2 focus-visible:ring-ring",
-                  a.id === open && "bg-sidebar-accent"
+                  "flex items-center gap-2.5 rounded-lg border border-transparent px-2 py-1.5 outline-none hover:bg-sidebar-accent/60 focus-visible:ring-2 focus-visible:ring-ring",
+                  a.id === open &&
+                    "border-border bg-sidebar-accent shadow-xs hover:bg-sidebar-accent"
                 )}
               >
-                <span className="block truncate text-sm font-medium">
-                  {a.name}
-                </span>
-                <span className="flex items-center gap-1.5 text-xs text-muted-foreground">
-                  <span className="truncate">{dock.kindOf(a).name}</span>
-                  {state !== "ready" && (
-                    <span
-                      className={cn(
-                        "ml-auto flex shrink-0 items-center gap-1",
-                        state === "failed" && "text-destructive",
-                        ["needs_key", "input_required"].includes(state) &&
-                          "text-warn",
-                        state === "running" && "text-primary"
-                      )}
-                    >
-                      <StateIcon state={state} />
-                      {STATES[state]}
-                    </span>
-                  )}
+                <AgentTile id={a.id} name={a.name} />
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate text-sm leading-5 font-medium">
+                    {a.name}
+                  </span>
+                  <span className="flex items-center gap-1.5 text-xs text-muted-foreground">
+                    <span className="truncate">{dock.kindOf(a).name}</span>
+                    {state !== "ready" && (
+                      <span
+                        className={cn(
+                          "ml-auto flex shrink-0 items-center gap-1",
+                          state === "failed" && "text-destructive",
+                          ["needs_key", "input_required"].includes(state) &&
+                            "text-warn",
+                          state === "running" && "text-primary"
+                        )}
+                      >
+                        <StateIcon state={state} />
+                        {STATES[state]}
+                      </span>
+                    )}
+                  </span>
                 </span>
               </a>
             </li>
@@ -97,7 +110,7 @@ export function AgentList(props: { open?: string; page: string }) {
       >
         <ActivityIcon /> Activity
         {runs.length > 0 && (
-          <span className="ml-auto rounded-full bg-primary px-1.5 text-xs text-primary-foreground tabular-nums">
+          <span className="ml-auto rounded-full bg-strong px-1.5 text-xs text-white tabular-nums">
             {runs.length}
             <span className="sr-only"> running</span>
           </span>
