@@ -151,12 +151,21 @@ def _same_version(place: system.Folder, name: str, version: str | None) -> tuple
     return data, mode
 
 
+def leads_out(folder: str) -> bool:
+    try:
+        return system.left_out(folder)
+    except OSError:  # it is gone by now
+        return True
+
+
 def listing(root: Path) -> list[dict]:
     """The files that may be opened, sorted, agent.yaml first."""
     found = []
     for here, folders, names in os.walk(root):
         relative = Path(here).relative_to(root)
-        folders[:] = sorted(f for f in folders if allowed(f) and len(relative.parts) < MAX_DEPTH - 1)
+        folders[:] = sorted(
+            f for f in folders
+            if allowed(f) and len(relative.parts) < MAX_DEPTH - 1 and not leads_out(os.path.join(here, f)))
         for name in names:
             about = os.lstat(os.path.join(here, name))
             if allowed(name) and name != "uv.lock" and stat.S_ISREG(about.st_mode) and about.st_size <= MAX_SIZE:
