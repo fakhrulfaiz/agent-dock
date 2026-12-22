@@ -13,6 +13,19 @@ The order of the core, and what each part means, is in [design/core.md](design/c
 | **Add-on for the Agentry desktop app** | L | A switch in the app downloads, starts, watches and stops agent-dock |
 | **Container for servers** | M | One image runs beside Agentry, with no public port, and agents and conversations survive an update |
 
+## Not the same everywhere yet
+
+Things that work for one and not yet for the others. A line goes away when it works for all, or when the last column says why it never will.
+
+| What | Works for | Still to do | Size |
+|---|---|---|---|
+| **Sign in with a button** | Claude, Codex | OpenCode, Gemini CLI, Pi. They sign in inside their own terminal screen, so first find out whether each can do it without one | M |
+| **Several accounts** | Claude, Codex | OpenCode, Gemini CLI, Pi. First find out whether each can keep its sign-in in another folder | S each |
+| **An API key in the form** | Claude, Gemini CLI | Codex, OpenCode, Pi. OpenCode and Pi use many providers, so the form has to ask which one | S each |
+| **Ask without the person's own setup** | None | Start Claude, Codex, OpenCode and Gemini CLI without personal skills, plugins and connected tools, with a switch to turn them on. Fewer tokens. Measure before and after. Not Pi: it never asks for permission, so Ask does not offer it | M |
+| **Tried with the real program, up to a finished sign-in** | None | Claude and Codex: a first and a second account. So far only their sign-in page was opened | S |
+| **Tried on a real Windows computer** | None | Sign in (the program opens the browser itself there), **Choose…** with several drives, the width of the chat, installing a coding agent. Part of **Windows, on a real computer** | S |
+
 ## Next
 
 ### 1. More kinds of agents

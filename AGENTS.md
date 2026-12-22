@@ -44,6 +44,10 @@ cd plugin && pnpm install --ignore-workspace && pnpm typecheck && pnpm test   # 
 
 - No AI attribution in commits, code or docs. The commit identity comes from git config.
 - Work on `develop`. Push only when asked.
+- Do a thing for all that are alike, or write down what is left. When something is made for one coding agent, look at all of them (Claude, Codex,
+  OpenCode, Gemini CLI, Pi); for one framework, at all kinds; for Linux, at Windows; for the page, at `agent.yaml`, the API and the plugin.
+  What is not done in the same change goes into "Not the same everywhere yet" in `docs/backlog.md`, in the same commit. Say in the
+  report which ones are done, which are in the backlog, and which were not tried.
 - Dependencies are pinned to exact versions. The service must not depend on `crewai`.
 - The person sees one plain sentence for a problem. The trace goes to the log.
 - Every route in `studio.py` that writes goes through its editing check (`DOCK_EDIT`, JSON, Origin).
