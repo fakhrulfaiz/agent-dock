@@ -127,7 +127,8 @@ With `"tell": "https://shop.example.com/agent-done"`, agent-dock posts this ther
 ```
 
 The reply is not in it: get the result with your token. So a false call can do no more than make your app look. agent-dock calls only the hosts in
-[`DOCK_TELL_HOSTS`](settings.md), and tries three times. A restart in between loses the call, so also look yourself after a while.
+[`DOCK_TELL_HOSTS`](settings.md), and when your app does not take the call, tries again for about a day, also
+after a restart. Take a call with any answer from 200 to 299. The same call can come twice.
 
 ## Try again safely
 

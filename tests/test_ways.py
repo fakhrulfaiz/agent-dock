@@ -176,6 +176,40 @@ def test_an_app_is_told_only_at_a_named_host_and_nothing_of_the_reply(make):
         hook.shutdown()
 
 
+def test_an_app_is_told_also_when_agent_dock_was_stopped_meanwhile(make):
+    told, deaf = [], True
+
+    class Hook(BaseHTTPRequestHandler):
+        def do_POST(self):
+            note = json.loads(self.rfile.read(int(self.headers["content-length"])))
+            if not deaf:
+                told.append(note)
+            self.send_response(503 if deaf else 204)
+            self.end_headers()
+
+        def log_message(self, *_):
+            pass
+
+    hook = HTTPServer(("127.0.0.1", 0), Hook)
+    threading.Thread(target=hook.serve_forever, daemon=True).start()
+    with hook:
+        dock = make(DOCK_TELL_HOSTS="127.0.0.1")
+        ask = lambda text, **more: dock.http.post("/agents/sample/invoke", json={"input": text, "conversation": text, "id": "m", "tell": f"http://127.0.0.1:{hook.server_port}/", **more})  # noqa: E731
+        assert ask("hi").status_code == 200  # the app does not listen
+        assert ask("hang", wait=0).status_code == 202  # and this one never ends
+        wait_until(lambda: dock.http.get("/agents/sample/conversations/hang/result").json().get("steps"))
+        dock.stop()
+        deaf = False
+        dock = make(DOCK_TELL_HOSTS="127.0.0.1")
+        wait_until(lambda: len(told) == 2)
+        assert {(one["conversation"], one["state"]) for one in told} == {("hi", "completed"), ("hang", "failed")}
+        dock.stop()
+        dock = make(DOCK_TELL_HOSTS="127.0.0.1")
+        assert ask("ho").status_code == 200
+        wait_until(lambda: len(told) == 3)  # the others were not told again
+        hook.shutdown()
+
+
 def test_ag_ui_text_steps_and_an_error(make):
     dock = make()
     found = events(dock, [user("hi")])

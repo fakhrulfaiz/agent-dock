@@ -58,6 +58,7 @@ from dock.process import Pool
 from dock.servers import Servers
 from dock.studio import Studio
 from dock.team import Team
+from dock.tells import Tells
 from dock.traces import Traces
 from dock.ways import Ways, Wrong, read_body
 
@@ -269,7 +270,8 @@ def create_app(settings: Settings, token: str):
     started_with = page_time()
     studio = Studio(settings, pool, hosted, host, helper, servers)
     connection = Connection(settings)
-    ways = Ways(agent_of, host, settings.tell_hosts, settings.file_bytes)
+    tells = Tells(settings.state_dir, settings.agents_dir, settings.tell_hosts, host)
+    ways = Ways(agent_of, host, tells, settings.file_bytes)
     servers.team = Team(servers.load, host, ways)
 
     async def page(request):
@@ -344,6 +346,7 @@ def create_app(settings: Settings, token: str):
             reapers.append(asyncio.create_task(forget_forever(settings)))
         if traces:
             reapers.append(asyncio.create_task(traces.send_forever()))
+        reapers.append(asyncio.create_task(tells.forever()))
         try:
             async with connection.run(app):
                 yield
@@ -351,6 +354,7 @@ def create_app(settings: Settings, token: str):
             for reaper in reapers:
                 reaper.cancel()
             await ways.close()
+            tells.close()
             await helper.close()
             for entry in hosted.values():
                 await entry.close()

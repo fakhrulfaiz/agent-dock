@@ -27,7 +27,7 @@ Open work is in `docs/backlog.md`; finished items are removed from it. Where it 
 - `versions.py` keeps the code of agents after each change, `trials.py` tries an agent or a change in a copy, `cases.py` reads `tests.yaml`. See `docs/design/repair.md`.
 - `attachments.py` has the files of messages and those agents give: limits, types, where they are kept. See `docs/design/files.md`. An agent that gives a file waits for
   an answer, so whatever runs one (`executor.py`, `trials.py`, `cli.py`) has to give it.
-- `pages.py` reads what a web page may see and do (`shows`, `page_tools`); `ways.py` has the ways in for apps beside A2A (plain JSON, AG-UI), `apps.py` their tokens, `forms.py` what an agent `takes` and `returns`. See `docs/design/ways.md`. A new route is closed to app tokens until `apps.may` allows it.
+- `pages.py` reads what a web page may see and do (`shows`, `page_tools`); `ways.py` has the ways in for apps beside A2A (plain JSON, AG-UI), `tells.py` calls them when a message is done, `apps.py` their tokens, `forms.py` what an agent `takes` and `returns`. See `docs/design/ways.md`. A new route is closed to app tokens until `apps.may` allows it.
 - `backup.py` writes everything into one file and puts it back (`dock backup`, `dock restore`). A new file or folder in the state folder that can be made again goes into its `AGAIN`.
 - `sandbox.py` runs agents in a sandbox of Agentry Sandbox (another repository); `worker/_dock_there.py` is our helper inside it. See `docs/design/sandbox.md`.
 - `team.py` lets agents ask other agents, on the same path as tools of MCP servers.

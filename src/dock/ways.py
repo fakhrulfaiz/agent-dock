@@ -15,7 +15,6 @@ from collections.abc import AsyncIterator, Awaitable, Callable
 from datetime import UTC, datetime
 from urllib.parse import urlsplit
 
-import httpx
 from a2a.server.context import ServerCallContext
 from a2a.types import CancelTaskRequest, Message, Part, Role, SendMessageRequest, Task, TaskArtifactUpdateEvent, TaskState, TaskStatusUpdateEvent
 from a2a.utils.errors import TaskNotCancelableError, TaskNotFoundError
@@ -28,6 +27,7 @@ from starlette.routing import Route
 from dock import attachments, forms, pages
 from dock.agents import Agent
 from dock.executor import BUSY, MAX_ID
+from dock.tells import Tells
 
 log = logging.getLogger("dock")
 
@@ -35,7 +35,6 @@ SOON = 10  # seconds a message that is to be stopped may take to begin
 ENDS = {TaskState.TASK_STATE_COMPLETED: "completed", TaskState.TASK_STATE_INPUT_REQUIRED: "input_required", TaskState.TASK_STATE_FAILED: "failed",
         TaskState.TASK_STATE_REJECTED: "busy", TaskState.TASK_STATE_CANCELED: "cancelled"}
 STATUS = {"completed": 200, "input_required": 200, "running": 202, "busy": 409, "failed": 502, "cancelled": 200}
-TRIES = (0, 2, 10)  # seconds before each try to tell an app that a message is done
 
 
 class Wrong(Exception):
@@ -124,9 +123,9 @@ class Talk:
 
 
 class Ways:
-    def __init__(self, agent_of: Callable[[Request], Agent | None], host: Callable[[Agent], Awaitable], tell: list[str], largest: int) -> None:
+    def __init__(self, agent_of: Callable[[Request], Agent | None], host: Callable[[Agent], Awaitable], tells: Tells, largest: int) -> None:
         self.agent_of, self.host = agent_of, host
-        self.tell = tell  # hosts that may be told when a message is done
+        self.tells = tells  # to the apps that want to know when a message is done
         self.largest = largest  # bytes of one file
         self.talks: dict[tuple[str, str, str], Talk] = {}
         self.telling: set[asyncio.Task] = set()
@@ -259,9 +258,12 @@ class Ways:
             except ValueError as problem:
                 raise Wrong(str(problem)) from None
         self.own(request, entry, conversation, begin=True)
-        talk = self.talk(agent, entry, conversation, message, given, self.text(body.get("model"), "model"), inside=base(request), files=files)
+        model = self.text(body.get("model"), "model")
         if tell is not None:
-            task = asyncio.create_task(self.told(talk, agent.id, tell))
+            self.tells.promise(agent.id, conversation, message, tell)
+        talk = self.talk(agent, entry, conversation, message, given, model, inside=base(request), files=files)
+        if tell is not None:
+            task = asyncio.create_task(self.told(talk, agent.id))
             self.telling.add(task)
             task.add_done_callback(self.telling.discard)
         try:
@@ -361,22 +363,11 @@ class Ways:
             parts, host = urlsplit(""), ""
         if parts.scheme not in ("http", "https") or not host or parts.username is not None:
             raise Wrong("tell must be an address with http or https")
-        if host.lower() not in self.tell:
+        if host.lower() not in self.tells.hosts:
             raise Wrong(f"agent-dock may not call {host}. Add it to DOCK_TELL_HOSTS where it is started", 403)
 
-    async def told(self, talk: Talk, agent_id: str, address: str) -> None:
-        """Says that a message is done, and nothing of what is in it. The app then asks for the result with its token."""
-        end = await talk.end()
-        note = {"agent": agent_id, "conversation": talk.conversation, "id": talk.message, "state": end["state"]}
-        async with httpx.AsyncClient(timeout=10, trust_env=False, follow_redirects=False) as http:
-            for pause in TRIES:
-                await asyncio.sleep(pause)
-                try:
-                    if (await http.post(address, json=note)).status_code < 300:
-                        return
-                except httpx.HTTPError:
-                    pass
-        log.warning("%s did not take the news about a message to %s", urlsplit(address).hostname, agent_id)
+    async def told(self, talk: Talk, agent_id: str) -> None:
+        self.tells.done(agent_id, talk.conversation, talk.message, (await talk.end())["state"])
 
     # ---------- AG-UI ----------
 
