@@ -31,7 +31,7 @@ const SEEN = [
   { type: "application/pdf", name: "PDF" },
 ]
 const LISTS = ["models", "env", "accepts"]
-const LIMITS = ["minutes", "tokens", "money"]
+const LIMITS = ["minutes", "tokens", "money", "at_once", "waiting"]
 const OBJECTS = ["takes", "returns"] as const
 const NETWORK = ["network", "sites"]
 const SHOWS = ["shows_state", "shows_tools"]
@@ -120,6 +120,8 @@ function Settings(loaded: Loaded) {
     minutes: String(inside.limits.minutes ?? ""),
     tokens: String(inside.limits.tokens ?? ""),
     money: String(inside.limits.money ?? ""),
+    at_once: String(inside.limits.at_once ?? ""),
+    waiting: String(inside.limits.waiting ?? ""),
     record: inside.record ? "yes" : "",
     accepts: inside.accepts.join(", "),
     takes: JSON.stringify(rowsOf(inside.takes.fields)),
@@ -444,6 +446,22 @@ function Settings(loaded: Loaded) {
           note={<Paid id={agent.id} />}
           onChange={set}
         />
+        <Most
+          name="at_once"
+          label="Messages at once"
+          value={values.at_once}
+          usual={inside.limits.usual.at_once}
+          note="More messages wait for their turn"
+          onChange={set}
+        />
+        <Most
+          name="waiting"
+          label="Messages that may wait"
+          value={values.waiting}
+          usual={null}
+          note="More are refused. 0: none may wait"
+          onChange={set}
+        />
       </Group>
       {kind.input_label && (
         <Group title="Messages">
@@ -667,8 +685,8 @@ const Most = (props: {
       <Input
         id={id}
         type="number"
-        min={0}
-        step={props.name === "tokens" ? 1 : "any"}
+        min={props.name === "at_once" ? 1 : 0}
+        step={["minutes", "money"].includes(props.name) ? "any" : 1}
         value={props.value}
         placeholder={
           props.usual

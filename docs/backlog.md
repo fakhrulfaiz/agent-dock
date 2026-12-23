@@ -119,7 +119,7 @@ It is there for every kind of agent, see [sandbox.md](sandbox.md). What is left:
 |---|---|---|
 | **Several docks** | M | One page connected to this computer and a server |
 | **Tokens with more rights** | M | Apps have [tokens](use-from-your-app.md#a-token-for-your-app) for chosen agents. Missing: tokens for people that may read or edit, an end date, a limit of tokens for each app |
-| **More limits per agent** | S | Runs at once, the waiting line, tokens for one message. How long it may take to start: today only programs have a limit there |
+| **More limits per agent** | S | Tokens for one message: frameworks that work on several messages in one process do not say which message a request belongs to, so it could only hold for the others. How long it may take to start: today only programs have a limit there |
 | **Telling an app, also after a restart** | S | A `tell` that was not delivered is lost when the service stops. Keep it on disk, with more tries |
 | **PostgreSQL** | L | Only when one computer is no longer enough |
 

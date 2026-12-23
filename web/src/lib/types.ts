@@ -184,6 +184,8 @@ type Most = {
   minutes: number | null
   tokens: number | null
   money: number | null // US dollars for one month
+  at_once: number | null // messages it works on at the same time
+  waiting: number | null // messages that may wait for their turn
 }
 export type Limits = Most & {
   usual: Most

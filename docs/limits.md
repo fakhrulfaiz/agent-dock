@@ -1,11 +1,11 @@
 # Limits
 
-An agent that nobody watches should not run for ever, or use up your money in a loop. Three limits stop that. There are none until you set them.
+An agent that nobody watches should not run for ever, or use up your money in a loop. Three limits stop that, and two more keep a busy agent in order. There are none until you set them.
 
 Set them on the page, under **Settings**, or in `agent.yaml`:
 
 ```yaml
-limits: {minutes: 10, tokens: 200000, money: 5}
+limits: {minutes: 10, tokens: 200000, money: 5, at_once: 2, waiting: 20}
 ```
 
 | Limit | Meaning |
@@ -13,6 +13,12 @@ limits: {minutes: 10, tokens: 200000, money: 5}
 | `minutes` | How long the agent may work on one message. Then it is stopped and the message fails. The time it waits for your answer does not count |
 | `tokens` | How many tokens it may use in one day, questions and answers together. A day begins at midnight, on the clock of the computer agent-dock runs on |
 | `money` | How many US dollars it may use in one calendar month. This needs the [price of its model](#prices) |
+| `at_once` | How many messages it works on at the same time. More messages wait, first come, first served. Good for a provider that allows few requests at once |
+| `waiting` | How many messages may wait for their turn. More are refused at once, so that an app can say so instead of waiting. `0` means none may wait |
+
+Without `at_once`, a LangGraph, Google ADK, Pydantic AI or OpenAI Agents SDK agent takes every message at once. A CrewAI agent, Python function or program takes
+[`DOCK_CREW_PROCESSES`](settings.md), and each message has a process of its own, which takes memory. A coding agent always takes one after the other.
+While such an agent waits for your answer to a question, its place is taken. The time a message waits for its turn does not count as `minutes`.
 
 To give a limit to every agent that has none of its own, set `DOCK_RUN_MINUTES`, `DOCK_DAY_TOKENS` and `DOCK_MONTH_MONEY` [where you start agent-dock](settings.md).
 In `agent.yaml`, `0` means no limit, also when there is a usual one.

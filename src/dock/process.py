@@ -20,7 +20,7 @@ from dock import attachments, forms, keys, system, team
 from dock.agents import Agent, remember_load
 from dock.config import allowed_variable, base_env, file_bytes
 from dock.connections import Access, through
-from dock.limits import in_dollars
+from dock.limits import Full, Gate, in_dollars, too_much
 from dock.messages import MAX_LINE, BadMessage, checked, explained
 from dock.sandbox import Relay, SandboxProblem, There, prepare
 from dock.servers import OWN_SCREEN, ServerProblem, Servers, Tool
@@ -641,29 +641,38 @@ class Pool:
         self._stopping: set[asyncio.Task] = set()
         self.leaving: set[str] = set()  # being deleted: nothing of them starts any more
         self._locks: dict[str, asyncio.Lock] = {}
-        self._slots: dict[str, asyncio.Semaphore] = {}
+        self._gates: dict[str, Gate] = {}
 
     async def acquire(self, agent: Agent) -> Worker:
         if agent.id in self.leaving:
             raise AgentError("This agent no longer exists")
-        return await (self._acquire_shared(agent) if agent.kind.shared else self._acquire_own(agent))
+        gate, most = self._gates.setdefault(agent.id, Gate()), agent.limits.at_once
+        if not agent.kind.shared:  # each takes a process of its own
+            most = min(filter(None, (most, agent.kind.processes))) if agent.kind.processes else most or self.crew_processes
+        try:
+            await gate.enter(most, agent.limits.waiting)
+        except Full:
+            raise AgentError(too_much(agent.name, gate.working, gate.waiting)) from None
+        return await (self._acquire_shared(agent, gate) if agent.kind.shared else self._acquire_own(agent, gate))
 
-    async def _acquire_shared(self, agent: Agent) -> Worker:
-        async with self._locks.setdefault(agent.id, asyncio.Lock()):
-            worker = self._living(agent)
-            if worker is None:
-                version = agent.fingerprint()
-                started, task = self._shared_start.get(agent.id, ("", None))
-                if task is None or task.done() or started != version:
-                    task = self._start(agent)
-                    self._shared_start[agent.id] = (version, task)
-                worker = await asyncio.shield(task)  # a stopped message must not stop a start
-            worker.users += 1
-            return worker
+    async def _acquire_shared(self, agent: Agent, gate: Gate) -> Worker:
+        try:
+            async with self._locks.setdefault(agent.id, asyncio.Lock()):
+                worker = self._living(agent)
+                if worker is None:
+                    version = agent.fingerprint()
+                    started, task = self._shared_start.get(agent.id, ("", None))
+                    if task is None or task.done() or started != version:
+                        task = self._start(agent)
+                        self._shared_start[agent.id] = (version, task)
+                    worker = await asyncio.shield(task)  # a stopped message must not stop a start
+                worker.users += 1
+                return worker
+        except BaseException:
+            gate.leave()
+            raise
 
-    async def _acquire_own(self, agent: Agent) -> Worker:
-        slot = self._slots.setdefault(agent.id, asyncio.Semaphore(agent.kind.processes or self.crew_processes))
-        await slot.acquire()  # first come, first served
+    async def _acquire_own(self, agent: Agent, gate: Gate) -> Worker:
         worker = self._living(agent)
         if worker is None:
             task = self._start(agent)
@@ -671,7 +680,7 @@ class Pool:
                 worker = await asyncio.shield(task)
             except BaseException:
                 # Stopped while starting: the process is kept, idle, for the next message.
-                task.add_done_callback(lambda _: slot.release())
+                task.add_done_callback(lambda _: gate.leave())
                 raise
         worker.users += 1
         return worker
@@ -732,8 +741,7 @@ class Pool:
     def release(self, worker: Worker) -> None:
         worker.users -= 1
         worker.last_used = time.monotonic()
-        if not worker.agent.kind.shared:
-            self._slots[worker.agent.id].release()
+        self._gates[worker.agent.id].leave()
         if worker.retired:
             self._sweep(worker.agent.id)
 

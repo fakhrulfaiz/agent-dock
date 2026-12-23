@@ -1,9 +1,13 @@
 """How long an agent may work on one message, how many tokens it may use in a day, and how much money in a month."""
 
+import asyncio
+import time
+from concurrent.futures import ThreadPoolExecutor
+
 import pytest
 
 from dock.ledger import CUT_OFF
-from dock.limits import Book, Limits, read
+from dock.limits import Book, Full, Gate, Limits, read
 from dock.prices import Price, Prices, typed
 from fake_provider import KEY
 from helpers import reply_of, said, state_of, wait_until, write_agent
@@ -78,7 +82,7 @@ def test_an_agent_in_a_loop_is_refused_at_its_next_call(function, provider, tmp_
     refused = dock.send("sample", "c", "environment")
     assert (state_of(refused), said(refused)) == ("FAILED", OVER)
     limits = dock.http.get("/agents/sample/inside").json()["limits"]
-    assert limits == {"minutes": None, "tokens": 25, "money": None, "usual": {"minutes": None, "tokens": None, "money": None}, "used": 30, "paid": 0, "checked": "call"}
+    assert limits == {"minutes": None, "tokens": 25, "money": None, "at_once": None, "waiting": None, "usual": {"minutes": None, "tokens": None, "money": None, "at_once": 4, "waiting": None}, "used": 30, "paid": 0, "checked": "call"}
     dock.stop()
 
     dock = function()  # a restart does not give new tokens
@@ -98,7 +102,7 @@ def test_an_answer_that_was_not_counted_costs_a_guess(function, tmp_path):
 def test_limits_for_agents_that_have_none_of_their_own(function, tmp_path):
     dock = function(DOCK_DAY_TOKENS="5", DOCK_RUN_MINUTES="7")
     limits = dock.http.get("/agents/sample/inside").json()["limits"]
-    assert (limits["minutes"], limits["tokens"], limits["usual"]) == (None, None, {"minutes": 7, "tokens": 5, "money": None})
+    assert (limits["minutes"], limits["tokens"], limits["usual"]) == (None, None, {"minutes": 7, "tokens": 5, "money": None, "at_once": 4, "waiting": None})
     dock.send("sample", "c", "whole")
     assert "used its 5 tokens" in said(dock.send("sample", "c", "whole"))
     limited(tmp_path, "limits: {tokens: 0}\n")
@@ -179,3 +183,77 @@ def test_a_run_cut_off_by_a_sudden_stop_says_so_and_does_not_start_again(server,
     assert (run["status"], run["output"], run["ended"]) == ("failed", CUT_OFF, None)
     assert said(dock.rpc("sample", "GetTask", {"id": task})["result"]) == CUT_OFF
     assert dock.http.get("/runs").json()["runs"] == [] and (directory / "lines").read_text().count("start") == 1
+
+
+SLOW = """
+import asyncio, time
+
+def run(message, context):
+    time.sleep(0.8)
+    return "did " + message
+"""
+
+
+@pytest.mark.parametrize("kind", ["function", "langgraph"])
+def test_messages_that_wait_for_their_turn(server, tmp_path, kind):
+    """The same for a kind with a process for each run and for one where they share it."""
+    if kind == "function":
+        folder = tmp_path / "agents/slow"
+        folder.mkdir(parents=True)
+        (folder / "agent.yaml").write_text("name: Slow\nframework: python\nentry: agent:run\n", encoding="utf-8")
+        (folder / "agent.py").write_text(SLOW, encoding="utf-8")
+    else:
+        folder = write_agent(tmp_path / "agents", "slow", COUNTS.replace("async def work(state):", "async def work(state):\n    import asyncio\n    await asyncio.sleep(0.8)\n    return {'text': 'did ' + state['text']}"))
+    about = folder / "agent.yaml"
+    plain = about.read_text(encoding="utf-8")
+    about.write_text(plain + "limits: {at_once: 1, waiting: 1}\n", encoding="utf-8")
+    dock = server({"DOCK_EDIT": "1"})
+    dock.send("slow", "warm", "up")
+
+    def together(count):
+        with ThreadPoolExecutor(count) as crowd:
+            begun = time.monotonic()
+            found = list(crowd.map(lambda i: dock.send("slow", f"{count}-{i}", str(i)), range(count)))
+            return found, time.monotonic() - begun
+
+    found, took = together(3)
+    states = sorted(state_of(one) for one in found)
+    assert states == ["COMPLETED", "COMPLETED", "FAILED"] and took > 1.6
+    assert said(next(one for one in found if state_of(one) == "FAILED")) == "Slow has enough to do: it works on 1 message, and 1 waits already. Try again later"
+
+    # A new number counts at once, and a message that is stopped gives its place back.
+    version = dock.http.get("/agents/slow/files/agent.yaml").json()["version"]
+    assert dock.http.put("/agents/slow/settings", json={"version": version, "values": {"limits": {"at_once": 3}}}).status_code == 200
+    dock.send("slow", "warm2", "up")
+    found, took = together(3)
+    assert {state_of(one) for one in found} == {"COMPLETED"} and took < 1.6
+    assert dock.http.get("/agents/slow/inside").json()["limits"]["at_once"] == 3
+
+
+def test_the_line_of_waiting_messages():
+    async def scene():
+        gate, order = Gate(), []
+        await gate.enter(1, None)
+        second, third = (asyncio.create_task(gate.enter(1, None)) for _ in range(2))
+        await asyncio.sleep(0)
+        assert gate.waiting == 2
+        third.add_done_callback(lambda _: order.append("third"))
+        second.cancel()
+        await asyncio.gather(second, return_exceptions=True)
+        gate.leave()
+        await third
+        assert gate.working == 1 and gate.waiting == 0 and order == ["third"]
+        with pytest.raises(Full):
+            await gate.enter(1, 0)
+        await gate.enter(None, 0)  # no limit
+        gate.leave()
+        gate.leave()
+        assert gate.working == 0
+
+    asyncio.run(scene())
+
+
+@pytest.mark.parametrize("wrong", [{"at_once": 0}, {"at_once": 1.5}, {"at_once": True}, {"waiting": -1}, {"more": 1}])
+def test_numbers_that_make_no_sense(wrong):
+    with pytest.raises(ValueError, match="limits"):
+        read(wrong)

@@ -191,7 +191,7 @@ class Studio:
             "missing": [name for name in agent.variables if not keys.value(name)], "runs_in": agent.runs_in, "network": agent.network,
             "shows": {"state": list(agent.shows.state), "tools": list(agent.shows.tools)},
             "page_tools": [{"name": t.name, "about": t.description, "fields": forms.fields(t.schema), "schema": None if t.schema == pages.NOTHING or forms.is_short(t.schema) else t.schema} for t in agent.page_tools.values()],
-            "limits": {**agent.limits.for_page(), "usual": limits.usual().for_page(), "used": limits.book.used(agent.id), "paid": limits.book.paid(agent.id), "checked": None},
+            "limits": {**agent.limits.for_page(), "usual": {**limits.usual().for_page(), "at_once": None if agent.kind.shared else agent.kind.processes or self.settings.crew_processes}, "used": limits.book.used(agent.id), "paid": limits.book.paid(agent.id), "checked": None},
         }
         if agent.framework in kinds.KINDS:
             about |= {s.name: getattr(agent, s.name) for s in agent.kind.settings}

@@ -6,11 +6,13 @@ of an agent that asks its model itself are known only after a message, so there 
 
 from __future__ import annotations
 
+import asyncio
 import math
 import os
 import sqlite3
 import time
-from dataclasses import dataclass
+from collections import deque
+from dataclasses import asdict, dataclass
 from pathlib import Path
 
 from dock.prices import Price, prices
@@ -27,6 +29,8 @@ class Limits:
     minutes: float | None = None  # for one message; the time it waits for a person does not count
     tokens: int | None = None  # for one day, both ways together
     money: float | None = None  # US dollars for one month
+    at_once: int | None = None  # messages it works on at the same time
+    waiting: int | None = None  # messages that may wait for their turn; more are refused. 0: none may wait
 
     def effective(self) -> Limits:
         """With the usual limits where the agent says nothing, and None where there is none."""
@@ -34,17 +38,17 @@ class Limits:
         minutes = general.minutes if self.minutes is None else self.minutes
         tokens = general.tokens if self.tokens is None else self.tokens
         money = general.money if self.money is None else self.money
-        return Limits(minutes or None, tokens or None, money or None)
+        return Limits(minutes or None, tokens or None, money or None, self.at_once, self.waiting)
 
     def for_page(self) -> dict:
-        return {"minutes": self.minutes, "tokens": self.tokens, "money": self.money}
+        return asdict(self)
 
 
 def read(value) -> Limits:
     if value is None:
         return Limits()
-    if not isinstance(value, dict) or set(value) - {"minutes", "tokens", "money"}:
-        raise ValueError("limits in agent.yaml takes minutes, tokens and money, such as {minutes: 10, tokens: 200000, money: 5}")
+    if not isinstance(value, dict) or set(value) - {"minutes", "tokens", "money", "at_once", "waiting"}:
+        raise ValueError("limits in agent.yaml takes minutes, tokens, money, at_once and waiting, such as {minutes: 10, tokens: 200000, money: 5}")
     minutes, tokens, money = value.get("minutes"), value.get("tokens"), value.get("money")
     if minutes is not None and (isinstance(minutes, bool) or not isinstance(minutes, int | float) or not 0 <= minutes < math.inf):
         raise ValueError("minutes under limits in agent.yaml must be a number, or 0 for no limit")
@@ -52,7 +56,12 @@ def read(value) -> Limits:
         raise ValueError("tokens under limits in agent.yaml must be a whole number, or 0 for no limit")
     if money is not None and (isinstance(money, bool) or not isinstance(money, int | float) or not 0 <= money < math.inf):
         raise ValueError("money under limits in agent.yaml must be a number of US dollars for one month, or 0 for no limit")
-    return Limits(minutes, tokens, money)
+    at_once, waiting = value.get("at_once"), value.get("waiting")
+    if at_once is not None and (isinstance(at_once, bool) or not isinstance(at_once, int) or at_once < 1):
+        raise ValueError("at_once under limits in agent.yaml must be a whole number, 1 or more")
+    if waiting is not None and (isinstance(waiting, bool) or not isinstance(waiting, int) or waiting < 0):
+        raise ValueError("waiting under limits in agent.yaml must be a whole number, or 0 when no message may wait")
+    return Limits(minutes, tokens, money, at_once, waiting)
 
 
 def usual() -> Limits:
@@ -65,6 +74,57 @@ def usual() -> Limits:
     except ValueError:
         raise SystemExit("DOCK_RUN_MINUTES, DOCK_DAY_TOKENS and DOCK_MONTH_MONEY must be numbers, 0 or more") from None
     return Limits(minutes or None, tokens or None, money or None)
+
+
+class Full(Exception):
+    """So many work and wait already that one more may not."""
+
+
+class Gate:
+    """Who may work now: first come, first served. The number may change while some wait."""
+
+    def __init__(self) -> None:
+        self.working, self.most = 0, None
+        self.line: deque[asyncio.Future] = deque()
+
+    @property
+    def waiting(self) -> int:
+        return len(self.line)
+
+    async def enter(self, most: int | None, waiting: int | None) -> None:
+        self.most = most
+        self._let_in()
+        if not self.line and (most is None or self.working < most):
+            self.working += 1
+            return
+        if waiting is not None and self.waiting >= waiting:
+            raise Full
+        turn = asyncio.get_running_loop().create_future()
+        self.line.append(turn)
+        try:
+            await turn
+        except asyncio.CancelledError:
+            if turn.done() and not turn.cancelled():
+                self.leave()  # it was let in at the last moment
+            else:
+                self.line.remove(turn)
+            raise
+
+    def leave(self) -> None:
+        self.working -= 1
+        self._let_in()
+
+    def _let_in(self) -> None:
+        while self.line and (self.most is None or self.working < self.most):
+            turn = self.line.popleft()
+            if not turn.done():
+                self.working += 1
+                turn.set_result(None)
+
+
+def too_much(name: str, working: int, waiting: int) -> str:
+    waits = f", and {waiting} {'waits' if waiting == 1 else 'wait'} already" if waiting else ""
+    return f"{name} has enough to do: it works on {working} message{'' if working == 1 else 's'}{waits}. Try again later"
 
 
 def too_long(name: str, minutes: float) -> str:

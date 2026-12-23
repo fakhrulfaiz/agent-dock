@@ -24,7 +24,7 @@ env: [DEEPSEEK_API_KEY]     # the names of the variables it needs; NAME=OTHER gi
 # runs_in: sandbox          # in a sandbox, away from the person's files. Needs Agentry Sandbox. Also desktop: with a screen, and tools to see and use it (server screen). Needs a model that can see
 # network: [api.deepseek.com]  # only with runs_in: what it can reach. Or none. Packages are installed before. With a connection its model needs no entry
 # connection: deepseek      # instead of its key in env: agent-dock keeps the key and passes requests on. Also openai and gemini
-# limits: {minutes: 10, tokens: 200000, money: 5}  # for one message, one day, and one month in US dollars (the person sets the price of the model under Keys and accounts). Use it with a connection when nobody watches the agent
+# limits: {minutes: 10, tokens: 200000, money: 5}  # for one message, one day, and one month in US dollars (the person sets the price of the model under Keys and accounts). Use it with a connection when nobody watches the agent. Also at_once and waiting: how many messages it works on, and how many may wait
 ```
 
 `pyproject.toml`:

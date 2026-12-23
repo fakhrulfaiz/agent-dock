@@ -13,7 +13,7 @@ agent-dock is set up with environment variables. Only `DOCK_TOKEN` is required, 
 | `DOCK_PACKAGES_DIR` | in each agent's folder | Where the packages of agents go. For a [container](docker.md), which cannot use those of another system |
 | `DOCK_EDIT` | off | `1` lets the page make, change and delete agents. Read [Security](security.md#editing-on-the-page) first |
 | `DOCK_IDLE_MINUTES` | `15` | How long an unused agent keeps its process before it is closed. The next message starts it again |
-| `DOCK_CREW_PROCESSES` | `4` | How many messages one CrewAI agent, Python function or program works on at once. More messages wait. Each takes memory |
+| `DOCK_CREW_PROCESSES` | `4` | How many messages one CrewAI agent, Python function or program works on at once. More messages wait. Each takes memory. `at_once` in its [limits](limits.md) comes first |
 | `DOCK_RUN_MINUTES` | no limit | How long an agent without a [limit](limits.md) of its own may work on one message |
 | `DOCK_DAY_TOKENS` | no limit | How many tokens an agent without a limit of its own may use in one day |
 | `DOCK_MONTH_MONEY` | no limit | How many US dollars an agent without a limit of its own may use in one month |
