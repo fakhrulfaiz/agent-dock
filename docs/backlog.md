@@ -60,6 +60,8 @@ Things that work for one and not yet for the others. A line goes away when it wo
 | **Asking other agents** | All kinds, and the helpers for JavaScript and Go | The node on the picture only offers agents that take a text. The chat does not show the steps of the agent that was asked, only its run does | S each |
 | **OpenAI Agents SDK** | Hand-overs, tools, questions, pictures, connections, and changing it on the picture | What an agent used as a tool does inside. A tool that failed shows as done, as the SDK only tells the model. Its own MCP servers, tools that run at OpenAI, its sandbox and voice, and a real model: not tried. The version for JavaScript runs as a [program](any-language.md) | S each |
 | **Run again from a step** | LangGraph, on the page and over A2A | Changing the state first. A step inside a graph that is a node: all of that node runs again. CrewAI can begin with a later task, Google ADK can go back to an earlier message, Pydantic AI and the OpenAI Agents SDK could go on from any message of their lists; look at each. Python functions, programs and coding agents save no steps. The JSON and AG-UI ways in, app tokens, `dock send`, MCP | M |
+| **Newer code of an agent from elsewhere** | From a Git address: on the page, over HTTP and MCP | An agent from a folder: remember the folder, and compare with it. `dock bring` in the terminal. Files that are not text | S each |
+| **What code from elsewhere is, by itself** | LangGraph (also `langgraph.json`), CrewAI, Google ADK, Pydantic AI, OpenAI Agents SDK, functions, JavaScript, Go, Rust. Tried by looking at public repositories, without installing them | Flows of CrewAI. An agent that only exists inside a function with arguments. Packages of Pipenv and conda. Several packages in one repository that need each other | S each |
 | **Agents somewhere else (A2A)** | Text, files, questions, Stop, steps, tokens and cost, both versions of A2A | Objects in and out (`takes`, `returns`) as real data. Choosing its model from here. Tools of a web page. gRPC. Sign-in with OAuth. Signed descriptions are not checked. The plugin for Agentry sees it as any other agent, not tried | S each |
 | **Asking other agents, tried** | The four frameworks and OpenCode with a real model that decides when to ask, also with a file. A function and JavaScript | Claude, Codex and Gemini CLI. Go was only compiled and tried by hand | S |
 | **Unsaved typing on the page** | Files, settings, tests, MCP servers, other agents | The form for a new MCP server while it is filled in | S |
@@ -100,7 +102,6 @@ It is there for every kind of agent, see [sandbox.md](sandbox.md). What is left:
 
 | Item | Size | Notes |
 |---|---|---|
-| **Changes of an imported repository** | S | An agent from a Git address stays at its commit. Show that there is a newer one, and what differs |
 | **Templates** | S | Research, support desk, document questions, approval flow |
 | **Packages view** | M | Each agent's packages, their size, updates, and a clean-up of what no agent uses |
 | **Restart on change** | S | For people who edit in their own editor |

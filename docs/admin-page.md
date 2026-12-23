@@ -179,7 +179,7 @@ About Git addresses:
 
 - The address of a folder on GitHub, GitLab or Bitbucket works too. For a branch, tag or commit write its name after `#`: `https://github.com/someone/agents#v2`.
 - Only `https` works. For a private repository, Git must already be signed in on the computer agent-dock runs on. For SSH, clone it yourself and choose the folder.
-- The first line of `agent.yaml` says where the code came from, and which commit. agent-dock does not get later changes of the repository.
+- The first line of `agent.yaml` says where the code came from, and which commit. For later changes of the repository, see [Newer code](tests.md#newer-code-from-a-git-address).
 
 If the folder has an `agent.yaml`, it is used. Otherwise agent-dock looks for a graph, a crew or an agent in the code and writes
 `agent.yaml` and, when it is missing or made for Poetry, `pyproject.toml`. A `langgraph.json` says which graph it is. When the project has an example such as

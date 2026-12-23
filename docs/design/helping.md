@@ -45,6 +45,10 @@ sign-in is there. What could run something from the repository is off: hooks, li
 on a screen. Then `.git` goes, and `bring.py` makes the agent in a second folder, so what a person sees is what they will get: `agent.yaml` as it is guessed, and the packages
 with ours added. `POST /bring` makes it again from the same commit, never from the address, which could give other code by then.
 
+The first line of `agent.yaml` has the whole commit and what was asked for. `newer.py` reads it, fetches that commit and the newest one, and makes both into an agent
+the same way. So the packages we add ourselves are no difference. `git merge-file` puts both changes of a file together. Nothing is kept between looking and taking:
+taking looks again, and is refused when a commit or a file is not as it was shown.
+
 A server's coding agent gets the same three steps as tools. That it asks the person first is only told to it, but nothing is run before `check_agent`.
 
 ## Without the person's own setup

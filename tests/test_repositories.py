@@ -10,7 +10,7 @@ import pytest
 
 from dock.files import FileProblem
 from dock.repositories import Address, read
-from helpers import reply_of
+from helpers import reply_of, write_agent
 from test_connect import Client
 from test_helper import TALK
 
@@ -112,6 +112,58 @@ def test_from_the_terminal(tmp_path, hosted):
     no = bring("n\n", "--folder", "agents/talk")
     assert "httpx==0.28.1" in no.stdout and "graph.py" in no.stdout and not (tmp_path / "agents/talk").exists()
     assert bring("y\n", "--folder", "agents/talk").returncode == 0 and (tmp_path / "agents/talk/graph.py").is_file()
+
+
+def test_newer_code_of_an_agent_that_is_there(server, tmp_path, hosted):
+    address, code = hosted
+    talk = code / "agents/talk"
+    (talk / "both.py").write_text("A = 1\nB = 2\nC = 3\nD = 4\nE = 5\n", encoding="utf-8")
+    (talk / "fight.py").write_text("A = 1\n", encoding="utf-8")
+    git(code, "add", "-A")
+    git(code, "commit", "-qm", "three")
+    dock = server({"DOCK_EDIT": "1"})
+    seen = dock.http.post("/bring/look", json={"address": f"{address}#main", "folder": "agents/talk"}, timeout=60).json()
+    assert dock.http.post("/bring", json={"looked": seen["looked"], "id": "talk", "name": "Talk"}).status_code == 200
+    first = git(code, "rev-parse", "HEAD")
+    assert dock.http.get("/agents/talk/versions").json()["origin"] == {"address": address, "commit": first, "folder": "agents/talk", "ref": "main"}
+    look = lambda: dock.http.post("/agents/talk/newer", json={}, timeout=60).json()  # noqa: E731
+    assert look() == {"commit": first, "newer": False, "changes": [], "others": []}
+
+    mine = tmp_path / "agents/talk"
+    (mine / "both.py").write_text("A = 1\nB = 2\nC = 3\nD = 4\nE = 'mine'\n", encoding="utf-8")
+    (mine / "fight.py").write_text("A = 'mine'\n", encoding="utf-8")
+    (mine / "own.py").write_text("X = 1\n", encoding="utf-8")
+    (talk / "both.py").write_text("A = 'theirs'\nB = 2\nC = 3\nD = 4\nE = 5\n", encoding="utf-8")
+    (talk / "fight.py").write_text("A = 'theirs'\n", encoding="utf-8")
+    (talk / "graph.py").write_text(TALK.replace("got ", "now "), encoding="utf-8")
+    (talk / "new.py").unlink()
+    (talk / "requirements.txt").write_text("httpx==0.28.1\nrich==14.0.0\n", encoding="utf-8")
+    (talk / "logo.png").write_bytes(b"\x89PNG\0")
+    git(code, "add", "-A")
+    git(code, "commit", "-qm", "four")
+    found = look()
+    assert found["newer"] and found["commit"] == git(code, "rev-parse", "HEAD") and found["others"] == ["logo.png"]
+    changes = {c["path"]: c for c in found["changes"]}
+    assert {path: c["yours"] for path, c in changes.items()} == {
+        "both.py": "merged", "fight.py": "changed", "graph.py": "same", "new.py": "same", "requirements.txt": "same", "pyproject.toml": "same"}
+    assert changes["both.py"]["after"] == "A = 'theirs'\nB = 2\nC = 3\nD = 4\nE = 'mine'\n" and changes["new.py"]["after"] is None
+
+    shown = {path: [c["version"], c["becomes"]] for path, c in changes.items() if path not in ("fight.py", "pyproject.toml", "requirements.txt")}
+    take = lambda what, commit: dock.http.post("/agents/talk/newer/take", json={"commit": commit, "shown": what}, timeout=60)  # noqa: E731
+    assert take(shown | {"graph.py": ["x", "y"]}, found["commit"]).status_code == 409
+    assert take(shown, first).status_code == 409
+    assert take(shown, found["commit"]).status_code == 200
+    assert "theirs" in (mine / "both.py").read_text(encoding="utf-8") and (mine / "fight.py").read_text(encoding="utf-8") == "A = 'mine'\n"
+    assert not (mine / "new.py").exists() and (mine / "own.py").exists()
+    versions = dock.http.get("/agents/talk/versions").json()
+    assert versions["origin"]["commit"] == found["commit"] and found["commit"][:12] in versions["versions"][0]["why"]
+    assert look()["newer"] is False
+    mcp = Client(dock)
+    assert mcp.call("look_for_newer_code", agent="talk")["newer"] is False
+
+    write_agent(tmp_path / "agents", "own", TALK)
+    assert dock.http.get("/agents/own/versions").json()["origin"] is None
+    assert dock.http.post("/agents/own/newer", json={}).status_code == 400
 
 
 def test_a_branch_and_what_can_go_wrong(server, tmp_path, hosted):

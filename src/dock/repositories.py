@@ -12,12 +12,13 @@ import re
 import secrets
 import shutil
 import stat
+import tempfile
 import tomllib
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path, PurePosixPath
 from urllib.parse import unquote, urlsplit
 
-from dock import files, keys, system
+from dock import files, keys, newer, system
 from dock.agents import Agent, load_agent
 from dock.bring import bring, may_need
 from dock.config import base_env
@@ -49,9 +50,8 @@ class Looked:
     folder: str = ""
 
     @property
-    def origin(self) -> str:
-        """For people who open agent.yaml later."""
-        return f"# From {self.address.url} at {self.commit[:12]}{f', folder {self.folder}' if self.folder else ''}\n"
+    def origin(self) -> newer.Origin:
+        return newer.Origin(self.address.url, self.commit, self.folder, self.address.ref)
 
 
 def read(text) -> Address:
@@ -110,7 +110,30 @@ class Repositories:
             raise FileProblem("Choose the folder with the agent first")
         bring(inside(one.place / "code", one.folder), folder, agent_id, name)
         about = folder / "agent.yaml"
-        about.write_bytes(one.origin.encode() + about.read_bytes())
+        about.write_bytes(one.origin.line.encode() + about.read_bytes())
+
+    async def newer(self, agent: Agent) -> tuple[newer.Origin, dict]:
+        """What the branch it came from has now, and what changed since the commit it came from."""
+        origin = newer.origin_of(agent)
+        if origin is None:
+            raise FileProblem("This agent did not come from a Git address, or its agent.yaml does not say from which commit")
+        _, now = await self._get(read(f"{origin.address}#{origin.ref}" if origin.ref else origin.address))
+        found = replace(origin, commit=now.commit)
+        if now.commit == origin.commit:
+            return found, {"commit": now.commit, "newer": False, "changes": [], "others": []}
+        try:
+            _, then = await self._get(Address(origin.address, origin.commit))
+        except FileProblem as problem:
+            raise FileProblem(f"There is a newer commit, {now.commit[:12]}, but the one this agent came from cannot be fetched any more, so nothing can be compared. Bring it in again as another agent") from problem
+
+        def compared() -> dict:
+            with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as scratch:
+                for one, name in ((then, "then"), (now, "now")):
+                    (Path(scratch) / name).mkdir()
+                    bring(inside(one.place / "code", origin.folder), Path(scratch) / name, agent.id, agent.name)
+                return newer.compare(agent, Path(scratch) / "then", Path(scratch) / "now", found)
+
+        return found, {"commit": now.commit, "newer": True, **await asyncio.to_thread(compared)}
 
     async def _get(self, address: Address) -> tuple[str, Looked]:
         git = shutil.which("git")
@@ -202,7 +225,7 @@ def about(agent: Agent) -> dict:
 def inside(root: Path, folder: str) -> Path:
     parts = PurePosixPath(folder).parts
     place = root.joinpath(*parts)
-    if ".." in parts or "\\" in folder or PurePosixPath(folder).is_absolute() or not place.is_dir() or not place.resolve().is_relative_to(root.resolve()):
+    if ".." in parts or "\\" in folder or not folder.isprintable() or PurePosixPath(folder).is_absolute() or not place.is_dir() or not place.resolve().is_relative_to(root.resolve()):
         raise FileProblem(f"There is no folder '{folder[:200]}' in this repository")
     return place
 

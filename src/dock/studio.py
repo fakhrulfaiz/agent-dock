@@ -18,7 +18,7 @@ from starlette.requests import Request
 from starlette.responses import JSONResponse, Response
 from starlette.routing import Route
 
-from dock import attachments, cases, files, folders, forms, keys, kinds, limits, makers, making, pages, programs, sandbox, signing, starters, system, team, versions
+from dock import attachments, cases, files, folders, forms, keys, kinds, limits, makers, making, newer, pages, programs, sandbox, signing, starters, system, team, versions
 from dock.agents import Agent, list_agents, load_agent
 from dock.apps import Apps
 from dock.bring import bring, found_folder
@@ -276,7 +276,20 @@ class Studio:
     # ---------- versions ----------
 
     async def list_versions(self, request: Request, agent: Agent) -> dict:
-        return {"versions": await self.change(versions.listed, self.settings.state_dir, agent)}
+        origin = await self.change(newer.origin_of, agent)
+        return {"versions": await self.change(versions.listed, self.settings.state_dir, agent), "origin": origin.about if origin else None}
+
+    async def newer_code(self, request: Request, body: dict) -> dict:
+        """Asks the Git address the agent came from. Nothing of what it finds is used, installed or run."""
+        return (await self.repositories.newer(self.agent_of(request)))[1]
+
+    async def take_newer(self, request: Request, body: dict) -> dict:
+        agent = self.agent_of(request)
+        origin, found = await self.repositories.newer(agent)
+        if not found["newer"] or found["commit"] != body.get("commit"):
+            raise FileProblem("There is another commit by now. Look again", 409)
+        await self.rewrite(agent, f"Newer code, commit {origin.commit[:12]}", newer.take, agent, found, body.get("shown"), origin, self.trash(agent.id))
+        return {"commit": origin.commit}
 
     async def version(self, request: Request, agent: Agent) -> dict:
         """What going back to it would change."""
@@ -798,6 +811,8 @@ class Studio:
             Route(f"{one}/tests", self.writes(self.keep_test), methods=["POST"]),
             Route(f"{one}/tests", self.writes(self.save_tests, files=True), methods=["PUT"]),
             Route(f"{one}/versions", self.reads(self.list_versions)),
+            Route(f"{one}/newer", self.writes(self.newer_code), methods=["POST"]),
+            Route(f"{one}/newer/take", self.writes(self.take_newer), methods=["POST"]),
             Route(f"{one}/versions/{{number:int}}", self.reads(self.version)),
             Route(f"{one}/versions/{{number:int}}/back", self.writes(self.go_back), methods=["POST"]),
             Route(f"{one}/recorded", self.writes(self.forget_recorded), methods=["DELETE"]),

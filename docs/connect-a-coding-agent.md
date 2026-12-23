@@ -53,6 +53,7 @@ To let these programs change agents, start the service with `DOCK_EDIT=1`. Witho
 | `list_docs`, `search_docs`, `read_docs`, `ask_context7` | [Documentation](#documentation) |
 | `create_agent`, `bring_folder` | A new agent, or one from code that is already there |
 | `look_at_repository`, `read_from_repository`, `bring_repository` | An agent from a Git address. It is told to ask you before the last one |
+| `look_for_newer_code`, `take_newer_code` | [Newer code](tests.md#newer-code-from-a-git-address) of such an agent. It is told to ask you before the last one |
 | `write_file`, `delete_file` | Files of an agent |
 | `go_back` | Makes an agent as it was in an earlier version |
 | `keep_test`, `run_tests`, `test_results` | Messages kept as [tests](tests.md#tests), and how they went |
@@ -126,3 +127,4 @@ The page uses these, and a program can too:
 | `GET`, `POST /agents/<id>/edits` | What can be changed on the picture, and changing it |
 | `POST /agents`, `POST /bring` | A new agent, and one from a folder |
 | `POST /bring/look` | What is at a Git address. `POST /bring` with its `looked` then makes the agent |
+| `POST /agents/<id>/newer`, `POST /agents/<id>/newer/take` | What changed at the Git address an agent came from, and taking files of it |

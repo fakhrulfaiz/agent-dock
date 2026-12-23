@@ -3,6 +3,7 @@ import { Undo2Icon } from "lucide-react"
 import { useEffect, useState } from "react"
 
 import { Problem, Quiet } from "@/components/form"
+import { NewerCode, type Origin } from "@/components/newer-code"
 import { Diff } from "@/components/steps"
 import { Button } from "@/components/ui/button"
 import { get, messageOf, of, send } from "@/lib/api"
@@ -26,11 +27,18 @@ export function VersionsTab(props: { agent: Agent; chosen: string }) {
   const { agent, chosen } = props
   const { id } = agent
   const [versions, setVersions] = useState<Version[] | null>(null)
+  const [origin, setOrigin] = useState<Origin | null>(null)
   const [problem, setProblem] = useState("")
   useEffect(() => {
     let current = true
-    get<{ versions: Version[] }>(of(id, "/versions")).then(
-      (found) => current && setVersions(found.versions),
+    get<{ versions: Version[]; origin: Origin | null }>(
+      of(id, "/versions")
+    ).then(
+      (found) => {
+        if (!current) return
+        setVersions(found.versions)
+        setOrigin(found.origin)
+      },
       (error) => current && setProblem(messageOf(error))
     )
     return () => {
@@ -38,7 +46,7 @@ export function VersionsTab(props: { agent: Agent; chosen: string }) {
     }
   }, [id, agent.version])
   if (!versions) return <Quiet>{problem || "Loading…"}</Quiet>
-  if (!versions.length)
+  if (!versions.length && !origin)
     return (
       <Quiet>
         No versions yet. The first one is kept with the next message or change.
@@ -51,7 +59,8 @@ export function VersionsTab(props: { agent: Agent; chosen: string }) {
           The code of {agent.name} after each change. Each run says which
           version it used.
         </p>
-        <ol className="overflow-hidden rounded-xl border bg-board">
+        {origin && <NewerCode key={id} agent={agent} origin={origin} />}
+        <ol className="overflow-hidden rounded-xl border bg-board empty:hidden">
           {versions.map((v) => {
             const open = String(v.number) === chosen
             return (

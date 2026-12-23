@@ -71,3 +71,15 @@ Each run says which version it used.
 go forward again. Packages in `pyproject.toml` and `agent.yaml` go back too. Tests with their files, keys and conversations stay as they are.
 
 Files that are not text, and files with keys, are not in a version. Versions do not replace git: they are on this computer only, in the state folder.
+
+### Newer code from a Git address
+
+For an agent from a [Git address](admin-page.md#code-you-already-have), **Versions** also says which commit it is from. Press **Look for newer code** to ask that address.
+You see what changed there since then, file by file, and choose what to take:
+
+- A file that you did not change is chosen already.
+- When you changed other lines of the same file, both changes are put together. Read the result before you take it.
+- When you changed the same lines, the file is not chosen, as taking it would replace what you wrote.
+
+**Take** makes a new version, so you can go back. Files that you leave out stay yours, and the next look begins at the newer commit. New packages are installed with the next
+message, as always. agent-dock never looks by itself. An agent that was brought in from a folder, or before this was there, has no commit to compare with.
