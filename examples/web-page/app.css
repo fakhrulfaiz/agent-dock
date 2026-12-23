@@ -31,6 +31,10 @@ ul {
   margin-left: auto;
   background: light-dark(#dbe6ff, #23345c);
 }
+#talk img {
+  display: block;
+  max-width: 100%;
+}
 #talk .agent {
   background: light-dark(#f0f0f0, #2c2c2c);
 }

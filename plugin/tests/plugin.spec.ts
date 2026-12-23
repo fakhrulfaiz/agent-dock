@@ -8,7 +8,7 @@ import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { BlockAssembler, type GenerateOptions, type StreamChunk } from '@deepseek-ai/dsh-llm'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
-import { DockAdapter } from '../src/adapter.ts'
+import { DockAdapter, type Host } from '../src/adapter.ts'
 import { Catalog } from '../src/catalog.ts'
 import { DockClient } from '../src/client.ts'
 import { InsideAgents, pageBase } from '../src/inside.ts'
@@ -55,9 +55,9 @@ afterAll(async () => {
   rmSync(root, { recursive: true, force: true, maxRetries: 10 })
 })
 
-function adapter(at = port, token = TOKEN): DockAdapter {
+function adapter(at = port, token = TOKEN, host: Partial<Host> = {}): DockAdapter {
   const client = new DockClient(`http://127.0.0.1:${at}`, token, timing)
-  return new DockAdapter(client, { agents: [], list: () => Promise.resolve([]) })
+  return new DockAdapter(client, { agents: [], list: () => Promise.resolve([]) }, { pictures: () => undefined, ...host })
 }
 
 const user = (id: string, text: string, kind = 'user') => ({ id, role: 'user', source: { kind }, content: [{ type: 'text', text }] })
@@ -141,7 +141,7 @@ describe('against a real service', () => {
     const client = new DockClient('http://127.0.0.1:1', TOKEN, timing)
     const away = new Catalog(client, file, events)
     const offline = await away.list()
-    expect(offline.map(a => a.id)).toEqual(['echo', 'failing', 'slow', 'writer'])
+    expect(offline.map(a => a.id)).toEqual(['echo', 'failing', 'painter', 'slow', 'writer'])
     await away.refresh()
     expect((await new DockAdapter(client, away).listModels('dock'))[0]).toMatchObject({ id: 'dock/echo', badge: { text: 'Agent dock is not reachable', tone: 'warning' } })
   }, 30_000)
@@ -165,6 +165,55 @@ describe('against a real service', () => {
     expect(pageBase('http://10.0.0.5:8790', undefined)).toBeUndefined()
     expect(pageBase('http://10.0.0.5:8790', 'https://user:secret@dock.example.com/page/')).toEqual({ url: 'https://dock.example.com/page/', local: false })
     expect(pageBase('http://127.0.0.1:8790', 'javascript:alert(1)')).toBeUndefined()
+  })
+})
+
+describe('pictures and files', () => {
+  const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64')
+  const attachment = { attachmentId: 'sha256:1', mediaType: 'image/png', bytes: PNG.length, width: 1, height: 1, name: 'mine.png' }
+  const saved: unknown[] = []
+  const pictures = {
+    readImage: () => Promise.resolve({ ref: attachment, data: PNG }),
+    saveImage: (input: { mediaType: string; name?: string; data: Uint8Array }) => {
+      saved.push(input)
+      return Promise.resolve({ ...attachment, name: input.name })
+    },
+  }
+  const seen = { id: 'u1', role: 'user', source: { kind: 'user' }, content: [{ type: 'image', attachment }, { type: 'image', attachment, offloaded: true }] }
+
+  it('takes pictures of the caller to the agent, and brings back what it gives', async () => {
+    const llm = adapter(port, TOKEN, { pictures: () => pictures, page: { url: 'http://dock.test/', local: true } } as never)
+    const done = await call(llm, request('painter', 'p1', [seen, user('u2', 'look')]))
+    const link = /\[table\.csv\]\(http:\/\/dock\.test\/#\/a\/painter\/runs\/[\w-]+\)/
+    expect(done.text).toMatch(/^look: mine\.png image\/png/)
+    expect(done.text).toMatch(link)
+    expect(done.text).not.toContain('dot.png')
+    expect(saved).toEqual([{ data: new Uint8Array(PNG), mediaType: 'image/png', name: 'dot.png' }])
+    expect(done.chunks.filter(c => c.type === 'block-end').map(c => (c as any).block)).toContainEqual({ type: 'image', attachment: { ...attachment, name: 'dot.png' } })
+    expect(done.chunks.at(-1)?.type).toBe('finish')
+  }, 30_000)
+
+  it('names what it cannot show, and offers pictures only for agents that take them', async () => {
+    const done = await call(adapter(), request('painter', 'p2', [user('u1', 'look')]))
+    expect(done.text).toMatch(/dot\.png[\s\S]*table\.csv/)
+    const client = new DockClient(`http://127.0.0.1:${port}`, TOKEN, timing)
+    const catalog = new Catalog(client, join(root, 'pictures.json'), { changed: () => {}, warn: () => {} })
+    const models = await new DockAdapter(client, catalog, { pictures: () => pictures } as never).listModels('dock')
+    expect(models.find(m => m.id === 'dock/painter')?.inputModalities).toEqual(['text', 'image'])
+    expect(models.find(m => m.id === 'dock/echo')?.inputModalities).toEqual(['text'])
+    expect((await new DockAdapter(client, catalog, { pictures: () => undefined }).listModels('dock')).find(m => m.id === 'dock/painter')?.inputModalities).toEqual(['text'])
+  }, 30_000)
+
+  it('asks only the service for a file, whatever its address says', async () => {
+    const asked: string[] = []
+    const fake = createServer((req, res) => { asked.push(req.url!); res.writeHead(404).end() })
+    await new Promise<void>(resolve => fake.listen(0, '127.0.0.1', resolve))
+    const client = new DockClient(`http://127.0.0.1:${(fake.address() as { port: number }).port}`, TOKEN, timing)
+    const file = (url: string) => client.file('painter', url, 1000, AbortSignal.timeout(1000))
+    expect(await file('http://elsewhere.test/agents/painter/attachments/r1/f1')).toBeUndefined()
+    expect(await file('http://127.0.0.1/agents/painter/files/agent.yaml')).toBeUndefined()
+    fake.close()
+    expect(asked).toEqual(['/agents/painter/attachments/r1/f1'])
   })
 })
 

@@ -28,6 +28,12 @@ A copy that somebody changes with **Ask** is tried in `agent-dock-copy/` of the 
   the sandbox stops when it is idle.
 - The connection breaks: the agent's process counts as stopped, and the next message starts a new one.
 
+## The network
+
+`set_network` tells the service `open`, `sites` or `off`. `prepare` opens it only when something is new to install (`service.installed`), and closes it in a `finally`, before
+anything of the agent starts. An error there is an error of the start. `<agent>.network` in the state folder says that we closed it once, so that a removed setting is undone,
+and that a sandbox we never closed is left as the person set it. An agent that works on an older version while the new one is installed has the internet for that time too.
+
 ## Decisions
 
 - **One sandbox for each agent**, not for each conversation: packages are installed once, and it is what a person expects of "its" computer.

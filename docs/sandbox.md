@@ -63,7 +63,23 @@ quick as on this computer. Each agent has one sandbox and keeps it.
 | **The key of a [connection](keys.md#keep-a-key-away-from-the-agent)** | stays here. The agent asks its model through agent-dock |
 | **[MCP servers](mcp-servers.md)** | agent-dock connects to them itself, as always. A server that is a command still runs on this computer, as you |
 
-The agent can use the internet, but it cannot reach this computer or your own network.
+## What it can reach
+
+The agent can use the internet, but never this computer or your own network. To allow less, choose it under **Settings**, **It can reach**, or in `agent.yaml`:
+
+```yaml
+runs_in: sandbox
+network: [api.deepseek.com, "*.github.com"]   # or: none
+```
+
+Write only names: `github.com`, `*.github.com` for the names below it, `example.com:8443` for another port than 80 and 443.
+
+- **Its model** has to be in the list, unless the agent has a [connection](keys.md#keep-a-key-away-from-the-agent). With one, even `none` works, as agent-dock asks the model.
+- **MCP servers** keep working, as agent-dock connects to them.
+- **Its packages** still come from the internet. The sandbox is open while they are installed, and closed before the agent starts. Code that a package runs while it is
+  installed can reach the internet, so this does not protect you from a bad package.
+- When the sandbox cannot be closed, the agent does not start. A list of addresses needs a sandbox made with Docker; see `docs/places.md` of Agentry Sandbox.
+- Without `network`, agent-dock changes nothing, so what you set on the page of Agentry Sandbox stays.
 
 ## Coding agents
 

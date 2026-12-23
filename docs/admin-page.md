@@ -101,6 +101,8 @@ The code after each change, what is different, and going back. See [Versions](te
 
 The fields of [`agent.yaml`](agent-yaml.md) and the packages.
 
+**On a web page** says what [a page of your own](web-page.md) sees beside the reply, and what it can do for the agent.
+
 **Files** turns on pictures and PDF files for an agent whose model can see them. See [Files and pictures](files.md).
 
 **Keys** shows which keys the agent needs, and sets them without a restart. See [Keys](keys.md).
@@ -203,7 +205,7 @@ that code before anything is saved.
 - Click a node to change its prompt, code, ways, instructions or tools, or to remove it.
 
 After **Save** you can still press **Undo**, until you make the next change. When conversations wait for an answer in a node that you remove, the page says how many
-before you save: they may not go on afterwards.
+before you save: they may not go on afterwards. A change in **Code**, by a coding agent or in your own editor can do the same. Then the page says so as soon as the agent is loaded, and **Check that it loads** under **Ask** says it before you save.
 
 | Made with | What you can change |
 |---|---|

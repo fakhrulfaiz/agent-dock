@@ -287,3 +287,18 @@ def test_files_in_tests_and_tries(server, giver, tmp_path):
         answer = dock.http.get(f"/agents/sample/trial/attachments/{file['run']}/{file['id']}")
         assert (file["name"], answer.content.replace(b"\r\n", b"\n")) == (name, content) and answer.headers["content-disposition"].startswith("attachment")
     assert dock.http.get(f"/agents/sample/trial/attachments/{file['run']}/x").status_code == 404
+
+
+def test_a_file_is_added_to_a_test(server, giver):
+    dock = server({"DOCK_EDIT": "1", "DOCK_FILE_MB": "4"})
+    sent = lambda name, data: {"name": name, "data": base64.b64encode(data).decode()}  # noqa: E731
+    big = b"a,b\n" * 1_000_000  # with it the request is larger than other changes may be
+    save = lambda files, version=None: dock.http.put("/agents/sample/tests", json={"tests": [{"message": "what", "files": files, "has": ["a.csv"]}], "version": version})  # noqa: E731
+    kept = save([sent("a.csv", big)]).json()
+    assert kept["tests"][0]["files"] == ["test-files/a.csv"] and (giver / "test-files/a.csv").read_bytes() == big
+    assert save([sent("b.csv", b"1")]).status_code == 409 and not (giver / "test-files/b.csv").exists()
+    kept = save(["test-files/a.csv", sent("b.csv", b"1")], kept["version"]).json()
+    assert kept["tests"][0]["files"] == ["test-files/a.csv", "test-files/b.csv"]
+    too_big = save([sent("c.csv", b"x" * 5_000_000)], kept["version"])
+    assert too_big.status_code == 400 and "c.csv is too large" in too_big.json()["error"]
+    assert save([{"name": "d.csv", "data": "%%"}], kept["version"]).status_code == 400

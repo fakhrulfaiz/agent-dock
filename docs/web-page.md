@@ -82,11 +82,11 @@ To send [files](files.md), make `content` a list. Send the content of a file, no
 ```
 
 A file the agent gives comes as `{"type": "CUSTOM", "name": "file", "value": {"name": "chart.png", "type": "image/png", "size": 6726, "url": "…"}}`. The `url` needs the token, so let
-your server load it for the page. The sample page does not show files.
+your server load it for the page. The sample page does both, see `do_GET` in `server.py` and `given` in `app.js`.
 
 ## Let the page see more
 
-A page gets the names of steps, but not what is in them. To show a plan, a list of results or what a tool found, name it in `agent.yaml`:
+A page gets the names of steps, but not what is in them. To show a plan, a list of results or what a tool found, name it under **Settings**, **On a web page**, or in `agent.yaml`:
 
 ```yaml
 shows:
@@ -110,7 +110,7 @@ For every kind, coding agents too, `tools` also takes the tools of [MCP servers]
 
 ## Tools that your page carries out
 
-An agent can use something that only your page can do: show a place on a map, open an order, fill in a form. Say so in `agent.yaml`:
+An agent can use something that only your page can do: show a place on a map, open an order, fill in a form. Say so under **Settings**, **On a web page**, or in `agent.yaml`:
 
 ```yaml
 page_tools:

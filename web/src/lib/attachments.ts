@@ -3,7 +3,7 @@ import { of, request } from "./api"
 import type { Agent, RunFile } from "./types"
 
 const MB = 1024 * 1024
-const MOST = 10
+export const MOST = 10
 
 /** Pictures that are shown. The service has looked at their first bytes. */
 export const isPicture = (type: string) =>

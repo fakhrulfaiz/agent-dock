@@ -18,7 +18,9 @@ An agent in Agentry can also build and repair agents here. For that, add agent-d
 You choose these agents under **Brain** in Agentry's own screens, or set them up with a request to
 Agentry's API, as shown below.
 
-[Files and pictures](files.md) do not go through the plugin yet: Agentry sends text, and shows only the text of a reply.
+**Pictures** you add in Agentry reach an agent that [takes pictures](files.md#what-an-agent-takes). Pictures the agent gives back show in the chat. Other files the agent gives
+are named under its reply, with a link to agent-dock where you can download them. Other files you add in Agentry do not reach the agent: Agentry gives a plugin only
+their names.
 
 Your agents also do not get Agentry's tools, files or connected apps. They use what is in their own code.
 

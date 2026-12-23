@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import base64
+import binascii
 from dataclasses import dataclass
 from dataclasses import replace as replace_in
 from pathlib import Path
@@ -147,7 +149,29 @@ def read_version(directory: Path) -> str:
     return files.read(directory, FILE)["version"]
 
 
-def replace(directory: Path, values, version: str | None) -> None:
+def replace(directory: Path, values, version: str | None, largest: int) -> None:
+    """All tests as they are typed. A file that is not in the agent's folder yet comes as {name, data}, in base64."""
     if not isinstance(values, list) or len(values) > MOST:
         raise FileProblem("Send a list of tests")
-    files.write(directory, FILE, dumped([case(one) for one in values]), version)
+    found = []
+    for value in values:
+        listed = value.get("files") if isinstance(value, dict) and isinstance(value.get("files"), list) else []
+        new = [sent(file) for file in listed if isinstance(file, dict)]
+        try:
+            attachments.total(new, largest)
+        except attachments.Refused as problem:
+            raise FileProblem(str(problem)) from None
+        found.append((case({**value, "files": [file for file in listed if not isinstance(file, dict)]} if new else value), new))
+        if len(listed) > attachments.MOST:
+            raise FileProblem(f"A message can have at most {attachments.MOST} files")
+    if read(directory)[1] != version:
+        raise FileProblem("The tests were changed meanwhile", 409)
+    kept = [replace_in(one, files=(*one.files, *keep_files(directory, new))) if new else one for one, new in found]
+    files.write(directory, FILE, dumped(kept), version)
+
+
+def sent(file: dict) -> dict:
+    try:
+        return attachments.made(file["name"], "", base64.b64decode(file["data"], validate=True))
+    except (KeyError, TypeError, AttributeError, binascii.Error, ValueError):
+        raise FileProblem("A file of a test has name, and data in base64") from None

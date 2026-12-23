@@ -1,12 +1,13 @@
 // Messages kept as tests of an agent, and what the replies must have.
 import {
   FileTextIcon,
+  PaperclipIcon,
   PlayIcon,
   PlusIcon,
   Trash2Icon,
   XIcon,
 } from "lucide-react"
-import { useEffect, useState } from "react"
+import { useEffect, useRef, useState } from "react"
 
 import { Field, Problem, Quiet } from "@/components/form"
 import { ObjectForm } from "@/components/object-form"
@@ -15,6 +16,12 @@ import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Textarea } from "@/components/ui/textarea"
 import { get, messageOf, of, send } from "@/lib/api"
+import {
+  inBase64,
+  MOST as MOST_FILES,
+  takesFiles,
+  wrongWith,
+} from "@/lib/attachments"
 import { dock } from "@/lib/dock"
 import { linkTo } from "@/lib/route"
 import { words } from "@/lib/tests"
@@ -22,55 +29,115 @@ import type { Agent, Case } from "@/lib/types"
 import { useWatched } from "@/lib/watched"
 
 type Kept = { tests: Case[]; version: string | null; problem: string | null }
-/** As typed: the words with commas in between. */
-type Typed = Omit<Case, "has" | "lacks"> & { has: string; lacks: string }
+/** As typed: the words with commas in between, and files that are not in the agent's folder yet. */
+type Typed = Omit<Case, "has" | "lacks" | "files"> & {
+  has: string
+  lacks: string
+  files?: (string | File)[]
+}
 
 const typedOf = (c: Case): Typed => ({
   ...c,
   has: c.has.join(", "),
   lacks: c.lacks.join(", "),
 })
-const caseOf = (t: Typed): Case => ({
+const caseOf = async (t: Typed) => ({
   ...t,
   has: words(t.has),
   lacks: words(t.lacks),
+  ...(t.files
+    ? {
+        files: await Promise.all(
+          t.files.map(async (f) =>
+            f instanceof File ? { name: f.name, data: await inBase64(f) } : f
+          )
+        ),
+      }
+    : {}),
 })
 
 /** The files that go with a message. They are kept in the agent's folder. */
 function TestFiles(props: {
-  paths: string[]
-  onChange?: (paths: string[]) => void
+  files: (string | File)[]
+  onChange?: (files: (string | File)[]) => void
 }) {
-  const { paths, onChange } = props
+  const { files, onChange } = props
   return (
     <ul
       aria-label="Files of the message"
       className="flex min-w-0 flex-wrap gap-2 sm:col-span-2"
     >
-      {paths.map((path, at) => (
-        <li
-          key={path}
-          className="flex max-w-full min-w-0 items-center gap-2 rounded-lg border bg-background p-1.5 text-xs"
-        >
-          <FileTextIcon className="size-4 shrink-0 text-muted-foreground" />
-          <span className="min-w-0 truncate" title={path}>
-            {path.split("/").at(-1)}
-          </span>
-          {onChange && (
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon-xs"
-              aria-label={`Remove ${path} from the test`}
-              title="Remove from the test"
-              onClick={() => onChange(paths.toSpliced(at, 1))}
-            >
-              <XIcon />
-            </Button>
-          )}
-        </li>
-      ))}
+      {files.map((file, at) => {
+        const path = typeof file === "string" ? file : file.name
+        return (
+          <li
+            key={`${path} ${at}`}
+            className="flex max-w-full min-w-0 items-center gap-2 rounded-lg border bg-background p-1.5 text-xs"
+          >
+            <FileTextIcon className="size-4 shrink-0 text-muted-foreground" />
+            <span className="min-w-0 truncate" title={path}>
+              {path.split("/").at(-1)}
+            </span>
+            {onChange && (
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon-xs"
+                aria-label={`Remove ${path} from the test`}
+                title="Remove from the test"
+                onClick={() => onChange(files.toSpliced(at, 1))}
+              >
+                <XIcon />
+              </Button>
+            )}
+          </li>
+        )
+      })}
     </ul>
+  )
+}
+
+/** Adds files to the message of a test. They are copied into the agent's folder when the tests are saved. */
+function AddFiles(props: {
+  agent: Agent
+  files: (string | File)[]
+  onChange: (files: (string | File)[]) => void
+}) {
+  const { agent, files, onChange } = props
+  const picker = useRef<HTMLInputElement>(null)
+  const [wrong, setWrong] = useState("")
+  return (
+    <div className="grid justify-items-start gap-1.5 sm:col-span-2">
+      <input
+        ref={picker}
+        type="file"
+        multiple
+        hidden
+        onChange={(e) => {
+          const next = [...files, ...(e.target.files ?? [])]
+          e.target.value = "" // so that the same one can be chosen again
+          const problem =
+            next.length > MOST_FILES
+              ? `A message can have at most ${MOST_FILES} files`
+              : wrongWith(
+                  agent,
+                  next.filter((f) => f instanceof File),
+                  dock.fileBytes
+                )
+          setWrong(problem)
+          if (!problem) onChange(next)
+        }}
+      />
+      <Button
+        type="button"
+        variant="outline"
+        size="sm"
+        onClick={() => picker.current?.click()}
+      >
+        <PaperclipIcon /> Add files
+      </Button>
+      <Problem>{wrong}</Problem>
+    </div>
   )
 }
 
@@ -149,7 +216,7 @@ export function TestsTab({ agent }: { agent: Agent }) {
             try {
               setKept(
                 await send<Kept>("PUT", of(id, "/tests"), {
-                  tests: shown.map(caseOf),
+                  tests: await Promise.all(shown.map(caseOf)),
                   version: kept.version,
                 })
               )
@@ -215,10 +282,17 @@ export function TestsTab({ agent }: { agent: Agent }) {
               )}
               {t.files && t.files.length > 0 && (
                 <TestFiles
-                  paths={t.files}
+                  files={t.files}
                   onChange={
                     canEdit ? (files) => change(i, { files }) : undefined
                   }
+                />
+              )}
+              {canEdit && takesFiles(agent) && (
+                <AddFiles
+                  agent={agent}
+                  files={t.files ?? []}
+                  onChange={(files) => change(i, { files })}
                 />
               )}
               <Field

@@ -153,6 +153,29 @@ def test_a_change_that_leaves_conversations_behind_says_so(server, tmp_path):
     assert "wait" not in bench.ask("remove", "ask").json()["note"]
 
 
+def test_a_change_elsewhere_that_leaves_conversations_behind_says_so_too(server, tmp_path):
+    folder = write_agent(tmp_path / "agents", "one", ASKS, "input: text\noutput: text\n")
+    dock = server({"DOCK_EDIT": "1"})
+    warnings = lambda: " ".join(dock.http.get("/agents/one/inside").json()["warnings"])  # noqa: E731
+    assert state_of(dock.send("one", "a", "hi")) == "INPUT_REQUIRED"
+    assert warnings() == ""
+    code = (folder / "graph.py").read_text(encoding="utf-8")
+    other = code.replace('"ask"', '"question"')
+    assert other != code
+    (folder / "graph.py").write_text(other, encoding="utf-8")
+    assert warnings() == "1 conversation waits for an answer in ask, which is gone, so it may not go on. Bring that step back, for example with an earlier version, or start again."
+    (folder / "graph.py").write_text(code, encoding="utf-8")
+    assert warnings() == ""
+
+    # A coding agent changed it in its copy: this is said before it is saved.
+    copy = tmp_path / "state/ask/one/work"
+    shutil.copytree(folder, copy, ignore=shutil.ignore_patterns("__pycache__"))
+    (tmp_path / "state/ask-state").mkdir()
+    assert dock.http.post("/agents/one/ask/check", json={}).json()["warnings"] == []
+    (copy / "graph.py").write_text(other, encoding="utf-8")
+    assert "1 conversation waits for an answer in ask, which is gone" in dock.http.post("/agents/one/ask/check", json={}).json()["warnings"][0]
+
+
 def test_nodes_and_lines_of_a_graph(server, tmp_path):
     folder = write_agent(tmp_path / "agents", "one", GRAPH, "input: text\noutput: text\n")
     dock = server({"DOCK_EDIT": "1"})

@@ -4,7 +4,7 @@ import { homedir } from 'node:os'
 import { join } from 'node:path'
 import type { Context } from '@deepseek-ai/cordis'
 import type { StreamChunk } from '@deepseek-ai/dsh-llm'
-import { DockAdapter, MODEL_PREFIX, PROVIDER } from './adapter.ts'
+import { DockAdapter, MODEL_PREFIX, PROVIDER, type Pictures } from './adapter.ts'
 import { Catalog } from './catalog.ts'
 import { DockClient, UNREACHABLE } from './client.ts'
 import { InsideAgents, pageBase, SERVICE } from './inside.ts'
@@ -32,8 +32,11 @@ export function apply(ctx: Context, config: Config = {}): void {
     changed: () => { ctx.emit('llm/models-updated', PROVIDER) },
     warn: (message) => { ctx.get('logger')?.warn(`agent-dock: ${message}`) },
   })
-  ctx.llm.registerAdapter([PROVIDER], new DockAdapter(client, catalog))
-  ctx.provide(SERVICE, new InsideAgents(client, catalog, pageBase(url, config.pageUrl ?? process.env['AGENT_DOCK_PAGE_URL'])))
+  const page = pageBase(url, config.pageUrl ?? process.env['AGENT_DOCK_PAGE_URL'])
+  // Asked each time, as the store may start after this plugin. Without one, everything stays text.
+  const pictures = (): Pictures | undefined => (ctx as unknown as { get(name: string): unknown }).get('attachments') as Pictures | undefined
+  ctx.llm.registerAdapter([PROVIDER], new DockAdapter(client, catalog, { pictures, ...(page ? { page } : {}) }))
+  ctx.provide(SERVICE, new InsideAgents(client, catalog, page))
 
   // A dock model never runs elsewhere: a caller that fell back to another provider (the agent is not listed) gets the failure.
   ctx.on('llm/stream', (options, next) => {

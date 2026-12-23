@@ -192,3 +192,26 @@ def test_a_field_that_is_not_there(server, tmp_path):
     write_agent(tmp_path / "agents", "sample", GRAPH, "shows:\n  state: [plann]\n")
     failed = server().send("sample", "c", "hi")
     assert state_of(failed) == "FAILED" and said(failed) == "shows in agent.yaml names 'plann', but the graph's state has no such field"
+
+
+def test_they_are_set_on_the_page(server, tmp_path):
+    folder = write_python(tmp_path / "agents")
+    dock = server({"DOCK_EDIT": "1"})
+
+    def save(**values):
+        version = dock.http.get("/agents/sample/files/agent.yaml").json()["version"]
+        return dock.http.put("/agents/sample/settings", json={"version": version, "values": values})
+
+    shows = {"state": ["plan"], "tools": ["search"]}
+    tools = {"show_map": {"about": "Shows a place", "takes": {"place": "text"}}, "beep": {"about": "Makes a sound"}}
+    assert save(shows=shows, page_tools=tools).status_code == 200
+    inside = dock.http.get("/agents/sample/inside").json()
+    assert inside["shows"] == shows
+    assert [(t["name"], t["about"], [f["name"] for f in t["fields"]], t["schema"]) for t in inside["page_tools"]] == [
+        ("show_map", "Shows a place", ["place"], None), ("beep", "Makes a sound", [], None)]
+    for wrong, problem in (({"shows": {"state": "plan"}}, "must be a list of names"), ({"page_tools": {"a b": {"about": "x"}}}, "has only letters")):
+        answer = save(**wrong)
+        assert answer.status_code == 400 and problem in answer.json()["error"]
+    assert save(shows={}, page_tools={}).status_code == 200
+    text = (folder / "agent.yaml").read_text(encoding="utf-8")
+    assert "shows" not in text and "page_tools" not in text

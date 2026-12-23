@@ -17,8 +17,8 @@ const pageTools = {
   },
 }
 
-/** Shows a message, or its text as it is now. */
-function show({ id, role, content }) {
+/** Shows a message, or its text as it is now. A file of the agent has an address. */
+function show({ id, role, content, file }) {
   let line = document.querySelector(`[data-id="${CSS.escape(id)}"]`)
   if (!line) {
     line = document.createElement("li")
@@ -27,7 +27,37 @@ function show({ id, role, content }) {
     byId("talk").append(line)
   }
   line.textContent = content // never as HTML: it comes from a model
+  if (file) line.replaceChildren(fileLink(content, file))
 }
+
+const PICTURES = ["image/png", "image/jpeg", "image/gif", "image/webp"]
+
+function fileLink(name, { type, address }) {
+  const link = Object.assign(document.createElement("a"), { href: address, download: name })
+  if (PICTURES.includes(type)) link.append(Object.assign(document.createElement("img"), { src: address, alt: name }))
+  else link.textContent = name
+  return link
+}
+
+/** A file the agent gave. Its address needs the token, so the page asks our own server for it. */
+function given({ name, type, url }) {
+  const [run, id] = url.split("/").slice(-2)
+  add({ id, role: "file", content: name, file: { type, address: `api/file/${run}/${id}` } })
+}
+
+const inBase64 = (file) =>
+  new Promise((resolve, reject) => {
+    const reader = new FileReader()
+    reader.onload = () => resolve(reader.result.split(",")[1] ?? "")
+    reader.onerror = () => reject(new Error(`${file.name} could not be read`))
+    reader.readAsDataURL(file)
+  })
+
+const partOf = async (file) => ({
+  type: "document",
+  source: { type: "data", value: await inBase64(file), mimeType: file.type || "application/octet-stream" },
+  metadata: { filename: file.name },
+})
 
 function add(message) {
   const known = kept.messages.find((one) => one.id === message.id)
@@ -102,6 +132,9 @@ function take(event) {
     case "MESSAGES_SNAPSHOT": // the whole conversation as it is now
       event.messages.forEach(add)
       break
+    case "CUSTOM":
+      if (event.name === "file") given(event.value)
+      break
     case "STATE_SNAPSHOT": // the fields that agent.yaml names under `shows`
       byId("state").textContent = Object.entries(event.snapshot)
         .map(([name, value]) => `${name}: ${typeof value === "string" ? value : JSON.stringify(value)}`)
@@ -141,6 +174,9 @@ function carryOut(id, name, given) {
   }
 }
 
+/** What was said, for the agent. Files go only with the message they came with. */
+const said = () => kept.messages.filter(({ role }) => role !== "file")
+
 async function run(more = {}) {
   busy(true)
   let ended = false
@@ -150,7 +186,7 @@ async function run(more = {}) {
     const response = await fetch("api/run", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ threadId: kept.thread, runId: newId(), messages: kept.messages, tools, context: [], ...more }),
+      body: JSON.stringify({ threadId: kept.thread, runId: newId(), messages: said(), tools, context: [], ...more }),
     })
     if (!response.ok) throw new Error((await response.json()).error)
     const reader = response.body.pipeThrough(new TextDecoderStream()).getReader()
@@ -171,7 +207,7 @@ async function run(more = {}) {
   }
   if (waits.length) {
     const done = waits.map((id) => carryOut(id, calls[id].name, JSON.parse(calls[id].given)))
-    return run({ messages: [...kept.messages, ...done] })
+    return run({ messages: [...said(), ...done] })
   }
   busy(false)
 }
@@ -183,26 +219,37 @@ async function missed() {
     const found = await response.json()
     if (!response.ok) throw new Error(found.error)
     if (found.state !== "running") {
-      const last = kept.messages.at(-1) // perhaps the beginning of the reply
+      const last = said().at(-1) // perhaps the beginning of the reply
       if (found.state === "completed") add({ id: last?.role === "assistant" ? last.id : newId(), role: "assistant", content: found.output })
       else if (found.page_tool) {
         const { id, name, arguments: given } = found.page_tool
-        return run({ messages: [...kept.messages, carryOut(id, name, given)] })
+        return run({ messages: [...said(), carryOut(id, name, given)] })
       } else if (found.state === "input_required") {
         add({ id: found.question_id, role: "assistant", content: found.question })
         ask({ id: found.question_id, responseSchema: found.choices.length ? { enum: found.choices } : {} })
       } else show({ id: newId(), role: "problem", content: found.problem ?? "Stopped" })
+      found.files?.forEach(given)
       return
     }
     await new Promise((done) => setTimeout(done, 1000))
   }
 }
 
-byId("ask").onsubmit = (event) => {
+byId("ask").onsubmit = async (event) => {
   event.preventDefault()
-  add({ id: newId(), role: "user", content: byId("text").value })
-  byId("text").value = ""
-  void run()
+  const [text, files] = [byId("text").value, [...byId("files").files]]
+  busy(true)
+  try {
+    const parts = await Promise.all(files.map(partOf))
+    const message = { id: newId(), role: "user", content: [text, ...files.map((file) => file.name)].join("\n") }
+    const before = said()
+    add(message)
+    event.target.reset()
+    void run(parts.length ? { messages: [...before, { ...message, content: [{ type: "text", text }, ...parts] }] } : {})
+  } catch (error) {
+    busy(false)
+    show({ id: newId(), role: "problem", content: error.message })
+  }
 }
 byId("stop").onclick = () =>
   fetch("api/stop", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ conversation: kept.thread }) })

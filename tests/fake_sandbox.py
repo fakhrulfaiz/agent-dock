@@ -16,11 +16,18 @@ from urllib.parse import parse_qs, urlsplit
 KEY = "KEY-of-the-sandbox-service"
 
 
+def about_network(fake, home: Path):
+    about = fake.made[home.name].get("network") or {"network": "open"}
+    return about.get("allowed_sites") or about["network"]
+
+
 class Sandboxes:
     def __init__(self, root: Path) -> None:
         self.root, self.made, self.programs = root, {}, {}
         self.asked: list[str] = []
         self.typed: list[bytes] = []  # everything that went to a program there
+        self.started: list[tuple] = []  # what a program could reach when it started, and what our helper was told to do
+        self.network_problem = ""
         fake = self
 
         class Handler(BaseHTTPRequestHandler):
@@ -40,6 +47,8 @@ class Sandboxes:
             def do_GET(self) -> None:
                 self.do_POST()
 
+            do_PUT = do_GET
+
             def do_POST(self) -> None:
                 body = self.rfile.read(int(self.headers.get("Content-Length") or 0))
                 url = urlsplit(self.path)
@@ -54,6 +63,10 @@ class Sandboxes:
                     return self.answer(404, {"error": {"message": "no such sandbox"}})
                 if parts[1:] == ["start"]:
                     about["state"] = "running"
+                if parts[1:] == ["network"]:
+                    if fake.network_problem:
+                        return self.answer(409, {"error": {"message": fake.network_problem}})
+                    about["network"] = json.loads(body)
                 if parts[1:2] != ["envd"]:
                     return self.answer(200, about)
                 if parts[2] == "files":
@@ -84,6 +97,7 @@ class Sandboxes:
                 if asked["cmd"] == "node" and asked["args"][0].endswith("desktop-mcp.mjs"):
                     asked |= {"cmd": sys.executable, "args": [str(Path(__file__).with_name("mcp_server.py")), "screen"]}
                 env = {name: os.environ[name] for name in ("PATH", "UV_CACHE_DIR", "LANG") if name in os.environ}
+                fake.started.append((about_network(fake, home), " ".join(asked["args"][1:2])))
                 process = subprocess.Popen(
                     [asked["cmd"], *asked["args"]], cwd=home, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                     env=env | {"HOME": str(home), "UV_CACHE_DIR": env.get("UV_CACHE_DIR") or str(Path.home() / ".cache/uv"), "UV_PYTHON_INSTALL_DIR": str(Path.home() / ".local/share/uv/python")} | asked["envs"],

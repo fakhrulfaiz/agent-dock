@@ -38,7 +38,12 @@ type Choices = {
 /** It opens files itself, so it takes every kind. */
 const EVERY = { any: true, text: true, types: [] }
 type Found = { changes: FileChange[]; clash: string | null }
-type Checked = { ok: boolean; problem?: string; where?: Where | null }
+type Checked = {
+  ok: boolean
+  problem?: string
+  where?: Where | null
+  warnings?: string[] | null
+}
 
 export function AskPanel({ agent }: { agent: Agent }) {
   useWatched(dock)
@@ -224,9 +229,14 @@ export function AskPanel({ agent }: { agent: Agent }) {
           <footer className="grid gap-2 border-t p-3">
             {checked &&
               (checked.ok ? (
-                <p role="status" className="text-sm text-ok">
-                  It loads
-                </p>
+                <div role="status" className="grid gap-1 text-sm">
+                  <p className="text-ok">It loads</p>
+                  {checked.warnings?.map((words) => (
+                    <p key={words} className="text-warn">
+                      {words}
+                    </p>
+                  ))}
+                </div>
               ) : (
                 <div className="grid gap-1.5">
                   <p role="alert" className="text-sm text-destructive">

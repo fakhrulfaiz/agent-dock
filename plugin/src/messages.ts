@@ -1,6 +1,6 @@
 /** What of a DSH request goes to the agent: the caller's own words, never Agentry's prompt, tools or notes. */
 
-import type { RequestMessage } from '@deepseek-ai/dsh-llm'
+import type { ImageBlock, RequestMessage } from '@deepseek-ai/dsh-llm'
 
 /** Flag of the blocks the Agentry API adds for its own model (`NOTE_FLAG` there). */
 const NOTE_FLAG = 'agentryNote'
@@ -11,6 +11,13 @@ export const HISTORY_LIMIT = 20_000
 export interface Sent {
   id: string
   text: string
+}
+
+export type Picture = ImageBlock['attachment']
+
+/** The pictures in a message. Agentry leaves some out of long conversations and puts words in their place. */
+function picturesOf(message: RequestMessage): Picture[] {
+  return message.content.flatMap(block => block.type === 'image' && block.offloaded !== true ? [block.attachment] : [])
 }
 
 function textOf(message: RequestMessage): string {
@@ -33,23 +40,23 @@ function isCompletedReply(message: RequestMessage, provider: string): boolean {
 }
 
 /**
- * The user messages since the last completed reply, and the earlier turns as plain text (for a service
+ * The user messages since the last completed reply, their pictures, and the earlier turns as plain text (for a service
  * that does not know the conversation).
  */
-export function outgoing(messages: readonly RequestMessage[], provider: string): { messages: Sent[]; history: string } {
+export function outgoing(messages: readonly RequestMessage[], provider: string): { messages: Sent[]; pictures: Picture[]; history: string } {
   let start = 0
   messages.forEach((message, index) => {
     if (isCompletedReply(message, provider)) start = index + 1
   })
   const fresh = messages.slice(start).filter(fromCaller)
-    .map(message => ({ id: String(message.id), text: textOf(message) }))
-    .filter(message => message.text.trim() !== '')
+    .map(message => ({ id: String(message.id), text: textOf(message), pictures: picturesOf(message) }))
+    .filter(message => message.text.trim() !== '' || message.pictures.length > 0)
   const history = messages.slice(0, start).flatMap((message) => {
     const speaker = message.role === 'assistant' ? 'Assistant' : fromCaller(message) ? 'User' : undefined
     const text = speaker === undefined ? '' : textOf(message)
     return text.trim() === '' ? [] : [`${speaker}: ${text}`]
   }).join('\n\n')
-  return { messages: fresh, history: history.slice(-HISTORY_LIMIT) }
+  return { messages: fresh.map(({ id, text }) => ({ id, text })), pictures: fresh.flatMap(message => message.pictures), history: history.slice(-HISTORY_LIMIT) }
 }
 
 /**

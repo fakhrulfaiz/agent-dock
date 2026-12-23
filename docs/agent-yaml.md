@@ -33,6 +33,7 @@ env: [DEEPSEEK_API_KEY]
 | `connection` | none | `deepseek`, `openai` or `gemini`: agent-dock [keeps the key and asks the model](keys.md#keep-a-key-away-from-the-agent) for the agent. `deepseek=OTHER` uses the key `OTHER`. Not for a coding agent |
 | `limits` | none | [Limits](limits.md): `{minutes: 10, tokens: 200000}` for one message and one day |
 | `runs_in` | this computer | `sandbox` or `desktop`: the agent runs in a [sandbox](sandbox.md) and cannot reach your files |
+| `network` | the internet | Only with `runs_in`: `none`, or a list of the [addresses it can reach](sandbox.md#what-it-can-reach) |
 | `mcp` | none | [MCP servers](mcp-servers.md) whose tools the agent may use |
 | `agents` | none | [Other agents](other-agents.md) it may ask |
 | `command` | none | Only for a [program in any language](any-language.md#agentyaml), and required there: what starts it |

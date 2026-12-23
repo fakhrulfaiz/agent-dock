@@ -199,14 +199,13 @@ class Helper:
         return {"changes": found, "clash": clash}
 
     async def check(self, agent: Agent) -> dict:
-        """Loads the copy, which runs its code."""
+        """Loads the copy, which runs its code. Returns what is in it, or what is wrong."""
         copy = load_agent(self.place(agent), COPY)
         if copy is None:
             return {"ok": False, "problem": "There is no agent.yaml", "where": None}
         if copy.problem:
             return {"ok": False, "problem": copy.problem, "where": {"file": "agent.yaml", "line": 1}}
-        found = await inspect(replace(copy, name=agent.name, limits=agent.limits, counted_as=agent.id), self.settings.state_dir, self.servers)
-        return {key: found.get(key) for key in ("ok", "problem", "where", "warnings")}
+        return await inspect(replace(copy, name=agent.name, limits=agent.limits, counted_as=agent.id), self.settings.state_dir, self.servers)
 
     def save(self, agent: Agent, shown, trash: Path) -> dict:
         """Puts the changes into the agent, if they are still exactly those that were shown."""

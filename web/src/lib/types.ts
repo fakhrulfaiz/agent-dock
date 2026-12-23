@@ -151,6 +151,14 @@ export type Inside = {
   env: { name: string; key: string; set: boolean }[] // `key`: the name of the key it gets
   connection: { id: string; variable: string; key: string } | null // its model is asked through agent-dock
   runs_in: string | null // one of the places; null is this computer
+  network: string[] | null // the addresses it may reach from there; null is all of the internet
+  shows: { state: string[]; tools: string[] } // what a web page may see
+  page_tools: {
+    name: string
+    about: string
+    fields: FormField[]
+    schema: Record<string, unknown> | null // what it takes, when the fields do not say all of it
+  }[]
   missing: string[] // keys without a value, those of its MCP servers too
   models?: Model[]
   model?: string | null
@@ -185,6 +193,7 @@ export type Kind = {
   icon?: string
   edits?: boolean // on its picture
   sees?: string[] // types of files that its model can be shown
+  state?: boolean // it has values with names that a web page can be shown
   connects?: boolean // its model can be asked through agent-dock
   asks_note?: string // how its code asks other agents
   tools_note?: string // how its code gets the tools of MCP servers

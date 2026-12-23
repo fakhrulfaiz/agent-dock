@@ -47,6 +47,7 @@ class Agent:
     mcp: list[Server] = field(default_factory=list)  # servers with tools for it
     agents: list[team.Mate] = field(default_factory=list)  # other agents it may ask
     runs_in: str | None = None  # one of dock.sandbox.PLACES; None is this computer
+    network: list[str] | None = None  # the addresses it may reach from there; None is all of the internet
     there: str | None = None  # the folder of agent-dock in its sandbox, once that is ready; never from agent.yaml
     limits: limits.Limits = limits.Limits()
     takes: dict | None = None  # JSON Schemas of what goes in and comes out, see dock.forms; None is text
@@ -153,6 +154,9 @@ def load_agent(agents_dir: Path, agent_id: str) -> Agent | None:
             raise ValueError(f"Framework '{agent.framework}' is not supported (use {' or '.join(KINDS)})")
         if agent.runs_in and agent.runs_in not in sandbox.PLACES:
             raise ValueError(f"runs_in in agent.yaml must be {' or '.join(sandbox.PLACES)}, or left out for this computer")
+        agent.network = sandbox.read_network(data.get("network"))
+        if agent.network is not None and not agent.runs_in:
+            raise ValueError("network in agent.yaml needs runs_in: on this computer an agent can reach whatever you can")
         agent.mcp = read_servers(data.get("mcp"))
         agent.agents = team.read(data.get("agents"), agent_id)
         if agent.agents and any(server.name == team.TEAM.name for server in agent.mcp):

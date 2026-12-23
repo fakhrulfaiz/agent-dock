@@ -18,7 +18,7 @@ from starlette.requests import Request
 from starlette.responses import JSONResponse, Response
 from starlette.routing import Route
 
-from dock import attachments, cases, files, folders, forms, keys, kinds, limits, makers, making, programs, signing, starters, system, team, versions
+from dock import attachments, cases, files, folders, forms, keys, kinds, limits, makers, making, pages, programs, sandbox, signing, starters, system, team, versions
 from dock.agents import Agent, list_agents, load_agent
 from dock.apps import Apps
 from dock.bring import bring, found_folder
@@ -38,7 +38,9 @@ MAX_BODY = 4 * 1024 * 1024
 ON_PAGE = "Changed on the page"
 RECENT = 50  # runs of all agents together
 SETTINGS = {"name": str, "description": str, "model": str, "models": list, "env": list, "input": str, "output": str,
-            "program": str, "folder": str, "account": str, "asks": str, "command": str, "build": str, "connection": str, "runs_in": str, "limits": dict, "record": bool, "accepts": list, "takes": dict, "returns": dict}
+            "program": str, "folder": str, "account": str, "asks": str, "command": str, "build": str, "connection": str, "runs_in": str, "network": str | list, "shows": dict, "page_tools": dict, "limits": dict, "record": bool, "accepts": list, "takes": dict, "returns": dict}
+CHECKS = {"limits": limits.read, "takes": lambda value: forms.read(value, "takes"), "returns": lambda value: forms.read(value, "returns"),
+          "network": sandbox.read_network, "shows": pages.read, "page_tools": pages.read_tools}
 HIDDEN = shutil.ignore_patterns(".*", "__pycache__", "node_modules")
 
 
@@ -50,6 +52,22 @@ def from_this_page(request: Request) -> bool:
 
 def not_copied(folder: str, names: list[str]) -> set[str]:
     return HIDDEN(folder, names) | {name for name in names if system.left_out(os.path.join(folder, name))}
+
+
+def left_without(graph: dict | None, waiting: list[list[str]]) -> str:
+    """Says how many conversations wait for an answer in a step that the graph no longer has, whoever changed it."""
+    def places(graph: dict, inside: str = "") -> set[str]:
+        return {place for node in graph["nodes"] for place in (inside + node["id"], *(places(node["graph"], f"{inside}{node['id']}:") if node.get("graph") else ()))}
+
+    if not graph or not waiting:
+        return ""
+    known = places(graph)
+    gone = [lost for paths in waiting if (lost := [path for path in paths if path and path not in known])]
+    if not gone:
+        return ""
+    one, names = len(gone) == 1, ", ".join(sorted({path for paths in gone for path in paths}))
+    return (f"{len(gone)} conversation{'' if one else 's'} wait{'s' if one else ''} for an answer in {names}, which is gone, so {'it' if one else 'they'} may not go on. "
+            "Bring that step back, for example with an earlier version, or start again.")
 
 
 class Studio:
@@ -78,11 +96,14 @@ class Studio:
 
         return route
 
-    def writes(self, handler):
+    def writes(self, handler, files: bool = False):
+        """`files`: some can come with it."""
+        most = attachments.body_limit(self.settings.file_bytes) if files else MAX_BODY
+
         async def route(request: Request):
             try:
                 self.may_write(request)
-                return JSONResponse(await handler(request, await self.body(request)))
+                return JSONResponse(await handler(request, await self.body(request, most)))
             except FileProblem as problem:
                 return JSONResponse({"error": str(problem), **problem.more}, problem.status)
 
@@ -107,11 +128,11 @@ class Studio:
         if request.headers.get("content-type", "").split(";")[0].strip().lower() != "application/json":
             raise FileProblem("Send application/json", 415)
 
-    async def body(self, request: Request) -> dict:
+    async def body(self, request: Request, most: int = MAX_BODY) -> dict:
         data = b""
         async for part in request.stream():
             data += part
-            if len(data) > MAX_BODY:
+            if len(data) > most:
                 raise FileProblem("The text is too large", 413)
         try:
             value = json.loads(data)
@@ -164,7 +185,9 @@ class Studio:
             "env": [{"name": name, "key": agent.key_for(name), "set": bool(keys.value(agent.key_for(name)))} for name in agent.env],
             "connection": {"id": agent.connection.id, "variable": agent.connection.variable, "key": agent.connection.key} if agent.connection else None, "record": agent.record, "accepts": agent.accepts,
             **{name: {"fields": forms.fields(schema), "short": forms.is_short(schema)} for name, schema in (("takes", agent.takes), ("returns", agent.returns))},
-            "missing": [name for name in agent.variables if not keys.value(name)], "runs_in": agent.runs_in,
+            "missing": [name for name in agent.variables if not keys.value(name)], "runs_in": agent.runs_in, "network": agent.network,
+            "shows": {"state": list(agent.shows.state), "tools": list(agent.shows.tools)},
+            "page_tools": [{"name": t.name, "about": t.description, "fields": forms.fields(t.schema), "schema": None if t.schema == pages.NOTHING or forms.is_short(t.schema) else t.schema} for t in agent.page_tools.values()],
             "limits": {**agent.limits.for_page(), "usual": limits.usual().for_page(), "used": limits.book.used(agent.id), "checked": None},
         }
         if agent.framework in kinds.KINDS:
@@ -174,7 +197,12 @@ class Studio:
         self.pool.refresh(agent)  # on Windows a build, or a change of its packages, waits until they are gone
         found = await self.inspector.look(agent, "fresh" in request.query_params, "settled" in request.query_params)
         about["limits"]["checked"] = "call" if agent.connection else None if not found["ok"] else "message" if "usage" in found["abilities"] else "never"
-        return {**about, **found}
+        return {**about, **await self.warned(agent, found)}
+
+    async def warned(self, agent: Agent, found: dict) -> dict:
+        """What was found in an agent, or in a changed copy of it, with a word about conversations that it would leave behind."""
+        gone = found["ok"] and left_without(found.get("graph"), (await self.host(agent)).ledger.places_waiting())
+        return {**found, "warnings": [*found.get("warnings", []), gone]} if gone else found
 
     async def text(self, agent: Agent, path: str) -> str:
         return (await asyncio.to_thread(files.read, agent.directory, path))["text"]
@@ -232,11 +260,11 @@ class Studio:
         text = await self.text(agent, "agent.yaml")
         for name, value in values.items():
             kind = SETTINGS.get(name)
-            if kind is None or not isinstance(value, kind) or (kind is list and not all(isinstance(v, str) for v in value)):
+            if kind is None or not isinstance(value, kind) or (isinstance(value, list) and not all(isinstance(v, str) for v in value)):
                 raise FileProblem(f"{name} cannot be set to this")
-            if name in ("limits", "takes", "returns"):
+            if check := CHECKS.get(name):
                 try:
-                    limits.read(value) if name == "limits" else forms.read(value or None, name)
+                    check(value or None)
                 except ValueError as problem:
                     raise FileProblem(str(problem)) from None
             text = starters.with_setting(text, name, value)
@@ -351,7 +379,7 @@ class Studio:
         agent, version = self.agent_of(request), body.get("version")
         if not isinstance(version, str | None):
             raise FileProblem("Send tests and version")
-        await self.change(cases.replace, agent.directory, body.get("tests"), version)
+        await self.change(cases.replace, agent.directory, body.get("tests"), version, self.settings.file_bytes)
         return await self.tests(request, agent)
 
     # ---------- tokens for apps ----------
@@ -597,7 +625,9 @@ class Studio:
         return await self.change(self.helper.changes, agent)
 
     async def ask_check(self, request: Request, body: dict) -> dict:
-        return await self.helper.check(self.agent_of(request))
+        agent = self.agent_of(request)
+        found = await self.warned(agent, await self.helper.check(agent))
+        return {key: found.get(key) for key in ("ok", "problem", "where", "warnings")}
 
     async def ask_save(self, request: Request, body: dict) -> dict:
         agent = self.agent_of(request)
@@ -720,7 +750,7 @@ class Studio:
             Route(f"{one}/trial", self.writes(self.stop_trial), methods=["DELETE"]),
             Route(f"{one}/tests", self.reads(self.tests), methods=["GET"]),
             Route(f"{one}/tests", self.writes(self.keep_test), methods=["POST"]),
-            Route(f"{one}/tests", self.writes(self.save_tests), methods=["PUT"]),
+            Route(f"{one}/tests", self.writes(self.save_tests, files=True), methods=["PUT"]),
             Route(f"{one}/versions", self.reads(self.list_versions)),
             Route(f"{one}/versions/{{number:int}}", self.reads(self.version)),
             Route(f"{one}/versions/{{number:int}}/back", self.writes(self.go_back), methods=["POST"]),

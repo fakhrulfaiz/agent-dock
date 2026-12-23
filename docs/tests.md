@@ -50,7 +50,7 @@ They are in `tests.yaml` in the agent's folder, so they can go into git with it:
   has: ["42"]
 ```
 
-You can put files there yourself too. Look at what is in them before the folder goes into git. Files the agent gives are shown with the result, until the next try. Only the words of the reply are checked, not these files.
+**Add files** under **Tests** does the same for a test you write there. You can put files in the folder yourself too. Look at what is in them before the folder goes into git. Files the agent gives are shown with the result, until the next try. Only the words of the reply are checked, not these files.
 
 In a terminal, for example before you put a new version on a server:
 

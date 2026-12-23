@@ -14,6 +14,7 @@ import json
 import logging
 import os
 import posixpath
+import re
 import struct
 import tarfile
 from collections.abc import AsyncIterator, Callable
@@ -39,6 +40,8 @@ MAKE_TIMEOUT = 1800  # the first one downloads an image
 LIMIT = 64 * 1024 * 1024  # one line of an agent
 PIECE = 256 * 1024
 MAX_FILES = 200 * 1024 * 1024
+SITE = re.compile(r"(?:\*\.)?[a-z0-9-]+(?:\.[a-z0-9-]+)*(?::\d{1,5})?", re.IGNORECASE)
+MOST_SITES = 200  # that the service takes
 SKIPPED = {"__pycache__", "node_modules", "target"}
 
 
@@ -48,6 +51,19 @@ class SandboxProblem(Exception):
     def __init__(self, text: str, said: str = "") -> None:
         super().__init__(text)
         self.said = said
+
+
+def read_network(value) -> list[str] | None:
+    """`network` of agent.yaml: none, or the addresses that may be reached. Raises ValueError with one sentence."""
+    if value is None:
+        return None
+    if value is False or value == "none":  # YAML reads `off` and `no` as false
+        return []
+    if not isinstance(value, list) or not value or len(value) > MOST_SITES or not all(isinstance(one, str) for one in value):
+        raise ValueError(f"network in agent.yaml must be none, or a list of at most {MOST_SITES} addresses such as api.deepseek.com")
+    if wrong := next((one for one in value if not SITE.fullmatch(one)), None):
+        raise ValueError(f"{wrong[:80]} is no address for network. Write only the name, such as github.com, *.github.com or example.com:8443")
+    return list(dict.fromkeys(one.lower() for one in value))
 
 
 def address() -> str:
@@ -60,6 +76,8 @@ class Service:
     def __init__(self) -> None:
         self.client: httpx.AsyncClient | None = None
         self.seen: set[str] = set()  # folders in sandboxes this program has prepared
+        self.reach: dict[str, dict] = {}  # what each sandbox was last told about its network
+        self.installed: dict[str, str] = {}  # what was last installed in a folder of a sandbox
 
     def request(self, method: str, path: str, *, headers: dict | None = None, **more) -> httpx.Request:
         if (key := keys.value(KEY)) is None:
@@ -383,7 +401,13 @@ async def prepare(agent, state: Path) -> There:
             "name": agent.name, "first": first, "version": agent.fingerprint() + str(agent.build), "python": kind.command is None, "packages": list(kind.packages),
             "programs": kind.installs(agent), "build": kind.build(agent) if kind.build else [],
         }
-        code, said = await there.finish([*there.helper, "setup", json.dumps(order)], MAKE_TIMEOUT)
+        wanted = json.dumps([version, {**order, "first": False}])
+        if service.installed.get(place) != wanted:
+            await set_network(agent, there.sandbox, None)  # packages come from the internet
+        try:
+            code, said = await there.finish([*there.helper, "setup", json.dumps(order)], MAKE_TIMEOUT)
+        finally:
+            await set_network(agent, there.sandbox, agent.network)
         try:
             answer = json.loads(said.splitlines()[-1])
         except (ValueError, IndexError):
@@ -391,8 +415,23 @@ async def prepare(agent, state: Path) -> There:
         if not answer["ok"]:
             raise SandboxProblem(answer["problem"], answer["said"].replace(there.folder, str(agent.directory)))
         service.seen.add(place)
+        service.installed[place] = wanted
         there.python = answer["python"]
         return there
+
+
+async def set_network(agent, sandbox: str, sites: list[str] | None) -> None:
+    """Raises when the service does not do it, so that no agent starts with more than it may have."""
+    wanted = {"network": "open"} if sites is None else {"network": "sites", "allowed_sites": sites} if sites else {"network": "off"}
+    ours = state_dir() / f"{agent.id}.network"  # we closed it once. Without that, what a person set in the service itself stays
+    if agent.network is None and not ours.exists():
+        return
+    ours.touch()
+    if service.reach.get(sandbox) != wanted:
+        service.reach.pop(sandbox, None)
+        if await service.ask("PUT", f"/{sandbox}/network", wanted) is None:
+            raise SandboxProblem("The sandbox is gone. Send the message again")
+        service.reach[sandbox] = wanted
 
 
 async def sandbox_of(agent) -> dict:

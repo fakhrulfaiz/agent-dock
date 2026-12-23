@@ -52,7 +52,8 @@ CrewAI writes its messages into a database of its own after a request, so there 
 - The file must be in the agent's folder, the folder of a coding agent, or the temporary folder. Folders are opened one from the other without following links, as for the code
   on the page, and names of secrets are refused.
 - Each is an A2A artifact of its own with a `url` part. Clients that show only the latest artifact would lose the reply, so the whole reply is sent once more after them. The plugin
-  for Agentry skips artifacts with files.
+  for Agentry puts pictures into the store of the harness (`attachments`) and links the others. It asks for a file at the address of its own settings and takes only the path of
+  `url`, so the token goes nowhere else. The harness turns other files of the person into text before a plugin sees them.
 - The address is `/agents/<id>/attachments/<run>/<file>`, with `/ask` or `/trial` after the id for those of the coding agent and of a try. An app cannot open those two. It must not be below `/files/`, which is the code of the agent: a token of an app opens the first and never the second.
 
 ## Safety

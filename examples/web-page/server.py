@@ -21,12 +21,16 @@ PAGES = {"/": ("index.html", "text/html"), "/app.js": ("app.js", "text/javascrip
 # What the page may ask for, and where that is in agent-dock.
 WAYS = {"/api/run": "ag-ui", "/api/stop": "stop"}
 RESULT = re.compile(r"/api/result/([0-9a-f-]{36})")
+FILE = re.compile(r"/api/file/([\w-]+)/([\w-]+)")  # one that the agent gave: its run and its id
+LARGEST = 30_000_000  # bytes of a request, with its files
 
 
 class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         if found := RESULT.fullmatch(self.path):
             self.pass_on(f"conversations/{found[1]}/result")
+        elif found := FILE.fullmatch(self.path):
+            self.pass_on(f"attachments/{found[1]}/{found[2]}")
         elif self.path in PAGES:
             name, kind = PAGES[self.path]
             self.answer(200, f"{kind}; charset=utf-8", (HERE / name).read_bytes())
@@ -38,7 +42,12 @@ class Handler(BaseHTTPRequestHandler):
         if self.path not in WAYS or self.headers.get("content-type") != "application/json":
             self.answer(404, "text/plain", b"Not found")
             return
-        self.pass_on(WAYS[self.path], self.rfile.read(min(int(self.headers.get("content-length", 0)), 1_000_000)))
+        length = int(self.headers.get("content-length", 0))
+        if length > LARGEST:
+            self.close_connection = True
+            self.answer(413, "application/json", json.dumps({"error": "The files are too large"}).encode())
+            return
+        self.pass_on(WAYS[self.path], self.rfile.read(length))
 
     def pass_on(self, way, body=None):
         request = urllib.request.Request(f"{DOCK}/agents/{AGENT}/{way}", body, {"Authorization": f"Bearer {TOKEN}", "Content-Type": "application/json"})
@@ -47,6 +56,9 @@ class Handler(BaseHTTPRequestHandler):
                 self.send_response(answer.status)
                 self.send_header("Content-Type", answer.headers["content-type"])
                 self.send_header("Cache-Control", "no-store")
+                if saved := answer.headers["content-disposition"]:  # a file is saved, never opened as a page of this site
+                    self.send_header("Content-Disposition", saved)
+                    self.send_header("X-Content-Type-Options", "nosniff")
                 self.end_headers()
                 while piece := answer.read1(65536):  # each event as soon as it is there
                     self.wfile.write(piece)

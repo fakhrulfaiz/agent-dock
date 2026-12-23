@@ -26,7 +26,22 @@ const TIMING: Timing = { refusedMs: 5000, refusedStepMs: 500, pollMs: 1000, reco
 export type RunEvent =
   | { kind: 'step'; name: string }
   | { kind: 'text'; text: string; append: boolean }
+  | { kind: 'file'; file: GivenFile }
   | { kind: 'end'; state: 'completed' | 'question'; question: string; usage?: unknown }
+
+/** A file the agent gave. `url` is where the service has it. */
+export interface GivenFile {
+  name: string
+  type: string
+  url: string
+}
+
+/** A file for the agent, in base64. */
+export interface Sending {
+  raw: string
+  filename: string
+  mediaType: string
+}
 
 export interface Outgoing {
   agent: string
@@ -34,6 +49,7 @@ export interface Outgoing {
   messageId: string
   text: string
   metadata: Record<string, unknown>
+  files?: readonly Sending[]
 }
 
 /** Errors that prove the request never left this computer. */
@@ -133,6 +149,26 @@ export class DockClient {
     return reply.result
   }
 
+  /** What is in a file that an agent gave, or undefined when it cannot be had. The token goes only to the service, so of the address only the path counts. */
+  async file(agent: string, address: string, most: number, signal: AbortSignal): Promise<Uint8Array<ArrayBuffer> | undefined> {
+    try {
+      const { pathname } = new URL(address, this.url)
+      const place = /\/agents\/([^/]+)\/attachments\/[\w-]+\/[\w-]+$/.exec(pathname)
+      if (place === null || decodeURIComponent(place[1]!) !== agent) return undefined
+      const response = await this.fetch(place[0], signal, undefined, false)
+      const parts: Uint8Array[] = []
+      let size = 0
+      for await (const part of response.body as AsyncIterable<Uint8Array>) {
+        size += part.length
+        if (size > most) return undefined
+        parts.push(part)
+      }
+      return new Uint8Array(Buffer.concat(parts))
+    } catch {
+      return undefined
+    }
+  }
+
   run(message: Outgoing): Run {
     return new Run(this, message)
   }
@@ -148,6 +184,8 @@ export class Run {
   private tell!: (id: string | undefined) => void
   /** Set when the service ended the task, so a stop has nothing to cancel. */
   private ended = false
+  /** Files that were told of already, by the id of their artifact. */
+  private readonly given = new Set<string>()
 
   constructor(private readonly client: DockClient, private readonly message: Outgoing) {
     this.known = new Promise((resolve) => { this.tell = resolve })
@@ -228,12 +266,12 @@ export class Run {
 
   /** One streaming send. True when the task ended; false when it is worth another try. */
   private async send(again: boolean): Promise<boolean> {
-    const { agent, contextId, messageId, text, metadata } = this.message
+    const { agent, contextId, messageId, text, metadata, files = [] } = this.message
     const response = await this.client.fetch(`/agents/${encodeURIComponent(agent)}/a2a`, this.own.signal, {
       jsonrpc: '2.0',
       id: randomUUID(),
       method: 'SendStreamingMessage',
-      params: { message: { messageId, contextId, role: 'ROLE_USER', parts: [{ text }], metadata } },
+      params: { message: { messageId, contextId, role: 'ROLE_USER', parts: [{ text }, ...files], metadata } },
     }, true)
     if (!response.headers.get('content-type')?.includes('text/event-stream')) {
       const reply = await response.json().catch(() => { throw new Dropped() }) as any
@@ -260,7 +298,7 @@ export class Run {
             this.saw(id)
             if (isReply(artifactUpdate.artifact)) {
               this.push({ kind: 'text', text: textOf(artifactUpdate.artifact), append: artifactUpdate.append === true })
-            }
+            } else this.gave(artifactUpdate.artifact)
           } else if (statusUpdate) {
             const state = statusUpdate.status?.state
             if (again && state === 'TASK_STATE_REJECTED' && textOf(statusUpdate.status.message) === BUSY) return false
@@ -306,9 +344,19 @@ export class Run {
       if (state === 'TASK_STATE_COMPLETED' && reply) {
         this.push({ kind: 'text', text: textOf(reply), append: false })
       }
+      for (const artifact of task?.artifacts ?? []) this.gave(artifact)
       if (!this.finish(task?.status, task?.metadata?.usage)) throw new LlmError("The agent's run did not finish", 'SERVER')
       return
     }
+  }
+
+  /** Tells of a file of the agent, once. */
+  private gave(artifact: any): void {
+    const part = artifact?.parts?.find((one: any) => typeof one?.url === 'string')
+    if (part === undefined || this.given.has(String(artifact.artifactId))) return
+    this.given.add(String(artifact.artifactId))
+    const name = this.client.sentence(part.filename ?? artifact.name, 'file')
+    this.push({ kind: 'file', file: { name, type: String(part.mediaType ?? ''), url: part.url } })
   }
 
   /** Publishes a final state. False when `status` is not one. */

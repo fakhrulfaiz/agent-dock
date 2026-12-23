@@ -14,6 +14,8 @@ export interface AgentRow {
   model: string
   /** Why it cannot answer now; empty when it can. */
   problem: string
+  /** Whether it takes pictures. */
+  pictures: boolean
 }
 
 /** Checks rows from the service or the cache file; drops what cannot be listed. */
@@ -29,6 +31,7 @@ export function agentRows(value: unknown): AgentRow[] {
       framework: typeof row.framework === 'string' ? row.framework : '',
       model: typeof row.model === 'string' ? row.model : '',
       problem: typeof row.problem === 'string' ? row.problem : '',
+      pictures: row.pictures === true || row.files?.any === true || (Array.isArray(row.files?.types) && row.files.types.some((t: unknown) => typeof t === 'string' && /^(image|\*)\//.test(t))),
     }]
   })
 }

@@ -42,6 +42,8 @@ Things that work for one and not yet for the others. A line goes away when it wo
 | **Check a key** | DeepSeek, OpenAI, Anthropic, Gemini, Firecrawl, with a stand-in for DeepSeek | With real keys. Tokens of other MCP servers and keys of other services have no **Check** | S |
 | **State on the page** | LangGraph | CrewAI, Google ADK and Pydantic AI have no list of fields like it. ADK shares values with `output_key`, which could be shown. The state of a graph inside the graph. Seeing it with editing off | S each |
 | **Runs in a sandbox, on the page** | **Settings** of every agent | The forms for a new agent and for one from a folder | S |
+| **What a sandbox can reach** | `none` and a list, with a stand-in for the service | Tried with the real Agentry Sandbox. While a new version is installed, an older one that still works has the internet too | S |
+| **Pictures in Agentry, tried** | The plugin with a stand-in for the store of the harness | In Agentry itself | S |
 | **Runs in a sandbox, tried** | All frameworks, Python functions and a program with a stand-in for the model. The five coding agents install and start; Claude and OpenCode show their models | A finished sign-in inside a sandbox (Claude, Codex, Gemini CLI, Pi). Go. agent-dock on Windows. A service on another computer. MCP tools from a sandbox | S |
 | **Using a screen with Cua Driver, tried** | Linux: the desktop of a sandbox | A real screen, macOS and Windows. A model that uses it | S |
 | **Pictures from tools** | All kinds, and the helpers for JavaScript and Go | Pi has no MCP, so it gets no tools at all. A LangGraph graph that calls a model without LangChain. CrewAI with `planning`, and with models it does not know can see. Mistral, which takes no message of a person right after a tool. Pictures of tools in the chat and under Runs | S each |
@@ -49,16 +51,14 @@ Things that work for one and not yet for the others. A line goes away when it wo
 | **Objects in and out (`takes`, `returns`)** | LangGraph, CrewAI, functions and programs get the fields. Google ADK and Pydantic AI get JSON as text | Their own ways for it (`output_schema`, `output_type`), so that the model has to keep to it. Coding agents: a task with fields. | S each |
 | **Objects in and out, tried** | LangGraph, CrewAI, a function, JavaScript and Go | Google ADK and Pydantic AI with a real model | S |
 | **What goes in and out of steps** | All frameworks. Functions and programs say it themselves | A tool of an MCP server that a function or a program uses is no step yet. A nested graph that is called inside a node. The keys of programs in other languages are not taken out. | S each |
-| **Files to an agent** | All kinds, on the page, in **Ask**, in tests and tries, with `dock run` and `dock send`, over JSON, A2A and AG-UI | `send_message` of our MCP server, which takes text only. The plugin for Agentry, which sends text only. The sample page. Adding a file to a test under **Tests** (today: from a run, or by hand) | S each |
-| **Files from an agent** | All kinds, also in tests and tries. Claude, Codex, OpenCode and Gemini CLI with a tool | Pi, which uses no MCP servers: only pictures in its reply. The plugin for Agentry and the sample page leave them out. A test checks only words, not files. The code of an agent cannot read a file that another agent gave it | S each |
+| **Files to an agent** | All kinds, on the page, in **Ask**, in tests and tries, with `dock run` and `dock send`, over JSON, A2A and AG-UI | `send_message` of our MCP server, which takes text only. The plugin for Agentry sends pictures only, as Agentry gives a plugin nothing but the names of other files | S each |
+| **Files from an agent** | All kinds, also in tests and tries. Claude, Codex, OpenCode and Gemini CLI with a tool | Pi, which uses no MCP servers: only pictures in its reply. In Agentry, files that are no pictures are links. A test checks only words, not files. The code of an agent cannot read a file that another agent gave it | S each |
 | **Files in a sandbox** | Copied there and back | They stay there until the sandbox goes, also when the run is removed here | S |
 | **Files with real programs and models, tried** | Pictures: the four frameworks, also after a restart, and OpenCode, with the real `deepseek-flash`. PDF: the formats of OpenAI, Anthropic, Gemini and Bedrock, only compared with their descriptions | PDF with a real model. Pictures with Anthropic, OpenAI and Gemini. Claude, Codex, Gemini CLI and Pi with a file, and giving one | S |
 | **What a web page gets over AG-UI** | Reply, steps, questions, tokens, chosen fields of the state, chosen tools | Fields that the page itself changes (`state` in its request, which is ignored). CrewAI and Pydantic AI have no fields to show. What a coding agent did, apart from tools of MCP servers | S each |
-| **`shows` and `page_tools`** | `agent.yaml` | Fields for them in **Settings** | S |
 | **Tools of a web page** | All kinds, one after the other | Several at once in one request. An agent that is asked by another one cannot use the page of the first | S each |
 | **Asking other agents** | All kinds, and the helpers for JavaScript and Go | The node on the picture only offers agents that take a text. The chat does not show the steps of the agent that was asked, only its run does. Agents at an address (A2A) | S each |
 | **Asking other agents, tried** | The four frameworks and OpenCode with a real model that decides when to ask, also with a file. A function and JavaScript | Claude, Codex and Gemini CLI. Go was only compiled and tried by hand | S |
-| **A warning before old conversations break** | Changes on the picture | Changes in **Code**, by **Ask** and by another program | S |
 | **Unsaved typing on the page** | Files, settings, tests, MCP servers, other agents | The form for a new MCP server while it is filled in | S |
 | **AG-UI, tried** | The official client, the sample page and CopilotKit | Other ready-made chats, such as assistant-ui | S |
 | **Ways in for apps, on Windows** | Linux | `dock app` and the sample page in PowerShell, on a real computer | S |
@@ -79,7 +79,6 @@ Things that work for one and not yet for the others. A line goes away when it wo
 
 It is there for every kind of agent, see [sandbox.md](sandbox.md). What is left:
 
-- Choosing the network for an agent: none, or only a list of addresses. Agentry Sandbox can do it already, so this is a setting and a field. Size **S**.
 - Stand-ins for the keys in `env`: the real key is added on the way out, only for the addresses it belongs to. A connection has this already. Size **M**.
 - Limits for memory and processor for each agent, and an image of one's own, such as one with Go. Size **S**.
 - The project of a coding agent: a folder of this computer that is copied there and back. Size **M**.

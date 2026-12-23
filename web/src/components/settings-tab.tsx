@@ -7,6 +7,7 @@ import { FolderField, Path } from "@/components/folder-field"
 import { FieldTable } from "@/components/object-form"
 import { Naming } from "@/components/naming"
 import { OtherAgents } from "@/components/mates"
+import { PageTools } from "@/components/page-settings"
 import { ToolServers } from "@/components/tool-servers"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -15,6 +16,7 @@ import { filePath, get, messageOf, of, send } from "@/lib/api"
 import { dock, type Form } from "@/lib/dock"
 import { idFrom, inFolder } from "@/lib/new-agent"
 import { rowsOf, yamlOf, type Row } from "@/lib/objects"
+import { pageToolsOf, pageToolsYaml, type PageTool } from "@/lib/page-tools"
 import { go, linkTo } from "@/lib/route"
 import type { Agent, Inside, Limits } from "@/lib/types"
 import { useWatched } from "@/lib/watched"
@@ -30,6 +32,8 @@ const SEEN = [
 const LISTS = ["models", "env", "accepts"]
 const LIMITS = ["minutes", "tokens"]
 const OBJECTS = ["takes", "returns"] as const
+const NETWORK = ["network", "sites"]
+const SHOWS = ["shows_state", "shows_tools"]
 const listOf = (text: string) =>
   text
     .split(",")
@@ -103,6 +107,11 @@ function Settings(loaded: Loaded) {
     env: inside.env.map(written).join(", "),
     connection: connectionOf(inside.connection),
     runs_in: inside.runs_in ?? "",
+    network: !inside.network ? "" : inside.network.length ? "some" : "none",
+    sites: (inside.network ?? []).join(", "),
+    shows_state: inside.shows.state.join(", "),
+    shows_tools: inside.shows.tools.join(", "),
+    page_tools: JSON.stringify(pageToolsOf(inside)),
     minutes: String(inside.limits.minutes ?? ""),
     tokens: String(inside.limits.tokens ?? ""),
     record: inside.record ? "yes" : "",
@@ -175,6 +184,28 @@ function Settings(loaded: Loaded) {
           for (const name of OBJECTS)
             if (changed.includes(name))
               wanted[name] = yamlOf(JSON.parse(values[name]) as Row[])
+          if (changed.includes("page_tools"))
+            wanted.page_tools = pageToolsYaml(
+              JSON.parse(values.page_tools) as PageTool[]
+            )
+          if (changed.some((k) => [...NETWORK, "runs_in"].includes(k))) {
+            const sites = listOf(values.sites)
+            if (values.runs_in && values.network === "some" && !sites.length)
+              throw new Error("Name at least one address it may reach")
+            wanted.network = !values.runs_in
+              ? ""
+              : values.network === "some"
+                ? sites
+                : values.network
+          }
+          if (changed.some((k) => SHOWS.includes(k))) {
+            const state = listOf(values.shows_state)
+            const tools = listOf(values.shows_tools)
+            wanted.shows = {
+              ...(state.length ? { state } : {}),
+              ...(tools.length ? { tools } : {}),
+            }
+          }
         } catch (error) {
           setProblem(messageOf(error))
           return
@@ -182,7 +213,10 @@ function Settings(loaded: Loaded) {
         setSaving(true)
         const rest: Record<string, unknown> = Object.fromEntries(
           changed
-            .filter((k) => !LIMITS.includes(k) && !(k in wanted))
+            .filter(
+              (k) =>
+                ![...LIMITS, ...NETWORK, ...SHOWS].includes(k) && !(k in wanted)
+            )
             .map((k) => [
               k,
               LISTS.includes(k)
@@ -242,6 +276,40 @@ function Settings(loaded: Loaded) {
             </NativeSelect>
           )}
         </Field>
+        {values.runs_in && (
+          <Field
+            label="It can reach"
+            note={
+              values.network
+                ? "Its packages are still installed from the internet before it starts. Tools of MCP servers and a connection keep working"
+                : "Never this computer or your own network"
+            }
+          >
+            {(id) => (
+              <NativeSelect
+                id={id}
+                className="w-full"
+                value={values.network}
+                disabled={!canEdit}
+                onChange={(e) => set("network", e.target.value)}
+              >
+                <NativeSelectOption value="">The internet</NativeSelectOption>
+                <NativeSelectOption value="some">
+                  Only some addresses
+                </NativeSelectOption>
+                <NativeSelectOption value="none">Nothing</NativeSelectOption>
+              </NativeSelect>
+            )}
+          </Field>
+        )}
+        {values.runs_in && values.network === "some" && (
+          <div className="sm:col-span-2">
+            {text("sites", "Addresses", {
+              placeholder: "api.deepseek.com, *.github.com",
+              note: "With commas in between. Without a connection, add the address of its model",
+            })}
+          </div>
+        )}
       </Group>
       {extra.length > 0 && (
         <Group title={kind.name}>
@@ -403,6 +471,23 @@ function Settings(loaded: Loaded) {
           })}
         </Group>
       )}
+      <Group title="On a web page">
+        {kind.state &&
+          text("shows_state", "Values that the page sees", {
+            placeholder: "plan, sources",
+            note: "Names of fields, with commas in between. The page always gets the reply and the steps",
+          })}
+        {text("shows_tools", "Tools that the page sees", {
+          placeholder: "search",
+          note: "What they are given and what they answer. Without a name here, neither leaves the agent",
+        })}
+        <PageTools
+          agent={agent.id}
+          tools={JSON.parse(values.page_tools) as PageTool[]}
+          disabled={!canEdit}
+          onChange={(tools) => set("page_tools", JSON.stringify(tools))}
+        />
+      </Group>
       {kind.sees && kind.sees.length > 0 && (
         <Group title="Files">
           <fieldset className="grid gap-2 text-sm sm:col-span-2">

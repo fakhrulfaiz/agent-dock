@@ -555,7 +555,7 @@ function Main(props: {
           )}
         </Strip>
       )}
-      {(tab === first[0] || tab === "settings") &&
+      {(tab === first[0] || tab === "code" || tab === "settings") &&
         inside?.warnings?.map((words) => <Strip key={words}>{words}</Strip>)}
       <Elsewhere agent={agent} />
       <div className="relative flex min-h-0 flex-1">

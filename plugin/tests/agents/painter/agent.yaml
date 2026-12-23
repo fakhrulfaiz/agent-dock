@@ -1,0 +1,4 @@
+name: Painter
+framework: python
+entry: agent:run
+accepts: [image/*]
