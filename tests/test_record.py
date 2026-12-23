@@ -64,4 +64,4 @@ def test_a_coding_agent_has_nothing_to_record(server, tmp_path):
     settings.write_text(settings.read_text(encoding="utf-8") + "\nrecord: true\n", encoding="utf-8")
     dock = server()
     wait_until(lambda: dock.http.get("/agents").json()["agents"])
-    assert "already" in dock.http.get("/agents").json()["agents"][0]["problem"]
+    assert "always kept" in dock.http.get("/agents").json()["agents"][0]["problem"]

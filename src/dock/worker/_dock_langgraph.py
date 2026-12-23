@@ -258,7 +258,7 @@ class Adapter:
         saver = await self._saver_context.__aenter__()
         await saver.setup()
         self.graph = builder.compile(checkpointer=saver)
-        abilities = ["steps", "ask", "models", "keeps", "shared", "picture", "usage", *(["stream"] if self.final else [])]
+        abilities = ["steps", "ask", "models", "keeps", "shared", "picture", "usage", "again", *(["stream"] if self.final else [])]
         return {
             "input": self.input or ", ".join(takes), "output": self.output or ", ".join(returns), "inputs": list(inputs), "outputs": list(outputs), "abilities": abilities,
         }
@@ -266,18 +266,34 @@ class Adapter:
     def describe(self) -> dict:
         return {"graph": describe_graph(self.builder, self.directory)}
 
+    async def branch(self, again: dict, context: str) -> None:
+        """Begins a conversation with the state that was saved before a step of another one."""
+        async for state in self.graph.aget_state_history({"configurable": {"thread_id": again["context"]}}):
+            if any(task.id == again["step"] for task in state.tasks):
+                saver = self.graph.checkpointer
+                saved = await saver.aget_tuple(state.config)
+                # Without what the steps gave that had already ended: all that ran side by side runs again.
+                await saver.aput({"configurable": {"thread_id": context, "checkpoint_ns": ""}}, saved.checkpoint, saved.metadata, {})
+                return
+        raise Problem("The state before this step is no longer there, or the graph has changed too much")
+
     async def run(self, request: dict, emit) -> None:
         usage, tries = Usage(), Tries()
         configurable = {"thread_id": request["context"]}
         if request.get("model"):
             configurable["model"] = request["model"]
         config = {"configurable": configurable, "callbacks": [usage, tries, *([Used(emit)] if dock_tools.shows["tools"] else [])]}
+        again = request.get("again")
+        if again:
+            await self.branch(again, request["context"])
         state = await self.graph.aget_state(config)
         pending = [i for task in state.tasks for i in task.interrupts]
         messages = request["messages"]
         joined = "\n\n".join(m["text"] for m in messages)
 
-        if request.get("resume") and pending:
+        if again:
+            graph_input = None  # goes on with what is next
+        elif request.get("resume") and pending:
             graph_input = Command(resume={pending[0].id: joined})
         else:
             if state.next:  # left mid-node by a stop or a failure: drop that work
@@ -359,6 +375,8 @@ class Adapter:
             reply = as_text(values.get(self.output))
         elif new_replies:
             reply = text_of(new_replies[-1])
+        elif again and (replies := [m for m in values.get("messages", []) if getattr(m, "type", "") == "ai"]):
+            reply = text_of(replies[-1])  # given before the step that it began with
         else:
             reply = as_text(values.get(self.fallback)) if self.fallback else ""
         emit({"type": "done", "reply": reply, "streamed": streamed, "usage": usage.total()})

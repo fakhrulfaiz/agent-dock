@@ -200,6 +200,7 @@ export type Kind = {
   edits?: boolean // on its picture
   sees?: string[] // types of files that its model can be shown
   state?: boolean // it has values with names that a web page can be shown
+  again?: boolean // a run can go on from one of its steps
   here?: boolean // it can have a place, a model and tools of ours; false when it runs somewhere else
   connects?: boolean // its model can be asked through agent-dock
   asks_note?: string // how its code asks other agents
@@ -300,6 +301,7 @@ export type PastRun = {
   usage: Usage | null
   spent: Spent | null
   caller: Caller | null // another agent sent the message
+  origin: Origin | null // it ran the rest of an earlier run again
   files: Omit<RunFile, "run">[]
 }
 /** A file that came with a message or that the agent gave. */
@@ -311,6 +313,7 @@ export type RunFile = {
   size: number
   by: "person" | "agent"
 }
+export type Origin = { run: string; context: string; step: string }
 export type Caller = {
   agent: string
   name: string

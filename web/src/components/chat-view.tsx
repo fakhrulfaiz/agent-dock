@@ -166,6 +166,14 @@ export function ChatView(props: { agent: Agent; onHide?: () => void }) {
                           </BubbleContent>
                         </Bubble>
                       )}
+                      {turn.from && (
+                        <a
+                          className="px-3 text-xs text-muted-foreground underline-offset-3 hover:underline"
+                          href={linkTo(agent.id, "runs", turn.from.run)}
+                        >
+                          Runs again from step {turn.from.step}
+                        </a>
+                      )}
                     </MessageContent>
                   </Message>
                 </MessageScrollerItem>,

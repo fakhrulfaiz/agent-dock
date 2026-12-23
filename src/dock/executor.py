@@ -267,6 +267,16 @@ def user_messages(message: Message) -> tuple[list[dict], str | None, str | None]
     return unique, history, model
 
 
+def again_from(message: Message) -> tuple[str, str] | None:
+    """(run, step) when a message asks to run the rest of an earlier run again."""
+    again = MessageToDict(message.metadata).get("again")
+    if again is None:
+        return None
+    if not isinstance(again, dict) or not all(isinstance(again.get(name), str) for name in ("run", "step")):
+        raise AgentError("metadata.again must be {run, step}")
+    return again["run"], again["step"]
+
+
 class DockExecutor(AgentExecutor):
     def __init__(self, agent_id: str, settings: Settings, pool: Pool, ledger: Ledger,
                  on_error: Callable[[str, dict], None], fail_task: Callable[[str, str], Awaitable[None]],
@@ -416,6 +426,10 @@ class DockExecutor(AgentExecutor):
             await self._replay(run, reply, earlier[messages[-1]["id"]])
             return
 
+        origin, first = self._origin(run, again) if (again := again_from(message)) else (None, "")
+        if origin:  # what the agent was told is in its state
+            new = new[-1:]
+            new[0]["text"] = first
         run.message = "\n\n".join(m["text"] for m in new)
         agent = self.load(self.settings.agents_dir, self.agent_id)
         if agent is None:
@@ -432,6 +446,8 @@ class DockExecutor(AgentExecutor):
         if not agent.takes and any(part.WhichOneof("content") == "data" for part in message.parts):
             raise AgentError("This agent takes text only")
         known = self.ledger.context(run.context_id)
+        if files and origin:
+            raise AgentError("Files cannot come with this. The agent still has those of the first message")
         if files and known and known["waiting_task"]:
             raise AgentError("Answer the question first. Files can come with the message after it")
         try:
@@ -439,7 +455,7 @@ class DockExecutor(AgentExecutor):
         except attachments.Refused as problem:
             raise AgentError(str(problem)) from None
         try:
-            data = {} if known and known["waiting_task"] else forms.taken(agent, run.message)
+            data = {} if origin or known and known["waiting_task"] else forms.taken(agent, run.message)
         except ValueError as problem:
             raise AgentError(str(problem)) from None
 
@@ -453,10 +469,12 @@ class DockExecutor(AgentExecutor):
             run.work = question.work
         elif run.cancelled:  # stopped while the agent was starting
             return
+        if origin and "again" not in run.worker.info["abilities"]:
+            raise AgentError(f"{agent.name} cannot run again from a step")
         version = await asyncio.to_thread(self.note, agent)
         if files:
             run.files = await asyncio.to_thread(attachments.save, self.files / run.id, files, "person")
-        self.ledger.accept(run.id, run.context_id, run.task_id, [m["id"] for m in new], run.message, model or agent.model, version, run.caller, run.files)
+        self.ledger.accept(run.id, run.context_id, run.task_id, [m["id"] for m in new], run.message, model or agent.model, version, run.caller, run.files, origin)
         run.accepted = True
         if files:
             log.info("%s gets %s files with %s bytes", self.agent_id, len(files), sum(len(file["data"]) for file in files))
@@ -471,6 +489,7 @@ class DockExecutor(AgentExecutor):
         run.work = run.work or Work(run.id, run.worker.run(
             run.id, context=run.context_id, messages=new, model=model or agent.model,
             resume=bool(known and known["waiting_task"]), history=None if known else history, **data,
+            **({"again": {"context": origin["context"], "step": again[1]}} if origin else {}),
             **({"earlier": self.ledger.conversation(run.context_id)} if kept_here else {}),
         ), run.message)
         work, worker = run.work, run.worker
@@ -578,6 +597,20 @@ class DockExecutor(AgentExecutor):
             # Not streamed, or what streamed differs from the reply: this replaces it.
             await reply.text(text, append=False, last=True, data=value)
         await reply.status(TaskState.TASK_STATE_COMPLETED, metadata=metadata)
+
+    def _origin(self, run: Run, again: tuple[str, str]) -> tuple[dict, str]:
+        """The run and the step that a message goes on from, and the message that run began with."""
+        found = self.ledger.details(again[0])
+        if found is None:
+            raise AgentError("This run is no longer kept")
+        step = next((step for step in found["steps"] if step["id"] == again[1] and not step.get("parent")), None)
+        if step is None:
+            raise AgentError("This run has no such step")
+        if self.ledger.context(run.context_id):
+            raise AgentError("Running again from a step needs a new conversation")
+        # A step that asked a question is also in the run with the answer. The first of them has the message.
+        first = next((one for one in self.ledger.runs_in(found["context"]) if any(s["id"] == step["id"] for s in one["steps"])), found)
+        return {"run": found["id"], "context": found["context"], "step": step["name"]}, first["message"]
 
     async def _stop_late(self, run: Run, text: str) -> dict:
         """Its time is over: stops the work, and only then says so."""

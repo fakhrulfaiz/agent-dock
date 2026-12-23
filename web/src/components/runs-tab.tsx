@@ -1,7 +1,7 @@
-import { CornerDownRightIcon, XIcon } from "lucide-react"
+import { CornerDownRightIcon, RotateCcwIcon, XIcon } from "lucide-react"
 import { useEffect, useRef, useState } from "react"
 
-import { Quiet } from "@/components/form"
+import { Problem, Quiet } from "@/components/form"
 import { Files } from "@/components/attachments"
 import { Reply } from "@/components/markdown"
 import { ObjectText } from "@/components/object-form"
@@ -275,6 +275,7 @@ function Run(props: {
     go(linkTo(agent.id, "graph"))
   }
   const held = chat.busy || chat.loading
+  const rewinds = dock.kindOf(agent).again && found?.status !== "running"
   const actions = useRunActions(agent, found)
   const where =
     found?.where && `${found.where.file}:${Math.round(found.where.line)}`
@@ -302,6 +303,14 @@ function Run(props: {
             href={linkTo(found.caller.agent, "runs", found.caller.run)}
           >
             Asked by {found.caller.name}
+          </a>
+        )}
+        {found?.origin && (
+          <a
+            className="text-xs text-muted-foreground underline-offset-3 hover:underline"
+            href={linkTo(agent.id, "runs", found.origin.run)}
+          >
+            From step {found.origin.step} of an earlier run
           </a>
         )}
         <span className="flex-1" />
@@ -362,6 +371,7 @@ function Run(props: {
       {problem && !found && <Quiet>{problem}</Quiet>}
       {found && (
         <div className="grid min-h-0 grid-cols-[minmax(0,1fr)] gap-4 overflow-y-auto px-3 pb-4">
+          <Problem>{problem}</Problem>
           {actions.form}
           {found.status === "failed" && found.output && (
             <p className="rounded-md bg-bad-wash p-2 text-sm wrap-anywhere text-destructive">
@@ -398,6 +408,19 @@ function Run(props: {
                     from={found.started}
                     took={took}
                     onOpen={picture ? () => show(step.path) : undefined}
+                    held={held}
+                    onAgain={
+                      rewinds && !depth
+                        ? () =>
+                            chat.again(found, step).then(
+                              () => {
+                                dock.showChat(true)
+                                go(linkTo(agent.id))
+                              },
+                              (error) => setProblem(messageOf(error))
+                            )
+                        : undefined
+                    }
                   />
                 ))}
               </ol>
@@ -476,6 +499,8 @@ function Bar(props: {
   from: number
   took: number
   onOpen?: () => void
+  onAgain?: () => void
+  held: boolean
 }) {
   const { step, from, took } = props
   const share = (n: number) => `${Math.min(100, Math.max(0, n * 100))}%`
@@ -489,7 +514,7 @@ function Bar(props: {
   )
   return (
     <li>
-      <div className="grid min-h-6 grid-cols-[minmax(0,1fr)_4rem_6rem] items-center gap-2 @lg:grid-cols-[minmax(0,14rem)_minmax(0,1fr)_4rem_6rem]">
+      <div className="grid min-h-6 grid-cols-[minmax(0,1fr)_4rem_7.5rem] items-center gap-2 @lg:grid-cols-[minmax(0,14rem)_minmax(0,1fr)_4rem_7.5rem]">
         <span
           className="flex min-w-0"
           style={{ paddingLeft: props.depth * 14 }}
@@ -522,7 +547,21 @@ function Bar(props: {
         <span className="text-right tabular-nums">
           {step.seconds === undefined ? "…" : duration(step.seconds)}
         </span>
-        <State state={step.state} />
+        <span className="flex items-center justify-between gap-1">
+          <State state={step.state} />
+          {props.onAgain && (
+            <Button
+              variant="ghost"
+              size="icon-xs"
+              aria-label={`Run again from ${step.name}`}
+              title="Runs this step and those after it again, in a new conversation. The steps before it do not run"
+              disabled={props.held}
+              onClick={props.onAgain}
+            >
+              <RotateCcwIcon />
+            </Button>
+          )}
+        </span>
       </div>
       <div style={{ paddingLeft: props.depth * 14 }}>
         <Tries step={step} />

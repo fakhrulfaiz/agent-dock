@@ -58,6 +58,7 @@ Things that work for one and not yet for the others. A line goes away when it wo
 | **What a web page gets over AG-UI** | Reply, steps, questions, tokens, chosen fields of the state, chosen tools | Fields that the page itself changes (`state` in its request, which is ignored). CrewAI and Pydantic AI have no fields to show. What a coding agent did, apart from tools of MCP servers | S each |
 | **Tools of a web page** | All kinds, one after the other | Several at once in one request. An agent that is asked by another one cannot use the page of the first | S each |
 | **Asking other agents** | All kinds, and the helpers for JavaScript and Go | The node on the picture only offers agents that take a text. The chat does not show the steps of the agent that was asked, only its run does | S each |
+| **Run again from a step** | LangGraph, on the page and over A2A | Changing the state first. A step inside a graph that is a node: all of that node runs again. CrewAI can begin with a later task, Google ADK can go back to an earlier message, Pydantic AI could go on from any message of its list; look at each. Python functions, programs and coding agents save no steps. The JSON and AG-UI ways in, app tokens, `dock send`, MCP | M |
 | **Agents somewhere else (A2A)** | Text, files, questions, Stop, steps, tokens and cost, both versions of A2A | Objects in and out (`takes`, `returns`) as real data. Choosing its model from here. Tools of a web page. gRPC. Sign-in with OAuth. Signed descriptions are not checked. The plugin for Agentry sees it as any other agent, not tried | S each |
 | **Asking other agents, tried** | The four frameworks and OpenCode with a real model that decides when to ask, also with a file. A function and JavaScript | Claude, Codex and Gemini CLI. Go was only compiled and tried by hand | S |
 | **Unsaved typing on the page** | Files, settings, tests, MCP servers, other agents | The form for a new MCP server while it is filled in | S |
@@ -108,7 +109,6 @@ It is there for every kind of agent, see [sandbox.md](sandbox.md). What is left:
 
 | Item | Size | Notes |
 |---|---|---|
-| **Continue from an earlier step** | M | LangGraph keeps the state after each step, so a run can branch from one |
 | **Run records** | M | Message, steps, questions and answers, result, time and cost of each run |
 
 ### Running it for more people

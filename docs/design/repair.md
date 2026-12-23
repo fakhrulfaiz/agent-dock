@@ -18,6 +18,13 @@ How a failed run becomes a change that is proven. For people who use it: [tests.
 - What came before in the conversation is given as text (`trials.earlier`), as the state of the old conversation belongs to the old code.
 - One try at a time for each agent, kept in memory only.
 
+## Again from a step
+
+`metadata.again` names a run and one of its steps. The executor finds both in the ledger, keeps them as `origin` of the new run, and sends the conversation and the id of the step to the
+process. The id of a step is the id of LangGraph's task, which it derives from the saved state before it, so the adapter finds that state by it. It copies only that state into the
+new conversation, without what steps beside it had already given, so all of them run again. It is always a new conversation: the earlier one keeps its state, and what the person
+read there stays true. Memory that a graph inside the graph keeps for itself (`checkpointer=True`) is not copied. Apps cannot do it, as their tokens see no runs.
+
 ## Tests (`cases.py`)
 
 `tests.yaml` and the folder `test-files` belong to the agent's folder but are no code: changing them makes no new version and restarts nothing. Adding one appends to the file, so comments stay.

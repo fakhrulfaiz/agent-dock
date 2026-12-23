@@ -63,4 +63,4 @@ What a coding agent uses for **Ask** is counted apart from the agent it changes.
 ## When agent-dock itself stops
 
 If the computer or agent-dock stops suddenly, the runs it was working on are marked **Failed** in **Runs** and **Activity**: "agent-dock stopped while
-this was running". None starts again by itself, because some of its work may already be done. Look at what it did, then press **Run again** if you want it.
+this was running". None starts again by itself, because some of its work may already be done. Look at what it did, then press **Run again** if you want it. A LangGraph agent can also [go on from the step where it ended](langgraph-agents.md#run-again-from-a-step).

@@ -57,6 +57,9 @@ builder.add_edge("answer", END)
 - **Question to the person:** `reply = interrupt("Send it? (yes or no)")`. The node runs again from its first line after the answer, so do
   things that must happen once after the `interrupt`.
 
+- **A late step that failed or was changed:** the person can run it again alone, under Runs, from the state saved before it. So put slow or costly work in a node of its own, before
+  the part that is likely to change.
+
 ## Good to know
 
 - Write nodes as `async def` and await slow calls. A node that blocks cannot be stopped on its own.

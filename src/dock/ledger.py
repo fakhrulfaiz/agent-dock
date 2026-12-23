@@ -25,6 +25,7 @@ DETAILS = {
     "caller": "TEXT",  # the agent that asked for it, see dock.team
     "files": "TEXT",  # that came with it or that it gave, see dock.attachments
     "spent": "TEXT",  # what it cost and how full the conversation is, when the program says so
+    "origin": "TEXT",  # the run it goes on from, and the step it began with
 }
 
 
@@ -33,6 +34,7 @@ def opened(row: sqlite3.Row) -> dict:
     run = dict(row)
     run["usage"], run["where"] = json.loads(run["usage"] or "null"), json.loads(run.pop("place") or "null")
     run["spent"], run["caller"] = json.loads(run["spent"] or "null"), json.loads(run["caller"] or "null")
+    run["origin"] = json.loads(run["origin"] or "null")
     run["files"] = [{name: value for name, value in file.items() if name != "stored"} for file in json.loads(run["files"] or "[]")]
     if "steps" in run:
         run["steps"], run["ask"] = json.loads(run["steps"] or "[]"), json.loads(run["ask"] or "null")
@@ -135,15 +137,15 @@ class Ledger:
         ).fetchone()
 
     def accept(self, run_id: str, context_id: str, task_id: str, message_ids: list[str],
-               message: str = "", model: str | None = None, version: int | None = None, caller: dict | None = None, files: list[dict] | None = None) -> None:
+               message: str = "", model: str | None = None, version: int | None = None, caller: dict | None = None, files: list[dict] | None = None, origin: dict | None = None) -> None:
         """Stored before the graph runs, in one step."""
         with self.db:
             self.db.execute("BEGIN")
             self.db.execute("INSERT OR IGNORE INTO contexts (id) VALUES (?)", (context_id,))
             self.db.execute("UPDATE contexts SET waiting_task=NULL, question=NULL WHERE id=?", (context_id,))
             self.db.execute(
-                "INSERT INTO runs (id, context, task, status, started, message, model, version, caller, files) VALUES (?,?,?,'running',?,?,?,?,?,?)",
-                (run_id, context_id, task_id, time.time(), message[:MAX_MESSAGE], model, version, json.dumps(caller) if caller else None, json.dumps(files) if files else None),
+                "INSERT INTO runs (id, context, task, status, started, message, model, version, caller, files, origin) VALUES (?,?,?,'running',?,?,?,?,?,?,?)",
+                (run_id, context_id, task_id, time.time(), message[:MAX_MESSAGE], model, version, json.dumps(caller) if caller else None, json.dumps(files) if files else None, json.dumps(origin) if origin else None),
             )
             self.db.executemany(
                 "INSERT INTO messages VALUES (?,?,?)", [(context_id, m, run_id) for m in message_ids]
@@ -172,7 +174,7 @@ class Ledger:
         """The latest runs, newest first, without their steps and full reply."""
         rows = self.db.execute(
             "SELECT id, context, status, started, ended, substr(message, 1, 200) AS message, "
-            "substr(output, 1, 200) AS output, model, usage, spent, place, version, caller, files FROM runs WHERE started IS NOT NULL "
+            "substr(output, 1, 200) AS output, model, usage, spent, place, version, caller, files, origin FROM runs WHERE started IS NOT NULL "
             "ORDER BY rowid DESC LIMIT ?", (most,),
         )
         return [opened(row) for row in rows]
@@ -218,7 +220,7 @@ class Ledger:
                 self.remember(context_id, "assistant", said[1])
             # Older rows stay, so that a repeated message is still known, but not what was said.
             old = self.db.execute(
-                "UPDATE runs SET started=NULL, message=NULL, steps=NULL, usage=NULL, place=NULL, ask=NULL, spent=NULL, caller=NULL, files=NULL WHERE started IS NOT NULL AND id NOT IN "
+                "UPDATE runs SET started=NULL, message=NULL, steps=NULL, usage=NULL, place=NULL, ask=NULL, spent=NULL, caller=NULL, files=NULL, origin=NULL WHERE started IS NOT NULL AND id NOT IN "
                 "(SELECT id FROM runs WHERE started IS NOT NULL ORDER BY rowid DESC LIMIT ?) RETURNING id", (HISTORY,),
             ).fetchall()
             if status == "input_required":

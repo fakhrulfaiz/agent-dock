@@ -4,6 +4,7 @@ import { cancelTask, get, messageOf, newId, of, rpc } from "./api"
 import type {
   Usage,
   Ask,
+  Origin,
   OtherRun,
   PlanEntry,
   RunFile,
@@ -18,6 +19,7 @@ import { Watched } from "./watched"
 export type Turn = {
   id: string
   said: string
+  from: Origin | null // the earlier run whose rest this is
   steps: Step[]
   told: string[] // ids of the steps the agent itself tells about, not those inside them
   plan: PlanEntry[] | null
@@ -118,6 +120,7 @@ function turnOf(run: WholeRun, open: boolean): Turn {
   return {
     id: run.id,
     said: run.message,
+    from: run.origin,
     steps: run.steps,
     told: run.steps.filter((s) => !s.path.includes(":")).map((s) => s.id),
     plan: null,
@@ -276,10 +279,30 @@ export class Chat extends Watched {
     this.changed()
   }
 
+  /** Runs a step of an earlier run again, and those after it, in a new conversation. */
+  async again(run: WholeRun, step: Step) {
+    if (this.busy || this.loading) return
+    // With a question in between, the message is in the first run that has the step.
+    const { runs } = await get<{ runs: WholeRun[] }>(
+      of(this.agent, `/conversations/${encodeURIComponent(run.context)}`)
+    )
+    const first = runs.find((r) => r.steps.some((s) => s.id === step.id)) ?? run
+    this.restart()
+    void this.send(
+      first.message,
+      run.model,
+      [],
+      { run: run.id, context: run.context, step: step.name },
+      step.id
+    )
+  }
+
   async send(
     given?: string,
     model: string | null = this.model,
-    files: File[] = given === undefined ? this.files : []
+    files: File[] = given === undefined ? this.files : [],
+    from: Origin | null = null,
+    step = ""
   ) {
     const said = given ?? this.draft.trim()
     if (!(said || files.length) || this.busy || this.loading) return
@@ -290,6 +313,7 @@ export class Chat extends Watched {
     const turn: Turn = {
       id: newId(),
       said,
+      from,
       steps: [],
       told: [],
       plan: null,
@@ -323,7 +347,10 @@ export class Chat extends Watched {
             }))
           )),
         ],
-        metadata: model ? { model } : undefined,
+        metadata: {
+          ...(model && { model }),
+          ...(from && { again: { run: from.run, step } }),
+        },
       }
       const response = await rpc(this.agent, "SendStreamingMessage", {
         message,

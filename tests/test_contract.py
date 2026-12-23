@@ -10,7 +10,7 @@ from dock.kinds import KINDS
 from helpers import TOKEN, reply_of, said, state_of, wait_until
 from samples import WRITE, fake_programs, works_in, write_sample
 
-ABILITIES = {"stream", "steps", "ask", "models", "keeps", "history", "waits", "offers", "shared", "picture", "usage"}
+ABILITIES = {"stream", "steps", "ask", "models", "keeps", "history", "waits", "offers", "shared", "picture", "usage", "again"}
 
 
 @pytest.fixture(params=sorted(KINDS))
@@ -44,7 +44,7 @@ def test_it_loads_and_a_broken_one_is_explained(sample):
     assert inside["ok"], inside
     abilities = set(inside["abilities"])
     assert abilities <= ABILITIES and not {"keeps", "history"} <= abilities
-    for name in ("shared", "waits", "picture"):  # needed before a process runs, so they are said twice
+    for name in ("shared", "waits", "picture", "again"):  # needed before a process runs, so they are said twice
         assert (name in abilities) == getattr(KINDS[kind], name)
     assert ("picture" in abilities) == bool(inside.get("graph") or inside.get("crew"))
     listed = dock.http.get("/agents").json()

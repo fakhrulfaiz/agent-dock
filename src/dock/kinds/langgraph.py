@@ -89,7 +89,7 @@ KIND = Kind(
     tools_note="To let a model use them, choose Add node, then Tools for a model. In code: [*mcp_tools(\"github\")], from dock_tools.",
     packages=tuple(PACKAGES), made_by=("langgraph", ("StateGraph",)),
     docs="https://docs.langchain.com/_llms/agent-runtime/build/python.txt",
-    name="LangGraph", picture=True, editor=Editor, icon="langgraph", state=True, adapter="_dock_langgraph", file="graph.py", shared=True,
+    name="LangGraph", picture=True, editor=Editor, icon="langgraph", state=True, again=True, adapter="_dock_langgraph", file="graph.py", shared=True,
     input_label="Field the message goes in", output=True,
     starters=(
         Starter("chat", "Chat agent", chat_agent, form="prompt", about="A model with your prompt and a few tools. You describe it here, without code."),
