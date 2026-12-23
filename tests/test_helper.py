@@ -66,6 +66,19 @@ def test_a_change_of_a_person_is_not_lost(helped):
     assert dock.http.get("/agents/talk/ask/changes").json()["changes"] == []
 
 
+def test_what_a_build_writes_is_no_change(helped, tmp_path):
+    dock, folder, ask = helped
+    ask("write notes.md two")
+    changes = dock.http.get("/agents/talk/ask/changes").json()["changes"]
+    for root in (tmp_path / "state/ask/talk/work", folder):  # uv does this for a project of setuptools, when it installs its packages
+        (root / "talk.egg-info").mkdir()
+        (root / "talk.egg-info/PKG-INFO").write_text(f"Name: talk\nFrom: {root.name}\n", encoding="utf-8")
+    assert dock.http.get("/agents/talk/ask/changes").json()["changes"] == changes
+    assert dock.http.post("/agents/talk/ask/save", json=shown(changes)).status_code == 200
+    assert (folder / "notes.md").read_text() == "two"
+    assert not [f["path"] for f in dock.http.get("/agents/talk/files").json()["files"] if "egg-info" in f["path"]]
+
+
 def test_files_to_it_and_back(helped):
     dock, _, _ = helped
 

@@ -174,8 +174,9 @@ def _same_version(place: system.Folder, name: str, version: str | None) -> tuple
 
 
 def made_by_tool(folder: str) -> bool:
-    """Whether a tool marks the folder as something it can make again, as cargo does with `target`."""
-    return os.path.isfile(os.path.join(folder, "CACHEDIR.TAG"))
+    """Whether a tool can make the folder again: one that it marks, as cargo does with `target`, or what setuptools
+    writes beside the code when uv installs the agent as a package."""
+    return os.path.isfile(os.path.join(folder, "CACHEDIR.TAG")) or folder.endswith(".egg-info") and os.path.isfile(os.path.join(folder, "PKG-INFO"))
 
 
 def leads_out(folder: str) -> bool:

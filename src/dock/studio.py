@@ -53,7 +53,7 @@ def from_this_page(request: Request) -> bool:
 
 
 def not_copied(folder: str, names: list[str]) -> set[str]:
-    return HIDDEN(folder, names) | {name for name in names if system.left_out(os.path.join(folder, name))}
+    return HIDDEN(folder, names) | {name for name in names if system.left_out(os.path.join(folder, name)) or files.made_by_tool(os.path.join(folder, name))}
 
 
 def left_without(graph: dict | None, waiting: list[list[str]]) -> str:

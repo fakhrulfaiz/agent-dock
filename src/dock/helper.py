@@ -220,7 +220,7 @@ class Helper:
         if not changes:
             raise FileProblem("Nothing is different")
         if shown != {c["path"]: [c["version"], c["becomes"]] for c in changes}:
-            raise FileProblem("The files were changed meanwhile", 409)
+            raise FileProblem("The files were changed after you looked at them. Look at the changes again, then save", 409)
         files.apply(agent.directory, changes, trash)
         base = self.note(agent).get("base", {})
         for change in changes:

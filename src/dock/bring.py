@@ -116,11 +116,41 @@ def packages(project: Project, agent_id: str, needed: tuple[str, ...]) -> None:
         project.known.setdefault("pyproject.toml", None)
         project.new["pyproject.toml"] = starters.project(agent_id, [line.replace('"', "'") for line in listed])
         return
+    if needed:
+        of_python(project)
     for one in needed:
         try:
             project.package(one)
         except FileProblem:  # written in another way; loading says what is missing
             return
+
+
+def of_python(project: Project) -> None:
+    """Lets the project have only the Python that our packages work with. uv looks for packages for every Python that a project
+    names, also for those it never runs with, and finds none for the older ones. One that rules out ours stays as it is."""
+    text = project.read("pyproject.toml")
+    try:
+        about = tomllib.loads(text)["project"]
+        wanted = about.get("requires-python", "")
+        if "requires-python" in about.get("dynamic", []) or not all(map(with_ours, filter(None, wanted.split(",")))):
+            return
+        at = re.search(r"^\[project\][^\n]*\n", text, re.MULTILINE).end()
+        line = f'requires-python = "{starters.PYTHON}"'
+        changed = text[:at] + (re.sub(r"^requires-python\s*=\s*([\"'])[^\"'\n]*\1", line, text[at:], count=1, flags=re.MULTILINE) if wanted else f"{line}\n{text[at:]}")
+        if tomllib.loads(changed)["project"] != about | {"requires-python": starters.PYTHON}:
+            return
+    except (tomllib.TOMLDecodeError, KeyError, TypeError, AttributeError):  # written in another way; loading says what is missing
+        return
+    project.write("pyproject.toml", changed)
+
+
+def with_ours(clause: str) -> bool:
+    """Whether one part of `requires-python` lets Python 3.12 in, and may be replaced."""
+    said = re.fullmatch(r"\s*(>=|>|<|<=|~=)\s*(\d+)(?:\.(\d+))?[\d.]*\s*", clause)
+    if said is None:
+        return False
+    version = (int(said[2]), int(said[3] or 0))
+    return version > (3, 12) if said[1][0] == "<" else version <= (3, 12) if said[1] == ">=" else version < (3, 12)
 
 
 def recognise(project: Project) -> tuple[str, str, list[str], bool]:

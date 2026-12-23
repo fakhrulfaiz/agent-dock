@@ -46,6 +46,22 @@ def test_packages_of_a_poetry_project(tmp_path):
     assert "build-system" not in about and about["tool"]["uv"]["package"] is False
 
 
+@pytest.mark.parametrize("wanted, python", [
+    ('requires-python = ">=3.10"\n', ">=3.12,<3.13"),  # uv looks for packages for each Python it names, and ours are not for all
+    ("requires-python = '>=3.9, <4.0'\n", ">=3.12,<3.13"),
+    ("", ">=3.12,<3.13"),
+    ('requires-python = ">=3.10,<3.12"\n', ">=3.10,<3.12"),  # it says that it does not work with ours
+    ('requires-python = "==3.12.*"\n', "==3.12.*"),
+])
+def test_the_python_of_a_project(tmp_path, wanted, python):
+    (tmp_path / "pyproject.toml").write_text(f'[project]\nname = "x"\nversion = "1"\n{wanted}dependencies = [\n  "rich",\n]\n\n[tool.other]\nrequires-python = ">=3.1"\n', encoding="utf-8")
+    project = Project(tmp_path)
+    packages(project, "shop", ("extra==1.0",))
+    about = tomllib.loads(project.new["pyproject.toml"])
+    assert about["project"]["requires-python"] == python and about["tool"]["other"]["requires-python"] == ">=3.1"
+    assert about["project"]["dependencies"] == ["extra==1.0", "rich"]
+
+
 def test_keys_that_its_example_names(tmp_path):
     (tmp_path / ".env.example").write_text("# TAVILY_API_KEY=...\nOPENAI_API_KEY=sk-1\nexport A_TOKEN=\nPORT=1\nPATH=x\nOPENAI_API_KEY=2\n", encoding="utf-8")
     assert may_need(tmp_path, ["A_TOKEN"]) == ["TAVILY_API_KEY", "OPENAI_API_KEY"]

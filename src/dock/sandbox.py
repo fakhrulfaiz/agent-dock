@@ -25,6 +25,7 @@ import httpx
 
 from dock import attachments, keys, system
 from dock.config import state_dir
+from dock.files import made_by_tool
 from dock.system.heard import to_log
 
 log = logging.getLogger("dock")
@@ -285,7 +286,7 @@ def files_of(directory: Path) -> list[Path]:
     """What belongs to the agent: not what a tool made or installed, no links that lead out, and no files with keys."""
     found = []
     for root, folders, names in os.walk(directory):
-        folders[:] = [f for f in folders if f not in SKIPPED and f[0] != "." and not os.path.isfile(os.path.join(root, f, "CACHEDIR.TAG")) and not Path(root, f).is_symlink() and not left_out(os.path.join(root, f))]
+        folders[:] = [f for f in folders if f not in SKIPPED and f[0] != "." and not made_by_tool(os.path.join(root, f)) and not Path(root, f).is_symlink() and not left_out(os.path.join(root, f))]
         for name in names:
             path = Path(root, name)
             if not name.startswith((".env", ".dock-")) and not path.is_symlink() and path.is_file():

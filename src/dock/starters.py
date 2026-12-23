@@ -158,10 +158,13 @@ def with_setting(text: str, name: str, value: str | list | dict | bool) -> str:
     return changed
 
 
+PYTHON = ">=3.12,<3.13"  # the one that the packages of every kind work with
+
+
 def project(agent_id: str, packages: list[str]) -> str:
     listed = "\n" + "".join(f'  "{p}",\n' for p in packages) if packages else ""
     return (
-        f'[project]\nname = "{agent_id}"\nversion = "0.1.0"\nrequires-python = ">=3.12,<3.13"\n'
+        f'[project]\nname = "{agent_id}"\nversion = "0.1.0"\nrequires-python = "{PYTHON}"\n'
         f"dependencies = [{listed}]\n\n[tool.uv]\npackage = false\n"
     )
 

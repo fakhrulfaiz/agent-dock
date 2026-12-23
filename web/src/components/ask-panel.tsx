@@ -21,7 +21,7 @@ import { Button } from "@/components/ui/button"
 import { Message, MessageContent } from "@/components/ui/message"
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select"
 import { Textarea } from "@/components/ui/textarea"
-import { get, messageOf, of, send } from "@/lib/api"
+import { ApiError, get, messageOf, of, send } from "@/lib/api"
 import { changeOf } from "@/lib/diff"
 import { dock } from "@/lib/dock"
 import { takeBack, type Edited, type FileChange } from "@/lib/edits"
@@ -142,7 +142,13 @@ export function AskPanel({ agent }: { agent: Agent }) {
       const shown = Object.fromEntries(
         changes.map((c) => [c.path, [c.version, c.becomes]])
       )
-      const done = await send<Edited>("POST", of(id, "/ask/save"), { shown })
+      const done = await send<Edited>("POST", of(id, "/ask/save"), {
+        shown,
+      }).catch(async (error) => {
+        // Something else is there by now. Show that, so that the next try can work.
+        if (error instanceof ApiError && error.status === 409) await compare()
+        throw error
+      })
       dock.dropFiles(
         id,
         done.changes.map((c) => c.path)
