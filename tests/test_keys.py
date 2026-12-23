@@ -101,6 +101,7 @@ def test_a_key_can_be_added_and_tried(server, tmp_path):
     dock = server({"DOCK_EDIT": "1", "DOCK_DEEPSEEK_URL": provider.url})
     makers = {m["id"]: m for m in dock.http.get("/keys").json()["makers"]}
     assert makers["deepseek"]["variable"] == "DEEPSEEK_API_KEY" and makers["anthropic"]["page"].startswith("https://")
+    assert makers["firecrawl"]["variable"] == "FIRECRAWL_API_KEY"
     attempt = lambda name: dock.http.post(f"/keys/{name}/try", json={}).json()
     for name, value, works in (("DEEPSEEK_API_KEY", "wrong", False), ("DEEPSEEK_API_KEY_WORK", KEY, True)):
         assert dock.http.put(f"/keys/{name}", json={"value": value}).status_code == 200

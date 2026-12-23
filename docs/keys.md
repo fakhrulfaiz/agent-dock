@@ -9,10 +9,10 @@ Open the agent, then **Settings**, **Keys**, **Set**. It works from the next mes
 
 **Keys and accounts**, below the list of agents, has all keys and says which agents use them:
 
-- **Add key** saves a key before an agent needs it. Choose DeepSeek, OpenAI, Anthropic, Gemini or something else, and paste the key. When you
+- **Add key** saves a key before an agent needs it. Choose DeepSeek, OpenAI, Anthropic, Gemini, Firecrawl or something else, and paste the key. When you
   already have one for that provider, give the new one a word at the end, such as `DEEPSEEK_API_KEY_WORK`.
-- **Check** asks the provider whether it accepts the key. It only asks for the list of models, so it uses no tokens. It is there for keys whose
-  name starts like the usual one of these four providers.
+- **Check** asks the provider whether it accepts the key. It only asks for the list of models (Firecrawl: for your credits), so it costs nothing. It is there for keys whose
+  name starts like the usual one of these five providers.
 - **Coding agents** shows which [coding agents](coding-agents.md) are installed and signed in. Open one to install it or to sign in.
 
 Good to know:

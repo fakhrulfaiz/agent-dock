@@ -26,6 +26,13 @@ const STATES: [State, string][] = [
   ["ask", "Ask first"],
   ["allow", "Allow"],
 ]
+type Where = "address" | "program" | "firecrawl"
+const WHERE: [Where, string][] = [
+  ["address", "At an address"],
+  ["program", "A program on this computer"],
+  ["firecrawl", "Firecrawl, to search and read the web"],
+]
+const FIRECRAWL = "https://mcp.firecrawl.dev/v2/mcp"
 const settingsOf = ({ url, token, command, env, tools, ask }: Server) => ({
   url,
   token,
@@ -295,7 +302,9 @@ function Add(props: {
   onAdd: (server: Server) => void
   onClose: () => void
 }) {
-  const [local, setLocal] = useState(false)
+  const [where, setWhere] = useState<Where>("address")
+  const local = where === "program"
+  const firecrawl = where === "firecrawl"
   const [form, setForm] = useState({
     name: "",
     url: "",
@@ -345,7 +354,10 @@ function Add(props: {
                   .map((v) => v.trim())
                   .filter(Boolean),
               }
-            : { url: form.url.trim(), token: form.token.trim() }
+            : {
+                url: firecrawl ? FIRECRAWL : form.url.trim(),
+                token: form.token.trim(),
+              }
           const found = await send<Offered & { server: Settings }>(
             "POST",
             of(props.agent.id, "/mcp/try"),
@@ -364,17 +376,23 @@ function Add(props: {
         <legend className="mb-1.5 text-xs font-medium text-muted-foreground">
           Where it is
         </legend>
-        {[
-          [false, "At an address"],
-          [true, "A program on this computer"],
-        ].map(([value, label]) => (
-          <label key={String(label)} className="flex items-center gap-2">
+        {WHERE.map(([value, label]) => (
+          <label key={value} className="flex items-center gap-2">
             <input
               type="radio"
               name="where"
               className="size-4 accent-primary"
-              checked={local === value}
-              onChange={() => setLocal(value as boolean)}
+              checked={where === value}
+              onChange={() => {
+                setWhere(value)
+                setProblem("")
+                if (value === "firecrawl")
+                  setForm({
+                    ...form,
+                    name: form.name || "firecrawl",
+                    token: "",
+                  })
+              }}
             />
             {label}
           </label>
@@ -392,8 +410,10 @@ function Add(props: {
           : field(
               "token",
               "Token variable",
-              "GITHUB_TOKEN",
-              "The name of an environment variable, not the token. Empty: none"
+              firecrawl ? "FIRECRAWL_API_KEY" : "GITHUB_TOKEN",
+              firecrawl
+                ? "Empty: free, with a daily limit. With a key of yours, write FIRECRAWL_API_KEY and set it under Keys"
+                : "The name of an environment variable, not the token. Empty: none"
             )}
       </div>
       {local
@@ -404,7 +424,14 @@ function Add(props: {
             "It runs as you, in the folder of the agent. Only use programs you trust.",
             true
           )
-        : field("url", "Address", "https://example.com/mcp", undefined, true)}
+        : !firecrawl &&
+          field("url", "Address", "https://example.com/mcp", undefined, true)}
+      {firecrawl && (
+        <p className="text-sm text-muted-foreground">
+          What the agent searches for and the pages it opens go to Firecrawl, a
+          service on the internet.
+        </p>
+      )}
       <Problem>{problem}</Problem>
       <div className="flex gap-2">
         <Button type="submit" disabled={busy}>

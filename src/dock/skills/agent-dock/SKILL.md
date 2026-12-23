@@ -49,6 +49,8 @@ mcp:
     ask: [create_issue]            # asks the person first
 ```
 
+To search and read the web: `url: https://mcp.firecrawl.dev/v2/mcp` with `tools: [firecrawl_search, firecrawl_scrape]`. It works without a token.
+
 The agent knows them as `github_search_issues`. They come by themselves, except in LangGraph and in a Python function.
 
 ## Rules
