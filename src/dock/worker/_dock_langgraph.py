@@ -220,7 +220,11 @@ async def without_open_ends(stream, active: dict, inside: set, emit):
 
 
 class Adapter:
+    FILES_IN_MESSAGE = True
+
     async def load(self, config: dict) -> dict:
+        if config.get("accepts"):
+            dock_tools.show_to_langchain()
         directory = config["agent_dir"]
         os.chdir(directory)
         sys.path.insert(0, directory)

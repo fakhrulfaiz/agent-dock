@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import logging
+import shutil
 import sqlite3
 import time
 from collections.abc import Callable
@@ -22,6 +23,7 @@ DETAILS = {
     "ask": "TEXT",  # the choices of its question
     "version": "INTEGER",  # of the agent, see dock.versions
     "caller": "TEXT",  # the agent that asked for it, see dock.team
+    "files": "TEXT",  # that came with it or that it gave, see dock.attachments
     "spent": "TEXT",  # what it cost and how full the conversation is, when the program says so
 }
 
@@ -31,6 +33,7 @@ def opened(row: sqlite3.Row) -> dict:
     run = dict(row)
     run["usage"], run["where"] = json.loads(run["usage"] or "null"), json.loads(run.pop("place") or "null")
     run["spent"], run["caller"] = json.loads(run["spent"] or "null"), json.loads(run["caller"] or "null")
+    run["files"] = [{name: value for name, value in file.items() if name != "stored"} for file in json.loads(run["files"] or "[]")]
     if "steps" in run:
         run["steps"], run["ask"] = json.loads(run["steps"] or "[]"), json.loads(run["ask"] or "null")
     return run
@@ -76,6 +79,7 @@ def forget_old(state_dir: Path, before: float) -> None:
 class Ledger:
     def __init__(self, path: Path, ended: Callable[[dict], None] | None = None) -> None:
         self.ended = ended  # is told about each run that has ended
+        self.files = path.with_name(f"{path.name.partition('.')[0]}.files")
         older = path.exists()
         self.db = sqlite3.connect(path, isolation_level=None)
         self.db.row_factory = sqlite3.Row
@@ -131,19 +135,28 @@ class Ledger:
         ).fetchone()
 
     def accept(self, run_id: str, context_id: str, task_id: str, message_ids: list[str],
-               message: str = "", model: str | None = None, version: int | None = None, caller: dict | None = None) -> None:
+               message: str = "", model: str | None = None, version: int | None = None, caller: dict | None = None, files: list[dict] | None = None) -> None:
         """Stored before the graph runs, in one step."""
         with self.db:
             self.db.execute("BEGIN")
             self.db.execute("INSERT OR IGNORE INTO contexts (id) VALUES (?)", (context_id,))
             self.db.execute("UPDATE contexts SET waiting_task=NULL, question=NULL WHERE id=?", (context_id,))
             self.db.execute(
-                "INSERT INTO runs (id, context, task, status, started, message, model, version, caller) VALUES (?,?,?,'running',?,?,?,?,?)",
-                (run_id, context_id, task_id, time.time(), message[:MAX_MESSAGE], model, version, json.dumps(caller) if caller else None),
+                "INSERT INTO runs (id, context, task, status, started, message, model, version, caller, files) VALUES (?,?,?,'running',?,?,?,?,?,?)",
+                (run_id, context_id, task_id, time.time(), message[:MAX_MESSAGE], model, version, json.dumps(caller) if caller else None, json.dumps(files) if files else None),
             )
             self.db.executemany(
                 "INSERT INTO messages VALUES (?,?,?)", [(context_id, m, run_id) for m in message_ids]
             )
+
+    def keep_files(self, run_id: str, files: list[dict]) -> None:
+        self.db.execute("UPDATE runs SET files=? WHERE id=?", (json.dumps(files), run_id))
+
+    def file(self, run_id: str, file_id: str) -> tuple[dict, Path] | None:
+        """What is known about a file of a run, and where it is."""
+        row = self.db.execute("SELECT files FROM runs WHERE id=? AND started IS NOT NULL", (run_id,)).fetchone()
+        entry = next((one for one in json.loads(row["files"] or "[]") if one["id"] == file_id), None) if row else None
+        return (entry, self.files / run_id / entry["stored"]) if entry else None
 
     def refuse(self, run_id: str, context_id: str, task_id: str, message: str, problem: str,
                where: dict | None = None) -> None:
@@ -159,7 +172,7 @@ class Ledger:
         """The latest runs, newest first, without their steps and full reply."""
         rows = self.db.execute(
             "SELECT id, context, status, started, ended, substr(message, 1, 200) AS message, "
-            "substr(output, 1, 200) AS output, model, usage, spent, place, version, caller FROM runs WHERE started IS NOT NULL "
+            "substr(output, 1, 200) AS output, model, usage, spent, place, version, caller, files FROM runs WHERE started IS NOT NULL "
             "ORDER BY rowid DESC LIMIT ?", (most,),
         )
         return [opened(row) for row in rows]
@@ -204,16 +217,18 @@ class Ledger:
                 self.remember(context_id, "user", said[0])
                 self.remember(context_id, "assistant", said[1])
             # Older rows stay, so that a repeated message is still known, but not what was said.
-            self.db.execute(
-                "UPDATE runs SET started=NULL, message=NULL, steps=NULL, usage=NULL, place=NULL, ask=NULL, spent=NULL, caller=NULL WHERE started IS NOT NULL AND id NOT IN "
-                "(SELECT id FROM runs WHERE started IS NOT NULL ORDER BY rowid DESC LIMIT ?)", (HISTORY,),
-            )
+            old = self.db.execute(
+                "UPDATE runs SET started=NULL, message=NULL, steps=NULL, usage=NULL, place=NULL, ask=NULL, spent=NULL, caller=NULL, files=NULL WHERE started IS NOT NULL AND id NOT IN "
+                "(SELECT id FROM runs WHERE started IS NOT NULL ORDER BY rowid DESC LIMIT ?) RETURNING id", (HISTORY,),
+            ).fetchall()
             if status == "input_required":
                 self.db.execute(
                     "UPDATE contexts SET question=?, waiting_task=(SELECT task FROM runs WHERE id=?) "
                     "WHERE id=(SELECT context FROM runs WHERE id=?)",
                     (output, run_id, run_id),
                 )
+        for row in old:
+            shutil.rmtree(self.files / row["id"], ignore_errors=True)
         if self.ended and (run := self.details(run_id)):
             self.ended(run)
 

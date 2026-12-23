@@ -136,6 +136,8 @@ def prompt(number, session, text):
     elif text.startswith("refuse"):
         reason = "refusal"
     else:
+        if text.startswith("give"):
+            update(session, "agent_message_chunk", content={"type": "image", "mimeType": "image/png", "data": "iVBORw0KGgogYW5kIG1vcmU="})
         update(session, "agent_thought_chunk", content={"type": "text", "text": "SECRET THOUGHT"})
         update(session, "tool_call", toolCallId="w", title="tool", status="pending")
         update(session, "tool_call_update", toolCallId="w", title="Work", status="in_progress")
@@ -153,7 +155,7 @@ for line in sys.stdin:
     message = json.loads(line)
     number, method, params = message.get("id"), message.get("method"), message.get("params", {})
     if method == "initialize":
-        send(id=number, result={"protocolVersion": 1, "agentCapabilities": {"loadSession": True, "sessionCapabilities": {"delete": {}}}})
+        send(id=number, result={"protocolVersion": 1, "agentCapabilities": {"promptCapabilities": {"image": True}, "loadSession": True, "sessionCapabilities": {"delete": {}}}})
     elif method == "session/new":
         META.update(params.get("_meta") or {})
         SERVERS[:] = params["mcpServers"]

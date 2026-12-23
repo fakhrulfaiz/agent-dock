@@ -75,6 +75,8 @@ func main() {
 | `run.show("plan", […])` | `run.Show("plan", …)` | Shows a value on [a web page](web-page.md#let-the-page-see-more), when `shows` in `agent.yaml` has its name in `state` |
 | `run.used("search", { query }, answer)` | `run.Used("search", …, answer)` | Says that the program used a tool of its own. A web page sees it when `shows` has its name in `tools` |
 | `await run.askAgent("writer", "…")` | `run.AskAgent("writer", "…")` | Asks [another agent](other-agents.md) and returns its reply |
+| `run.files` | `run.Files` | The [files](files.md) that came with the message: `name`, `type`, `size` and `path` |
+| `await run.file("chart.png")` | `run.File("chart.png")` | Gives the person a file |
 | `run.tools` | `run.Tools` | Those tools: `name`, `server`, `description`, `schema` |
 | `run.usage(input, output, cached)` | `run.Usage(input, output, cached)` | Adds tokens |
 | `run.spent(0.002, "USD")` | `run.Spent(0.002, "USD")` | Adds what a call has cost |
@@ -184,7 +186,20 @@ Only `done` is needed. `streamed` is all the pieces together; leave it out when 
 → {"op": "result", "run": "r1", "id": "t1", "ok": true, "text": "3 results"}
 ```
 
-**5. Tokens and cost**, if you know them. `done` and `interrupt` may have
+**5. Files.** A message that came with some has them under `files`. Read them at `path`:
+
+```
+→ {"op": "run", "run": "r1", "messages": [{"id": "m1", "text": "Draw it", "files": [{"id": "…", "name": "sales.csv", "type": "text/csv", "size": 48, "path": "/…"}]}], …}
+```
+
+To give one, send its path. With an `id` you get a `result` that says whether it was taken; without it, a file that is refused ends the message:
+
+```
+← {"type": "file", "run": "r1", "id": "f1", "path": "/tmp/chart.png", "name": "Chart.png"}
+→ {"op": "result", "run": "r1", "id": "f1", "ok": true, "text": "Chart.png"}
+```
+
+**6. Tokens and cost**, if you know them. `done` and `interrupt` may have
 `"usage": {"input_tokens": 10, "output_tokens": 5, "cached_tokens": 0}`. At any time:
 `{"type": "spent", "run": "r1", "cost": {"amount": 0.002, "currency": "USD"}, "context": {"used": 1200, "size": 128000}}`, each the sum for this run
 so far, or null.

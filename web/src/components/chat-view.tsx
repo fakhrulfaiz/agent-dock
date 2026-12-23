@@ -1,6 +1,13 @@
-import { ArrowUpIcon, PlusIcon, SquareIcon, XIcon } from "lucide-react"
-import { useRef } from "react"
+import {
+  ArrowUpIcon,
+  PaperclipIcon,
+  PlusIcon,
+  SquareIcon,
+  XIcon,
+} from "lucide-react"
+import { useRef, useState } from "react"
 
+import { Attached, Files } from "@/components/attachments"
 import { Reply } from "@/components/markdown"
 import { ModelPicker } from "@/components/model-picker"
 import { ObjectForm, ObjectText } from "@/components/object-form"
@@ -30,6 +37,7 @@ import {
   TraceLine,
   TraceTitle,
 } from "@/components/ui/trace"
+import { takesFiles, wrongWith } from "@/lib/attachments"
 import { lineOf } from "@/lib/objects"
 import type { Chat, Turn } from "@/lib/chat"
 import { dock } from "@/lib/dock"
@@ -68,7 +76,21 @@ export function ChatView(props: { agent: Agent; onHide?: () => void }) {
   const model = models.length > 1 ? chosen : null
   // An answer to a question is a text, also for an agent that takes an object.
   const form = agent.fields.length > 0 && chat.last?.state !== "input_required"
+  // An answer to a question goes to a tool or a node, which waits for a text.
+  const takes = takesFiles(agent) && chat.last?.state !== "input_required"
+  const picker = useRef<HTMLInputElement>(null)
+  const [wrong, setWrong] = useState("")
+  const [over, setOver] = useState(false)
+  const attach = (more: File[]) => {
+    if (!more.length) return
+    const files = [...chat.files, ...more]
+    const problem = wrongWith(agent, files, dock.fileBytes)
+    setWrong(problem)
+    if (!problem) chat.attach(files)
+    box.current?.focus()
+  }
   const send = () => {
+    setWrong("")
     if (form && !chat.draft.trim()) chat.write("{}")
     void chat.send(undefined, model)
   }
@@ -143,11 +165,16 @@ export function ChatView(props: { agent: Agent; onHide?: () => void }) {
                 >
                   <Message align="end">
                     <MessageContent>
-                      <Bubble>
-                        <BubbleContent className="whitespace-pre-wrap">
-                          <ObjectText text={turn.said}>{turn.said}</ObjectText>
-                        </BubbleContent>
-                      </Bubble>
+                      <Sent agent={agent} turn={turn} />
+                      {turn.said && (
+                        <Bubble>
+                          <BubbleContent className="whitespace-pre-wrap">
+                            <ObjectText text={turn.said}>
+                              {turn.said}
+                            </ObjectText>
+                          </BubbleContent>
+                        </Bubble>
+                      )}
                     </MessageContent>
                   </Message>
                 </MessageScrollerItem>,
@@ -192,7 +219,58 @@ export function ChatView(props: { agent: Agent; onHide?: () => void }) {
             are not saved.
           </p>
         )}
-        <InputGroup className="rounded-xl bg-board shadow-xs dark:bg-board">
+        {wrong && (
+          <p role="alert" className="from-below mb-2 text-xs text-destructive">
+            {wrong}
+          </p>
+        )}
+        <input
+          ref={picker}
+          type="file"
+          multiple
+          hidden
+          accept={
+            agent.files && !agent.files.any && !agent.files.text
+              ? agent.files.types.join(",")
+              : undefined
+          }
+          onChange={(e) => {
+            attach([...(e.target.files ?? [])])
+            e.target.value = "" // so that the same one can be chosen again
+          }}
+        />
+        <InputGroup
+          className={cn(
+            "rounded-xl bg-board shadow-xs dark:bg-board",
+            over && "border-ring ring-3 ring-ring/50"
+          )}
+          onDragOver={(e) => {
+            if (!takes || !e.dataTransfer.types.includes("Files")) return
+            e.preventDefault()
+            setOver(true)
+          }}
+          onDragLeave={() => setOver(false)}
+          onDrop={(e) => {
+            setOver(false)
+            if (!takes || !e.dataTransfer.files.length) return
+            e.preventDefault()
+            attach([...e.dataTransfer.files])
+          }}
+          onPaste={(e) => {
+            if (!takes || !e.clipboardData.files.length) return
+            e.preventDefault()
+            attach([...e.clipboardData.files])
+          }}
+        >
+          {takes && (
+            <Attached
+              files={chat.files}
+              onRemove={(at) => {
+                setWrong("")
+                chat.attach(chat.files.toSpliced(at, 1))
+              }}
+            />
+          )}
           {form && (
             <div className="max-h-[45vh] w-full overflow-y-auto p-3">
               <ObjectForm
@@ -221,6 +299,16 @@ export function ChatView(props: { agent: Agent; onHide?: () => void }) {
             }}
           />
           <InputGroupAddon align="block-end">
+            {takes && (
+              <InputGroupButton
+                size="icon-sm"
+                aria-label="Add files"
+                title="Add files"
+                onClick={() => picker.current?.click()}
+              >
+                <PaperclipIcon />
+              </InputGroupButton>
+            )}
             {models.length > 1 && (
               <ModelPicker
                 models={models}
@@ -247,7 +335,10 @@ export function ChatView(props: { agent: Agent; onHide?: () => void }) {
                 size="icon-sm"
                 className="ml-auto aria-disabled:opacity-50"
                 aria-label="Send"
-                aria-disabled={(!form && !chat.draft.trim()) || chat.loading}
+                aria-disabled={
+                  (!form && !chat.draft.trim() && !chat.files.length) ||
+                  chat.loading
+                }
                 title="Send"
               >
                 <ArrowUpIcon />
@@ -258,6 +349,13 @@ export function ChatView(props: { agent: Agent; onHide?: () => void }) {
       </form>
     </section>
   )
+}
+
+/** The files of a message. Those just sent are still here, and need not be loaded. */
+function Sent({ agent, turn }: { agent: Agent; turn: Turn }) {
+  const files = turn.files.filter((f) => f.by === "person")
+  if (files.length) return <Files agent={agent.id} files={files} end />
+  return <Attached files={turn.sending} />
 }
 
 export function Answer(props: {
@@ -290,6 +388,10 @@ export function Answer(props: {
             <Reply text={turn.answer} />
           </ObjectText>
         )}
+        <Files
+          agent={agent.id}
+          files={turn.files.filter((f) => f.by === "agent")}
+        />
         {turn.question && turn.ask && turn.asked === "closed" ? (
           <TraceCollapsible>
             <TraceCollapsibleTrigger>

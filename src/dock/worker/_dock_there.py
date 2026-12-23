@@ -15,6 +15,7 @@ import shutil
 import signal
 import subprocess
 import sys
+import tempfile
 import threading
 from pathlib import Path
 
@@ -191,6 +192,22 @@ async def relay() -> None:
                 writer.close()
 
 
+def give(folder: str, path: str, largest: int) -> dict:
+    """A file for the service, which checks its name. Only from the agent's folder and the temporary one."""
+    roots = [os.path.realpath(one) for one in (folder, tempfile.gettempdir())]
+    real = os.path.realpath(os.path.join(folder, path))
+    if not any(real.startswith(root + os.sep) for root in roots):
+        return {"problem": "is not in the agent's folder and not a temporary file"}
+    try:
+        if not os.path.isfile(real):
+            return {"problem": "is not a file"}
+        if os.path.getsize(real) > largest:
+            return {"problem": f"is too large. A file can have at most {largest // 1024 // 1024} MB"}
+        return {"path": real, "roots": roots, "data": base64.b64encode(Path(real).read_bytes()).decode()}
+    except OSError:
+        return {"problem": "could not be opened"}
+
+
 def main() -> int:
     find_programs()
     what, *rest = sys.argv[1:]
@@ -200,6 +217,9 @@ def main() -> int:
         except Problem as problem:
             answer = {"ok": False, "problem": str(problem), "said": problem.said}
         print(json.dumps(answer))
+        return 0
+    if what == "give":
+        print(json.dumps(give(rest[0], rest[1], int(rest[2]))))
         return 0
     if what == "run":
         return run(rest[0], rest[1:])

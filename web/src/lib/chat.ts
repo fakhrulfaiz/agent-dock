@@ -1,10 +1,12 @@
 // The conversation with one agent. It goes on while another agent is open.
+import { inBase64 } from "./attachments"
 import { cancelTask, get, messageOf, newId, of, rpc } from "./api"
 import type {
   Usage,
   Ask,
   OtherRun,
   PlanEntry,
+  RunFile,
   RunState,
   Spent,
   Step,
@@ -30,6 +32,8 @@ export type Turn = {
   seconds?: number
   usage?: Usage
   spent?: Spent | null
+  files: RunFile[] // of the message, and given by the agent
+  sending: File[] // of the message, until the service has them
 }
 
 type Part = { text?: string }
@@ -37,7 +41,11 @@ type Event = {
   error?: { message: string }
   result: {
     task?: { id: string }
-    artifactUpdate?: { append?: boolean; artifact: { parts: Part[] } }
+    artifactUpdate?: {
+      append?: boolean
+      artifact: { parts: Part[] }
+      metadata?: { file?: RunFile }
+    }
     statusUpdate?: {
       status: { state: string; message?: { parts: Part[] } }
       metadata?: {
@@ -124,12 +132,15 @@ function turnOf(run: WholeRun, open: boolean): Turn {
     seconds: run.ended === null ? undefined : run.ended - run.started,
     usage: run.usage ?? undefined,
     spent: run.spent,
+    files: run.files.map((file) => ({ ...file, run: run.id })),
+    sending: [],
   }
 }
 
 export class Chat extends Watched {
   turns: Turn[] = []
   draft = ""
+  files: File[] = [] // that go with the next message
   model: string | null = null
   busy = false
   stopping = false
@@ -206,6 +217,11 @@ export class Chat extends Watched {
     this.changed()
   }
 
+  attach(files: File[]) {
+    this.files = files
+    this.changed()
+  }
+
   choose(model: string) {
     this.model = model
     this.changed()
@@ -259,13 +275,17 @@ export class Chat extends Watched {
     this.changed()
   }
 
-  async send(given?: string, model: string | null = this.model) {
+  async send(
+    given?: string,
+    model: string | null = this.model,
+    files: File[] = given === undefined ? this.files : []
+  ) {
     const said = given ?? this.draft.trim()
-    if (!said || this.busy || this.loading) return
+    if (!(said || files.length) || this.busy || this.loading) return
     remembered.set(this.agent, this.context)
     const before = this.last
     if (before?.asked) before.asked = "closed"
-    if (given === undefined) this.draft = ""
+    if (given === undefined) Object.assign(this, { draft: "", files: [] })
     const turn: Turn = {
       id: newId(),
       said,
@@ -280,6 +300,8 @@ export class Chat extends Watched {
       where: null,
       state: "running",
       started: now(),
+      files: [],
+      sending: files,
     }
     this.turns = [...this.turns, turn]
     Object.assign(this, { busy: true, stopping: false, task: null })
@@ -290,7 +312,16 @@ export class Chat extends Watched {
         messageId: newId(),
         contextId: this.context,
         role: "ROLE_USER",
-        parts: [{ text: said }],
+        parts: [
+          { text: said },
+          ...(await Promise.all(
+            files.map(async (file) => ({
+              raw: await inBase64(file),
+              filename: file.name,
+              mediaType: file.type,
+            }))
+          )),
+        ],
         metadata: model ? { model } : undefined,
       }
       const response = await rpc(this.agent, "SendStreamingMessage", {
@@ -317,7 +348,11 @@ export class Chat extends Watched {
   private take(turn: Turn, result: Event["result"]): boolean {
     if (result.task) this.task = result.task.id
     if (result.artifactUpdate) {
-      const { append, artifact } = result.artifactUpdate
+      const { append, artifact, metadata } = result.artifactUpdate
+      if (metadata?.file) {
+        turn.files = [...turn.files, metadata.file]
+        return true
+      }
       turn.answer = (append ? turn.answer : "") + textOf(artifact.parts)
     }
     if (!result.statusUpdate) return true

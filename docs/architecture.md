@@ -139,6 +139,7 @@ Everything is in the `state` folder, separately for each agent:
 - **Message ids** that were accepted, and how their runs ended.
 - **Apps**: their names, agents and the fingerprint of each token, in one file for all agents.
 - **Runs**: the last 200 with their steps, times and tokens.
+- **Files** that came with messages and that agents gave, as long as the run they belong to.
 - **CrewAI's files**, such as a crew's memory.
 
 The files are SQLite databases. To make a backup, stop the service and copy the folder. If the service

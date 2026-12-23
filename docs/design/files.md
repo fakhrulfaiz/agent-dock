@@ -1,66 +1,53 @@
 # Files and images
 
-A plan, not built yet. It is part 4 of [the backlog](../backlog.md).
-
-**Goal.** A person sends a picture or a file to an agent and gets files back, on the page and over A2A.
+How files go to an agent and back. The guide for people is [Files and pictures](../files.md); what is left is in [the backlog](../backlog.md).
 
 **Not goals:** voice and video, a file manager, files of any size, reading PDF or Word files for an agent that cannot do so itself.
 
-## What a person sees
+## The way in
 
-- A paper clip next to the message box. Dropping a file on the chat and pasting a screenshot work too.
-- Small pictures of what will be sent, each with a cross to take it away.
-- Pictures from the agent are shown in the chat. Any other file has its name, size and a **Download** button.
-- When an agent cannot take a file, the page says so before it is sent.
+- A file is a `raw` part of the A2A message, with `filename` and `mediaType`. Plain JSON and AG-UI make such parts. A part with a `url` is refused: the service would load an
+  address somebody else chose.
+- `DockHandler` takes the content out of the message before the A2A library saves the task, so the database of tasks holds only names.
+- `attachments.py` checks number, size and type. The first bytes say what is a picture or a PDF, not the sender. The name is only shown, never used as a path.
+- They are kept in `<agent>.files/<run>/` of the state folder, under names of our own, and go to the trash with the agent. They are removed together with the details of the run.
+- The process gets `files` with each message, see [the contract](contract.md). Both that and the event `file` are additions, so the version stays 1.
 
-## What each kind can take
+## What an agent takes
 
-| Kind | Text files, code, CSV | Images and PDF | Files back |
-|---|---|---|---|
-| Coding agents | yes, as a path it can read | images when the program says it takes them, else as a path | pictures in its reply; changed files are under **Work** already |
-| Python, JavaScript, Go | yes, as a path | yes, as a path | `context.file(path)` |
-| LangGraph, Google ADK, Pydantic AI | yes, put into the message | when turned on, as content of the message | a function in `dock_tools` |
-| CrewAI | yes, put into the message | later | the same function |
+`Kind.files` is `path` for kinds whose code opens files itself (functions, programs, coding agents), and `message` for those where a model reads the message.
 
-Text files work with every model, as they become part of the message. Images need a model that can see. agent-dock cannot tell which
-can, so images are off for agents with a model until `agent.yaml` has them:
+- `path`: every file, or only what `accepts` names.
+- `message`: text files always, put into the message, and what `accepts` names. We cannot tell which models can see, and some refuse the whole request, so pictures are off until
+  somebody turns them on. `Kind.sees` says what the page offers there.
+- An agent that `takes` an object gets no text of ours in its fields, so there only `accepts` counts.
 
-```yaml
-accepts: [image/*, application/pdf]
-```
+The agent card has the same as `defaultInputModes`, and `GET /agents` as `files`.
 
-Settings has a checkbox for each.
+## Pictures in saved conversations
 
-## How it works
+LangGraph saves the whole state after each step. A picture in it would be saved again and again. So the message holds `[picture <id>]`, as it does for pictures of tools, and
+the hook that runs before each request to a model puts the picture in. It reads it from the folder, so this works after a restart. Once the run is removed, the mark stays and the
+model gets no picture.
 
-- **In.** A file is a `raw` part of the A2A message, with `filename` and `media_type`. A part with a `url` is refused: the service would
-  load an address somebody else chose.
-- **Kept** in `<agent>.files/` of the state folder, so it goes to the trash with the agent. Files are removed together with the details
-  of their run, which are kept for the last 200. The name a file came with is only shown, never used as a path.
-- **Contract.** Each of `messages` gets `files`: a list of `name`, `type`, `size` and `path`. A new event `file` has `path` and `name`; the
-  service copies the file at once. Both are additions, so the version stays 1 and older programs go on working.
-- **Out.** An own artifact for each file. The artifact `reply` stays as it is, as the plugin for Agentry reads the text of all artifacts.
-- **Limits.** 10 MB a file, 10 files and 20 MB a message; 200 KB for a text file put into a message. A setting changes the first ones.
-- **Agent card.** Its input types come from `accepts`, so other apps know too.
+CrewAI writes its messages into a database of its own after a request, so there the pictures are taken out again.
+
+## The way back
+
+- The event `file` has a path. The service reads the file at once, so that the agent can delete it. With an `id` the agent waits for the answer, and can handle a refusal.
+- Everything that runs an agent has to answer that event: the service, `dock run`, and a try.
+- The file must be in the agent's folder, the folder of a coding agent, or the temporary folder. Folders are opened one from the other without following links, as for the code
+  on the page, and names of secrets are refused.
+- Each is an A2A artifact of its own with a `url` part. Clients that show only the latest artifact would lose the reply, so the whole reply is sent once more after them. The plugin
+  for Agentry skips artifacts with files.
+- The address is `/agents/<id>/attachments/<run>/<file>`. It must not be below `/files/`, which is the code of the agent: a token of an app opens the first and never the second.
 
 ## Safety
 
-- Pictures are drawn only when they are PNG, JPEG, GIF or WebP by their first bytes. SVG and HTML are only downloaded, as they can hold scripts.
-- A download needs the token, and is sent as an attachment with `nosniff`. The page gets `blob:` for pictures in its content policy, nothing else.
-- What an agent sends back must be a file in its own folder or its temporary folder, and not a link that leads out. Names of secrets, such as `.env`, are refused.
-- The log has the number and size of files, not their names.
+- A download needs the token, and is sent as an attachment with `nosniff` and a content policy that allows nothing. An app gets only those of its own conversations.
+- The page draws only PNG, JPEG, GIF and WebP by their first bytes, from `blob:` addresses. SVG and HTML are only saved, as they can hold scripts.
+- The log has no names of files.
 
-## Order
+## In a sandbox
 
-1. **To the agent**: message, limits, storage, contract, and all kinds except images for CrewAI. The tests of the contract cover each kind.
-2. **On the page**: clip, drop, paste, previews, and the checkboxes in Settings.
-3. **Back from the agent**: the event, the functions for each language, pictures and downloads in the chat.
-4. **Guides and examples**: one example agent that reads a CSV and returns a picture.
-
-Agentry comes after this. Its plugin sends text only, and needs a change of its own.
-
-## To find out first
-
-- How large a message the A2A library lets through.
-- Whether LangGraph's saved state grows too much with images in it. If so, it keeps the path and loads the image for each call.
-- What each coding agent says about images when it starts.
+Files are copied to `files/<run>/` there, and those the agent gives are read by our helper `_dock_there.py` with the same rules.

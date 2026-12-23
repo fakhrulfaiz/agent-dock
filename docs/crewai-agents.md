@@ -63,7 +63,7 @@ with [`DOCK_CREW_PROCESSES`](settings.md).
 
 - **Conversations.** Every message is a new run. The crew does not see earlier messages.
 - **Questions.** A task with `human_input=True` is refused, because it waits for a terminal.
-- **Files.** Text in, text out.
+- **PDF files.** Text files and pictures work, and a tool can give files back. See [Files and pictures](files.md).
 
 ## What is switched off
 

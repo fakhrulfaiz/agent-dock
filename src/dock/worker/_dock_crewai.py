@@ -178,7 +178,6 @@ def from_servers() -> list:
     """The tools of the crew's MCP servers."""
     if not dock_tools.offered:
         return []
-    from crewai.hooks import register_before_llm_call_hook
     from crewai.tools import BaseTool
     from crewai.utilities.pydantic_schema_utils import create_model_from_schema
 
@@ -192,16 +191,21 @@ def from_servers() -> list:
         return ServerTool(name=about["name"], description=about["description"], args_schema=create_model_from_schema(about["schema"]),
                           cache_function=lambda *_: False)
 
-    register_before_llm_call_hook(show)
     return [one(about) for about in dock_tools.offered]
+
+
+def put_away(context) -> None:
+    """CrewAI saves the messages of its latest run, which should hold words only."""
+    ours = lambda m: isinstance(m.get("content"), list) and m["content"] and dock_tools.MARK.fullmatch(str(m["content"][0].get("text")))  # noqa: E731
+    context.messages[:] = [m for m in context.messages if not ours(m)]
 
 
 def show(context) -> None:
     """Before each request to a model: puts the latest pictures from tools into the messages, and takes the ones before out."""
-    messages, ours = context.messages, lambda m: isinstance(m.get("content"), list) and m["content"] and dock_tools.MARK.fullmatch(str(m["content"][0].get("text")))
-    messages[:] = [m for m in messages if not ours(m)]
+    put_away(context)
+    messages = context.messages
     # Without a call of its own for tools, the answer is in what the model has said so far.
-    texts = [m["content"] if m.get("role") in ("tool", "assistant") and isinstance(m.get("content"), str) and dock_tools.MARK.search(m["content"]) else None for m in messages]
+    texts = [m["content"] if m.get("role") in ("tool", "assistant", "user") and isinstance(m.get("content"), str) and dock_tools.MARK.search(m["content"]) else None for m in messages]
     if not any(texts):
         return
     texts = [m["content"] if text is None and m.get("role") == "tool" and isinstance(m.get("content"), str) else text for m, text in zip(messages, texts)]
@@ -213,7 +217,7 @@ def show(context) -> None:
             if text is not None:
                 message["content"] = dock_tools.unseen(text)
         return
-    for at, shown in sorted(dock_tools.to_show(texts).items(), reverse=True):
+    for at, shown in sorted(dock_tools.to_show(texts, pdf=False).items(), reverse=True):
         messages.insert(at + 1, {"role": "user", "content": dock_tools.as_urls(shown)})
 
 
@@ -244,12 +248,19 @@ def describe_tool(tool) -> dict:
 
 
 class Adapter:
+    FILES_IN_MESSAGE = True
+
     async def load(self, config: dict) -> dict:
         sys.path.insert(0, config["agent_dir"])  # already the working directory
         module_name, _, attribute = config["entry"].partition(":")
         self.entry = getattr(importlib.import_module(module_name), attribute, None)
         self.first: Crew | None = None
         self.tools = from_servers()
+        if self.tools or config.get("accepts"):
+            from crewai.hooks import register_after_llm_call_hook, register_before_llm_call_hook
+
+            register_before_llm_call_hook(show)
+            register_after_llm_call_hook(put_away)
         self.first = await asyncio.to_thread(self.build, config.get("model"))
         names = placeholders(self.first)
         filled, takes = bool(self.first.before_kickoff_callbacks), config.get("takes") or []

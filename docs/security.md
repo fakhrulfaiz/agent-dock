@@ -21,6 +21,13 @@ wrong agent. Keys set on the page are [saved encrypted](keys.md#how-they-are-kep
 With a [connection](keys.md#keep-a-key-away-from-the-agent) an agent does not even get the key of its model. It gets a token that works only on this computer and
 only while its process lives. Its requests then pass through agent-dock, which saves nothing of them but the number of tokens.
 
+## Files
+
+- An agent can give people only files from its own folder and the temporary folder. Links that lead out, `.env` files and names of keys and databases are refused.
+- A [file](files.md) is always sent to be saved, never opened by the browser as a page. The page shows pictures only when their content is PNG, JPEG, GIF or WebP.
+- Files are in the `state` folder, not encrypted, as long as the run they belong to.
+- What is in a file can try to talk a model into something, just like a message can.
+
 ## Editing on the page
 
 Without `DOCK_EDIT=1`, the page and its API can read an agent's files but not change them.
@@ -86,7 +93,7 @@ These work without it: the page itself (`/` and `/page/`), which contains no dat
 
 ### Tokens of apps
 
-A token of an app opens only talking to the agents chosen for it: sending messages, stopping, and results of conversations the app began. It opens no files, runs, keys or settings.
+A token of an app opens only talking to the agents chosen for it: sending messages, stopping, and results of conversations the app began. It opens no code, runs, keys or settings, and only the files of its own conversations.
 agent-dock keeps only a fingerprint of it, so it cannot be shown again. It can be switched off at any time.
 
 - Whoever has it can make these agents work, which can cost money. Give such agents [limits](limits.md).

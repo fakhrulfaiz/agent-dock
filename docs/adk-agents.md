@@ -63,6 +63,10 @@ is shown the same way.
 ADK keeps each conversation in a file of this agent, so it continues after a restart. A message that was stopped or failed halfway
 is taken out before the next one.
 
+## Files
+
+Text files become part of the message. Pictures and PDF files go to the model when you turn them on. `give_file` from `dock_tools` gives a file to the person. See [Files and pictures](files.md).
+
 ## Privacy
 
 ADK's telemetry is off, and `.env` files are not read. LiteLLM uses the price list it came with instead of loading a new one.

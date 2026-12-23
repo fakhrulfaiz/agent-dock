@@ -7,6 +7,7 @@ the app that asked is gone. What leaves here is named one by one: the reply, the
 from __future__ import annotations
 
 import asyncio
+import base64
 import json
 import logging
 import uuid
@@ -20,16 +21,15 @@ from a2a.types import CancelTaskRequest, Message, Part, Role, SendMessageRequest
 from google.protobuf.json_format import MessageToDict
 from sse_starlette.sse import EventSourceResponse
 from starlette.requests import Request
-from starlette.responses import JSONResponse
+from starlette.responses import FileResponse, JSONResponse
 from starlette.routing import Route
 
-from dock import forms, pages
+from dock import attachments, forms, pages
 from dock.agents import Agent
 from dock.executor import BUSY, MAX_ID
 
 log = logging.getLogger("dock")
 
-MAX_BODY = 5_000_000
 ENDS = {TaskState.TASK_STATE_COMPLETED: "completed", TaskState.TASK_STATE_INPUT_REQUIRED: "input_required", TaskState.TASK_STATE_FAILED: "failed",
         TaskState.TASK_STATE_REJECTED: "busy", TaskState.TASK_STATE_CANCELED: "cancelled"}
 STATUS = {"completed": 200, "input_required": 200, "running": 202, "busy": 409, "failed": 502, "cancelled": 200}
@@ -42,6 +42,17 @@ class Wrong(Exception):
     def __init__(self, text: str, status: int = 422) -> None:
         super().__init__(text)
         self.status = status
+
+
+async def read_body(request: Request, most: int) -> bytes:
+    """All of it, but not more than `most`. Whoever reads the request later gets the same."""
+    data = bytearray()
+    async for part in request.stream():
+        data += part
+        if len(data) > most:
+            raise Wrong("The request is too large", 413)
+    request._body = bytes(data)
+    return request._body
 
 
 class Talk:
@@ -81,6 +92,9 @@ class Talk:
 
     async def take(self, event) -> None:
         """An event of A2A, as an app may see it."""
+        if isinstance(event, TaskArtifactUpdateEvent) and "file" in event.metadata:
+            await self.add({"type": "file", "file": {**whole(MessageToDict(event.metadata)["file"]), "url": event.artifact.parts[0].url}})
+            return
         if isinstance(event, TaskArtifactUpdateEvent):
             text = "".join(part.text for part in event.artifact.parts)
             if text or not event.append:
@@ -108,9 +122,10 @@ class Talk:
 
 
 class Ways:
-    def __init__(self, agent_of: Callable[[Request], Agent | None], host: Callable[[Agent], Awaitable], tell: list[str]) -> None:
+    def __init__(self, agent_of: Callable[[Request], Agent | None], host: Callable[[Agent], Awaitable], tell: list[str], largest: int) -> None:
         self.agent_of, self.host = agent_of, host
         self.tell = tell  # hosts that may be told when a message is done
+        self.largest = largest  # bytes of one file
         self.talks: dict[tuple[str, str, str], Talk] = {}
         self.telling: set[asyncio.Task] = set()
 
@@ -134,15 +149,9 @@ class Ways:
 
         return run
 
-    @staticmethod
-    async def body(request: Request) -> dict:
-        data = b""
-        async for part in request.stream():
-            data += part
-            if len(data) > MAX_BODY:
-                raise Wrong("The request is too large", 413)
+    async def body(self, request: Request) -> dict:
         try:
-            value = json.loads(data)
+            value = json.loads(await read_body(request, attachments.body_limit(self.largest)))
         except ValueError:
             value = None
         if not isinstance(value, dict):
@@ -163,13 +172,14 @@ class Ways:
         if not entry.ledger.belongs(conversation, request.scope.get("app_id"), begin):
             raise Wrong("There is no such conversation" if not begin else "This conversation belongs to somebody else. Use another id", 404 if not begin else 403)
 
-    def talk(self, agent: Agent, entry, conversation: str, message: str, text: str, model: str | None, history: str | None = None, inside: dict | None = None) -> Talk:
+    def talk(self, agent: Agent, entry, conversation: str, message: str, text: str, model: str | None, history: str | None = None, inside: dict | None = None,
+             files: list[dict] = ()) -> Talk:
         """Sends a message, or joins it when it is on its way already. `inside` is for the executor, and never comes from a client."""
         key = (agent.id, conversation, message)
         if (talk := self.talks.get(key)) is not None:
             return talk
         talk = self.talks[key] = Talk(conversation, message)
-        sent = Message(message_id=message, context_id=conversation, role=Role.ROLE_USER, parts=[Part(text=text)])
+        sent = Message(message_id=message, context_id=conversation, role=Role.ROLE_USER, parts=[Part(text=text), *(Part(raw=f["data"], filename=f["name"], media_type=f["type"]) for f in files)])
         sent.metadata.update({name: value for name, value in (("model", model), ("history", history)) if value})
 
         async def work() -> None:
@@ -208,8 +218,8 @@ class Ways:
 
     async def invoke(self, request: Request, agent: Agent, entry) -> JSONResponse:
         body = await self.body(request)
-        if extra := set(body) - {"input", "conversation", "id", "model", "wait", "tell"}:
-            raise Wrong(f"There is no field {sorted(extra)[0]}. Send input, and if you like conversation, id, model, wait and tell")
+        if extra := set(body) - {"input", "files", "conversation", "id", "model", "wait", "tell"}:
+            raise Wrong(f"There is no field {sorted(extra)[0]}. Send input, and if you like files, conversation, id, model, wait and tell")
         conversation = self.text(body.get("conversation"), "conversation") or str(uuid.uuid4())
         message = self.text(body.get("id"), "id") or str(uuid.uuid4())
         given, wait, tell = body.get("input"), body.get("wait"), body.get("tell")
@@ -217,6 +227,9 @@ class Ways:
             raise Wrong("wait must be a number of seconds")
         if tell is not None:
             self.may_tell(tell)
+        files = self.files(body.get("files"), agent)
+        if given is None and files and not agent.takes:
+            given = ""
         known = entry.ledger.context(conversation)
         answers = bool(known and known["waiting_task"])
         if not isinstance(given, str):
@@ -231,7 +244,7 @@ class Ways:
             except ValueError as problem:
                 raise Wrong(str(problem)) from None
         self.own(request, entry, conversation, begin=True)
-        talk = self.talk(agent, entry, conversation, message, given, self.text(body.get("model"), "model"))
+        talk = self.talk(agent, entry, conversation, message, given, self.text(body.get("model"), "model"), inside=base(request), files=files)
         if tell is not None:
             task = asyncio.create_task(self.told(talk, agent.id, tell))
             self.telling.add(task)
@@ -249,6 +262,9 @@ class Ways:
         """How it ended, for an app. `text` of the end is the question or the problem."""
         state = end["state"]
         found = {"state": state}
+        given = [event["file"] for event in talk.events if event["type"] == "file"] if talk else end.get("files")
+        if given:
+            found["files"] = [{name: file[name] for name in ("name", "type", "size", "url")} for file in given]
         if state == "completed":
             text = end.get("reply", "")
             for event in talk.events if talk else ():
@@ -284,10 +300,43 @@ class Ways:
             busy = entry.executor.busy.get(conversation)
             steps = [step for step in (busy.steps.values() if busy else ()) if not step.get("parent")]
             return JSONResponse({"conversation": conversation, "state": "running", "steps": [{"name": s["name"], "state": s["state"]} for s in steps]})
-        end = {"state": run["status"], "reply": run["output"] or "", "text": run["output"] or "", "ask": run["ask"], "usage": run["usage"]}
+        address = base(request)[attachments.BASE]
+        given = [{**file, "url": attachments.address(address, agent.id, run["id"], file)} for file in run["files"] if file["by"] == "agent"]
+        end = {"files": given, "state": run["status"], "reply": run["output"] or "", "text": run["output"] or "", "ask": run["ask"], "usage": run["usage"]}
         question = {"question_id": run["id"]} if run["status"] == "input_required" else {}  # the interruptId for AG-UI
         return JSONResponse({"conversation": conversation, **self.outcome(agent, end), **question,
                              "steps": [{"name": s["name"], "state": s["state"]} for s in run["steps"] if not s.get("parent")]})
+
+    # ---------- files ----------
+
+    def files(self, given, agent: Agent) -> list[dict]:
+        """`files` of a plain JSON call: a list with `name`, `data` in base64, and `type` if you like."""
+        if given is None:
+            return []
+        if not isinstance(given, list) or not all(isinstance(f, dict) and isinstance(f.get("name"), str) and isinstance(f.get("data"), str) and isinstance(f.get("type"), str | None) for f in given):
+            raise Wrong("files must be a list, each with a name and with data in base64")
+        try:
+            files = [attachments.made(f["name"], f.get("type") or "", base64.b64decode(f["data"], validate=True)) for f in given]
+            attachments.total(files, self.largest)
+            if not agent.problem:
+                attachments.check(agent, files)
+        except attachments.Refused as problem:
+            raise Wrong(str(problem)) from None
+        except ValueError:
+            raise Wrong("data of a file must be base64") from None
+        return files
+
+    async def file(self, request: Request, agent: Agent, entry):
+        """A file of a run. It is always sent to be saved, and never as something a browser would open."""
+        run, found = request.path_params["run"], None
+        if known := entry.ledger.details(run):
+            self.own(request, entry, known["context"])
+            found = entry.ledger.file(run, request.path_params["file"])
+        if found is None or not found[1].is_file():
+            raise Wrong("There is no such file any more", 404)
+        return FileResponse(found[1], filename=found[0]["name"], media_type=found[0]["type"], content_disposition_type="attachment", headers={
+            "X-Content-Type-Options": "nosniff", "Cache-Control": "no-store", "Content-Security-Policy": "default-src 'none'; sandbox",
+        })
 
     # ---------- telling an app ----------
 
@@ -326,7 +375,7 @@ class Ways:
             raise Wrong("messages and resume must be lists, and forwardedProps an object", 400)
         model = self.text(extra.get("model"), "forwardedProps.model")
         self.own(request, entry, thread, begin=True)
-        has = {pages.OFFERS: {"tools": [tool["name"] for tool in body.get("tools") or [] if isinstance(tool, dict) and isinstance(tool.get("name"), str)], "failed": False}}
+        has = {**base(request), pages.OFFERS: {"tools": [tool["name"] for tool in body.get("tools") or [] if isinstance(tool, dict) and isinstance(tool.get("name"), str)], "failed": False}}
         problem, talk, history = None, None, None
         done = next((m for m in reversed(messages) if m.get("role") == "tool" and m.get("toolCallId") == self.wanted(entry, thread)), None)
         if done is None and messages and not resume and messages[-1].get("role") == "tool":  # the same once more, or too late
@@ -361,9 +410,9 @@ class Ways:
                 talk = self.talk(agent, entry, thread, sent, text, model, inside=has)
         else:
             new = next((m for m in reversed(messages) if m.get("role") == "user"), None)
-            text = words(new.get("content")) if new else ""
+            text, files = words(new.get("content")) if new else "", self.sent(new.get("content"), agent) if new else []
             identity = new.get("id") if new else None
-            if not text or not isinstance(identity, str) or not 0 < len(identity) <= MAX_ID:
+            if not (text or files) or not isinstance(identity, str) or not 0 < len(identity) <= MAX_ID:
                 raise Wrong("messages needs a user message with an id and a text", 400)
             repeated = entry.ledger.run_of(thread, identity) is not None or (agent.id, thread, identity) in self.talks
             if open_id and not repeated:
@@ -371,9 +420,25 @@ class Ways:
             else:
                 if known is None and (before := [m for m in messages if m is not new and m.get("role") in ("user", "assistant") and words(m.get("content"))]):
                     history = "\n".join(f"{'Person' if m['role'] == 'user' else 'Agent'}: {words(m['content'])}" for m in before)
-                talk = self.talk(agent, entry, thread, identity, text if agent.takes else text + pages.about(body.get("context")), model, history, inside=has)
+                talk = self.talk(agent, entry, thread, identity, text if agent.takes else text + pages.about(body.get("context")), model, history, inside=has, files=files)
         events = written(agent, entry, talk, problem, thread, run_id, messages)
         return EventSourceResponse(({"data": json.dumps(event, ensure_ascii=False)} async for event in events), sep="\n", ping=15, headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"})
+
+    def sent(self, content, agent: Agent) -> list[dict]:
+        """The files in a message of AG-UI: parts such as image or document with a source, and the older binary."""
+        found = []
+        for part in content if isinstance(content, list) else []:
+            source = part.get("source") if isinstance(part, dict) and part.get("type") != "text" else None
+            if isinstance(part, dict) and part.get("type") == "binary":
+                source = {"type": "data" if part.get("data") else "url", "value": part.get("data"), "mimeType": part.get("mimeType")}
+            if not isinstance(source, dict):
+                continue
+            if source.get("type") != "data":
+                raise Wrong("Send the file itself, not its address")
+            kind, about = str(source.get("mimeType") or ""), part.get("metadata") if isinstance(part.get("metadata"), dict) else {}
+            name = part.get("filename") or about.get("filename") or about.get("name") or f"file-{len(found) + 1}{attachments.kinds.guess_extension(kind) or ''}"
+            found.append({"name": str(name), "type": kind, "data": source.get("value")})
+        return self.files(found or None, agent)
 
     @staticmethod
     def wanted(entry, thread: str) -> str | None:
@@ -388,8 +453,13 @@ class Ways:
             Route(f"{one}/invoke", self.route(self.invoke), methods=["POST"]),
             Route(f"{one}/ag-ui", self.route(self.ag_ui), methods=["POST"]),
             Route(f"{one}/stop", self.route(self.stop), methods=["POST"]),
+            Route(f"{one}/attachments/{{run}}/{{file}}", self.route(self.file), methods=["GET"]),
             Route(f"{one}/conversations/{{conversation}}/result", self.route(self.result), methods=["GET"]),
         ]
+
+
+def base(request: Request) -> dict:
+    return {attachments.BASE: str(request.base_url).rstrip("/")}
 
 
 def whole(value):
@@ -448,6 +518,8 @@ async def written(agent: Agent, entry, talk: Talk | None, problem: str | None, t
                 yield event("STEP_STARTED", stepName=name)
             elif one["state"] != "running" and before == 1:
                 yield event("STEP_FINISHED", stepName=name)
+        elif one["type"] == "file":
+            yield event("CUSTOM", name="file", value={name: one["file"][name] for name in ("name", "type", "size", "url")})
         elif one["type"] == "state":
             yield event("STATE_SNAPSHOT", snapshot=one["values"])
         elif one["type"] == "tool":

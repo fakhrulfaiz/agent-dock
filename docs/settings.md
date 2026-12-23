@@ -17,6 +17,7 @@ agent-dock is set up with environment variables. Only `DOCK_TOKEN` is required, 
 | `DOCK_RUN_MINUTES` | no limit | How long an agent without a [limit](limits.md) of its own may work on one message |
 | `DOCK_DAY_TOKENS` | no limit | How many tokens an agent without a limit of its own may use in one day |
 | `DOCK_RECORD_DAYS` | `14` | How many days [what goes in and out of steps](agent-yaml.md#what-goes-in-and-out-of-steps) is kept, for agents that keep it. `0` keeps it as long as the run |
+| `DOCK_FILE_MB` | `10` | The largest [file](files.md#limits) of a message, in MB. All files of a message together can have twice that |
 | `DOCK_TRACES_URL`, `DOCK_TRACES_HEADERS`, `DOCK_TRACES_TEXT` | none | Where [traces](traces.md) go, for another tool |
 | `DOCK_PROGRAMS_DIR` | in the state folder | Where coding agents go that agent-dock installs |
 | `DOCK_DEEPSEEK_URL`, `DOCK_OPENAI_URL`, `DOCK_GEMINI_URL` | the provider's own | Where a [connection](keys.md#keep-a-key-away-from-the-agent) sends requests, and where **Check** asks about a key |
@@ -67,6 +68,7 @@ Settings are read at the start, so restart the service after a change.
 
 `dock send <agent> "<message>"` sends a message to the service that runs and prints the reply. It uses `DOCK_TOKEN`, and `DOCK_URL` when the service is not at
 the usual address. A timer can [use it](docker.md#a-report-every-morning).
+`--file report.csv` sends a file with it, and can be used several times. For a [file in the reply](files.md) it prints the address, which opens with `DOCK_TOKEN`.
 
 ## Starting it from another program
 

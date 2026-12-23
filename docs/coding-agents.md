@@ -123,6 +123,10 @@ Without `asks: never` the agent does not run. The other programs do not take `ne
   the same under **Runs**. Very long changes and outputs are cut, and the page says so.
 - **Stop** ends the work and everything the agent started. Changes it already made stay.
 
+## Files
+
+The agent gets the path of each [file](files.md) you send, and reads it there. Short text files are in the message too, and pictures when the program says that it takes them.
+
 ## Models
 
 The chat has a list of the models the program knows, with a search. Until you choose one, the program's own choice is used, or
@@ -145,5 +149,5 @@ is nearly full, start a new one. A conversation from before agent-dock knew cost
 
 ## What is not supported
 
-- **Files and pictures** in messages. Text in, text out. The agent can read files in its folder.
+- **Giving files back**, other than pictures in the reply. What the agent writes is in its folder.
 - **Updating** the programs, or signing in on the page to OpenCode, Gemini CLI and Pi. Gemini CLI also takes an API key there.

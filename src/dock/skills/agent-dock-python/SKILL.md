@@ -19,6 +19,7 @@ def run(message, context):
 - `context.history` is what was said before, as a list of `{"role", "content"}`. `context.model` is the model that was chosen.
 - `context.ask_agent("writer", "…")` asks another agent, listed under `agents` in agent.yaml, and returns its reply. It raises when that one failed.
 - `context.use("github_search_issues", query="login")` uses a tool of an MCP server in agent.yaml and returns text. `context.tools` lists them. `context.look(…)` is the same and returns `(text, pictures)`, each with `type` and base64 `data`.
+- `context.files` are the files that came with the message, each with `name`, `type`, `size` and `path`. `context.file(path)` gives the person a file from the agent's folder or the temporary folder.
 - With `takes` in agent.yaml, `context.data` is the message as a dict. With `returns`, return a dict.
 - It can be `async def`. To send the reply piece by piece, use `yield`.
 - Leave `input` and `output` out of agent.yaml.

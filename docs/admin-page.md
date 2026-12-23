@@ -30,6 +30,8 @@ and the number of tokens, if the agent reports it. A [coding agent](coding-agent
 conversation is. Replies can use Markdown. Pictures in them are not loaded. When an agent asks a question, your next message is
 the answer. If the agent offers several models, choose one under the message box.
 
+The paper clip adds [files](files.md). You can also drop them on the chat or paste a screenshot.
+
 An agent that [takes an object](agent-yaml.md#json-in-and-out) has a field for each part of it in place of the message box. **Write JSON** shows the text that is sent.
 
 **Stop** ends the work. **+** starts a new conversation. A reload keeps the conversation until you close the tab. Work goes
@@ -98,6 +100,8 @@ The code after each change, what is different, and going back. See [Versions](te
 ## Settings
 
 The fields of [`agent.yaml`](agent-yaml.md) and the packages.
+
+**Files** turns on pictures and PDF files for an agent whose model can see them. See [Files and pictures](files.md).
 
 **Keys** shows which keys the agent needs, and sets them without a restart. See [Keys](keys.md).
 

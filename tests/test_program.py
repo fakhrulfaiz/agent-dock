@@ -13,6 +13,7 @@ from dock.messages import explained
 from helpers import reply_of, said, state_of
 
 JAVASCRIPT = """
+import { readFileSync, writeFileSync } from "node:fs"
 import { serve } from "./dock.mjs"
 
 serve(async (message, run) => {
@@ -34,6 +35,12 @@ serve(async (message, run) => {
     return `sent: ${answer}`
   }
   if (message === "tool") return await run.use("shop_order", { what: "tea", count: 2 })
+  if (message === "file") {
+    writeFileSync("made.txt", readFileSync(run.files[0].path))
+    await run.file("made.txt", "yours.txt")
+    await run.file("nothing.txt").catch((error) => run.say(error.message))
+    return ""
+  }
   if (message === "mate") return await run.askAgent("mate", "tea")
   run.usage(10, 5)
   run.spent(0.25, "USD")
@@ -76,6 +83,14 @@ func main() {
 		}
 		if message == "tool" {
 			return run.Use("shop_order", map[string]any{"what": "tea", "count": 2})
+		}
+		if message == "file" {
+			data, _ := os.ReadFile(run.Files[0].Path)
+			os.WriteFile("made.txt", data, 0o600)
+			if err := run.File("made.txt", "yours.txt"); err != nil {
+				return "", err
+			}
+			return run.File("nothing.txt").Error(), nil
 		}
 		if message == "mate" {
 			return run.AskAgent("mate", "tea")
@@ -130,6 +145,12 @@ def test_a_helper_file_can_do_everything(server, tmp_path, language):
     assert reply_of(dock.send("sample", "c", "mate")) == "Hello the mate had tea"
     assert state_of(dock.send("sample", "c", "tool")) == "INPUT_REQUIRED"
     assert reply_of(dock.send("sample", "c", "yes")).startswith("ordered 2 tea")
+
+    task = dock.send("sample", "f", "file", files={"a.txt": b"one"})
+    parts = [artifact["parts"][0] for artifact in task["artifacts"]]
+    assert "There is no file nothing.txt" in reply_of(task)
+    [url] = [p["url"] for p in parts if p.get("filename") == "yours.txt"]
+    assert dock.http.get(url).content == b"one"
 
     told = [e["statusUpdate"].get("metadata", {}) for e in dock.stream("sample", "s", "show") if "statusUpdate" in e]
     assert [m["state"] for m in told if "state" in m] == [{"plan": ["one"]}] and "s3cret" not in str(told) and "private" not in str(told)

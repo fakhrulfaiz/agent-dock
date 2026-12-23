@@ -1,7 +1,7 @@
 """One small agent of every kind, all with the same behaviour, for tests/test_contract.py.
 
 The first word of the message says what it does: `slow` takes a second, `hang` a minute, `boom` fails, `crash` ends the
-process. It notes `start <message>` in the file `lines`, does one step called Work and answers `got <message>`.
+process, `give` gives the file chart.png. It notes `start <message>` in the file `lines`, does one step called Work and answers `got <message>`.
 """
 
 from __future__ import annotations
@@ -14,7 +14,7 @@ from pathlib import Path
 from helpers import write_agent, write_crew, write_with
 
 ACT = """
-import asyncio, os, time
+import asyncio, os, sys, time
 
 def note(line):
     with open("lines", "a") as f:
@@ -26,6 +26,11 @@ def act(text, sleep=time.sleep):
         raise ValueError("it broke")
     if text.startswith("crash"):
         os._exit(3)
+    if text.startswith("give"):
+        with open("chart.png", "wb") as f:
+            f.write(b"\\x89PNG\\r\\n\\x1a\\n and more")
+        if "dock_tools" in sys.modules:
+            sys.modules["dock_tools"].give_file_and_wait("chart.png")
     return sleep(1 if text.startswith("slow") else 60 if text.startswith("hang") else 0)
 """
 
@@ -100,7 +105,7 @@ def run(message, context):
     context.step("Work", message)
     act(message)
     context.gave({"said": f"got {message}"})
-    return f"got {message}"
+    return f"got {message}" + "".join(open(file["path"]).read() for file in context.files)
 """
 
 # It speaks the messages itself, as in docs/any-language.md, and leaves out all that may be left out.
@@ -111,10 +116,13 @@ from act import act
 def send(**message):
     print(json.dumps(message), flush=True)
 
-def work(run, text):
+def work(run, text, files):
     send(type="step", run=run, id="1", node="Work", got=text)
     try:
         act(text)
+        if text.startswith("give"):
+            send(type="file", run=run, path="chart.png")
+        text += "".join(open(file["path"]).read() for file in files)
         send(type="node", run=run, id="1", state="done", gave=f"got {text}")
         send(type="done", run=run, reply=f"got {text}")
     except Exception as error:
@@ -126,7 +134,7 @@ for line in sys.stdin:
     if asked["op"] == "load":
         send(type="loaded", ok=True, protocol=1)
     elif asked["op"] == "run":
-        threading.Thread(target=work, args=(asked["run"], asked["messages"][0]["text"]), daemon=True).start()
+        threading.Thread(target=work, args=(asked["run"], asked["messages"][0]["text"], asked["messages"][0].get("files", [])), daemon=True).start()
 """
 
 

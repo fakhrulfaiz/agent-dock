@@ -125,7 +125,10 @@ After a stop, the next message starts the graph from the beginning, with the sav
 
 A node can ask another agent, of any kind: `await ask_agent("writer", state["topic"])`, from `dock_tools`. See [Agents that ask other agents](other-agents.md).
 
+## Files
+
+Text files become part of the message. Pictures and PDF files go to the model when you turn them on. `give_file` from `dock_tools` gives a file to the person. See [Files and pictures](files.md).
+
 ## Limits
 
-- Text only. No files or images in or out.
 - One field receives the message. A graph that needs several filled in cannot be used directly.

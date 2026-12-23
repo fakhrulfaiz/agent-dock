@@ -11,9 +11,9 @@ Unknown fields are ignored. When its input closes, the process ends itself and e
 
 | `op` | Fields | Answer |
 |---|---|---|
-| `load` | `protocol`, `framework`, `name`, `agent_dir`, `entry`, `input`, `output`, `model`, `env` (names only), `checkpoint` (a file for its saved state), `options` (what only this kind needs), `takes` and `returns` (the names of the fields, for an agent that has them), `tools` (of MCP servers: a list of `name`, `server`, `tool` (its name there), `description` and `schema`. With `server: agents` it asks another agent, and `tool` is the id of that agent. With `server: page` a web page carries it out), `shows` (`state` and `tools`: names a page may see, when there are some), `adapter` (for the Python worker only) | `loaded` |
+| `load` | `protocol`, `framework`, `name`, `agent_dir`, `entry`, `input`, `output`, `model`, `env` (names only), `checkpoint` (a file for its saved state), `options` (what only this kind needs), `takes` and `returns` (the names of the fields, for an agent that has them), `tools` (of MCP servers: a list of `name`, `server`, `tool` (its name there), `description` and `schema`. With `server: agents` it asks another agent, and `tool` is the id of that agent. With `server: page` a web page carries it out), `shows` (`state` and `tools`: names a page may see, when there are some), `accepts` (the types of files its model gets), `adapter` and `files` (the folder with the files of all runs; both for the Python worker only) | `loaded` |
 | `describe` | none. Only sent to a kind with `picture` or `offers` | `described` |
-| `run` | `run`, `context` (the conversation), `messages` (a list of `id` and `text`), `model`, `resume`, `history`, `earlier`, `data`, `record` | the events of the run |
+| `run` | `run`, `context` (the conversation), `messages` (a list of `id` and `text`, and `files` when some came with it), `model`, `resume`, `history`, `earlier`, `data`, `record` | the events of the run |
 | `result` | `run`, `id` (of a `call`), `ok`, `text`: what the tool answered, or why it was not used. `pictures`, only when there are some: a list of `id`, `type` (`image/png`, `image/jpeg`, `image/gif` or `image/webp`) and `data` in base64. The text has `[picture <id>]` in the place of each | none |
 | `cancel` | `run`. Only sent to a kind that can stop a run itself; the process of any other kind is ended instead | `cancelled` |
 
@@ -22,6 +22,7 @@ Unknown fields are ignored. When its input closes, the process ends itself and e
 - `data` is only sent when the agent `takes` an object: the message as one, already checked. `messages` has it as text. Not sent with an answer. For `returns`, the `reply` is JSON as
   text, which the service checks.
 - `record` is true when `agent.yaml` says so. Then a `step` or `node` may have `got` and `gave`, as text. The service ignores them otherwise, and never sends them to a client.
+- Each of `files` has `id`, `name`, `type`, `size`, `path` (where the process can read it) and `text`: whether it is short enough and text, so that it can be put into a message.
 - `earlier` is only sent to a kind with `history`: a list of `role` (`user` or `assistant`) and `content`, oldest first.
 
 ## Answers
@@ -49,7 +50,8 @@ Each has `run` and `type`. A run ends in exactly one of `done`, `interrupt` or `
 | `token` | `text`, the next piece of the reply |
 | `plan` | `entries`, a list of `text` and `state` (`pending`, `running` or `done`). Replaces the plan before it |
 | `spent` | `cost`: `amount` and `currency` of this run so far, or null, and `context`: `used` and `size` in tokens, or null. Replaces the one before it |
-| `call` | `id`, `name`, `arguments`. Asks the service to use one of `tools`. The `result` may take long, as a person may be asked. Not an end of the run |
+| `call` | `id`, `name`, `arguments`. Asks the service to use one of `tools`. The `result` may take long, as a person may be asked. Not an end of the run. For another agent it may have `files`, a list of names |
+| `file` | `path`, and `name` when people should see another. Gives the person a file, which the service copies at once. With an `id` the service answers with a `result`; without one, a file that is refused fails the run |
 | `state` | `values`, an object: all fields under `shows` as they are now. Replaces the one before it |
 | `used` | `id`, and `name` with `arguments` when a tool of the agent itself starts, `result` when it ends, or all at once. Only for names under `shows`. Tools that go through `call` are not told again |
 | `uncall` | `id`. Nobody waits for that `result` any more |

@@ -50,6 +50,11 @@ def test_an_agent_works_there(start, sandboxes, tmp_path, kind):
     assert said(dock.send("sample", "c", "boom")) == "it broke"
     assert said(dock.send("sample", "c", "crash")) == "The agent's process stopped"
 
+    if kind != "langgraph":
+        assert "1,2" in reply_of(dock.send("sample", "c", "look", files={"a.csv": b"1,2"}))
+    file = dock.send("sample", "c", "give it")["artifacts"][0]["parts"][0]
+    assert dock.http.get(file["url"]).content.startswith(b"\x89PNG")
+
     hanging = dock.stream("sample", "c", "hang")
     task_id = next(hanging)["task"]["id"]
     [folder] = (tmp_path / "there").glob("*/workspace/agent-dock/agent")

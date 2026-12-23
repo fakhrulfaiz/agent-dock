@@ -24,6 +24,7 @@ from pydantic_ai.messages import (
     TextPart,
     TextPartDelta,
     ToolReturnPart,
+    UserPromptPart,
 )
 from pydantic_core import to_json
 
@@ -87,7 +88,7 @@ def pictures() -> dict:
 
     class Pictures(AbstractCapability):
         async def before_model_request(self, ctx, request_context):
-            answers = [part for message in request_context.messages for part in message.parts if isinstance(part, ToolReturnPart) and isinstance(part.content, str)]
+            answers = [part for message in request_context.messages for part in message.parts if isinstance(part, ToolReturnPart | UserPromptPart) and isinstance(part.content, str)]
             if any(dock_tools.MARK.search(part.content) for part in answers):
                 able = dock_tools.sees(getattr(request_context.model, "model_name", None)) is not False
                 shown = {name for found in dock_tools.to_show([part.content for part in answers]).values() for name, _ in found} if able else set()
@@ -98,9 +99,9 @@ def pictures() -> dict:
 
 
 def with_pictures(message, shown: set[str], able: bool):
-    """A copy of a message, with those pictures in the answers of tools."""
+    """A copy of a message, with those pictures in what the person sent and in the answers of tools."""
     def one(part):
-        if not isinstance(part, ToolReturnPart) or not isinstance(part.content, str) or not dock_tools.MARK.search(part.content):
+        if not isinstance(part, ToolReturnPart | UserPromptPart) or not isinstance(part.content, str) or not dock_tools.MARK.search(part.content):
             return part
         if not able:
             return replace(part, content=dock_tools.unseen(part.content))
@@ -132,6 +133,8 @@ def use_connection() -> None:
 
 
 class Adapter:
+    FILES_IN_MESSAGE = True
+
     async def load(self, config: dict) -> dict:
         use_connection()
         directory = config["agent_dir"]
@@ -142,7 +145,7 @@ class Adapter:
         self.agent = self.build(config.get("model"))
         self.name = self.agent.name or self.variable
         self.more = from_servers()
-        self.pictures = pictures() if self.more else {}
+        self.pictures = pictures() if self.more or config.get("accepts") else {}
         self.kept = Kept(config["checkpoint"])
         return {
             "input": "message", "output": "the agent's output", "inputs": ["message"], "outputs": ["output"],

@@ -14,6 +14,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 	"runtime/debug"
 	"strconv"
 	"strings"
@@ -43,6 +44,14 @@ type Picture struct {
 	Data string `json:"data"`
 }
 
+// File is a file that came with the message. Path is where the program can read it.
+type File struct {
+	Name string `json:"name"`
+	Type string `json:"type"`
+	Size int64  `json:"size"`
+	Path string `json:"path"`
+}
+
 type usage struct {
 	Input  int `json:"input_tokens"`
 	Output int `json:"output_tokens"`
@@ -58,7 +67,8 @@ type request struct {
 	Model    string `json:"model"`
 	Earlier  []Said `json:"earlier"`
 	Messages []struct {
-		Text string `json:"text"`
+		Text  string `json:"text"`
+		Files []File `json:"files"`
 	} `json:"messages"`
 	Data json.RawMessage `json:"data"`
 	ID   string          `json:"id"`
@@ -96,6 +106,7 @@ func send(message fields) {
 type Run struct {
 	History      []Said          // what was said before, oldest first
 	Data         json.RawMessage // with `takes` in agent.yaml: the message as an object, for json.Unmarshal
+	Files        []File          // that came with the message
 	Model        string          // the model that was chosen, or empty
 	Conversation string          // the same for all messages of one conversation
 	Tools        []Tool          // of the MCP servers in agent.yaml
@@ -260,30 +271,57 @@ func (r *Run) Look(name string, arguments map[string]any) (string, []Picture, er
 	if arguments == nil {
 		arguments = map[string]any{}
 	}
+	found, err := r.ask("call", fields{"name": name, "arguments": arguments})
+	return found.Text, found.Pictures, err
+}
+
+// ask sends something that agent-dock answers, and waits for the answer.
+func (r *Run) ask(kind string, more fields) (request, error) {
 	r.mutex.Lock()
 	r.number++
 	id := "call-" + strconv.Itoa(r.number)
 	result := make(chan request, 1)
 	r.calls[id] = result
-	r.send("call", fields{"id": id, "name": name, "arguments": arguments})
+	more["id"] = id
+	r.send(kind, more)
 	r.mutex.Unlock()
 	found := <-result
 	if !found.OK {
-		return "", nil, errors.New(found.Text)
+		return request{}, errors.New(found.Text)
 	}
-	return found.Text, found.Pictures, nil
+	return found, nil
+}
+
+// File gives the person a file from the agent's folder or the temporary folder. It is copied at once.
+// After the path you can give the name that the person sees.
+func (r *Run) File(path string, name ...string) error {
+	full, err := filepath.Abs(path)
+	if err != nil {
+		return err
+	}
+	more := fields{"path": full}
+	if len(name) > 0 {
+		more["name"] = name[0]
+	}
+	_, err = r.ask("file", more)
+	return err
 }
 
 // AskAgent asks another agent that is listed under `agents` in agent.yaml, and returns its reply.
-// The message is a string, or a map for an agent that `takes` an object.
-func (r *Run) AskAgent(agent string, message any) (string, error) {
+// The message is a string, or a map for an agent that `takes` an object. After it you can name files that it gets too.
+func (r *Run) AskAgent(agent string, message any, files ...string) (string, error) {
 	arguments, ok := message.(map[string]any)
 	if !ok {
 		arguments = map[string]any{"message": fmt.Sprint(message)}
 	}
 	for _, one := range r.Tools {
 		if one.Server == "agents" && one.Tool == agent {
-			return r.Use(one.Name, arguments)
+			more := fields{"name": one.Name, "arguments": arguments}
+			if len(files) > 0 {
+				more["files"] = files
+			}
+			found, err := r.ask("call", more)
+			return found.Text, err
 		}
 	}
 	return "", fmt.Errorf("there is no agent %s that this one may ask. Add it to agents in agent.yaml", agent)
@@ -369,13 +407,14 @@ func Serve(answer func(message string, run *Run) (string, error)) {
 			}
 			send(fields{"type": "loaded", "ok": true, "protocol": protocol, "abilities": []string{"stream", "steps", "ask", "models", "usage"}})
 		case "run":
-			texts := []string{}
+			texts, files := []string{}, []File{}
 			for _, message := range next.Messages {
 				texts = append(texts, message.Text)
+				files = append(files, message.Files...)
 			}
 			text := strings.Join(texts, "\n\n")
 			if current == nil || !current.goOn(next, text) {
-				current = &Run{History: next.Earlier, Data: next.Data, Model: next.Model, Conversation: next.Context, Tools: tools, id: next.Run, calls: map[string]chan request{}}
+				current = &Run{History: next.Earlier, Data: next.Data, Files: files, Model: next.Model, Conversation: next.Context, Tools: tools, id: next.Run, calls: map[string]chan request{}}
 				go current.work(answer, text)
 			}
 		case "result":

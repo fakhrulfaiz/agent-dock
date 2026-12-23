@@ -102,6 +102,7 @@ async def serve(inbox: asyncio.Queue, send) -> None:
                     raise RuntimeError("agent-dock was updated while it ran. Restart it")
                 dock_tools.offered[:] = command.get("tools") or []
                 dock_tools.shows.update(command.get("shows") or {})
+                dock_tools.files_folder = command.get("files") or ""
                 module = importlib.import_module(command["adapter"])
                 adapter = module.Adapter()
                 info = await adapter.load(command)
@@ -125,7 +126,7 @@ async def serve(inbox: asyncio.Queue, send) -> None:
             context = contextvars.copy_context()
             context.run(current_run.set, futures)
             context.run(dock_tools.current.set, run_id)
-            dock_tools.running.add(run_id)
+            dock_tools.begin(run_id, command["messages"])
             task = asyncio.create_task(run(adapter, command, send), context=context)
             runs[run_id] = (task, futures)
             task.add_done_callback(lambda done, key=run_id: done.cancelled() or runs.pop(key, None))
@@ -154,6 +155,10 @@ async def run(adapter, command: dict, send) -> None:
         send({"run": run_id, **event})
 
     try:
+        if getattr(adapter, "FILES_IN_MESSAGE", False):
+            for message in command["messages"]:
+                if message.get("files"):
+                    message["text"] = await asyncio.to_thread(dock_tools.with_files, message["text"], message["files"])
         await adapter.run(command, emit)
     except asyncio.CancelledError:
         raise

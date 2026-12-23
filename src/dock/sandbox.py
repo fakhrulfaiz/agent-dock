@@ -13,6 +13,7 @@ import io
 import json
 import logging
 import os
+import posixpath
 import struct
 import tarfile
 from collections.abc import AsyncIterator, Callable
@@ -21,7 +22,7 @@ from pathlib import Path, PurePosixPath
 
 import httpx
 
-from dock import keys, system
+from dock import attachments, keys, system
 from dock.config import state_dir
 from dock.system.heard import to_log
 
@@ -333,6 +334,28 @@ class There:
             remote.kill()
 
 
+    async def put(self, name: str, data: bytes) -> str:
+        """Writes a file beside the agent's folder; returns its path there."""
+        path = str(self.root / name)
+        request = service.request("POST", f"/{self.sandbox}/envd/files", params={"path": path}, files={"file": (PurePosixPath(name).name, data)}, headers={"X-Envd-User": "agent"}, timeout=300)
+        answer = await service.send(request)
+        if answer.status_code >= 300:
+            raise SandboxProblem(f"The files could not be sent to the sandbox: {why(answer)}")
+        return path
+
+    async def get(self, path: str, largest: int) -> bytes:
+        """What is in a file of the agent there. Raises attachments.Refused."""
+        code, said = await self.finish([*self.helper, "give", self.folder, path, str(largest)], 300)
+        try:
+            found = json.loads(said)
+        except ValueError:
+            raise attachments.Refused(f"{attachments.clean(path)} could not be read in the sandbox") from None
+        if "problem" in found:
+            raise attachments.Refused(f"{attachments.clean(path)} {found['problem']}")
+        attachments.inside(found["path"], self.folder, found["roots"], posixpath)
+        return base64.b64decode(found["data"])
+
+
 preparing: dict[str, asyncio.Lock] = {}
 
 
@@ -350,7 +373,7 @@ async def prepare(agent, state: Path) -> There:
         first = place not in service.seen
         code, sent = (1, "") if first else await there.finish(["cat", str(there.root / "sent")], 60)
         if code != 0 or sent != version:
-            await upload(there, data)
+            await there.put("files.tgz", data)
             unpack = 'cd "$0" && tar xzf files.tgz && rm files.tgz && printf %s "$1" > sent'
             code, _ = await there.finish(["/bin/sh", "-c", unpack, str(there.root), version], 300)
             if code != 0:
@@ -370,13 +393,6 @@ async def prepare(agent, state: Path) -> There:
         service.seen.add(place)
         there.python = answer["python"]
         return there
-
-
-async def upload(there: There, data: bytes) -> None:
-    request = service.request("POST", f"/{there.sandbox}/envd/files", params={"path": str(there.root / "files.tgz")}, files={"file": ("files.tgz", data)}, headers={"X-Envd-User": "agent"}, timeout=300)
-    answer = await service.send(request)
-    if answer.status_code >= 300:
-        raise SandboxProblem(f"The files could not be sent to the sandbox: {why(answer)}")
 
 
 async def sandbox_of(agent) -> dict:

@@ -53,6 +53,7 @@ The next message in the same conversation is the answer. Send `{"input": "yes", 
 |---|---|
 | `input` | The message: a text, or an object when the agent [takes one](#json-in-and-out) |
 | `conversation` | A name you choose, at most 512 characters. Use the same one to go on. Without it a new conversation begins, and its id is in the answer |
+| `files` | [Files](#files) that come with it |
 | `id` | The id of this message. Send it to be able to [try again safely](#try-again-safely) |
 | `model` | One of the agent's `models` |
 | `wait` | How many seconds to wait for the reply. Without it, until it is there |
@@ -150,6 +151,26 @@ Then `input` is such an object, and `output` too:
 
 A message that does not fit is refused before the agent starts, with a sentence that names the field. A reply that does not fit ends as `failed`. When the
 agent asks a question, the answer is a text as always.
+
+## Files
+
+Send [files](files.md) with a message, each with its content in base64. `type` can be left out:
+
+```sh
+curl http://127.0.0.1:8790/agents/chart-maker/invoke \
+  -H "Authorization: Bearer $DOCK_APP_TOKEN" -H "Content-Type: application/json" \
+  -d "{\"input\": \"Drinks sold\", \"files\": [{\"name\": \"sales.csv\", \"type\": \"text/csv\", \"data\": \"$(base64 -w0 sales.csv)\"}]}"
+```
+
+The answer lists the files that the agent gave:
+
+```json
+{"conversation": "…", "id": "…", "state": "completed", "output": "Here is the chart of 2 lines. **Coffee** has the most.",
+ "files": [{"name": "chart.png", "type": "image/png", "size": 6726, "url": "http://127.0.0.1:8790/agents/chart-maker/attachments/…"}]}
+```
+
+`url` needs the same token, so let your server load it. It works as long as agent-dock keeps the run, which is for the last 200 of an agent. An app gets only files of
+conversations it began. `GET /agents` says under `files` what each agent takes, for the token `DOCK_TOKEN`.
 
 ## A2A
 
@@ -371,12 +392,14 @@ same `messageId` and `contextId`. The agent never does the work twice:
 - If the run had failed or was stopped, you get `TASK_STATE_FAILED`. To really try again, send the text
   with a new `messageId`.
 
-### An object, and a model
+### Files, an object, and a model
+
+A file is a part with `raw`, its content in base64: `{"raw": "…", "filename": "sales.csv", "mediaType": "text/csv"}`. A part with `url` is refused. A file the agent gives is an
+artifact of its own, with a part that has `url`, `filename` and `mediaType`. When there are some, the whole reply comes once more after them, with `append` false.
 
 For an agent that `takes` an object, send it as a part with `data`: `"parts": [{"data": {"amount": 30, "currency": "USD"}}]`.
 
-
-Add `metadata` to the message, with one of the names in the agent's `models`:
+For a model, add `metadata` to the message, with one of the names in the agent's `models`:
 
 ```json
 {

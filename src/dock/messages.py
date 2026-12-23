@@ -87,6 +87,10 @@ def checked(event: dict) -> dict:
         if kind == "call":
             field(event, "name", str)
             event = {"arguments": {}, **event}
+    elif kind == "file":
+        field(event, "path", str)
+        for name in ("id", "name"):
+            field(event, name, str, True)
     elif kind == "state":
         field(event, "values", dict)
     elif kind == "used":

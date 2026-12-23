@@ -18,6 +18,7 @@ from pathlib import Path
 
 from dock import files, forms, system
 from dock.agents import Agent, load_agent
+from dock.attachments import Refused
 from dock.cases import Case
 from dock.executor import Run
 from dock.files import FileProblem
@@ -106,13 +107,16 @@ async def attempt(agent: Agent, result: Result, place: Path, servers: Servers | 
             run.id, context=run.context_id, messages=[{"id": run.id, "text": case.message}], model=model or agent.model, resume=False,
             history=case.before or None, **data, **({"earlier": earlier} if kept_here else {}),
         )
-        began = time.time()
+        began, given = time.time(), 0
         async with asyncio.timeout(minutes * 60):
             while (event := await events.get())["type"] not in ("done", "interrupt", "error"):
                 if event["type"] in ("step", "node"):
                     run.note(event)
                 elif event["type"] == "call":
                     await use(worker, run.id, event, result, place, servers)
+                elif event["type"] == "file":  # nobody gets it, but the agent waits to hear whether it could give it
+                    given += 1
+                    await worker.take(run.id, event, given - 1)
         result.usage = event.get("usage") or worker.counted()
         if worker.access is None:
             agent.budget.count(event.get("usage"))
@@ -128,6 +132,8 @@ async def attempt(agent: Agent, result: Result, place: Path, servers: Servers | 
             result.end("failed", worker.access.over)
         else:
             result.end("failed", event["message"], event.get("where"))
+    except Refused as problem:
+        result.end("failed", str(problem))
     except TimeoutError:
         result.end("failed", too_long(agent.name, minutes))
     finally:
@@ -141,6 +147,8 @@ async def use(worker: Worker, run_id: str, event: dict, result: Result, place: P
     tool = worker.tools.get(event.get("name"))
     if tool is None or not isinstance(event.get("arguments"), dict):
         worker.answer(run_id, event["id"], False, "There is no such tool" if tool is None else "The arguments must be an object")
+    elif event.get("files"):
+        worker.answer(run_id, event["id"], False, "Files are not passed on while an agent is only tried")
     elif tool.asks:
         result.held.append(tool.original)
         worker.answer(run_id, event["id"], False, HELD)

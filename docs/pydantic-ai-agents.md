@@ -52,6 +52,10 @@ answers without it. The question is still there after a restart.
 
 Each conversation is kept in a file of this agent and continues after a restart. A message that was stopped or failed is left out.
 
+## Files
+
+Text files become part of the message. Pictures and PDF files go to the model when you turn them on. `give_file` from `dock_tools` gives a file to the person. See [Files and pictures](files.md).
+
 ## Privacy
 
 Pydantic AI sends nothing to its makers unless your code sets up Logfire. Its daily look for a new version is off.

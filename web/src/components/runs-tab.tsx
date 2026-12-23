@@ -2,6 +2,7 @@ import { CornerDownRightIcon, XIcon } from "lucide-react"
 import { useEffect, useRef, useState } from "react"
 
 import { Quiet } from "@/components/form"
+import { Files } from "@/components/attachments"
 import { Reply } from "@/components/markdown"
 import { ObjectText } from "@/components/object-form"
 import { useRunActions } from "@/components/run-actions"
@@ -18,6 +19,7 @@ import {
   TableRow,
 } from "@/components/ui/table"
 import { get, messageOf, of } from "@/lib/api"
+import { again } from "@/lib/attachments"
 import { dock } from "@/lib/dock"
 import { clock, duration, money, tokens as tokensOf } from "@/lib/format"
 import { go, linkTo } from "@/lib/route"
@@ -257,6 +259,7 @@ function Run(props: {
   }, [agent.id, run, turn])
   const close = () => go(linkTo(agent.id, "runs"))
   // The steps of a run that goes on are only in the list of what runs now.
+  const files = (found?.files ?? []).map((f) => ({ ...f, run: found!.id }))
   const steps =
     (found?.status === "running" &&
       runs.find((r) => r.task === found.task)?.steps) ||
@@ -328,9 +331,17 @@ function Run(props: {
               size="sm"
               disabled={held}
               title="Sends the same message in a new conversation"
-              onClick={() => {
+              onClick={async () => {
+                const sent = files.filter((f) => f.by === "person")
+                let same: File[]
+                try {
+                  same = await again(agent.id, sent)
+                } catch (error) {
+                  setProblem(messageOf(error))
+                  return
+                }
                 chat.restart()
-                void chat.send(found.message, found.model)
+                void chat.send(found.message, found.model, same)
                 dock.showChat(true)
                 go(linkTo(agent.id))
               }}
@@ -371,6 +382,10 @@ function Run(props: {
                 {found.message}
               </p>
             </ObjectText>
+            <Files
+              agent={agent.id}
+              files={files.filter((f) => f.by === "person")}
+            />
           </Part>
           {steps.length > 0 && (
             <Part title="Steps">
@@ -392,6 +407,14 @@ function Run(props: {
           {told.length > 0 && (
             <Part title="What it did">
               <Steps steps={told} />
+            </Part>
+          )}
+          {files.some((f) => f.by === "agent") && (
+            <Part title="Files it gave">
+              <Files
+                agent={agent.id}
+                files={files.filter((f) => f.by === "agent")}
+              />
             </Part>
           )}
           {["completed", "input_required"].includes(found.status) &&

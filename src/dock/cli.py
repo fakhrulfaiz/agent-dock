@@ -6,7 +6,9 @@ import json
 import argparse
 import asyncio
 import logging
+import base64
 import os
+import re
 import sys
 import tempfile
 import threading
@@ -14,10 +16,10 @@ import uuid
 from pathlib import Path
 from urllib.parse import quote
 
-from dock import forms
+from dock import attachments, forms
 from dock.agents import Agent, load_agent
 from dock.cases import Case
-from dock.config import Settings, port
+from dock.config import Settings, file_bytes, port
 from dock.connections import through
 from dock.process import AgentError, Worker
 from dock.servers import Servers
@@ -62,12 +64,44 @@ async def check(settings: Settings, agent: Agent) -> int:
     return 0
 
 
-async def run(settings: Settings, agent: Agent, message: str, model: str | None) -> int:
+def opened(paths: list[str]) -> list[dict]:
+    """The files of --file, as they are sent with a message. Raises attachments.Refused."""
+    files = []
+    for path in map(Path, paths):
+        try:
+            files.append(attachments.made(path.name, "", path.expanduser().read_bytes()))
+        except OSError as problem:
+            raise attachments.Refused(f"There is no file {path}" if isinstance(problem, FileNotFoundError) else f"{path} could not be read") from None
+    return files
+
+
+def saved(file: dict) -> str:
+    """Puts a file of an agent into the current folder, and never in the place of another."""
+    name = re.sub(r'[<>:"|?*]', "_", file["name"]).lstrip(".") or "file"
+    for number in range(1, 1000):
+        path = Path(name if number == 1 else f"{Path(name).stem}-{number}{Path(name).suffix}")
+        try:
+            with path.open("xb") as target:
+                target.write(file["data"])
+            return str(path)
+        except FileExistsError:
+            continue
+    raise attachments.Refused(f"There are too many files with the name {name} here")
+
+
+async def run(settings: Settings, agent: Agent, message: str, model: str | None, paths: list[str] = ()) -> int:
     if model is not None and not agent.offers(model):
         print(f"{agent.name} does not offer the model '{model}'", file=sys.stderr)
         return 1
     if missing := agent.missing_variable():
         print(f"{agent.name} needs {missing}", file=sys.stderr)
+        return 1
+    try:
+        files = opened(paths)
+        attachments.total(files, file_bytes())
+        attachments.check(agent, files)
+    except attachments.Refused as problem:
+        print(problem, file=sys.stderr)
         return 1
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as scratch:
         servers = Servers(settings.idle_seconds, lambda agent_id: load_agent(settings.agents_dir, agent_id))
@@ -78,6 +112,9 @@ async def run(settings: Settings, agent: Agent, message: str, model: str | None)
             wanted = worker.tools.get(event["name"])
             if wanted is None:
                 worker.answer(run_id, event["id"], False, "There is no such tool")
+                return
+            if event.get("files"):
+                worker.answer(run_id, event["id"], False, "Files are not passed on to another agent in dock run")
                 return
             if wanted.asks:
                 shown = json.dumps(event["arguments"], ensure_ascii=False, indent=2)
@@ -98,10 +135,13 @@ async def run(settings: Settings, agent: Agent, message: str, model: str | None)
             except ValueError as problem:
                 print(problem, file=sys.stderr)
                 return 1
+            sent, given = [], 0
+            for entry, file in zip(await asyncio.to_thread(attachments.save, worker.files / "cli", files, "person"), files):
+                sent.append(attachments.for_process(entry, await worker.place(worker.files / "cli" / entry["stored"]), file["data"]))
             while True:
                 run_id = str(uuid.uuid4())
                 events = worker.run(
-                    run_id, context="cli", messages=[{"id": run_id, "text": message}],
+                    run_id, context="cli", messages=[{"id": run_id, "text": message, **({"files": sent} if sent and not resume else {})}],
                     model=model or agent.model, resume=resume, history=None, **({} if resume else data),
                 )
                 shown = ""
@@ -110,6 +150,9 @@ async def run(settings: Settings, agent: Agent, message: str, model: str | None)
                         print(f"[{event['node']}]", file=sys.stderr)
                     elif event["type"] == "call":
                         await tool(run_id, event)
+                    elif event["type"] == "file" and (file := await worker.take(run_id, event, given)):
+                        given += 1
+                        print(f"[{saved(file)}]", file=sys.stderr)
                     elif event["type"] == "token":
                         shown += event["text"]
                         print(event["text"], end="", flush=True)
@@ -130,7 +173,7 @@ async def run(settings: Settings, agent: Agent, message: str, model: str | None)
                     message, resume = input("> "), True
                 except EOFError:  # nobody is there to answer
                     return 0
-        except AgentError as error:
+        except (AgentError, attachments.Refused) as error:
             print(error, file=sys.stderr)
             return 1
         finally:
@@ -173,7 +216,7 @@ def serve(settings: Settings, until_input_ends: bool = False) -> None:
         raise SystemExit(3)
 
 
-def send(agent_id: str, message: str, conversation: str | None) -> int:
+def send(agent_id: str, message: str, conversation: str | None, paths: list[str] = ()) -> int:
     """A message to an agent of a service that runs, as a timer sends it. The run shows on the page like any other."""
     import httpx
 
@@ -185,7 +228,11 @@ def send(agent_id: str, message: str, conversation: str | None) -> int:
 
     if not (token := os.environ.get("DOCK_TOKEN")):
         return fail("DOCK_TOKEN must be set")
-    asked = {"message": {"messageId": str(uuid.uuid4()), "contextId": conversation or str(uuid.uuid4()), "role": "ROLE_USER", "parts": [{"text": message}]}}
+    try:
+        files = [{"raw": base64.b64encode(file["data"]).decode(), "filename": file["name"], "mediaType": file["type"]} for file in opened(paths)]
+    except attachments.Refused as problem:
+        return fail(str(problem))
+    asked = {"message": {"messageId": str(uuid.uuid4()), "contextId": conversation or str(uuid.uuid4()), "role": "ROLE_USER", "parts": [{"text": message}, *files]}}
     try:
         answer = httpx.post(
             f"{address}/agents/{quote(agent_id, safe='')}/a2a", json={"jsonrpc": "2.0", "id": 1, "method": "SendMessage", "params": asked},
@@ -201,6 +248,8 @@ def send(agent_id: str, message: str, conversation: str | None) -> int:
     task = found["result"]["task"]
     state, said = task["status"]["state"], "".join(p.get("text", "") for p in task["status"].get("message", {}).get("parts", []))
     if state == "TASK_STATE_COMPLETED":
+        for part in (p for a in task.get("artifacts", []) for p in a["parts"] if p.get("url")):  # they open with the token
+            print(f"[{part.get('filename', 'file')}] {part['url']}", file=sys.stderr)
         print("".join(p.get("text", "") for a in task.get("artifacts", []) for p in a["parts"]))
         return 0
     if state == "TASK_STATE_INPUT_REQUIRED":  # a person can answer on the page
@@ -333,10 +382,12 @@ def command() -> None:
     once.add_argument("id")
     once.add_argument("message")
     once.add_argument("--model")
+    once.add_argument("--file", action="append", default=[], help="a file to send with it; can be used several times. Files of the reply are saved in the current folder")
     sending = commands.add_parser("send", help="send one message to an agent of a service that runs, for example from a timer")
     sending.add_argument("id")
     sending.add_argument("message")
     sending.add_argument("--conversation", help="a name of your own, to go on with the same conversation each time")
+    sending.add_argument("--file", action="append", default=[], help="a file to send with it; can be used several times")
     apps = commands.add_parser("app", help="tokens for apps, each for chosen agents only").add_subparsers(dest="what", required=True)
     adding = apps.add_parser("add", help="make a token")
     adding.add_argument("name")
@@ -370,7 +421,7 @@ def command() -> None:
             stream.reconfigure(encoding="utf-8", errors="backslashreplace")
     options = parser.parse_args()
     if options.command == "send":
-        raise SystemExit(send(options.id, options.message, options.conversation))
+        raise SystemExit(send(options.id, options.message, options.conversation, options.file))
     if options.command == "docs":
         return docs(options)
     if options.command == "skills":
@@ -410,4 +461,4 @@ def command() -> None:
         raise SystemExit(asyncio.run(test(settings, agent)))
     if options.command == "check":
         raise SystemExit(asyncio.run(check(settings, agent)))
-    raise SystemExit(asyncio.run(run(settings, agent, options.message, options.model)))
+    raise SystemExit(asyncio.run(run(settings, agent, options.message, options.model, options.file)))

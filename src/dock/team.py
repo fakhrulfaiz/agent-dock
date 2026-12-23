@@ -24,7 +24,8 @@ TEAM = Server("agents")  # stands where the MCP server of a tool would be
 MAX_MATES = 20
 DEEPEST = 5  # agents that wait for each other
 CHAIN, CALLER = "dock_chain", "dock_caller"  # in the state of a call inside the service; a client cannot set it
-TEXT = {"type": "object", "properties": {"message": {"type": "string", "description": "All that it has to know. It sees nothing of this conversation"}}, "required": ["message"]}
+TEXT = {"type": "object", "properties": {"message": {"type": "string", "description": "All that it has to know. It sees nothing of this conversation"},
+                                         "files": {"type": "array", "items": {"type": "string"}, "description": "Names of files of this conversation that it gets too"}}, "required": ["message"]}
 
 
 @dataclass(frozen=True)
@@ -122,17 +123,25 @@ class Team:
     def __init__(self, load: Callable, host: Callable, ways) -> None:
         self.load, self.host, self.ways = load, host, ways
 
-    async def ask(self, below: Below, text: str, chain: tuple[str, ...], caller: dict) -> dict:
-        """One message to another agent. The end has `state`, and then `output`, `question` with `choices`, or `problem`."""
+    async def ask(self, below: Below, text: str, chain: tuple[str, ...], caller: dict, files: list[dict] = ()) -> dict:
+        """One message to another agent. The end has `state`, and then `output`, `question` with `choices`, or `problem`. `given` has the files it gave."""
         other = self.load(below.agent)
         if other is None:
             return {"state": "failed", "problem": f"There is no agent {below.agent}"}
         if below.agent in chain or len(chain) >= DEEPEST:
             return {"state": "failed", "problem": f"{other.name} was not asked: {'it waits for this answer itself' if below.agent in chain else f'{DEEPEST} agents wait for each other already'}"}
         entry = await self.host(other)
-        talk = self.ways.talk(other, entry, below.conversation, str(uuid.uuid4()), text, None, inside={CHAIN: chain, CALLER: caller})
+        try:
+            files = [{**file, "data": await asyncio.to_thread(file["path"].read_bytes)} for file in files]
+        except OSError:
+            return {"state": "failed", "problem": "a file for it is no longer there"}
+        talk = self.ways.talk(other, entry, below.conversation, str(uuid.uuid4()), text, None, inside={CHAIN: chain, CALLER: caller}, files=files)
         end = await talk.end()
         found = self.ways.outcome(other, end, talk)
+        found["given"] = []
+        for one in [event["file"] for event in talk.events if event["type"] == "file"]:
+            if (kept := entry.ledger.file(one["run"], one["id"])) and kept[1].is_file():
+                found["given"].append({"name": one["name"], "type": one["type"], "data": await asyncio.to_thread(kept[1].read_bytes)})
         return {**found, "name": other.name}
 
     async def stop(self, below: Below) -> None:

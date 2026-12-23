@@ -65,6 +65,7 @@ export type Agent = {
   takes: string[] // the fields of the JSON it takes; none when it takes text
   fields: FormField[] // the same, for a form
   returns: string[] // the fields of the JSON it returns
+  files: { any: boolean; text: boolean; types: string[] } | null // which it takes
   version: string
   account: { program: string; account: string; signed_in: boolean } | null // of the person, when it uses one
 }
@@ -163,6 +164,7 @@ export type Inside = {
   packages: string[] | null
   limits: Limits
   record: boolean
+  accepts: string[] // types of files, such as image/*
   takes: FormFields
   returns: FormFields
 }
@@ -182,6 +184,7 @@ export type Kind = {
   code?: boolean
   icon?: string
   edits?: boolean // on its picture
+  sees?: string[] // types of files that its model can be shown
   connects?: boolean // its model can be asked through agent-dock
   asks_note?: string // how its code asks other agents
   tools_note?: string // how its code gets the tools of MCP servers
@@ -279,6 +282,16 @@ export type PastRun = {
   usage: Usage | null
   spent: Spent | null
   caller: Caller | null // another agent sent the message
+  files: Omit<RunFile, "run">[]
+}
+/** A file that came with a message or that the agent gave. */
+export type RunFile = {
+  run: string
+  id: string
+  name: string
+  type: string
+  size: number
+  by: "person" | "agent"
 }
 export type Caller = {
   agent: string

@@ -82,7 +82,8 @@ def describe_tool(tool) -> dict:
 def show(request) -> None:
     """Puts the pictures from tools into a request to the model. The saved conversation keeps only words."""
     texts = [
-        "\n".join(as_text(p.function_response.response) for p in content.parts or [] if p.function_response) or None for content in request.contents
+        "\n".join(as_text(p.function_response.response) if p.function_response else p.text for p in content.parts or [] if p.function_response or content.role == "user" and dock_tools.MARK.search(p.text or "")) or None
+        for content in request.contents
     ]
     if not any(dock_tools.MARK.search(text or "") for text in texts):
         return
@@ -98,6 +99,8 @@ def show(request) -> None:
 def unseen(content):
     content = content.model_copy(deep=True)
     for part in content.parts:
+        if part.text:
+            part.text = dock_tools.unseen(part.text)
         if part.function_response and part.function_response.response:
             part.function_response.response = {k: dock_tools.unseen(v) if isinstance(v, str) else v for k, v in part.function_response.response.items()}
     return content
@@ -348,6 +351,8 @@ async def in_threads(stream):
 
 
 class Adapter:
+    FILES_IN_MESSAGE = True
+
     async def load(self, config: dict) -> dict:
         directory = config["agent_dir"]
         os.chdir(directory)

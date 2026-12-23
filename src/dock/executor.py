@@ -30,7 +30,7 @@ from a2a.utils.errors import UnsupportedOperationError
 from google.protobuf.json_format import MessageToDict, ParseDict
 from google.protobuf.struct_pb2 import Value
 
-from dock import forms
+from dock import attachments, forms
 from dock.agents import Agent, load_agent
 from dock.config import Settings
 from dock.ledger import Ledger
@@ -75,6 +75,7 @@ class Work:
         self.asks: list[dict] = []  # tools it wants to use, that a person has to allow
         self.calls: set[asyncio.Task] = set()  # tools it is using
         self.said = ""  # all of the reply so far
+        self.files: list[dict] = []  # that came with the message or that it gave, each with its `path`
         self.told = 0  # how much of that was in the replies to earlier messages
         self.cost: dict | None = None  # what it cost in earlier messages
         self.steps: list[dict] = []  # still open when it stopped to ask
@@ -122,6 +123,8 @@ class Run:
         self.record = False  # whether what goes in and out of them is kept
         self.kept: dict[str, dict] = {}  # that, by step. Apart from the steps, as those are sent to clients
         self.message = ""
+        self.files: list[dict] = []  # as dock.attachments keeps them
+        self.base = ""  # the address the service was asked under
         self.caller: dict | None = None  # the agent that asked for it
         self.chain: tuple[str, ...] = ()
         self.page: dict | None = None  # with AG-UI: `tools` that the page has, and whether the last one `failed`
@@ -227,6 +230,15 @@ class Reply:
             )
         )
 
+    async def file(self, entry: dict, address: str, run: str) -> None:
+        """A file of the agent, as an artifact of its own. It names where the file is, so that saved tasks stay small."""
+        event = TaskArtifactUpdateEvent(
+            task_id=self.task_id, context_id=self.context_id, last_chunk=True,
+            artifact=Artifact(artifact_id=entry["id"], name=entry["name"], parts=[Part(url=address, filename=entry["name"], media_type=entry["type"])]),
+        )
+        event.metadata.update({"file": attachments.shown(entry, run)})
+        await self.queue.enqueue_event(event)
+
     async def chunk(self, text: str) -> None:
         await self.text(text, append=self.started)
         self.started = True
@@ -234,12 +246,12 @@ class Reply:
 
 def user_messages(message: Message) -> tuple[list[dict], str | None, str | None]:
     """(messages oldest first, history, model) from a request."""
-    if any(part.WhichOneof("content") not in ("text", "data") for part in message.parts):
-        raise AgentError("This agent takes text only, not files")
+    if any(part.WhichOneof("content") == "url" for part in message.parts):
+        raise AgentError("Send the file itself, not its address")
     metadata = MessageToDict(message.metadata)
     batch = metadata.get("messages")
     if batch is None:
-        batch = [{"id": message.message_id, "text": "\n\n".join(json.dumps(MessageToDict(p.data), ensure_ascii=False) if p.WhichOneof("content") == "data" else p.text for p in message.parts)}]
+        batch = [{"id": message.message_id, "text": "\n\n".join(json.dumps(MessageToDict(p.data), ensure_ascii=False) if p.WhichOneof("content") == "data" else p.text for p in message.parts if p.WhichOneof("content") != "raw")}]
     if not isinstance(batch, list) or not batch or not all(
         isinstance(m, dict) and isinstance(m.get("id"), str) and 0 < len(m["id"]) <= MAX_ID
         and isinstance(m.get("text"), str)
@@ -261,6 +273,7 @@ class DockExecutor(AgentExecutor):
                  load: Callable = load_agent, note: Callable[[Agent], int | None] = lambda agent: None) -> None:
         self.agent_id, self.settings, self.pool, self.ledger = agent_id, settings, pool, ledger
         self.on_error, self.fail_task, self.load, self.note = on_error, fail_task, load, note
+        self.files = ledger.files  # the folder with those of its runs
         self.runs: dict[str, Run] = {}  # task id -> run, those waiting for an earlier one to stop included
         self.busy: dict[str, Run] = {}  # context id -> its one run
         self.questions: dict[str, Question] = {}  # by context id
@@ -282,7 +295,7 @@ class DockExecutor(AgentExecutor):
         context_id = context.context_id
         run = self.runs[context.task_id] = Run(context.task_id, context_id)
         inside = context.call_context.state
-        run.caller, run.chain, run.page = inside.get(CALLER), inside.get(CHAIN, ()), inside.get(OFFERS)
+        run.caller, run.chain, run.page, run.base = inside.get(CALLER), inside.get(CHAIN, ()), inside.get(OFFERS), inside.get(attachments.BASE, "")
         try:
             while earlier := self.busy.get(context_id):
                 if not earlier.cancelled:
@@ -291,7 +304,7 @@ class DockExecutor(AgentExecutor):
                 await earlier.released.wait()  # it is being stopped
             self.busy[context_id] = run
             if not run.cancelled:
-                await self._run(run, context.message, reply)
+                await self._run(run, context.message, reply, inside.get(attachments.KEY) or [])
         except Exception as error:
             if not isinstance(error, AgentError):
                 log.exception("Run of %s failed", self.agent_id)
@@ -382,10 +395,14 @@ class DockExecutor(AgentExecutor):
         self._release(run)  # free before the client can see the end
         await reply.status(TaskState.TASK_STATE_FAILED, text, {**({"where": where} if where else {}), **run.costs()} or None)
 
-    async def _run(self, run: Run, message: Message, reply: Reply) -> None:
+    async def _run(self, run: Run, message: Message, reply: Reply, files: list[dict] | attachments.Refused) -> None:
         if len(run.context_id) > MAX_ID:
             raise AgentError("contextId is too long")
         messages, history, model = user_messages(message)
+        if isinstance(files, attachments.Refused):
+            raise AgentError(str(files))
+        if files and not messages[-1]["text"].strip():
+            messages[-1]["text"] = ", ".join(file["name"] for file in files)
         earlier = {m["id"]: self.ledger.run_of(run.context_id, m["id"]) for m in messages}
         new = [m for m in messages if earlier[m["id"]] is None]
         if not new:
@@ -408,6 +425,12 @@ class DockExecutor(AgentExecutor):
         if not agent.takes and any(part.WhichOneof("content") == "data" for part in message.parts):
             raise AgentError("This agent takes text only")
         known = self.ledger.context(run.context_id)
+        if files and known and known["waiting_task"]:
+            raise AgentError("Answer the question first. Files can come with the message after it")
+        try:
+            attachments.check(agent, files)
+        except attachments.Refused as problem:
+            raise AgentError(str(problem)) from None
         try:
             data = {} if known and known["waiting_task"] else forms.taken(agent, run.message)
         except ValueError as problem:
@@ -424,8 +447,15 @@ class DockExecutor(AgentExecutor):
         elif run.cancelled:  # stopped while the agent was starting
             return
         version = await asyncio.to_thread(self.note, agent)
-        self.ledger.accept(run.id, run.context_id, run.task_id, [m["id"] for m in new], run.message, model or agent.model, version, run.caller)
+        if files:
+            run.files = await asyncio.to_thread(attachments.save, self.files / run.id, files, "person")
+        self.ledger.accept(run.id, run.context_id, run.task_id, [m["id"] for m in new], run.message, model or agent.model, version, run.caller, run.files)
         run.accepted = True
+        if files:
+            log.info("%s gets %s files with %s bytes", self.agent_id, len(files), sum(len(file["data"]) for file in files))
+            new[-1]["files"] = [
+                attachments.for_process(entry, await run.worker.place(self.files / run.id / entry["stored"]), file["data"]) for entry, file in zip(run.files, files)
+            ]
         kept_here = "history" in run.worker.info["abilities"]
         if run.work:
             await self._answered(run, reply, run.message)
@@ -437,6 +467,7 @@ class DockExecutor(AgentExecutor):
             **({"earlier": self.ledger.conversation(run.context_id)} if kept_here else {}),
         ), run.message)
         work, worker = run.work, run.worker
+        work.files += [{**entry, "path": self.files / run.id / entry["stored"]} for entry in run.files]
         work.shows = agent.shows.tools
         if not work.chain:
             work.chain, work.team, work.context = (*run.chain, identity(agent)), worker.servers and worker.servers.team, run.context_id
@@ -476,6 +507,11 @@ class DockExecutor(AgentExecutor):
                 await reply.status(TaskState.TASK_STATE_WORKING, metadata={"plan": event["entries"]})
             elif kind == "call":
                 self._tool(run, event)
+            elif kind in ("file", "passed"):
+                if (problem := await self._file(run, reply, event)) and "id" not in event:
+                    await self._stop_late(run, problem)
+                    await self._fail(run, reply, problem)
+                    return
             elif kind == "state":
                 if event["values"] != run.values:
                     run.values = event["values"]
@@ -523,7 +559,8 @@ class DockExecutor(AgentExecutor):
             text, streamed = text[work.told:].lstrip("\n"), streamed[work.told:].lstrip("\n")
         self.ledger.finish(run.id, "completed", text, event.get("usage"), run.end_steps("done"), (work.message, event["reply"]) if kept_here else None, spent=run.spent)
         self._release(run)
-        if reply.started and streamed == text and not work.told:
+        given = any(entry["by"] == "agent" for entry in run.files)  # then the whole reply comes last, for clients that show only the latest artifact
+        if reply.started and streamed == text and not work.told and not given:
             await reply.text("", append=True, last=True, data=value)
         elif text or reply.started:
             # Not streamed, or what streamed differs from the reply: this replaces it.
@@ -536,6 +573,30 @@ class DockExecutor(AgentExecutor):
         await run.worker.cancel(run.work.id)
         run.spend_rest()
         return {"type": "error", "message": text}
+
+    async def _file(self, run: Run, reply: Reply, event: dict) -> str | None:
+        """The agent gives a file: keeps a copy and tells the client. Returns why not, when that is so."""
+        worker, work, largest = run.worker, run.work, self.settings.file_bytes
+        try:
+            already = sum(entry["by"] == "agent" for entry in run.files)
+            if event["type"] == "file":
+                file = await worker.given(event, already, largest)
+            elif already < attachments.MOST:
+                file = event["file"]  # by another agent that it asked
+            else:
+                raise attachments.Refused(f"An agent can give at most {attachments.MOST} files with one reply")
+            [entry] = await asyncio.to_thread(attachments.save, self.files / run.id, [file], "agent")
+        except attachments.Refused as problem:
+            if "id" in event:
+                worker.answer(work.id, event["id"], False, str(problem))
+            return str(problem)
+        run.files.append(entry)
+        work.files.append({**entry, "path": self.files / run.id / entry["stored"]})
+        self.ledger.keep_files(run.id, run.files)
+        await reply.file(entry, attachments.address(run.base, self.agent_id, run.id, entry), run.id)
+        if "id" in event:
+            worker.answer(work.id, event["id"], True, entry["name"])
+        return None
 
     # ---------- tools of MCP servers ----------
 
@@ -600,17 +661,25 @@ class DockExecutor(AgentExecutor):
             except ValueError as problem:
                 self._answer(worker, work, event, False, str(problem))
                 return
+        names = event.get("files") or (event["arguments"].get("files") if not other.takes else None) or []
+        if not isinstance(names, list) or (unknown := [name for name in names if all(file["name"] != name for file in work.files)]):
+            self._answer(worker, work, event, False, f"There is no file {unknown[0]} in this conversation" if isinstance(names, list) else "files must be a list of names")
+            return
+        files = [next(file for file in reversed(work.files) if file["name"] == name) for name in names] if key not in work.below else []
         below = work.below.setdefault(key, Below(tool.original, f"asked-{uuid.uuid4()}"))
         caller = {"agent": self.agent_id, "name": worker.agent.name, "context": work.context, "run": work.id, "trace": work.trace}
-        end = await work.team.ask(below, said, work.chain, caller)
+        end = await work.team.ask(below, said, work.chain, caller, files)
         if end["state"] == "input_required":
             work.asks.append({**event, "question": end["question"], "choices": end["choices"], "of": other.name})
             work.events.put_nowait({"type": "asks"})
             return
         work.below.pop(key, None)
         if end["state"] == "completed":
-            output = end["output"]
-            self._answer(worker, work, event, True, output if isinstance(output, str) else json.dumps(output, ensure_ascii=False))
+            output, given = end["output"], end.get("given") or []
+            for file in given:
+                work.events.put_nowait({"type": "passed", "id": f"passed-{key}", "file": file})
+            output = output if isinstance(output, str) else json.dumps(output, ensure_ascii=False)
+            self._answer(worker, work, event, True, "\n\n".join([output, *([f"The person also gets these files: {', '.join(file['name'] for file in given)}"] if given and not other.returns else [])]))
         else:
             self._answer(worker, work, event, False, f"{other.name} could not answer: {end.get('problem') or 'it was stopped'}")
 
@@ -684,6 +753,9 @@ class DockExecutor(AgentExecutor):
         known = self.ledger.context(run.context_id)
         self._release(run)
         if earlier["status"] == "completed":
+            for entry in json.loads(earlier["files"] or "[]"):
+                if entry["by"] == "agent":
+                    await reply.file(entry, attachments.address(run.base, self.agent_id, earlier["id"], entry), earlier["id"])
             if earlier["output"]:
                 await reply.text(earlier["output"], append=False, last=True)
             await reply.status(TaskState.TASK_STATE_COMPLETED)
@@ -719,6 +791,11 @@ class DockHandler(DefaultRequestHandler):
         super().__init__(executor, task_store, agent_card, interrupted_task_timeout=rest)
         self.executor = executor
 
+    def _take(self, params, context: ServerCallContext) -> None:
+        """Files are kept beside the message, or they would be saved with its task as well."""
+        if attachments.KEY not in context.state:
+            context.state[attachments.KEY] = attachments.taken(params.message, self.executor.settings.file_bytes)
+
     def _refuse_running(self, params) -> None:
         # The SDK would queue a second message for a running task; say busy instead.
         task_id = params.message.task_id
@@ -727,10 +804,12 @@ class DockHandler(DefaultRequestHandler):
 
     async def on_message_send(self, params, context: ServerCallContext):
         self._refuse_running(params)
+        self._take(params, context)
         return await super().on_message_send(params, context)
 
     async def on_message_send_stream(self, params, context: ServerCallContext):
         self._refuse_running(params)
+        self._take(params, context)
         async for event in super().on_message_send_stream(params, context):
             yield event
 

@@ -14,6 +14,7 @@ from pathlib import Path
 
 from a2a.server.context import ServerCallContext
 from a2a.server.routes.agent_card_routes import agent_card_to_dict
+from a2a.server.routes.common import DefaultServerCallContextBuilder
 from a2a.server.routes.jsonrpc_dispatcher import JsonRpcDispatcher
 from a2a.server.tasks import DatabaseTaskStore
 from a2a.types import (
@@ -41,7 +42,7 @@ from starlette.requests import Request
 from starlette.responses import JSONResponse, Response
 from starlette.routing import Route
 
-from dock import forms, keys, limits, versions
+from dock import attachments, forms, keys, limits, versions
 from dock.agents import Agent, list_agents, load_agent, status_of
 from dock.apps import PREFIX, Apps, may
 from dock.config import Settings
@@ -57,7 +58,7 @@ from dock.servers import Servers
 from dock.studio import Studio
 from dock.team import Team
 from dock.traces import Traces
-from dock.ways import Ways
+from dock.ways import Ways, Wrong, read_body
 
 log = logging.getLogger("dock")
 
@@ -113,8 +114,18 @@ class TokenAuth:
         return await self.app(scope, receive, send)
 
 
+class Contexts(DefaultServerCallContextBuilder):
+    """Adds the address under which the client reaches the service, for the addresses of files."""
+
+    def build(self, request: Request) -> ServerCallContext:
+        context = super().build(request)
+        context.state[attachments.BASE] = str(request.base_url).rstrip("/")
+        return context
+
+
 def card_for(agent: Agent, url: str) -> AgentCard:
-    description = agent.description or agent.name
+    description, files = agent.description or agent.name, attachments.offer(agent) if agent.framework in KINDS else {"any": False, "text": False, "types": []}
+    types = ["*/*"] if files["any"] else [*(["text/*"] if files["text"] else []), *files["types"]]
     return AgentCard(
         name=agent.name,
         description=description,
@@ -123,7 +134,7 @@ def card_for(agent: Agent, url: str) -> AgentCard:
         capabilities=AgentCapabilities(streaming=True, push_notifications=False),
         security_schemes={"bearer": SecurityScheme(http_auth_security_scheme=HTTPAuthSecurityScheme(scheme="Bearer"))},
         security_requirements=[SecurityRequirement(schemes={"bearer": {}})],
-        default_input_modes=["application/json" if agent.takes else "text/plain"],
+        default_input_modes=list(dict.fromkeys(["application/json" if agent.takes else "text/plain", *types])),
         default_output_modes=["application/json" if agent.returns else "text/plain"],
         skills=[AgentSkill(id=agent.id, name=agent.name, description=description, tags=["agent"])],
     )
@@ -164,7 +175,7 @@ def page_file(path: Path) -> Response:
         "X-Content-Type-Options": "nosniff",
         "Referrer-Policy": "no-referrer",
         "Content-Security-Policy": (
-            "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; font-src 'self'; img-src data:; "
+            "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; font-src 'self'; img-src data: blob:; "
             "base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
         ),
     })
@@ -188,7 +199,7 @@ class Hosted:
         note = (lambda agent: versions.note(state, agent)) if load is load_agent else (lambda agent: None)  # a copy has no versions of its own
         self.executor = DockExecutor(agent.id, settings, pool, self.ledger, on_error, self.fail_task, load, note)
         self.handler = DockHandler(self.executor, self.store, card_for(agent, f"/agents/{agent.id}/a2a"))
-        self.dispatcher = JsonRpcDispatcher(request_handler=self.handler)
+        self.dispatcher = JsonRpcDispatcher(request_handler=self.handler, context_builder=Contexts())
         self.waits = agent.framework in KINDS and agent.kind.waits
 
     async def prepare(self) -> None:
@@ -254,7 +265,7 @@ def create_app(settings: Settings, token: str):
     started_with = page_time()
     studio = Studio(settings, pool, hosted, host, helper, servers)
     connection = Connection(settings)
-    ways = Ways(agent_of, host, settings.tell_hosts)
+    ways = Ways(agent_of, host, settings.tell_hosts, settings.file_bytes)
     servers.team = Team(servers.load, host, ways)
 
     async def page(request):
@@ -288,9 +299,10 @@ def create_app(settings: Settings, token: str):
                 "id": agent.id, "name": agent.name, "description": agent.description,
                 "framework": agent.framework, "icon": agent.icon, "state": state, "problem": problem,
                 "model": agent.model, "models": agent.models, "version": agent.fingerprint(), "takes": forms.names(agent.takes), "returns": forms.names(agent.returns), "fields": forms.fields(agent.takes),
+                "files": attachments.offer(agent) if agent.framework in KINDS else None,
                 "account": KINDS[agent.framework].own_account(agent) if agent.framework in KINDS else None,
             })
-        return JSONResponse({"agents": rows, "edit": settings.edit, "agents_dir": str(settings.agents_dir.resolve()), "updated": page_time() != started_with, **for_page()})
+        return JSONResponse({"agents": rows, "edit": settings.edit, "agents_dir": str(settings.agents_dir.resolve()), "updated": page_time() != started_with, "file_bytes": settings.file_bytes, **for_page()})
 
     async def card(request):
         agent = agent_of(request)
@@ -303,6 +315,10 @@ def create_app(settings: Settings, token: str):
         agent = agent_of(request)
         if agent is None:
             return not_found()
+        try:
+            await read_body(request, attachments.body_limit(settings.file_bytes))
+        except Wrong as problem:
+            return JSONResponse({"error": str(problem)}, problem.status)
         entry = await host(agent)
         if app_id := request.scope.get("app_id"):
             if problem := await not_its_own(request, entry.ledger, app_id):

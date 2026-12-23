@@ -6,6 +6,9 @@
 // In `run`:
 //   run.history              what was said before: [{ role: "user" | "assistant", content }]
 //   run.data                 with `takes` in agent.yaml: the message as an object
+//   run.files                the files that came with the message: [{ name, type, size, path }], where path is for reading it
+//   await run.file("chart.png")                  gives the person a file from the agent's folder or the temporary folder; a second
+//                            text is the name the person sees
 //   run.model                the model that was chosen, or null
 //   run.conversation         the same for all messages of one conversation
 //   run.step("Searching")    shows what the program does now; the step before it is done
@@ -17,7 +20,7 @@
 //   await run.look("screen_screenshot")          the same with the pictures in the answer: { text, pictures: [{ type, data }] },
 //                            where data is base64
 //   await run.askAgent("writer", "A poem")       asks another agent, listed under `agents` in agent.yaml; returns its reply.
-//                            For one with `takes`, give an object instead of a text
+//                            For one with `takes`, give an object instead of a text. A third argument lists names of files it gets too
 //   run.show("plan", value)  shows a value on a web page that talks over AG-UI, when agent.yaml has "plan" in `state` under `shows`
 //   run.used("find", args, answer)               says that the program used a tool of its own; shown when "find" is in `tools` there
 //   run.tools                those tools: [{ name, server, description, schema }]
@@ -55,6 +58,7 @@ class Run {
     this.#id = request.run
     this.history = request.earlier ?? []
     this.data = request.data ?? null
+    this.files = request.messages.flatMap((m) => m.files ?? [])
     this.model = request.model ?? null
     this.conversation = request.context
     this.tools = tools
@@ -127,15 +131,23 @@ class Run {
     return (await this.look(name, args)).text
   }
 
-  askAgent(agent, message) {
+  askAgent(agent, message, files = []) {
     const tool = tools.find((one) => one.server === "agents" && one.tool === agent)
     if (!tool) return Promise.reject(new Error(`There is no agent ${agent} that this one may ask. Add it to agents in agent.yaml`))
-    return this.use(tool.name, typeof message === "string" ? { message } : message)
+    return this.#ask("call", { name: tool.name, arguments: typeof message === "string" ? { message } : message, ...(files.length ? { files } : {}) }).then((found) => found.text)
   }
 
   look(name, args = {}) {
+    return this.#ask("call", { name, arguments: args })
+  }
+
+  async file(file, name) {
+    await this.#ask("file", { path: path.resolve(file), ...(name ? { name: String(name) } : {}) })
+  }
+
+  #ask(type, more) {
     const id = randomUUID()
-    this.#send("call", { id, name, arguments: args })
+    this.#send(type, { id, ...more })
     return new Promise((resolve, reject) => calls.set(id, { resolve, reject }))
   }
 

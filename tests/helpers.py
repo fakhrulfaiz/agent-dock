@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import base64
 import contextlib
 import json
 import os
@@ -121,11 +122,13 @@ class Server:
     def body(self, method: str, params: dict) -> dict:
         return {"jsonrpc": "2.0", "id": 1, "method": method, "params": params}
 
-    def params(self, context: str, text: str, message_id=None, task_id=None, **metadata) -> dict:
+    def params(self, context: str, text: str, message_id=None, task_id=None, files: dict | None = None, **metadata) -> dict:
         message = {
             "messageId": message_id or str(uuid.uuid4()), "contextId": context,
             "role": "ROLE_USER", "parts": [{"text": text}],
         }
+        for name, data in (files or {}).items():
+            message["parts"].append({"raw": base64.b64encode(data).decode(), "filename": name})
         if task_id:
             message["taskId"] = task_id
         if metadata:

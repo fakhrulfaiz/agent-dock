@@ -7,6 +7,7 @@ import hashlib
 import json
 import logging
 import os
+import re
 import secrets
 import shutil
 import sys
@@ -15,9 +16,9 @@ import time
 from dataclasses import replace
 from pathlib import Path, PurePosixPath
 
-from dock import forms, keys, system, team
+from dock import attachments, forms, keys, system, team
 from dock.agents import Agent, remember_load
-from dock.config import allowed_variable, base_env
+from dock.config import allowed_variable, base_env, file_bytes
 from dock.connections import Access, through
 from dock.limits import used_up
 from dock.messages import MAX_LINE, BadMessage, checked, explained
@@ -195,6 +196,7 @@ class Worker:
         self.last_used = time.monotonic()
         self.process: asyncio.subprocess.Process | None = None
         self.group: system.Group | None = None
+        self.files = Path()  # where the files of its messages are
         self.there: There | None = None  # its sandbox, when it runs in one
         self.relay: Relay | None = None  # to its model, from there
         self._runs: dict[str, asyncio.Queue] = {}
@@ -212,6 +214,7 @@ class Worker:
 
     async def start(self, checkpoint: Path, state_dir: Path | None = None, extra_env: dict | None = None) -> None:
         foreign = self.agent.kind.command is not None  # not our worker
+        self.files = checkpoint.with_name(f"{self.agent.id}.files")
         if self.agent.runs_in:
             command = await self._go_there(checkpoint, state_dir)
             checkpoint = self._checkpoint_there(checkpoint, state_dir)
@@ -268,7 +271,8 @@ class Worker:
             "name": self.agent.name, "env": self.agent.given, "entry": self.agent.entry,
             "input": self.agent.input, "output": self.agent.output, "model": self.agent.model, "checkpoint": str(checkpoint),
             **({"takes": forms.names(self.agent.takes)} if self.agent.takes else {}), **({"returns": forms.names(self.agent.returns)} if self.agent.returns else {}),
-            **self.agent.shows.for_process(),
+            **({"accepts": self.agent.accepts} if self.agent.accepts else {}), **self.agent.shows.for_process(),
+            **({} if foreign else {"files": str(self.there.root / "files" if self.there else self.files)}),
             "options": options, "tools": [tool.for_agent() for tool in self.tools.values()],
         })
         try:
@@ -428,6 +432,44 @@ class Worker:
         queue = self._runs[run_id] = asyncio.Queue()
         self._send({"op": "run", "run": run_id, "name": self.agent.name, "env": self.agent.given, **request})
         return queue
+
+    async def place(self, path: Path) -> str:
+        """Where the agent finds a file of a message."""
+        if not self.there:
+            return str(path)
+        try:
+            return await self.there.put(f"files/{path.parent.name}/{path.name}", await asyncio.to_thread(path.read_bytes))
+        except SandboxProblem as problem:
+            raise AgentError(str(problem)) from problem
+
+    async def fetch(self, path: str, largest: int) -> bytes:
+        """What is in a file the agent gives. Raises attachments.Refused."""
+        if not self.there:
+            return await asyncio.to_thread(attachments.fetched, self.agent, path, largest)
+        try:
+            return await self.there.get(path, largest)
+        except SandboxProblem as problem:
+            raise attachments.Refused(str(problem)) from problem
+
+    async def given(self, event: dict, already: int, largest: int) -> dict:
+        """The file of an event, when the agent may give it. `already`: how many it gave. Raises attachments.Refused."""
+        if already >= attachments.MOST:
+            raise attachments.Refused(f"An agent can give at most {attachments.MOST} files with one reply")
+        data = await self.fetch(event["path"], largest)
+        return attachments.made(event.get("name") or re.split(r"[/\\]", event["path"])[-1], "", data)
+
+    async def take(self, run_id: str, event: dict, already: int) -> dict | None:
+        """The same where no service is behind it, with the answer the agent waits for. Raises when it did not want one and the file is refused."""
+        try:
+            file = await self.given(event, already, file_bytes())
+        except attachments.Refused as problem:
+            if "id" not in event:
+                raise
+            self.answer(run_id, event["id"], False, str(problem))
+            return None
+        if "id" in event:
+            self.answer(run_id, event["id"], True, file["name"])
+        return file
 
     def answer(self, run_id: str, call: str, ok: bool, text: str, pictures: list[dict] = ()) -> None:
         """The result of a tool the agent wanted to use."""

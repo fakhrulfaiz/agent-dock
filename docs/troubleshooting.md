@@ -126,8 +126,11 @@ The same message id was sent before, and that run failed or was stopped. Send th
 **X does not offer the model 'y'**
 Use one of the choices in the message, or add the name to `models` in `agent.yaml`.
 
-**This agent takes text only, not files**
-Send the content as text.
+**X cannot take photo.png**
+The message says which [files](files.md#what-an-agent-takes) it takes. Pictures and PDF files are off for agents with a model until you turn them on in **Settings**, under **Files**.
+
+**This agent takes text only**
+An app sent an object. Send a text, or say in `agent.yaml` what the agent [`takes`](agent-yaml.md#json-in-and-out).
 
 **The agent's process stopped**
 The agent crashed, ran out of memory, or was ended because another run in it would not stop. Send the

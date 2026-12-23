@@ -23,6 +23,7 @@ env: [DEEPSEEK_API_KEY]
 | `input` | found by itself | The field, or for a crew the placeholder, that receives the message. Not for a Python function |
 | `output` | found by itself | The field shown as the reply. LangGraph only |
 | `takes`, `returns` | text | The fields of the message and of the reply, for apps that send and want JSON. [See below](#json-in-and-out). Not for a coding agent |
+| `accepts` | [by kind](files.md#what-an-agent-takes) | The types of files it takes, such as `[image/*, application/pdf]`. See [Files and pictures](files.md) |
 | `record` | `false` | `true` keeps [what goes in and out of each step](#what-goes-in-and-out-of-steps) with the runs. Not for a coding agent |
 | `shows` | none | Fields of the state and tools that [a web page may see](web-page.md#let-the-page-see-more) |
 | `page_tools` | none | Tools that [a web page carries out](web-page.md#tools-that-your-page-carries-out) for the agent |

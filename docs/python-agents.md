@@ -74,6 +74,8 @@ above works without a change.
 | `context.step("Searching")` | Shows what the function does now. The step before it is done |
 | `context.step("Search", query)`, `context.gave(found)` | The same, with what goes into the step and what came out. Kept only with [`record: true`](agent-yaml.md#what-goes-in-and-out-of-steps) |
 | `context.data` | With [`takes`](agent-yaml.md#json-in-and-out) in `agent.yaml`: the message as a `dict`. With `returns`, return a `dict` |
+| `context.files` | The [files](files.md) that came with the message: `name`, `type`, `size` and `path` |
+| `context.file("chart.png")` | Gives the person a file |
 | `context.model` | The model the caller chose, or `model` from `agent.yaml` |
 | `context.use("name", …)` | Uses a tool of an [MCP server](mcp-servers.md) and returns its answer. `context.tools` lists them |
 | `context.show("plan", […])` | Shows a value on [a web page](web-page.md#let-the-page-see-more), when `shows` in `agent.yaml` has its name in `state` |
@@ -94,5 +96,4 @@ conversations alone. One agent works on up to 4 messages at a time; more wait fo
   [LangGraph agent](langgraph-agents.md#asking-a-question) for that. A function can of course reply with a question, and
   find the answer as the next message.
 - **A picture.** There is no graph to draw. Steps are shown in the chat and under Runs.
-- **Token counts.**
-- **Files.** Text in, text out.
+- **Token counts**, without a [connection](keys.md#keep-a-key-away-from-the-agent).

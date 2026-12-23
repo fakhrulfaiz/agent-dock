@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react"
 
-import { Card, Field, Problem, Quiet } from "@/components/form"
+import { Card, Check, Field, Problem, Quiet } from "@/components/form"
 import { AgentKeys } from "@/components/keys"
 import { ModelPicker } from "@/components/model-picker"
 import { FolderField, Path } from "@/components/folder-field"
@@ -23,7 +23,11 @@ type Loaded = Form["loaded"]
 /** As in agent.yaml. */
 const written = (e: Inside["env"][number]) =>
   e.key === e.name ? e.name : `${e.name}=${e.key}`
-const LISTS = ["models", "env"]
+const SEEN = [
+  { type: "image/*", name: "Pictures" },
+  { type: "application/pdf", name: "PDF" },
+]
+const LISTS = ["models", "env", "accepts"]
 const LIMITS = ["minutes", "tokens"]
 const OBJECTS = ["takes", "returns"] as const
 const listOf = (text: string) =>
@@ -102,6 +106,7 @@ function Settings(loaded: Loaded) {
     minutes: String(inside.limits.minutes ?? ""),
     tokens: String(inside.limits.tokens ?? ""),
     record: inside.record ? "yes" : "",
+    accepts: inside.accepts.join(", "),
     takes: JSON.stringify(rowsOf(inside.takes.fields)),
     returns: JSON.stringify(rowsOf(inside.returns.fields)),
     ...Object.fromEntries(
@@ -396,6 +401,37 @@ function Settings(loaded: Loaded) {
               </div>
             )
           })}
+        </Group>
+      )}
+      {kind.sees && kind.sees.length > 0 && (
+        <Group title="Files">
+          <fieldset className="grid gap-2 text-sm sm:col-span-2">
+            <legend className="mb-2 text-xs text-muted-foreground">
+              Text files always work, as they become part of the message. What
+              follows needs a model that can see
+            </legend>
+            {SEEN.filter((one) => kind.sees?.includes(one.type)).map((one) => {
+              const now = listOf(values.accepts)
+              return (
+                <Check
+                  key={one.type}
+                  checked={now.includes(one.type)}
+                  disabled={!canEdit}
+                  onChange={(yes) =>
+                    set(
+                      "accepts",
+                      (yes
+                        ? [...now, one.type]
+                        : now.filter((type) => type !== one.type)
+                      ).join(", ")
+                    )
+                  }
+                >
+                  {one.name}
+                </Check>
+              )
+            })}
+          </fieldset>
         </Group>
       )}
       {kind.code && (

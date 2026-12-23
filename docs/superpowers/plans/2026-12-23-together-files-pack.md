@@ -44,11 +44,11 @@ Commit after each numbered part, when its tests pass. Do not push. AGENTS.md hol
 - [x] Small: OpenTelemetry, off by default
 
 ## 5. Files
-- [ ] To the agent: message, limits, storage, contract, all kinds
-- [ ] On the page: clip, drop, paste, previews, checkboxes in Settings
-- [ ] Back from the agent: event, functions for each language, pictures and downloads in the chat
-- [ ] Over plain JSON and AG-UI; between agents that call each other
-- [ ] Guide and an example
+- [x] To the agent: message, limits, storage, contract, all kinds
+- [x] On the page: clip, drop, paste, previews, checkboxes in Settings
+- [x] Back from the agent: event, functions for each language, pictures and downloads in the chat
+- [x] Over plain JSON and AG-UI; between agents that call each other
+- [x] Guide and an example
 
 ## 6. End
 - [ ] All tests, page clicked through in light, dark and narrow, docs, backlog, merge into `develop`, report. No push

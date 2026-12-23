@@ -15,7 +15,7 @@ PREFIX = "dock_app_"
 FILE = "apps.sqlite3"
 MAX_NAME = 80
 # What an app may ask for. Never the agent's files, its runs, or the conversations of others.
-OPEN = re.compile(r"/agents/([^/]+)/(?:a2a|invoke|ag-ui|stop|conversations/[^/]+/result|\.well-known/agent-card\.json)")
+OPEN = re.compile(r"/agents/([^/]+)/(?:a2a|invoke|ag-ui|stop|conversations/[^/]+/result|attachments/[^/]+/[^/]+|\.well-known/agent-card\.json)")
 
 
 class Apps:

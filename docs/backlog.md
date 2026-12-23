@@ -49,6 +49,11 @@ Things that work for one and not yet for the others. A line goes away when it wo
 | **Objects in and out (`takes`, `returns`)** | LangGraph, CrewAI, functions and programs get the fields. Google ADK and Pydantic AI get JSON as text | Their own ways for it (`output_schema`, `output_type`), so that the model has to keep to it. Coding agents: a task with fields. | S each |
 | **Objects in and out, tried** | LangGraph, CrewAI, a function, JavaScript and Go | Google ADK and Pydantic AI with a real model | S |
 | **What goes in and out of steps** | All frameworks. Functions and programs say it themselves | A tool of an MCP server that a function or a program uses is no step yet. A nested graph that is called inside a node. The keys of programs in other languages are not taken out. | S each |
+| **Files to an agent** | All kinds, on the page, with `dock run` and `dock send`, over JSON, A2A and AG-UI | PDF files for CrewAI. **Ask**, which is only for text. Messages in `tests.yaml` and in a try. `send_message` of our MCP server. The plugin for Agentry, which sends text only. The sample page | S each |
+| **Files from an agent** | All kinds but coding agents, which give pictures only | Other files of a coding agent. In a try and in tests they are not shown. `get_reply` of our MCP server does not name them. The plugin for Agentry and the sample page leave them out. The code of an agent cannot read a file that another agent gave it | S each |
+| **Files between agents** | Over the service | In `dock run`, in a try and in tests they are not passed on | S |
+| **Files in a sandbox** | Copied there and back | They stay there until the sandbox goes, also when the run is removed here | S |
+| **Pictures and PDF of a person, tried** | A stand-in for the model, and the format OpenAI takes | A real model that sees. PDF with Anthropic and Gemini. Coding agents with a signed-in program | S |
 | **What a web page gets over AG-UI** | Reply, steps, questions, tokens, chosen fields of the state, chosen tools | Fields that the page itself changes (`state` in its request, which is ignored). CrewAI and Pydantic AI have no fields to show. What a coding agent did, apart from tools of MCP servers | S each |
 | **`shows` and `page_tools`** | `agent.yaml` | Fields for them in **Settings** | S |
 | **Tools of a web page** | All kinds, one after the other | Several at once in one request. An agent that is asked by another one cannot use the page of the first | S each |
@@ -89,12 +94,6 @@ It is there for every kind of agent, see [sandbox.md](sandbox.md). What is left:
 | **Agentry's tools and apps** | L | An agent opts in to chosen tools. Agentry keeps the sign-ins and asks for approval as usual |
 | **Amazon Bedrock with a key** | S | As a connection. Its address differs for each region, and **Check** needs another request than for the others |
 | **More for model connections** | S each | A list of the provider's models, short names such as `fast`, another model when one fails. The base is there, see [model-connections.md](design/model-connections.md) |
-
-### 4. Files
-
-- Send files and images to an agent, and get files back. Size **L**. The plan is in [files.md](design/files.md).
-- `agent.yaml` says what an agent accepts, so an app can refuse the wrong type before sending it.
-- Size limits, and files are removed with their conversation.
 
 ## Later
 

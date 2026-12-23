@@ -86,6 +86,7 @@ class Dock extends Watched {
   connections: Provider[] = []
   places: { id: string; name: string }[] = [] // where an agent can run, besides this computer
   canEdit = false
+  fileBytes = 0 // the largest file of a message
   agentsDir = "" // the full path of the agents folder
   updated = false // the page is newer than the service that runs
   tick = 0 // grows each time the service was asked
@@ -312,6 +313,7 @@ class Dock extends Watched {
           edit: boolean
           updated?: boolean
           agents_dir?: string
+          file_bytes: number
         }>("/agents"),
         get<{ runs: OtherRun[]; questions: OpenQuestion[] }>("/runs"),
       ])
@@ -321,6 +323,7 @@ class Dock extends Watched {
       this.connections = a.connections
       this.places = a.places
       this.canEdit = a.edit === true
+      this.fileBytes = a.file_bytes
       this.agentsDir = a.agents_dir ?? "agents"
       this.updated = a.updated !== false // an older one does not say it
       this.tick += 1

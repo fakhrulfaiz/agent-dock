@@ -258,7 +258,9 @@ export class Run {
             if (!again) this.saw(id)
           } else if (artifactUpdate) {
             this.saw(id)
-            this.push({ kind: 'text', text: textOf(artifactUpdate.artifact), append: artifactUpdate.append === true })
+            if (isReply(artifactUpdate.artifact)) {
+              this.push({ kind: 'text', text: textOf(artifactUpdate.artifact), append: artifactUpdate.append === true })
+            }
           } else if (statusUpdate) {
             const state = statusUpdate.status?.state
             if (again && state === 'TASK_STATE_REJECTED' && textOf(statusUpdate.status.message) === BUSY) return false
@@ -300,8 +302,9 @@ export class Run {
       const state = task?.status?.state
       if (state === 'TASK_STATE_SUBMITTED' || state === 'TASK_STATE_WORKING') continue
       // The stored task has the whole artifact: it replaces whatever had streamed.
-      if (state === 'TASK_STATE_COMPLETED' && task.artifacts?.length) {
-        this.push({ kind: 'text', text: textOf(task.artifacts.at(-1)), append: false })
+      const reply = task?.artifacts?.findLast(isReply)
+      if (state === 'TASK_STATE_COMPLETED' && reply) {
+        this.push({ kind: 'text', text: textOf(reply), append: false })
       }
       if (!this.finish(task?.status, task?.metadata?.usage)) throw new LlmError("The agent's run did not finish", 'SERVER')
       return
@@ -329,6 +332,11 @@ export class Run {
         return false
     }
   }
+}
+
+/** Files that the agent gives are artifacts of their own, which are named after the file. */
+function isReply(artifact: any): boolean {
+  return !artifact?.parts?.some((part: any) => part?.url !== undefined || part?.raw !== undefined)
 }
 
 /** The text parts of a message or artifact. */

@@ -1,0 +1,5 @@
+name: Chart maker
+description: Draws a bar chart of the CSV file you send, without a model
+framework: python
+entry: agent:run
+accepts: [text/csv, text/plain]

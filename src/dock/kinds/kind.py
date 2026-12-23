@@ -61,6 +61,8 @@ class Kind:
     own_models: bool = False  # its program knows the models: without `models` in agent.yaml, a caller may name any of them
     code: bool = True  # the agent's folder has its code and packages
     state: bool = False  # it has values with names that a page can be shown, see dock.pages
+    files: str = "message"  # how it gets files: text as part of the message and pictures shown to its model, or "path"
+    sees: tuple[str, ...] = ("image/*", "application/pdf")  # what its model can be shown of a message, when `accepts` in agent.yaml has it
     connects: bool = True  # its model can be asked through agent-dock, see dock.connections
     settings: tuple[Setting, ...] = ()
     input_label: str | None = None  # what `input` in agent.yaml names; None when it is not used

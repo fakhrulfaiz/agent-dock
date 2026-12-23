@@ -23,10 +23,11 @@ class Context:
         self.conversation_id: str = request["context"]
         self.model: str | None = request.get("model")
         self.data: dict | None = request.get("data")  # with `takes` in agent.yaml: the message as an object
+        self.files: list[dict] = dock_tools.files()  # that came with the message: `name`, `type`, `size` and `path`
         self.tools: list[dict] = dock_tools.offered  # of its MCP servers: `name`, `server`, `description` and `schema`
         self._emit = emit
         self._steps, self._gave = 0, None
-        self._shown, self._used = {}, 0
+        self._shown, self._used, self._given = {}, 0, False
 
     def step(self, name: str, got=None) -> None:
         """Says what the function does now. The step before it is done. `got`, what goes into it, is kept only with `record: true` in agent.yaml."""
@@ -51,9 +52,15 @@ class Context:
         answer = self.use(tool, **arguments)
         return answer, dock_tools.pictures_in(answer)
 
-    def ask_agent(self, agent: str, message) -> str:
-        """Asks another agent that is listed under `agents` in agent.yaml, and returns its reply. `message` is a text, or an object for an agent that takes one."""
-        return dock_tools.ask_agent_and_wait(agent, message)
+    def ask_agent(self, agent: str, message, files: list[str] = ()) -> str:
+        """Asks another agent that is listed under `agents` in agent.yaml, and returns its reply. `message` is a text, or an object for an agent that takes one.
+        `files` are names of files it gets too."""
+        return dock_tools.ask_agent_and_wait(agent, message, files)
+
+    def file(self, path, name: str | None = None) -> None:
+        """Gives the person a file from the agent's folder or the temporary folder. It is copied at once. `name` is what the person sees."""
+        dock_tools.give_file_and_wait(path, name)
+        self._given = True
 
     def show(self, name: str, value) -> None:
         """Shows a value on a web page that talks over AG-UI, when agent.yaml has the name in `state` under `shows`. The same name again replaces it."""
@@ -123,7 +130,7 @@ class Adapter:
                 result = ""
             elif inspect.isawaitable(result):
                 result = await result
-            result = text(result, self.returns)
+            result = "" if result is None and context._given and not self.returns else text(result, self.returns)
         except BaseException:
             context._end("failed")
             raise

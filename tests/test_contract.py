@@ -105,3 +105,24 @@ def test_a_run_ends_when_its_time_is_over(sample):
     assert "start hang" in lines()
     assert reply_of(dock.send("sample", "c1", "next")) == "got next"
     assert [r["status"] for r in dock.http.get("/agents/sample/runs").json()["runs"]] == ["completed", "failed"]
+
+
+def test_files_come_with_a_message_and_go_back(sample):
+    kind, server, directory, _ = sample
+    dock = server()
+    task = dock.send("sample", "c", "look", files={"../numbers.csv": b"one,two\n1,2\n"})
+    assert state_of(task) == "COMPLETED", said(task)
+    assert reply_of(task).startswith("got look") and "one,two\n1,2" in reply_of(task)
+
+    given = [e["artifactUpdate"] for e in dock.stream("sample", "c", "give it") if "artifactUpdate" in e]
+    [file] = [e["metadata"]["file"] for e in given if "metadata" in e]
+    assert (file["type"], file["by"]) == ("image/png", "agent")
+    last = given[-1]  # a client that shows only the latest artifact still has the whole reply
+    assert last["artifact"]["parts"][0]["text"] == "got give it" and not last.get("append")
+    address = next(e["artifact"]["parts"][0]["url"] for e in given if "metadata" in e)
+    answer = dock.http.get(address)
+    assert answer.content.startswith(b"\x89PNG") and "attachment" in answer.headers["content-disposition"]
+
+    first, second = dock.http.get("/agents/sample/conversations/c").json()["runs"]
+    assert [(f["name"], f["by"]) for f in first["files"]] == [("numbers.csv", "person")]
+    assert [f["by"] for f in second["files"]] == ["agent"]

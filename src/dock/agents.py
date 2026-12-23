@@ -10,7 +10,7 @@ from pathlib import Path
 
 import yaml
 
-from dock import connections, forms, keys, limits, pages, sandbox, team
+from dock import attachments, connections, forms, keys, limits, pages, sandbox, team
 from dock.config import allowed_variable
 from dock.files import leads_out, made_by_tool
 from dock.kinds import DEFAULT, KINDS, Kind
@@ -50,6 +50,7 @@ class Agent:
     limits: limits.Limits = limits.Limits()
     takes: dict | None = None  # JSON Schemas of what goes in and comes out, see dock.forms; None is text
     returns: dict | None = None
+    accepts: list[str] = field(default_factory=list)  # types of files, see dock.attachments
     record: bool = False  # what goes in and out of its steps is kept with its runs
     shows: pages.Shows = pages.Shows()  # what a page may see beside the reply
     page_tools: dict[str, Tool] = field(default_factory=dict)  # tools that a page carries out
@@ -159,6 +160,7 @@ def load_agent(agents_dir: Path, agent_id: str) -> Agent | None:
         agent.takes, agent.returns = forms.read(data.get("takes"), "takes"), forms.read(data.get("returns"), "returns")
         if (agent.takes or agent.returns) and not agent.kind.code:
             raise ValueError("A coding agent takes and returns text. Remove takes and returns")
+        agent.accepts = attachments.read(data.get("accepts"))
         if not isinstance(data.get("record"), bool | None):
             raise ValueError("record in agent.yaml must be true or false")
         agent.record = bool(data.get("record"))

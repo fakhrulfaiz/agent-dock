@@ -45,6 +45,9 @@ In a function that is not `async`, use `ask_agent_and_wait`. For a model that de
 
 An agent that [takes JSON](agent-yaml.md#json-in-and-out) gets an object: `ask_agent("sum", {"a": 1, "b": 2})`. A model sees its fields by itself.
 
+To pass [files](files.md#use-them-in-code) on, name them: `ask_agent("reader", "What is in it?", files=["bill.pdf"])`, `run.askAgent("reader", "…", ["bill.pdf"])` or
+`run.AskAgent("reader", "…", "bill.pdf")`. A model can name them too.
+
 ## What to know
 
 - The other agent sees nothing of the conversation. Send all it needs. Each time is a new conversation for it.
@@ -53,5 +56,5 @@ An agent that [takes JSON](agent-yaml.md#json-in-and-out) gets an object: `ask_a
 - When it fails, a model reads why and can go on. In code, `ask_agent` raises an error with the reason.
 - Its messages are under its own **Runs**, with **Asked by**. Its tokens count for itself.
 - Agents that ask each other in a circle are refused, as they could wait for ever. At most 5 agents can wait for each other.
-- When you [try a change or run tests](tests.md), the other agent is tried in a copy too, and gets no entry under **Runs**.
+- When you [try a change or run tests](tests.md), the other agent is tried in a copy too, and gets no entry under **Runs**. Files are not passed on then.
 - An app with a token for the first agent can cause messages to the others through it, but cannot reach them itself.

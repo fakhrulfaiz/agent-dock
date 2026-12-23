@@ -114,6 +114,7 @@ Read [what that allows](docs/security.md#editing-on-the-page) first.
 - Tools of MCP servers for every agent, each off, allowed, or asking you first
 - A history of runs with steps, times and tokens, and a Stop button
 - Conversations that survive a restart, and agents that ask a question and wait for the answer
+- Files and pictures, sent to an agent and given back by it
 - Live steps, streamed replies, token counts and a choice of models
 - For your own apps: one JSON request, objects in and out, a chat for your web page, and a token for each app that opens only chosen agents
 - Safe retries: the same message sent twice runs once
@@ -132,6 +133,7 @@ Read [what that allows](docs/security.md#editing-on-the-page) first.
 | [Coding agents](docs/coding-agents.md) | OpenCode, Codex, Claude, Gemini CLI and Pi in a folder of yours |
 | [Connect a coding agent](docs/connect-a-coding-agent.md) | Claude Code, OpenCode or Agentry builds your agents: MCP, skills, commands |
 | [Agents that ask other agents](docs/other-agents.md) | One agent uses another as a tool or as a node of its graph |
+| [Files and pictures](docs/files.md) | What each kind of agent takes, and how to give a file back |
 | [MCP servers](docs/mcp-servers.md) | Tools of other programs for your agents, and which ask you first |
 | [Run in a sandbox](docs/sandbox.md) | An agent that cannot reach your files, on this computer or another one |
 | [Keys](docs/keys.md) | Set them on the page or in the terminal, and how they are kept |

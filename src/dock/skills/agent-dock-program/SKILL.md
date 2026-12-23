@@ -38,6 +38,8 @@ Both have `history` (`role`, `content`), `model`, `conversation`, `tools`, `usag
 
 With `takes` in agent.yaml, `run.data` is the message as an object (`run.Data`, raw JSON, in Go). With `returns`, return an object, or JSON as text in Go.
 
+`run.files` (`run.Files`) are the files that came with the message, each with `name`, `type`, `size` and `path`. `await run.file(path)` (`run.File(path)`) gives the person one.
+
 ## Other languages
 
 One JSON object per line, flushed at once: read from standard input, write to standard output, print everything else to standard error.
@@ -48,6 +50,7 @@ One JSON object per line, flushed at once: read from standard input, write to st
   `{"type":"done","run":"r1","reply":"all of it","streamed":"the pieces together"}` or `{"type":"error","run":"r1","message":"one sentence"}`.
 - A question: `{"type":"interrupt","run":"r1","question":"Send it?","ask":{"choices":[{"name":"Yes"}]}}`. The answer is the next `run`, with a new id.
 - A tool: `{"type":"call","run":"r1","id":"t1","name":"github_search","arguments":{}}`. Then `{"op":"result","id":"t1","ok":true,"text":"…"}` comes. Keep reading while you wait.
+- Files of a message: `messages[].files`, each with `name`, `type`, `size` and `path`. To give one: `{"type":"file","run":"r1","path":"/tmp/chart.png"}`.
 - End when the input ends. Ignore what you do not know.
 
 ## Rules

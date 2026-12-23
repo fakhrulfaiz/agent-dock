@@ -7,6 +7,7 @@ so this process must be kept until then (`waits` in docs/design/contract.md).
 from __future__ import annotations
 
 import asyncio
+import base64
 import difflib
 import json
 import math
@@ -15,6 +16,7 @@ import re
 import secrets
 import sqlite3
 import sys
+import tempfile
 from pathlib import Path
 
 import dock_tools
@@ -23,6 +25,9 @@ LIMIT = 64 * 1024 * 1024  # one line of the program
 SIGN_IN = -32000
 LARGE = 400_000  # characters of a file whose change is not worked out
 SHOWN, OUTPUT, FILES = 20_000, 4_000, 50  # most characters of a change and of an output, and files of one step
+
+SMALL = 20_000  # bytes of a text file that is put into the message as well
+PICTURES = {"image/png": ".png", "image/jpeg": ".jpg", "image/gif": ".gif", "image/webp": ".webp"}
 
 
 class Problem(Exception):
@@ -253,6 +258,7 @@ class Adapter:
         self.ready = True
         can = about.get("agentCapabilities") or {}
         self.can = can.get("sessionCapabilities") or {}
+        self.sees = bool((can.get("promptCapabilities") or {}).get("image"))
         self.resume = (
             "session/resume" if self.can.get("resume") is not None
             else "session/load" if can.get("loadSession") else None
@@ -454,13 +460,35 @@ class Adapter:
                 if new and self.rules:
                     text = f"{self.rules}\n\n{text}"
                 turn = self.turns[session] = Turn()
-                prompt = self.request("session/prompt", {"sessionId": session, "prompt": [{"type": "text", "text": text}]})
+                prompt = self.request("session/prompt", {"sessionId": session, "prompt": self.prompt(text, [file for m in request["messages"] for file in m.get("files") or []])})
                 prompt.add_done_callback(lambda done: turn.events.put_nowait(("end", done)))
             await self.follow(session, turn, emit)
         except Refused as error:
             raise self.explained(error) from error
         finally:
             self.bridge.runs.pop(request["context"], None)
+
+    def prompt(self, text: str, files: list[dict]) -> list[dict]:
+        """The message for the program. A file is a path that it can read, a small text is there at once, and so are pictures when it takes them."""
+        blocks = []
+        for file in files:
+            text += f"\n\nAttached file {file['name']}: {file['path']}"
+            if file.get("text") and file["size"] <= SMALL:
+                text = dock_tools.with_files(text, [file])
+            elif self.sees and file["type"] in PICTURES:
+                blocks.append({"type": "image", "mimeType": file["type"], "data": base64.b64encode(Path(file["path"]).read_bytes()).decode()})
+        return [{"type": "text", "text": text}, *blocks]
+
+    async def picture(self, content: dict) -> None:
+        """A picture in the reply becomes a file for the person."""
+        kind = content.get("mimeType")
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder, f"picture{PICTURES.get(kind, '')}")
+            try:
+                path.write_bytes(base64.b64decode(content.get("data") or ""))
+                await dock_tools.give_file(path)
+            except (ValueError, OSError, RuntimeError) as error:
+                print(f"A picture of {self.name} could not be shown: {error}", file=sys.stderr)
 
     def spend(self, session: str, total: dict | None) -> float | None:
         """Keeps the total of a session, and returns what was added since the last time. None when that cannot be known."""
@@ -493,6 +521,8 @@ class Adapter:
                 kind, data = await turn.events.get()
                 if kind == "update" and data.get("sessionUpdate") == "usage_update":
                     self.count(session, data, spent, emit)
+                elif kind == "update" and data.get("sessionUpdate") == "agent_message_chunk" and (data.get("content") or {}).get("type") == "image":
+                    await self.picture(data["content"])
                 elif kind == "update":
                     self.update(turn, data, said, emit)
                 elif kind == "permission":

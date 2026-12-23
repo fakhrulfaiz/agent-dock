@@ -56,6 +56,7 @@ quick as on this computer. Each agent has one sandbox and keeps it.
 | | |
 |---|---|
 | **The agent's files** | are copied there, and again when they change. Links, `.env` files and installed packages are left out. The originals are never changed |
+| **Files of a message** | are copied there. [Files the agent gives](files.md) are copied back |
 | **What the agent writes** | stays in the sandbox. See it under **Files** on the page of Agentry Sandbox, in `agent-dock/agent` |
 | **Its conversations** | LangGraph agents and coding agents keep them in the sandbox. Deleting the sandbox deletes them |
 | **Keys in `env`** | go to the sandbox, as the agent needs them |
