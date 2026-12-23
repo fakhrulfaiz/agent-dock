@@ -103,6 +103,9 @@ async def serve(inbox: asyncio.Queue, send) -> None:
                 dock_tools.offered[:] = command.get("tools") or []
                 dock_tools.shows.update(command.get("shows") or {})
                 dock_tools.files_folder = command.get("files") or ""
+                kept = os.path.join(command["agent_dir"], "src")
+                if os.path.isdir(kept) and not os.path.exists(os.path.join(kept, "__init__.py")):
+                    sys.path.insert(0, kept)  # as many projects do, which name their modules without `src`
                 module = importlib.import_module(command["adapter"])
                 adapter = module.Adapter()
                 info = await adapter.load(command)

@@ -33,6 +33,15 @@ For people who build agent-dock. What a person can do is in [the web page](../ad
 
 `bring.py` copies a folder and guesses `framework` and `entry` from the code without running it. The guess may be wrong; loading shows it.
 
+## A Git address
+
+`repositories.py` gets one commit with the Git of the computer (`fetch --depth 1`), into `brought` in the state folder. The person's own settings of Git hold, as their
+sign-in is there. What could run something from the repository is off: hooks, links, submodules, LFS and every protocol but the one of the address. Git asks nothing
+on a screen. Then `.git` goes, and `bring.py` makes the agent in a second folder, so what a person sees is what they will get: `agent.yaml` as it is guessed, and the packages
+with ours added. `POST /bring` makes it again from the same commit, never from the address, which could give other code by then.
+
+A server's coding agent gets the same three steps as tools. That it asks the person first is only told to it, but nothing is run before `check_agent`.
+
 ## Without the person's own setup
 
 A coding agent reads its skills, plugins, connected tools and instructions again at every step. For a change to one agent that is most of what it

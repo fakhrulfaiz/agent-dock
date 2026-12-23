@@ -31,7 +31,7 @@ Open work is in `docs/backlog.md`; finished items are removed from it. Where it 
 - `team.py` lets agents ask other agents, on the same path as tools of MCP servers.
 - `servers.py` connects to the MCP servers of agents; `Work` in `executor.py` is a run that waits for a yes. See `docs/design/tools.md`.
 - `helper.py` lets a coding agent change a copy of an agent, `connect.py` is the MCP server, `knowledge.py` reads our skills (`src/dock/skills/`) and the
-  official documentation, `bring.py` makes an agent from a folder. See `docs/design/helping.md`. A change in how agents are made goes into the skills too.
+  official documentation, `bring.py` makes an agent from a folder, `repositories.py` gets one from a Git address to look at first. See `docs/design/helping.md`. A change in how agents are made goes into the skills too.
 - `src/dock/system/`: everything that differs between Linux and Windows. Put new differences there, not in `if`s elsewhere.
 - `web/`: the web page (React, TypeScript, Vite, shadcn/ui, React Flow). `pnpm build` writes it to `src/dock/page/`, which is in the
   repository, so users need no Node: build and commit both together, and never edit `src/dock/page/` by hand. No outside resources. The
@@ -63,7 +63,7 @@ cd plugin && pnpm install --ignore-workspace && pnpm typecheck && pnpm test   # 
 - Dependencies are pinned to exact versions. The service must not depend on `crewai`.
 - The person sees one plain sentence for a problem. The trace goes to the log.
 - Every route in `studio.py` that writes goes through its editing check (`DOCK_EDIT`, JSON, Origin).
-- Nothing may send a user's data anywhere except where the agent's own code sends it, the provider of its `connection`, the provider of a key when a person presses **Check**, or the address in `DOCK_TRACES_URL`. Keep CrewAI's
+- Nothing may send a user's data anywhere except where the agent's own code sends it, the provider of its `connection`, the provider of a key when a person presses **Check**, the Git address a person asks for, or the address in `DOCK_TRACES_URL`. Keep CrewAI's
   telemetry, tracing and `.env` loading off (`QUIET` in `kinds/crewai.py`).
 - `README.md` and `docs/` are for people who use agent-dock: plain English, no history, no design notes.
   Designs go in `docs/design/`. Update the docs with each change in behaviour, and run the examples you touch.

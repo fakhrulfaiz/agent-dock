@@ -163,8 +163,21 @@ own editor.
 
 #### Code you already have
 
-Choose **Code I have**, press **Choose…** and open the folder (or type its full path), such as a repository you cloned. agent-dock copies its files into `agents`. The folder itself
-stays as it is. **Create** then loads the agent, which runs its code as you, so only bring in code you trust. `.env` files, keys, databases and hidden files are left out.
+Choose **Code I have**, then where the code is:
+
+- **A folder here**: press **Choose…** and open the folder, or type its full path.
+- **A Git address**, such as `https://github.com/someone/agents`: press **Look at it**. agent-dock gets the code and shows its files, the packages it installs,
+  the keys it gets and the commands it runs. Click a file to read it. Nothing of it is installed or run before you press **Create**. When there are several agents
+  in it, choose the folder of one.
+
+agent-dock copies the files into `agents`. The original stays as it is. **Create** then loads the agent, which installs its packages and runs its code as you, so only
+bring in code you trust. `.env` files, keys, databases and hidden files are left out.
+
+About Git addresses:
+
+- The address of a folder on GitHub, GitLab or Bitbucket works too. For a branch, tag or commit write its name after `#`: `https://github.com/someone/agents#v2`.
+- Only `https` works. For a private repository, Git must already be signed in on the computer agent-dock runs on. For SSH, clone it yourself and choose the folder.
+- The first line of `agent.yaml` says where the code came from, and which commit. agent-dock does not get later changes of the repository.
 
 If the folder has an `agent.yaml`, it is used. Otherwise agent-dock looks for a graph, a crew or an agent in the code and writes
 `agent.yaml` and, when it is missing, `pyproject.toml`. For a Go, Node.js or Rust project without Python it writes the `command` and `build`, and adds the helper file for JavaScript or Go. Then your

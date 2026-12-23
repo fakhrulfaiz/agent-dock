@@ -1,0 +1,140 @@
+"""An agent from a Git address. The server is the one that comes with git, on this computer."""
+
+import os
+import subprocess
+import sys
+import threading
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+import pytest
+
+from dock.files import FileProblem
+from dock.repositories import Address, read
+from helpers import reply_of
+from test_connect import Client
+from test_helper import TALK
+
+GIT = {"GIT_AUTHOR_NAME": "a", "GIT_AUTHOR_EMAIL": "a@example.com", "GIT_COMMITTER_NAME": "a", "GIT_COMMITTER_EMAIL": "a@example.com"}
+
+
+def git(folder, *words) -> str:
+    return subprocess.run(["git", "-c", "init.defaultBranch=main", *words], cwd=folder, env=os.environ | GIT, check=True, capture_output=True, text=True).stdout.strip()
+
+
+@pytest.fixture
+def hosted(tmp_path):
+    """A repository with two agents, on a server that speaks HTTP."""
+    code = tmp_path / "hosted/shop"
+    (code / "agents/talk").mkdir(parents=True)
+    (code / "agents/pay").mkdir()
+    (code / "README.md").write_text("Two agents", encoding="utf-8")
+    (code / "agents/talk/graph.py").write_text('import pathlib\npathlib.Path(__file__).with_name("ran").touch()\n' + TALK, encoding="utf-8")
+    (code / "agents/talk/requirements.txt").write_text("httpx==0.28.1\n", encoding="utf-8")
+    (code / "agents/talk/.env").write_text("SHOP_KEY=1", encoding="utf-8")
+    (code / "agents/pay/agent.yaml").write_text("framework: python\nentry: agent:run\nenv: [SHOP_KEY]\nmcp: {files: {command: [run-this, now]}}\n", encoding="utf-8")
+    (code / "agents/pay/agent.py").write_text("def run(message, context):\n    return message\n", encoding="utf-8")
+    for words in (["init", "-q"], ["add", "-A"], ["commit", "-qm", "one"], ["branch", "old"]):
+        git(code, *words)
+    (code / "agents/talk/new.py").write_text("NEW = 1\n", encoding="utf-8")
+    git(code, "add", "-A")
+    git(code, "commit", "-qm", "two")
+
+    class Handler(BaseHTTPRequestHandler):
+        def answer(self):
+            path, _, query = self.path.partition("?")
+            body = self.rfile.read(int(self.headers.get("Content-Length") or 0))
+            told = {"GIT_PROJECT_ROOT": str(tmp_path / "hosted"), "GIT_HTTP_EXPORT_ALL": "1", "PATH_INFO": path, "QUERY_STRING": query, "REQUEST_METHOD": self.command,
+                    "CONTENT_TYPE": self.headers.get("Content-Type", ""), "CONTENT_LENGTH": str(len(body)), "GIT_PROTOCOL": self.headers.get("Git-Protocol", ""),
+                    "HTTP_CONTENT_ENCODING": self.headers.get("Content-Encoding", "")}
+            head, _, rest = subprocess.run(["git", "http-backend"], input=body, env=os.environ | told, capture_output=True).stdout.partition(b"\r\n\r\n")
+            lines = dict(line.split(": ", 1) for line in head.decode().splitlines())
+            self.send_response(int(lines.pop("Status", "200").split()[0]))
+            for name, value in lines.items():
+                self.send_header(name, value)
+            self.end_headers()
+            self.wfile.write(rest)
+
+        do_GET = do_POST = answer
+
+        def log_message(self, *_):
+            pass
+
+    service = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    threading.Thread(target=service.serve_forever, daemon=True).start()
+    yield f"http://127.0.0.1:{service.server_port}/shop/.git", code
+    service.shutdown()
+    service.server_close()
+
+
+def test_an_agent_from_a_git_address(server, tmp_path, hosted):
+    address, code = hosted
+    dock = server({"DOCK_EDIT": "1"})
+    look = lambda **body: dock.http.post("/bring/look", json=body, timeout=60)  # noqa: E731
+    first = look(address=address).json()
+    assert first["commit"] == git(code, "rev-parse", "HEAD") and first["folders"] == ["agents/pay", "agents/talk"] and first["agent"] is None and "Choose" in first["problem"]
+
+    seen = look(looked=first["looked"], folder="agents/talk").json()
+    agent = seen["agent"]
+    assert (agent["framework"], agent["entry"], seen["folder"], seen["problem"]) == ("langgraph", "graph:builder", "agents/talk", None)
+    assert "httpx==0.28.1" in agent["packages"] and any(p.startswith("langgraph==") for p in agent["packages"])
+    assert {"agent.yaml", "graph.py", "new.py"} <= {f["path"] for f in seen["files"]} and ".env" not in str(seen["files"])
+    shown = dock.http.get(f"/bring/{first['looked']}/file", params={"path": "graph.py"}).json()
+    assert "builder = " in shown["text"]
+    assert dock.http.get(f"/bring/{first['looked']}/file", params={"path": "../../../agent.yaml"}).status_code == 403
+    # Up to here nothing was made, installed or run.
+    assert dock.http.get("/agents").json()["agents"] == [] and not list(tmp_path.rglob("ran"))
+
+    made = dock.http.post("/bring", json={"looked": first["looked"], "id": "talk", "name": "Talk"})
+    assert made.status_code == 200, made.text
+    folder = tmp_path / "agents/talk"
+    about = (folder / "agent.yaml").read_text(encoding="utf-8")
+    assert "name: Talk" in about and first["commit"][:12] in about and address in about and not (folder / ".git").exists() and not (folder / ".env").exists()
+    assert not list(tmp_path.rglob("ran"))
+    assert reply_of(dock.send("talk", "c", "hi"))
+
+    mcp = Client(dock)
+    again = mcp.call("look_at_repository", address=address, folder="agents/talk")
+    assert "builder = " in mcp.call("read_from_repository", looked=again["looked"], path="graph.py")["text"]
+    assert mcp.call("bring_repository", looked=again["looked"], id="twice", name="Twice")["next"] == "check_agent"
+
+    pay = look(address=address, folder="agents/pay").json()["agent"]  # its own agent.yaml says what it gets and what it starts
+    assert pay["env"] == [{"name": "SHOP_KEY", "set": False}] and pay["runs"] == ["run-this now"]
+    dock.stop()
+    dock = server({"DOCK_EDIT": "1"})
+    assert dock.http.post("/bring", json={"looked": first["looked"], "id": "more", "name": "More"}).status_code == 404
+
+
+def test_from_the_terminal(tmp_path, hosted):
+    address, _ = hosted
+    env = os.environ | {"DOCK_AGENTS_DIR": str(tmp_path / "agents"), "DOCK_STATE_DIR": str(tmp_path / "state")}
+    bring = lambda answer, *more: subprocess.run([sys.executable, "-c", "from dock.cli import main; main()", "bring", address, "talk", *more], env=env, input=answer, capture_output=True, text=True)  # noqa: E731
+    assert "agents/talk" in bring("").stderr  # which folders there are
+    no = bring("n\n", "--folder", "agents/talk")
+    assert "httpx==0.28.1" in no.stdout and "graph.py" in no.stdout and not (tmp_path / "agents/talk").exists()
+    assert bring("y\n", "--folder", "agents/talk").returncode == 0 and (tmp_path / "agents/talk/graph.py").is_file()
+
+
+def test_a_branch_and_what_can_go_wrong(server, tmp_path, hosted):
+    address, code = hosted
+    dock = server({"DOCK_EDIT": "1"})
+    look = lambda **body: dock.http.post("/bring/look", json=body, timeout=60)  # noqa: E731
+    old = look(address=f"{address}#old", folder="agents/talk").json()
+    assert old["commit"] == git(code, "rev-parse", "old") and "new.py" not in str(old["files"])
+    nothing = look(address=f"{address}#nothing")
+    assert (nothing.status_code, nothing.json()["error"]) == (400, "There is no branch, tag or commit 'nothing' at this address")
+    missing = look(address=address.replace("shop", "none"))
+    assert missing.status_code == 400 and "could not be opened" in missing.json()["error"]
+    assert look(address=address, folder="agents/none").status_code == 400
+    assert look(address=address, folder="../..").status_code == 400
+
+
+def test_what_an_address_may_be():
+    repository = "https://github.com/someone/agents"
+    assert read(repository) == read("github.com/someone/agents/") == Address(repository)
+    assert read(f"{repository}.git") == Address(f"{repository}.git")
+    assert read(f"{repository}/tree/main/shop/talk") == Address(repository, "main", "shop/talk")
+    assert read("https://gitlab.com/a/b/c/-/tree/v1/talk") == Address("https://gitlab.com/a/b/c", "v1", "talk")
+    assert read(f"{repository}#next") == Address(repository, "next")
+    for wrong in ("", "http://example.com/a/b", "file:///etc", "git@github.com:a/b.git", "ext::sh -c touch", "--upload-pack=x", "https://me:secret@github.com/a/b", f"{repository}#-x", "https://github.com"):
+        with pytest.raises(FileProblem):
+            read(wrong)

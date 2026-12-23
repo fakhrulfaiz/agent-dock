@@ -106,7 +106,7 @@ def test_nothing_is_written_while_editing_is_off(server, tmp_path):
     write_agent(tmp_path / "agents", "talk", TALK)
     dock = server()
     tools = Client(dock).tools()
-    assert {"send_message", "read_file", "search_docs"} <= tools and not {"write_file", "change_picture", "bring_folder", "run_tests", "keep_test"} & tools
+    assert {"send_message", "read_file", "search_docs"} <= tools and not {"write_file", "change_picture", "bring_folder", "look_at_repository", "bring_repository", "run_tests", "keep_test"} & tools
     assert dock.http.post("/mcp", json={}, headers={"Authorization": "Bearer wrong"}).status_code == 401
 
 

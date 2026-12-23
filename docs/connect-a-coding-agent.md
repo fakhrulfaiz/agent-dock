@@ -52,12 +52,13 @@ To let these programs change agents, start the service with `DOCK_EDIT=1`. Witho
 | `how_agents_are_made` | The skills below, as text |
 | `list_docs`, `search_docs`, `read_docs`, `ask_context7` | [Documentation](#documentation) |
 | `create_agent`, `bring_folder` | A new agent, or one from code that is already there |
+| `look_at_repository`, `read_from_repository`, `bring_repository` | An agent from a Git address. It is told to ask you before the last one |
 | `write_file`, `delete_file` | Files of an agent |
 | `go_back` | Makes an agent as it was in an earlier version |
 | `keep_test`, `run_tests`, `test_results` | Messages kept as [tests](tests.md#tests), and how they went |
 | `what_can_change`, `change_picture` | Nodes, routers, the state, members, tasks and tools, as [on the page](admin-page.md#change-the-picture) |
 
-The last five rows need `DOCK_EDIT=1`. Deleting a whole agent is only possible on the page.
+The last six rows need `DOCK_EDIT=1`. Deleting a whole agent is only possible on the page.
 
 ## Skills
 
@@ -103,6 +104,7 @@ These need no running service:
 |---|---|
 | `dock new langgraph my-agent` | Makes a small working agent to build on |
 | `dock bring ~/code/my-graph my-graph` | [Copies code that is already there](admin-page.md#code-you-already-have) |
+| `dock bring https://github.com/someone/agents talk --folder agents/talk` | The same from a Git address. It shows what is in it and asks first |
 | `dock check my-agent` | Loads it and says what is wrong |
 | `dock run my-agent "Hello"` | Sends one message |
 | `dock app add <name> <agents>` | Makes a [token for an app](use-from-your-app.md#a-token-for-your-app) |
@@ -123,3 +125,4 @@ The page uses these, and a program can too:
 | `GET`, `PUT`, `DELETE /agents/<id>/files/<path>` | One file |
 | `GET`, `POST /agents/<id>/edits` | What can be changed on the picture, and changing it |
 | `POST /agents`, `POST /bring` | A new agent, and one from a folder |
+| `POST /bring/look` | What is at a Git address. `POST /bring` with its `looked` then makes the agent |

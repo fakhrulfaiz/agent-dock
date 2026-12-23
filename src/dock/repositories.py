@@ -1,0 +1,241 @@
+"""The code of an agent from a Git address: fetched to look at, and only put among the agents when a person says so.
+
+Nothing of it is run or installed here. Git gets the code of one commit, without its hooks, links and other repositories.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+import os
+import re
+import secrets
+import shutil
+import stat
+import tomllib
+from dataclasses import dataclass
+from pathlib import Path, PurePosixPath
+from urllib.parse import unquote, urlsplit
+
+from dock import files, keys, system
+from dock.agents import Agent, load_agent
+from dock.bring import bring
+from dock.config import base_env
+from dock.files import FileProblem
+
+log = logging.getLogger("dock")
+
+TIMEOUT = 180  # seconds to fetch it
+LARGEST = 300 * 1024 * 1024
+KEPT = 6  # repositories that somebody looks at
+MOST = 200  # folders that are offered
+SIGNS = {"agent.yaml", "pyproject.toml", "requirements.txt", "langgraph.json", "go.mod", "package.json", "Cargo.toml"}
+HERE = {"127.0.0.1", "localhost", "::1"}
+TRY = "agent"  # the id it has while a person looks at it
+
+
+@dataclass(frozen=True)
+class Address:
+    url: str
+    ref: str = ""  # a branch, tag or commit; the usual branch when nothing is said
+    folder: str = ""
+
+
+@dataclass
+class Looked:
+    address: Address
+    place: Path  # `code` is the repository, `seen/agent` what would become the agent
+    commit: str
+    folder: str = ""
+
+    @property
+    def origin(self) -> str:
+        """For people who open agent.yaml later."""
+        return f"# From {self.address.url} at {self.commit[:12]}{f', folder {self.folder}' if self.folder else ''}\n"
+
+
+def read(text) -> Address:
+    """An address as a person copies it from the browser, also of a folder in it. `#name` after it is a branch, tag or commit."""
+    wrong = FileProblem("Write the https address of a Git repository, such as https://github.com/someone/agents")
+    if not isinstance(text, str) or not text.strip() or len(text) > 1000 or not text.isprintable():
+        raise wrong
+    text = text.strip()
+    if re.match(r"[\w-]+(\.[\w-]+)+/", text):
+        text = f"https://{text}"
+    try:
+        parts = urlsplit(text)
+        host, _ = parts.hostname, parts.port
+    except ValueError:
+        raise wrong from None
+    if parts.username is not None or parts.password is not None:
+        raise FileProblem("Leave the name and password out of the address. Git uses the sign-in it already has on this computer")
+    if not host or parts.query or not (parts.scheme == "https" or parts.scheme == "http" and host in HERE):
+        raise wrong
+    path, ref, folder = parts.path.rstrip("/"), unquote(parts.fragment), ""
+    if found := re.fullmatch(r"(/.+?)(?:/-)?/(?:tree|src|blob)/([^/]+)(?:/(.+))?", path):  # GitHub, GitLab, Bitbucket and others
+        path, ref, folder = found[1], ref or unquote(found[2]), unquote(found[3] or "")
+    if path.strip("/") == "" or (ref and not re.fullmatch(r"[\w.][\w./+-]*", ref)):
+        raise wrong
+    return Address(f"{parts.scheme}://{parts.netloc}{path}", ref, folder)
+
+
+class Repositories:
+    def __init__(self, place: Path) -> None:
+        self.place = place  # only for this
+        self.looked: dict[str, Looked] = {}
+        clear(self.place)  # nobody knows any more what was looked at
+
+    async def look(self, address, known, folder) -> dict:
+        """What would become an agent. Gets the repository, unless it is `known`."""
+        if known:
+            token, one = known, self.of(known)
+        else:
+            token, one = await self._get(read(address))
+        if folder is not None and not isinstance(folder, str):
+            raise FileProblem("The folder must be text")
+        return {"looked": token, "address": one.address.url, "commit": one.commit, **await asyncio.to_thread(self._see, one, folder)}
+
+    def of(self, token) -> Looked:
+        if not isinstance(token, str) or token not in self.looked:
+            raise FileProblem("Look at the repository again, as this one is no longer kept", 404)
+        return self.looked[token]
+
+    def file(self, token: str, path: str) -> dict:
+        return files.read(self.of(token).place / "seen" / TRY, path)
+
+    def make(self, token, folder: Path, agent_id: str, name: str) -> None:
+        """Fills the folder of the new agent."""
+        one = self.of(token)
+        if not (one.place / "seen" / TRY).is_dir():
+            raise FileProblem("Choose the folder with the agent first")
+        bring(inside(one.place / "code", one.folder), folder, agent_id, name)
+        about = folder / "agent.yaml"
+        about.write_bytes(one.origin.encode() + about.read_bytes())
+
+    async def _get(self, address: Address) -> tuple[str, Looked]:
+        git = shutil.which("git")
+        if git is None:
+            raise FileProblem("Git is not installed on the computer that agent-dock runs on", 422)
+        token = secrets.token_urlsafe(16)
+        place = self.place / token
+        code = place / "code"
+        code.mkdir(parents=True)
+        try:
+            # The settings of the person hold, so that their sign-in works. What could run something from the repository is off.
+            command = [git, "-c", f"core.hooksPath={place / 'none'}", "-c", "core.symlinks=false", "-c", "core.askPass=", "-c", "credential.interactive=false",
+                       "-c", "protocol.allow=never", "-c", f"protocol.{urlsplit(address.url).scheme}.allow=always"]
+            await self._run(command + ["init", "-q"], code, address)
+            await self._run(command + ["fetch", "-q", "--depth", "1", "--no-tags", "--no-recurse-submodules", "--", address.url, address.ref or "HEAD"], code, address)
+            commit = (await self._run(command + ["rev-parse", "FETCH_HEAD"], code, address)).strip()
+            await self._run(command + ["checkout", "-q", "--detach", "FETCH_HEAD"], code, address)
+            await asyncio.to_thread(clear, code / ".git")
+        except BaseException:
+            await asyncio.to_thread(clear, place)
+            raise
+        self.looked[token] = one = Looked(address, place, commit)
+        while len(self.looked) > KEPT:
+            oldest = self.looked.pop(next(iter(self.looked)))
+            await asyncio.to_thread(clear, oldest.place)
+        return token, one
+
+    async def _run(self, command: list[str], folder: Path, address: Address) -> str:
+        heard: list[str] = []
+        env = base_env() | {"GIT_TERMINAL_PROMPT": "0", "GCM_INTERACTIVE": "never", "GIT_LFS_SKIP_SMUDGE": "1", "LC_ALL": "C"}
+        process, group = await system.start(*command, heard=heard.append, cwd=folder, env=env, stdin=asyncio.subprocess.DEVNULL, stdout=asyncio.subprocess.PIPE)
+        reading = asyncio.create_task(process.stdout.read())
+        try:
+            async with asyncio.timeout(TIMEOUT):
+                while not reading.done():
+                    await asyncio.wait([reading], timeout=0.5)
+                    if await asyncio.to_thread(size_of, folder) > LARGEST:
+                        raise FileProblem(f"This repository is larger than {LARGEST // 1024 // 1024} MB")
+                code = await process.wait()
+        except TimeoutError:
+            raise FileProblem(f"Getting the repository took longer than {TIMEOUT // 60} minutes", 504) from None
+        finally:
+            group.kill()
+            await group.gone()
+            reading.cancel()
+        if code:
+            said = "\n".join(heard)
+            if address.ref and re.search(r"couldn't find remote ref|not our ref|no such remote ref", said):
+                raise FileProblem(f"There is no branch, tag or commit '{address.ref}' at this address")
+            raise FileProblem("This repository could not be opened. Check the address. For a private one, Git needs to be signed in on the computer that agent-dock runs on")
+        return reading.result().decode()
+
+    def _see(self, one: Looked, folder: str | None) -> dict:
+        """Without a folder it is the only one that looks like an agent, or the person chooses."""
+        code, seen = one.place / "code", one.place / "seen"
+        folders, whole = folders_in(code), any((code / name).is_file() for name in SIGNS)
+        if folder is None:
+            folder = one.address.folder or ("" if whole or len(folders) != 1 else folders[0])
+        source = inside(code, folder)
+        shutil.rmtree(seen, ignore_errors=True)
+        found = {"folder": folder, "folders": [*([""] if whole or not folders else []), *folders], "files": [], "agent": None, "problem": None}
+        if folder not in found["folders"] and not folder:
+            return found | {"problem": "Choose the folder with the agent"}
+        (seen / TRY).mkdir(parents=True)
+        try:
+            bring(source, seen / TRY, TRY, TRY)
+        except FileProblem as problem:
+            shutil.rmtree(seen, ignore_errors=True)
+            return found | {"problem": str(problem)}
+        one.folder = folder
+        agent = load_agent(seen, TRY)
+        return found | {"files": files.listing(seen / TRY), "agent": about(agent), "problem": agent.problem}
+
+
+def about(agent: Agent) -> dict:
+    """What a person wants to know before it is installed or run."""
+    try:
+        packages = tomllib.loads((agent.directory / "pyproject.toml").read_text(encoding="utf-8"))["project"]["dependencies"]
+    except (OSError, ValueError, KeyError, TypeError):
+        packages = []
+    servers = [" ".join(server.command) for server in agent.mcp if server.command]
+    return {
+        "framework": agent.framework, "icon": agent.icon, "entry": agent.entry, "packages": [str(p) for p in packages] if isinstance(packages, list) else [],
+        "env": [{"name": name, "set": bool(keys.value(agent.key_for(name)))} for name in agent.variables],
+        "runs": [*filter(None, (agent.build, agent.command)), *servers],
+    }
+
+
+def inside(root: Path, folder: str) -> Path:
+    parts = PurePosixPath(folder).parts
+    place = root.joinpath(*parts)
+    if ".." in parts or "\\" in folder or PurePosixPath(folder).is_absolute() or not place.is_dir() or not place.resolve().is_relative_to(root.resolve()):
+        raise FileProblem(f"There is no folder '{folder[:200]}' in this repository")
+    return place
+
+
+def folders_in(root: Path) -> list[str]:
+    """Those that look like an agent of their own."""
+    found = []
+    for here, inner, names in os.walk(root):
+        relative = Path(here).relative_to(root)
+        inner[:] = sorted(f for f in inner if files.allowed(f) and len(relative.parts) < 5)
+        if relative.parts and SIGNS & set(names):
+            found.append(relative.as_posix())
+    return sorted(found)[:MOST]
+
+
+def clear(folder: Path) -> None:
+    """Git writes files that nobody may change, and Windows does not delete such files."""
+    def again(work, path, _error) -> None:
+        try:
+            os.chmod(path, stat.S_IRWXU)
+            work(path)
+        except OSError:
+            pass  # it goes at the next start
+
+    shutil.rmtree(folder, onexc=again)
+
+
+def size_of(folder: Path) -> int:
+    total = 0
+    for here, _, names in os.walk(folder):
+        for name in names:
+            try:
+                total += os.lstat(os.path.join(here, name)).st_size
+            except OSError:  # git moves its files while it works
+                pass
+    return total

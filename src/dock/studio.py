@@ -28,6 +28,7 @@ from dock.files import FileProblem
 from dock.helper import Helper
 from dock.prices import prices
 from dock.process import Inspector, Pool, forget_packages
+from dock.repositories import Repositories
 from dock.servers import OWN_SCREEN, Server, ServerProblem, Servers
 from dock.servers import read as read_servers
 from dock.trials import Trials, earlier, report
@@ -80,6 +81,7 @@ class Studio:
         self.sign_ins = signing.SignIns()
         self.trials = Trials(settings.state_dir, servers)
         self.apps = Apps(settings.state_dir)
+        self.repositories = Repositories(settings.state_dir / "brought")
 
     # ---------- what every route does ----------
 
@@ -604,8 +606,20 @@ class Studio:
     async def bring(self, request: Request, body: dict) -> dict:
         """A new agent from a folder on this computer. Its files are copied, so the folder itself stays as it is."""
         agent_id, name = making.free_id(self.settings.agents_dir, body.get("id")), starters.text_field(body, "name", "Name", one_line=True)
+        if body.get("looked") is not None:  # from a Git address, which somebody has looked at
+            return await self.change(making.put_in_place, self.settings.agents_dir, agent_id, lambda folder: self.repositories.make(body["looked"], folder, agent_id, name))
         place = found_folder(starters.text_field(body, "path", "Folder", one_line=True), self.settings)
         return await self.change(making.put_in_place, self.settings.agents_dir, agent_id, lambda folder: bring(place, folder, agent_id, name))
+
+    async def look_at_repository(self, request: Request, body: dict) -> dict:
+        """Gets the code of a Git address and says what it would become. Nothing of it is installed or run."""
+        return await self.repositories.look(body.get("address"), body.get("looked"), body.get("folder"))
+
+    async def file_of_repository(self, request: Request) -> JSONResponse:
+        try:
+            return JSONResponse(await self.change(self.repositories.file, request.path_params["looked"], request.query_params.get("path", "")))
+        except FileProblem as problem:
+            return JSONResponse({"error": str(problem)}, problem.status)
 
     # ---------- asking a coding agent ----------
 
@@ -747,6 +761,8 @@ class Studio:
             Route("/programs/{program}/sign-in", self.writes(self.sign_in), methods=["POST"]),
             Route("/programs/{program}/sign-in/cancel", self.writes(self.cancel_sign_in), methods=["POST"]),
             Route("/bring", self.writes(self.bring), methods=["POST"]),
+            Route("/bring/look", self.writes(self.look_at_repository), methods=["POST"]),
+            Route("/bring/{looked}/file", self.file_of_repository, methods=["GET"]),
             Route(f"{one}/ask", self.reads(self.ask_state), methods=["GET"]),
             Route(f"{one}/ask", self.writes(self.ask_choose), methods=["POST"]),
             Route(f"{one}/ask", self.writes(self.ask_discard), methods=["DELETE"]),

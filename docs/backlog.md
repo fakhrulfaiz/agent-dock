@@ -99,7 +99,7 @@ It is there for every kind of agent, see [sandbox.md](sandbox.md). What is left:
 
 | Item | Size | Notes |
 |---|---|---|
-| **Import from Git** | M | A folder can be brought in already. This takes an address, shows the code and packages, and asks, before anything is installed or run |
+| **Changes of an imported repository** | S | An agent from a Git address stays at its commit. Show that there is a newer one, and what differs |
 | **Templates** | S | Research, support desk, document questions, approval flow |
 | **Packages view** | M | Each agent's packages, their size, updates, and a clean-up of what no agent uses |
 | **Restart on change** | S | For people who edit in their own editor |

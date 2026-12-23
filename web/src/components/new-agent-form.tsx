@@ -1,7 +1,9 @@
 import {
   ArrowDownIcon,
   ArrowUpIcon,
+  FolderIcon,
   FolderInputIcon,
+  GitBranchIcon,
   PlusIcon,
   XIcon,
 } from "lucide-react"
@@ -13,6 +15,7 @@ import { FolderField, Path } from "@/components/folder-field"
 import { Naming } from "@/components/naming"
 import { SignInTo } from "@/components/account"
 import { Install } from "@/components/programs"
+import { Repository } from "@/components/repository"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select"
@@ -139,19 +142,48 @@ export function NewAgentForm() {
             title="Your code"
             note="Create also loads it, which runs its code as you. Only bring in code you trust."
           >
-            <Field label="Folder">
-              {(id) => (
-                <FolderField
-                  id={id}
-                  required
-                  value={form.source}
-                  onChange={(source) => set({ source })}
-                  empty="Choose the folder with your code, or type its full path."
-                />
-              )}
-            </Field>
+            <fieldset>
+              <legend className="mb-1.5 text-xs font-medium text-muted-foreground">
+                Where it is
+              </legend>
+              <div className="grid grid-cols-2 gap-2">
+                {(["folder", "git"] as const).map((from) => (
+                  <Pick
+                    key={from}
+                    name="from"
+                    checked={form.from === from}
+                    onChange={() => set({ from })}
+                    className="h-11 items-center gap-2.5 px-3"
+                  >
+                    {from === "git" ? (
+                      <GitBranchIcon aria-hidden className="size-4" />
+                    ) : (
+                      <FolderIcon aria-hidden className="size-4" />
+                    )}
+                    <span className="text-sm font-medium">
+                      {from === "git" ? "A Git address" : "A folder here"}
+                    </span>
+                  </Pick>
+                ))}
+              </div>
+            </fieldset>
+            {form.from === "git" ? (
+              <Repository form={form} set={set} />
+            ) : (
+              <Field label="Folder">
+                {(id) => (
+                  <FolderField
+                    id={id}
+                    required
+                    value={form.source}
+                    onChange={(source) => set({ source })}
+                    empty="Choose the folder with your code, or type its full path."
+                  />
+                )}
+              </Field>
+            )}
             <p className="text-sm text-muted-foreground">
-              Its files are copied; the folder itself stays as it is. Keys, .env
+              Its files are copied; the original stays as it is. Keys, .env
               files and hidden files are left out. agent-dock then guesses the
               framework from the code. If the agent does not load, you can ask a
               coding agent to repair it.
@@ -192,7 +224,11 @@ export function NewAgentForm() {
         <Button
           type="submit"
           className="justify-self-start"
-          disabled={busy || !!(program && program.missing.length)}
+          disabled={
+            busy ||
+            !!(program && program.missing.length) ||
+            (form.kind === FOLDER && form.from === "git" && !form.looked?.agent)
+          }
         >
           Create
         </Button>

@@ -20,6 +20,23 @@ export type Job = {
   expected: string
   member: string // the key of who does it, so it follows a member that is moved or renamed
 }
+/** Code at a Git address, before anything of it is installed or run. */
+export type Looked = {
+  looked: string // names it for the service
+  address: string
+  commit: string
+  folder: string
+  folders: string[] // those that look like an agent
+  files: { path: string; size: number }[]
+  agent: {
+    framework: string
+    entry: string
+    packages: string[]
+    env: { name: string; set: boolean }[] // keys it gets
+    runs: string[] // commands it starts
+  } | null
+  problem: string | null
+}
 export const FOLDER = "folder" // not a starter: the files of a folder are copied
 export type NewAgent = {
   kind: string
@@ -38,6 +55,9 @@ export type NewAgent = {
   program: string
   folder: string
   source: string // a folder with code that is already there
+  from: "folder" | "git" // where that code is
+  repository: string // its Git address
+  looked: Looked | null // what was found there; a person saw it
   accept: boolean
   edits: boolean // it changes files in its folder without asking
   keyName: string // of its API key, when it is not the shared one
@@ -93,6 +113,9 @@ export function emptyAgent(starters: Starter[]): NewAgent {
     program: programs[0]?.id ?? "",
     folder: "",
     source: "",
+    from: "folder",
+    repository: "",
+    looked: null,
     accept: false,
     edits: false,
     keyName: "",
@@ -104,7 +127,10 @@ export function emptyAgent(starters: Starter[]): NewAgent {
 /** The request that makes the agent: only what its kind needs. */
 export function requestOf(form: NewAgent, starter?: Starter) {
   const { kind, id, name, description } = form
-  if (kind === FOLDER) return { id, name, path: form.source }
+  if (kind === FOLDER)
+    return form.from === "git"
+      ? { id, name, looked: form.looked?.looked }
+      : { id, name, path: form.source }
   const about = { kind, id, name, description }
   const { provider, model, key, address } = form
   const engine = { provider, model, key, address }

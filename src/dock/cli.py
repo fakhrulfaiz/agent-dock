@@ -327,13 +327,50 @@ def blank(framework: str) -> str:
     return next(s.id for s, kind in STARTERS if s.blank and (s.id == framework or kind is KINDS.get(framework)))
 
 
-def bring_in(settings: Settings, options) -> None:
-    from dock import bring, making
+def bring_in(settings: Settings, options) -> int | None:
+    from dock import bring, making, repositories
+    from dock.files import FileProblem
 
-    agent_id, place = making.free_id(settings.agents_dir, options.id), bring.found_folder(str(Path(options.folder).expanduser().resolve()), settings)
+    agent_id = making.free_id(settings.agents_dir, options.id)
+    if "://" in options.folder or not Path(options.folder).expanduser().exists() and re.match(r"[\w-]+(\.[\w-]+)+/", options.folder):
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as scratch:
+            place = repositories.Repositories(Path(scratch) / "code")
+            seen = asyncio.run(place.look(options.folder, None, options.inside))
+            if not seen["agent"]:
+                raise FileProblem(f"{seen['problem']} with --folder:\n" + "\n".join(f"  {name}" for name in seen["folders"]) if seen["folders"] else seen["problem"])
+            told(seen)
+            if not options.yes and not sure(f"Copy this into {settings.agents_dir / agent_id}?"):
+                print("Nothing was copied.")
+                return 1
+            making.put_in_place(settings.agents_dir, agent_id, lambda folder: place.make(seen["looked"], folder, agent_id, options.name or agent_id))
+        print(settings.agents_dir / agent_id)
+        print(f"Next: uv run dock check {agent_id}. This installs the packages and runs its code as you.")
+        return None
+    place = bring.found_folder(str(Path(options.folder).expanduser().resolve()), settings)
     making.put_in_place(settings.agents_dir, agent_id, lambda folder: bring.bring(place, folder, agent_id, options.name or agent_id))
     print(settings.agents_dir / agent_id)
     print(f"Next: uv run dock check {agent_id}")
+
+
+def told(seen: dict) -> None:
+    """What a person wants to know of code of others before it is among the agents."""
+    agent = seen["agent"]
+    print(f"{seen['address']} at {seen['commit'][:12]}{', folder ' + seen['folder'] if seen['folder'] else ''}\n")
+    for title, lines in (
+        ("Files", [f"{f['path']}  ({f['size']:,} bytes)" for f in seen["files"]]), ("Packages it installs", agent["packages"]),
+        ("Keys it gets", [f"{e['name']}{'' if e['set'] else '  (not set)'}" for e in agent["env"]]), ("Commands it runs", agent["runs"]),
+    ):
+        if lines:
+            print("\n".join([title, *(f"  {line}" for line in lines), ""]))
+    if seen["problem"]:
+        print(f"{seen['problem']}\n")
+
+
+def sure(question: str) -> bool:
+    try:
+        return input(f"{question} [y/N] ").strip().lower() in ("y", "yes")
+    except EOFError:
+        return False
 
 
 def build(settings: Settings, options) -> int:
@@ -405,10 +442,12 @@ def command() -> None:
     making.add_argument("framework", choices=[*knowledge.frameworks(), *(s.id for s, kind in STARTERS if s.group)])
     making.add_argument("id")
     making.add_argument("--name")
-    bringing = commands.add_parser("bring", help="copy a folder with an agent's code into the agents folder")
-    bringing.add_argument("folder")
+    bringing = commands.add_parser("bring", help="copy an agent's code from a folder or a Git address into the agents folder")
+    bringing.add_argument("folder", help="a folder on this computer, or an address such as https://github.com/someone/agents")
     bringing.add_argument("id")
     bringing.add_argument("--name")
+    bringing.add_argument("--folder", dest="inside", help="the folder in the repository that has the agent")
+    bringing.add_argument("--yes", action="store_true", help="do not ask before copying from a Git address")
     packing = commands.add_parser("build", help="make a Docker image with chosen agents and their packages in it")
     packing.add_argument("agents", nargs="+", metavar="agent")
     packing.add_argument("--tag", required=True, help="the name of the image, such as my-agents")
