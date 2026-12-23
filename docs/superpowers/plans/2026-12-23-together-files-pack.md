@@ -51,4 +51,4 @@ Commit after each numbered part, when its tests pass. Do not push. AGENTS.md hol
 - [x] Guide and an example
 
 ## 6. End
-- [ ] All tests, page clicked through in light, dark and narrow, docs, backlog, merge into `develop`, report. No push
+- [x] All tests, page clicked through in light, dark and narrow, docs, backlog, merge into `develop`, report. No push
