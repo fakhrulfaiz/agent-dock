@@ -132,6 +132,19 @@ def test_code_that_is_kept_under_src(server, tmp_path):
     assert reply_of(dock.send("shop", "c", "tea")) == "got tea"
 
 
+def test_a_folder_called_agents_is_not_the_sdk_of_that_name(tmp_path):
+    from dock.bring import recognise
+    from dock.edit import Project
+
+    code = "from agents{} import {}\nfrom crewai import Agent, Crew\n\ndef build():\n    return Crew(agents=[Agent(role='a')])\n"
+    (tmp_path / "crew.py").write_text("from agents import Agent\n\nhelper = Agent(name='helper')\n", encoding="utf-8")
+    assert recognise(Project(tmp_path))[:2] == ("openai-agents", "crew:helper")
+    (tmp_path / "agents").mkdir()
+    (tmp_path / "agents/writer.py").write_text("ROLE = 'a'\n", encoding="utf-8")
+    (tmp_path / "crew.py").write_text(code.format(".writer", "ROLE"), encoding="utf-8")
+    assert recognise(Project(tmp_path))[:2] == ("crewai", "crew:build")
+
+
 def test_it_starts_without_what_a_person_added(server, tmp_path):
     home = tmp_path / "home"
     for path, text in {

@@ -1,6 +1,6 @@
 # agent-dock
 
-Run your own AI agents, built with LangGraph, CrewAI, Google ADK, Pydantic AI or plain Python, or coding agents such as OpenCode, and talk to all of them the same way.
+Run your own AI agents, built with LangGraph, CrewAI, Google ADK, Pydantic AI, the OpenAI Agents SDK or plain Python, or coding agents such as OpenCode, and talk to all of them the same way.
 
 An agent usually starts life as a Python script on your laptop. Put it in an agent-dock folder, and
 it gets a chat page, a command to try it, and an address your apps can call. Every agent has its own
@@ -104,7 +104,7 @@ Read [what that allows](docs/security.md#editing-on-the-page) first.
 
 ## Features
 
-- LangGraph graphs, CrewAI crews, Google ADK and Pydantic AI agents, and plain Python functions, side by side, each with its own packages
+- LangGraph graphs, CrewAI crews, agents of Google ADK, Pydantic AI and the OpenAI Agents SDK, and plain Python functions, side by side, each with its own packages
 - Agents in JavaScript, Go or any other language, with a small helper file or a few lines of JSON
 - OpenCode, Codex, Claude, Gemini CLI and Pi, each in a folder you choose, asking before they act (Pi does not ask)
 - A web page that draws each agent's graph or crew, and lights it up while it works
@@ -128,6 +128,7 @@ Read [what that allows](docs/security.md#editing-on-the-page) first.
 | [CrewAI agents](docs/crewai-agents.md) | Placeholders, models, steps, limits |
 | [Google ADK agents](docs/adk-agents.md) | Hand-overs, flows, questions, models |
 | [Pydantic AI agents](docs/pydantic-ai-agents.md) | Tools that need a yes, history, models |
+| [OpenAI Agents SDK](docs/openai-agents.md) | Hand-overs, tools that need a yes, other models |
 | [Python functions](docs/python-agents.md) | An agent without a framework: history, steps, streaming |
 | [Agents in any language](docs/any-language.md) | JavaScript, Go, Rust, Java and others |
 | [Coding agents](docs/coding-agents.md) | OpenCode, Codex, Claude, Gemini CLI and Pi in a folder of yours |
@@ -156,7 +157,7 @@ Read [what that allows](docs/security.md#editing-on-the-page) first.
 
 ## Status
 
-Early, and things may still change. LangGraph, CrewAI, Google ADK, Pydantic AI, Python functions and coding agents, tested on Linux.
+Early, and things may still change. LangGraph, CrewAI, Google ADK, Pydantic AI, the OpenAI Agents SDK, Python functions and coding agents, tested on Linux.
 
 Windows: new, please [report problems](https://github.com/fakhrulfaiz/agent-dock/issues). See
 [what to send](docs/troubleshooting.md#reporting-a-problem).

@@ -13,6 +13,8 @@ from pathlib import Path
 
 from helpers import write_agent, write_crew, write_with
 
+# The fixture that installs the packages of a kind, for those that need more than the service has.
+ENVIRONMENTS = {"crewai": "crew_environment", "adk": "adk_environment", "pydantic-ai": "pydantic_ai_environment", "openai-agents": "openai_agents_environment"}
 HERE = "http://127.0.0.1:1"  # until the port of the service is known
 
 ACT = """
@@ -100,6 +102,29 @@ def build():
     return Agent(FunctionModel(stream_function=answer), name="Work")
 """
 
+OPENAI_AGENTS = """
+from agents import Agent, Model
+from agents.testing import ModelStep, ScriptedModel, assistant_message
+from act import act, asyncio
+
+async def answer(call):
+    text = call.input[-1]["content"]
+    await act(text, asyncio.sleep)
+    return [assistant_message(f"got {text}")]
+
+class Fake(Model):
+    model = "fake"
+
+    async def get_response(self, *args, **more):
+        return await ScriptedModel([ModelStep.respond(answer)]).get_response(*args, **more)
+
+    def stream_response(self, *args, **more):
+        return ScriptedModel([ModelStep.respond(answer)]).stream_response(*args, **more)
+
+def build():
+    return Agent(name="Work", model=Fake())
+"""
+
 PYTHON = """
 from act import act
 
@@ -150,6 +175,10 @@ def write_crewai(agents: Path) -> Path:
 
 def write_adk(agents: Path) -> Path:
     return write_with(agents, "sample", ADK, "language-desk", "adk")
+
+
+def write_openai_agents(agents: Path) -> Path:
+    return write_with(agents, "sample", OPENAI_AGENTS, "help-desk", "openai-agents")
 
 
 def write_pydantic_ai(agents: Path) -> Path:
@@ -211,7 +240,7 @@ def fake_programs(folder: Path, *names: str, script: str = "fake_acp.py") -> dic
     return {"PATH": f"{folder}{os.pathsep}{os.environ['PATH']}"}
 
 
-WRITE = {"a2a": write_a2a, "acp": write_acp, "langgraph": write_langgraph, "crewai": write_crewai, "adk": write_adk, "pydantic-ai": write_pydantic_ai, "python": write_python, "program": write_program}
+WRITE = {"a2a": write_a2a, "acp": write_acp, "langgraph": write_langgraph, "crewai": write_crewai, "adk": write_adk, "pydantic-ai": write_pydantic_ai, "openai-agents": write_openai_agents, "python": write_python, "program": write_program}
 
 
 def write_sample(kind: str, agents: Path) -> Path:

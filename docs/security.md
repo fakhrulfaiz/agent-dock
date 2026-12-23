@@ -138,6 +138,7 @@ anything else on the server.
 - Your messages go to the model and the services your agent's code calls.
 - The first run of an agent downloads its packages from PyPI, unless its `pyproject.toml` names another
   place.
+- The OpenAI Agents SDK would send a record of every run to OpenAI. That is switched off.
 - CrewAI's own telemetry and tracing are switched off. With a crew that uses `memory=True`, CrewAI sends
   text to OpenAI by default. See [CrewAI agents](crewai-agents.md#a-warning-about-memory).
 

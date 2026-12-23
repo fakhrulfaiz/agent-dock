@@ -139,10 +139,10 @@ def test_what_agent_yaml_says_about_it(function, tmp_path):
     assert listed()["problem"] == "This kind of agent cannot have a connection. It uses its own sign-in, or a key in env"
 
 
-@pytest.mark.parametrize("example, connection", [("chat", "deepseek"), ("research-crew", "deepseek"), ("reminders", "deepseek"), ("language-desk", "gemini")])
+@pytest.mark.parametrize("example, connection", [("chat", "deepseek"), ("research-crew", "deepseek"), ("reminders", "deepseek"), ("language-desk", "gemini"), ("help-desk", "deepseek")])
 def test_each_framework_uses_it_as_it_is(server, provider, tmp_path, example, connection, request):
     """The examples, with only agent.yaml changed."""
-    request.getfixturevalue({"research-crew": "crew_environment", "language-desk": "adk_environment", "reminders": "pydantic_ai_environment", "chat": "chat_environment"}[example])
+    request.getfixturevalue({"research-crew": "crew_environment", "language-desk": "adk_environment", "reminders": "pydantic_ai_environment", "chat": "chat_environment", "help-desk": "openai_agents_environment"}[example])
     folder = write_with(tmp_path / "agents", "sample", "", example, "python")
     for file in (*(EXAMPLES / example).glob("*.py"), EXAMPLES / example / "agent.yaml"):
         shutil.copy(file, folder)

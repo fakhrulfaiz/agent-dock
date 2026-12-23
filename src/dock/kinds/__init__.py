@@ -2,7 +2,7 @@
 
 from dock.connections import PROVIDERS as CONNECTIONS
 from dock.files import FileProblem
-from dock.kinds import a2a, acp, adk, crewai, langgraph, program, pydantic_ai, python
+from dock.kinds import a2a, acp, adk, crewai, langgraph, openai_agents, program, pydantic_ai, python
 from dock.kinds.acp import helper, helper_kind, helpers  # noqa: F401 - coding agents that change other agents
 from dock.kinds.kind import Kind, Starter
 from dock.sandbox import PLACES
@@ -10,7 +10,7 @@ from dock.starters import FIRST_MODELS, PROVIDER_NAMES
 
 # By `framework` in agent.yaml.
 KINDS: dict[str, Kind] = {
-    "langgraph": langgraph.KIND, "crewai": crewai.KIND, "adk": adk.KIND, "pydantic-ai": pydantic_ai.KIND, "python": python.KIND, "program": program.KIND, "acp": acp.KIND, "a2a": a2a.KIND,
+    "langgraph": langgraph.KIND, "crewai": crewai.KIND, "adk": adk.KIND, "pydantic-ai": pydantic_ai.KIND, "openai-agents": openai_agents.KIND, "python": python.KIND, "program": program.KIND, "acp": acp.KIND, "a2a": a2a.KIND,
 }
 DEFAULT = "langgraph"
 # Forms first, then those that open in the editor.

@@ -20,7 +20,7 @@ The picture is then `chart.png` in the folder you are in.
 |---|---|---|---|
 | Python function, JavaScript, Go and other programs | yes | yes | yes |
 | Coding agents | yes | yes. They see pictures when the program can, and can open the file otherwise | yes, as a file they can open |
-| LangGraph, CrewAI, Google ADK, Pydantic AI | yes, as part of the message | when you turn them on | no |
+| LangGraph, CrewAI, Google ADK, Pydantic AI, OpenAI Agents SDK | yes, as part of the message | when you turn them on | no |
 | An agent that [`takes`](agent-yaml.md#json-in-and-out) an object | only what `accepts` names | only what `accepts` names | only what `accepts` names |
 
 Pictures and PDF files need a model that can see them, and agent-dock cannot tell which can. So turn them on yourself, in **Settings** under **Files**, or in `agent.yaml`:
@@ -39,7 +39,7 @@ take is refused before the agent starts, with a sentence that says what it takes
 | Python function | `context.files` | `context.file("chart.png")` |
 | JavaScript | `run.files` | `await run.file("chart.png")` |
 | Go | `run.Files` | `run.File("chart.png")` |
-| LangGraph, CrewAI, Google ADK, Pydantic AI | `files()` from `dock_tools`. The model has them already | `give_file("chart.png")` from `dock_tools` |
+| LangGraph, CrewAI, Google ADK, Pydantic AI, OpenAI Agents SDK | `files()` from `dock_tools`. The model has them already | `give_file("chart.png")` from `dock_tools` |
 | Coding agents | They get the path of each | They have a tool for it, so just ask: "give me the report as a file". Not Pi. Files they change are under **Work** |
 | Other languages | [`files` in a message](any-language.md#the-messages) | [A `file` message](any-language.md#the-messages) |
 

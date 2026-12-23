@@ -65,7 +65,7 @@ cd plugin && pnpm install --ignore-workspace && pnpm typecheck && pnpm test   # 
 - The person sees one plain sentence for a problem. The trace goes to the log.
 - Every route in `studio.py` that writes goes through its editing check (`DOCK_EDIT`, JSON, Origin).
 - Nothing may send a user's data anywhere except where the agent's own code sends it, the provider of its `connection`, the provider of a key when a person presses **Check**, the Git address a person asks for, or the address in `DOCK_TRACES_URL`. Keep CrewAI's
-  telemetry, tracing and `.env` loading off (`QUIET` in `kinds/crewai.py`).
+  telemetry, tracing and `.env` loading off (`QUIET` in `kinds/crewai.py`), and the tracing of the OpenAI Agents SDK (`kinds/openai_agents.py`).
 - `README.md` and `docs/` are for people who use agent-dock: plain English, no history, no design notes.
   Designs go in `docs/design/`. Update the docs with each change in behaviour, and run the examples you touch.
 

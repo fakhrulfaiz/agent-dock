@@ -6,8 +6,8 @@ import pytest
 
 from dock.agents import load_agent
 from helpers import reply_of, said, state_of, write_agent
-from samples import fake_programs, write_coding, write_python
-from test_tools import ADK, CREWAI, MCP, PYDANTIC_AI, write
+from samples import ENVIRONMENTS, fake_programs, write_coding, write_python
+from test_tools import ADK, CREWAI, MCP, OPENAI_AGENTS, PYDANTIC_AI, write
 from test_ways import events, reply, user
 
 GRAPH = """
@@ -99,6 +99,11 @@ OWN = {
     def find(what: str) -> str:
         return f"found {what}"
     return agent"""),
+    "openai-agents": OPENAI_AGENTS.replace("from agents import Agent, Model", "from agents import Agent, Model, function_tool").replace("def build", """@function_tool
+def find(what: str) -> str:
+    return f"found {what}"
+
+def build""").replace("model=Fake()", "model=Fake(), tools=[find]"),
     "python": """
 def run(message, context):
     context.show("plan", ["find tea"])
@@ -112,7 +117,7 @@ def run(message, context):
 
 @pytest.mark.parametrize("kind", OWN)
 def test_every_kind_shows_its_own_tools(server, tmp_path, request, kind):
-    if fixture := {"crewai": "crew_environment", "adk": "adk_environment", "pydantic-ai": "pydantic_ai_environment"}.get(kind):
+    if fixture := ENVIRONMENTS.get(kind):
         request.getfixturevalue(fixture)
     keeps_state = kind in ("adk", "python")
     directory = write(kind, tmp_path / "agents", OWN[kind])

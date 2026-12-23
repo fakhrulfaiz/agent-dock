@@ -1,0 +1,6 @@
+name: Help desk
+description: Sends a question to the right agent, and asks before it pays money back. Made with the OpenAI Agents SDK.
+framework: openai-agents
+entry: agent:build
+model: deepseek-flash
+env: [DEEPSEEK_API_KEY]

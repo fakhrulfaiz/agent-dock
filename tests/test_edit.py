@@ -436,6 +436,22 @@ def test_the_agent_of_pydantic_ai(pydantic_ai_environment, server, tmp_path):
     assert [t["name"] for t in nodes["keeper tools"]["tools"]] == ["list_reminders", "add_reminder", "delete_reminder", "current_time"]
 
 
+def test_agents_of_openai_agents(openai_agents_environment, server, tmp_path):
+    copy(tmp_path / "agents", "help-desk")
+    bench = Bench(server({"DOCK_EDIT": "1", "DEEPSEEK_API_KEY": "k"}), "help-desk")
+    bench.do("add", name="poet", instructions="Write a poem", handoff_description="Writes poems", tools=["current_time"], under="front_desk")
+    nodes, lines = bench.graph()
+    assert {"poet", "poet tools"} <= nodes and "front_desk → poet" in lines
+    bench.do("change", "orders", instructions="Look\nit up", handoff_description="Orders", tools=["calculator"])
+    found = {n["id"]: n for n in bench.picture()["graph"]["nodes"]}
+    assert found["orders"]["prompts"][0]["text"] == "Look\nit up" and [t["name"] for t in found["orders tools"]["tools"]] == ["find_order", "calculator"]
+    bench.do("tool", code='def rhyme(word: str) -> str:\n    """Finds a rhyme."""\n    return word', file="words.py", owner="poet")
+    tools = next(n for n in bench.picture()["graph"]["nodes"] if n["id"] == "poet tools")["tools"]
+    assert [t["name"] for t in tools] == ["current_time", "rhyme"]
+    bench.do("remove", "poet")
+    assert bench.graph()[0] == {"front_desk", "orders", "orders tools", "refunds", "refunds tools"}
+
+
 def test_a_model_gets_the_tools_of_an_mcp_server(server, tmp_path):
     shop = json.dumps([sys.executable, str(Path(__file__).with_name("mcp_server.py")), "stdio"])
     directory = write_agent(tmp_path / "agents", "pair", CALLS, f"mcp:\n  shop: {{command: {shop}, tools: [look]}}\n  bare: {{url: 'https://example.com'}}\n")

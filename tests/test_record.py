@@ -7,14 +7,14 @@ import pytest
 
 from dock.kinds import KINDS
 from helpers import reply_of, wait_until
-from samples import write_sample
+from samples import ENVIRONMENTS, write_sample
 
 CODE = sorted(name for name, kind in KINDS.items() if kind.code)
 
 
 @pytest.mark.parametrize("kind", CODE)
 def test_steps_are_kept_only_when_asked_and_reach_no_app(kind, server, tmp_path, request):
-    if fixture := {"crewai": "crew_environment", "adk": "adk_environment", "pydantic-ai": "pydantic_ai_environment"}.get(kind):
+    if fixture := ENVIRONMENTS.get(kind):
         request.getfixturevalue(fixture)
     directory = write_sample(kind, tmp_path / "agents")
     dock = server({"DOCK_EDIT": "1", "SECRET_KEY": "sesame-open"})

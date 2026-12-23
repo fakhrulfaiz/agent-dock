@@ -83,10 +83,11 @@ def recognise(project: Project) -> tuple[str, str, list[str], bool]:
             except (SyntaxError, ValueError, FileProblem):
                 continue
     best = (0, "python", "agent:run")
+    own = {module.split(".")[0] for module in trees}  # a folder `agents` of the project is not the package of that name
     for module, tree in trees.items():
         imported = {n.module or "" for n in ast.walk(tree) if isinstance(n, ast.ImportFrom)} | {a.name for n in ast.walk(tree) if isinstance(n, ast.Import) for a in n.names}
         for key, kind in kinds.KINDS.items():
-            if kind.made_by is None or not any(i == kind.made_by[0] or i.startswith(f"{kind.made_by[0]}.") for i in imported):
+            if kind.made_by is None or kind.made_by[0].split(".")[0] in own or not any(i == kind.made_by[0] or i.startswith(f"{kind.made_by[0]}.") for i in imported):
                 continue
             sure, name = entry_in(tree, kind.made_by[1])
             sure = sure * 10 - module.count(".")

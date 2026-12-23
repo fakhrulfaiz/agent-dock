@@ -18,7 +18,7 @@ env: [DEEPSEEK_API_KEY]
 |---|---|---|
 | `name` | the folder name | The name people see |
 | `description` | empty | One line about what the agent does. Other programs use it to decide when to call the agent |
-| `framework` | `langgraph` | `langgraph`, `crewai`, `adk`, `pydantic-ai`, `python`, `program`, `acp` or `a2a` |
+| `framework` | `langgraph` | `langgraph`, `crewai`, `adk`, `pydantic-ai`, `openai-agents`, `python`, `program`, `acp` or `a2a` |
 | `entry` | none | Where the code is, as `file:variable`. `graph:builder` is `builder` in `graph.py`. For a file in a subfolder, write `folder.file:variable` |
 | `input` | found by itself | The field, or for a crew the placeholder, that receives the message. Not for a Python function |
 | `output` | found by itself | The field shown as the reply. LangGraph only |
@@ -76,7 +76,7 @@ A field is `text`, `number`, `whole number`, `yes or no`, `list`, `object` or a 
 | CrewAI | Into the `{placeholders}` with the same names | The last task writes JSON |
 | Python function | `context.data` | Return a `dict` |
 | JavaScript, Go | `run.data`, `run.Data` | An object in JavaScript; JSON as text in Go |
-| Google ADK, Pydantic AI | The agent reads the message as JSON | The agent writes JSON. Say in its instructions which fields |
+| Google ADK, Pydantic AI, OpenAI Agents SDK | The agent reads the message as JSON | The agent writes JSON. Say in its instructions which fields |
 
 With `input` in `agent.yaml`, LangGraph and CrewAI put the whole JSON there as text instead.
 
@@ -93,7 +93,7 @@ which step went wrong. It is shown under **Runs**, when you open a step below **
 |---|---|
 | LangGraph | The state a node was given, and what it returned |
 | CrewAI | The task with the results it builds on, and its output |
-| Google ADK, Pydantic AI | What an agent was told and what it said, and the arguments and answers of tools |
+| Google ADK, Pydantic AI, OpenAI Agents SDK | What an agent was told and what it said, and the arguments and answers of tools |
 | Python function | `context.step("Search", query)` and `context.gave(result)` |
 | JavaScript, Go | `run.step("Search", query)` and `run.gave(result)`, `run.Step("Search", query)` and `run.Gave(result)` |
 
@@ -139,7 +139,7 @@ dependencies = [
 package = false
 ```
 
-A LangGraph agent needs `langgraph` and `langgraph-checkpoint-sqlite`. A crew needs `crewai`. A Google ADK agent needs `google-adk`, a Pydantic AI agent `pydantic-ai-slim`.
+A LangGraph agent needs `langgraph` and `langgraph-checkpoint-sqlite`. A crew needs `crewai`. A Google ADK agent needs `google-adk`, a Pydantic AI agent `pydantic-ai-slim`, one of the OpenAI Agents SDK `openai-agents`.
 A Python function needs only what it imports.
 agent-dock installs them into the agent's own folder on first use. Without a `pyproject.toml`, the
 agent uses the packages of agent-dock itself.

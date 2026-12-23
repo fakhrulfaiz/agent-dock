@@ -18,7 +18,7 @@ from dock import servers
 from dock.servers import read
 from helpers import TOKEN, reply_of, running, said, state_of, wait_until, write_agent, write_crew, write_with
 from mcp_server import PNG as PICTURE
-from samples import fake_programs, write_coding, write_python
+from samples import ENVIRONMENTS, fake_programs, write_coding, write_python
 
 PNG = PICTURE.encode()
 SHOP = Path(__file__).with_name("mcp_server.py")
@@ -114,6 +114,31 @@ async def answer(messages, info):
 def build():
     return Agent(FunctionModel(stream_function=answer), name="Work")
 """
+OPENAI_AGENTS = """
+import json
+from agents import Agent, Model
+from agents.testing import ModelStep, ScriptedModel, assistant_message, function_call
+
+def answer(call):
+    last = call.input[-1]
+    if last.get("type") == "function_call_output":
+        return [assistant_message(last["output"])]
+    name, values = last["content"].split(" ", 1)
+    assert name in [t.name for t in call.tools]
+    return [function_call(name, values, call_id=f"c{len(call.input)}")]
+
+class Fake(Model):
+    model = "fake"
+
+    async def get_response(self, *args, **more):
+        return await ScriptedModel([ModelStep.respond(answer)]).get_response(*args, **more)
+
+    def stream_response(self, *args, **more):
+        return ScriptedModel([ModelStep.respond(answer)]).stream_response(*args, **more)
+
+def build():
+    return Agent(name="Work", model=Fake())
+"""
 PYTHON = """
 import json
 
@@ -180,6 +205,12 @@ builder.add_edge("tools", "model")
         seen = sum(getattr(one, "media_type", "") == "image/png" for c in returned if isinstance(c, list) for one in c)
         yield (returned[-1] if isinstance(returned[-1], str) else returned[-1][0]) + f" saw {seen}"
 """),
+    "openai-agents": OPENAI_AGENTS.replace('model = "fake"', 'model = "NAME"').replace("    last = call.input[-1]\n", """    last = call.input[-1]
+    returned = [i["output"] for i in call.input if i.get("type") == "function_call_output"]
+    seen = sum(p["type"] == "input_image" and p["image_url"].startswith("data:image/png;base64,") for i in call.input if isinstance(i.get("content"), list) for p in i["content"])
+    if last.get("type") == "function_call_output" or isinstance(last.get("content"), list):
+        return [assistant_message(f"{returned[-1]} saw {seen}")]
+"""),
     "python": PYTHON.replace("    yield context.use(name, **json.loads(values))", """    text, pictures = context.look(name, **json.loads(values))
     yield f"{text} saw {sum(p['type'] == 'image/png' for p in pictures)}\""""),
     "acp": "",
@@ -201,6 +232,8 @@ def write(kind: str, agents: Path, code: str | None = None) -> Path:
         return add(write_with(agents, "sample", code or ADK, "language-desk", "adk"))
     if kind == "pydantic-ai":
         return add(write_with(agents, "sample", code or PYDANTIC_AI, "reminders", "pydantic-ai"))
+    if kind == "openai-agents":
+        return add(write_with(agents, "sample", code or OPENAI_AGENTS, "help-desk", "openai-agents"))
     if kind == "acp":
         return add(write_coding(agents, "sample"))
     directory = write_python(agents)
@@ -225,9 +258,9 @@ def shop(server, tmp_path):
     return make, lines
 
 
-@pytest.mark.parametrize("kind", ["acp", "adk", "crewai", "langgraph", "pydantic-ai", "python"])
+@pytest.mark.parametrize("kind", ["acp", "adk", "crewai", "langgraph", "openai-agents", "pydantic-ai", "python"])
 def test_every_kind_uses_tools_and_asks_first(shop, request, kind):
-    if fixture := {"crewai": "crew_environment", "adk": "adk_environment", "pydantic-ai": "pydantic_ai_environment"}.get(kind):
+    if fixture := ENVIRONMENTS.get(kind):
         request.getfixturevalue(fixture)
     make, used = shop
     dock, _ = make(kind)
@@ -250,12 +283,12 @@ def test_every_kind_uses_tools_and_asks_first(shop, request, kind):
     assert state_of(dock.send("sample", "other", 'shop_order {"what": "jam"}')) == "INPUT_REQUIRED"  # another conversation
 
 
-@pytest.mark.parametrize("kind", ["acp", "adk", "crewai", "langgraph", "pydantic-ai", "python"])
+@pytest.mark.parametrize("kind", ["acp", "adk", "crewai", "langgraph", "openai-agents", "pydantic-ai", "python"])
 def test_pictures_reach_every_model_that_sees(shop, request, tmp_path, kind):
-    if fixture := {"crewai": "crew_environment", "adk": "adk_environment", "pydantic-ai": "pydantic_ai_environment"}.get(kind):
+    if fixture := ENVIRONMENTS.get(kind):
         request.getfixturevalue(fixture)
     dock, directory = shop[0](kind, SEES[kind].replace("NAME", "fake") or None)
-    keeps = kind in ("adk", "langgraph", "pydantic-ai")  # earlier answers of tools come with each request
+    keeps = kind in ("adk", "langgraph", "openai-agents", "pydantic-ai")  # earlier answers of tools come with each request
     first = reply_of(dock.send("sample", "c", "shop_snap {}"))
     assert "Here:" in first and "[picture " in first and first.endswith("saw 1"), first
     assert reply_of(dock.send("sample", "c", "shop_snap {}")).endswith("saw 2" if keeps else "saw 1")

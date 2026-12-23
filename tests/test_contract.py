@@ -8,7 +8,7 @@ import pytest
 
 from dock.kinds import KINDS
 from helpers import TOKEN, reply_of, said, state_of, wait_until
-from samples import WRITE, fake_programs, works_in, write_sample
+from samples import ENVIRONMENTS, WRITE, fake_programs, works_in, write_sample
 
 ABILITIES = {"stream", "steps", "ask", "models", "keeps", "history", "waits", "offers", "shared", "picture", "usage", "again"}
 
@@ -16,7 +16,7 @@ ABILITIES = {"stream", "steps", "ask", "models", "keeps", "history", "waits", "o
 @pytest.fixture(params=sorted(KINDS))
 def sample(request, server, tmp_path):
     """(kind, the running service, the agent's folder, what it noted)"""
-    if fixture := {"crewai": "crew_environment", "adk": "adk_environment", "pydantic-ai": "pydantic_ai_environment"}.get(request.param):
+    if fixture := ENVIRONMENTS.get(request.param):
         request.getfixturevalue(fixture)
     directory = write_sample(request.param, tmp_path / "agents")
     lines = works_in(directory) / "lines"

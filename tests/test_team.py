@@ -6,7 +6,7 @@ import pytest
 
 from dock.team import read
 from helpers import reply_of, said, state_of, wait_until, write_agent
-from samples import fake_programs
+from samples import ENVIRONMENTS, fake_programs
 from test_tools import LANGGRAPH, write
 
 # It uses the tool that the message names, see test_tools.py.
@@ -65,9 +65,9 @@ def function(agents: Path, name: str, code: str, extra: str = "") -> Path:
     return folder
 
 
-@pytest.mark.parametrize("kind", ["langgraph", "crewai", "adk", "pydantic-ai", "python", "acp"])
+@pytest.mark.parametrize("kind", ["langgraph", "crewai", "adk", "pydantic-ai", "openai-agents", "python", "acp"])
 def test_every_kind_can_ask_another_agent(server, tmp_path, request, kind):
-    if fixture := {"crewai": "crew_environment", "adk": "adk_environment", "pydantic-ai": "pydantic_ai_environment"}.get(kind):
+    if fixture := ENVIRONMENTS.get(kind):
         request.getfixturevalue(fixture)
     agents = tmp_path / "agents"
     function(agents, "writer", WRITER, "description: Writes poems\n")

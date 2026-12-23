@@ -46,7 +46,7 @@ It depends on who asks the model. **Settings** says which one it is, and how muc
 | The agent | What happens |
 |---|---|
 | has a [connection](keys.md#keep-a-key-away-from-the-agent) | Every request to its model is checked. An agent in a loop is refused at its next request |
-| asks its model with its own key: LangGraph, CrewAI, Google ADK, Pydantic AI, and coding agents | Its tokens are known when it has answered. So a message that runs is not stopped, but the next one is refused. A message that fails is not counted |
+| asks its model with its own key: LangGraph, CrewAI, Google ADK, Pydantic AI, OpenAI Agents SDK, and coding agents | Its tokens are known when it has answered. So a message that runs is not stopped, but the next one is refused. A message that fails is not counted |
 | runs [somewhere else](agents-elsewhere.md) | The same, when the other side tells what it used. Another agent-dock does |
 | is a Python function, or a program that does not say how many tokens it used, without a connection | They cannot be counted, so `tokens` and `money` have no effect. `minutes` works |
 

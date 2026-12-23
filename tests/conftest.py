@@ -30,6 +30,11 @@ def pydantic_ai_environment():
     subprocess.run([uv_path(), "sync", "--quiet", "--project", EXAMPLES / "reminders"], check=True)
 
 
+@pytest.fixture(scope="session")
+def openai_agents_environment():
+    subprocess.run([uv_path(), "sync", "--quiet", "--project", EXAMPLES / "help-desk"], check=True)
+
+
 @pytest.fixture
 def server(tmp_path):
     (tmp_path / "agents").mkdir()

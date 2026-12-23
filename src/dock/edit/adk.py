@@ -17,6 +17,10 @@ WAYS = {"SequentialAgent": "Runs last in", "ParallelAgent": "Runs side by side i
 
 
 class Editor:
+    MODELS, FLOWS = MODELS, FLOWS
+    LIST, INSTRUCTIONS, ABOUT, TOOL = "sub_agents", "instruction", "description", ""  # what the framework calls them
+    SHARED = False  # whether one agent may be under several
+
     def __init__(self, agent, project: Project) -> None:
         self.project = project
         module, _, self.entry = agent.entry.partition(":")
@@ -27,20 +31,22 @@ class Editor:
         self.read()
 
     def read(self) -> None:
-        self.scope = Scope(self.source, self.entry, " ".join((*MODELS, *FLOWS)))
+        self.scope = Scope(self.source, self.entry, " ".join((*self.MODELS, *self.FLOWS)))
         self.names: dict[str, str] = {}  # the agent's name -> its variable, "" for one that is returned at once
         self.under: dict[str, tuple[str, list[str]]] = {}  # variable -> the name above it, and all at its side
         self.root = self.walk("", self.scope.call, set())
 
     def walk(self, variable_: str, call: ast.Call, seen: set[str]) -> str:
         name = text_in(option(call, "name"))
-        if name is None or called(call) not in (*MODELS, *FLOWS) or name in self.names:
+        if name is None or called(call) not in (*self.MODELS, *self.FLOWS) or name in self.names:
             raise FileProblem(f"This agent can only be changed in the code: see line {call.lineno} of {self.source.path}", 422)
         self.names[name] = variable_
         self.calls = getattr(self, "calls", {}) if len(self.names) > 1 else {}
         self.calls[name] = call
-        listed = self.scope.listed(call, "sub_agents")
+        listed = self.scope.listed(call, self.LIST)
         for one in listed or ():
+            if self.SHARED and one in self.under:
+                continue
             if one in seen:
                 raise FileProblem(f"This agent can only be changed in the code: {one} is used twice", 422)
             self.under[one] = (name, listed)
@@ -54,20 +60,20 @@ class Editor:
         parts, one = [name], name
         while self.names[one]:
             one = self.under[self.names[one]][0]
-            if called(self.calls[one]) in FLOWS and one != self.root:
+            if called(self.calls[one]) in self.FLOWS and one != self.root:
                 parts.insert(0, one)
         return ":".join(parts)
 
     def places(self) -> list[tuple[str, str]]:
         found = []
         for name, call in self.calls.items():
-            if self.scope.listed(call, "sub_agents") is not None:
+            if self.scope.listed(call, self.LIST) is not None:
                 found.append((name, f"{WAYS.get(called(call), 'Handed over to by')} {name}"))
         return found
 
     def fields(self) -> list[Field]:
-        return [Field("instruction", "Instructions", "text"),
-                Field("description", "Description", note="Other agents read it to know when to hand over", required=False), tools_field()]
+        return [Field(self.INSTRUCTIONS, "Instructions", "text"),
+                Field(self.ABOUT, "Description", note="Other agents read it to know when to hand over", required=False), tools_field()]
 
     def offers(self) -> Offers:
         found = Offers(file=self.source.path)
@@ -75,10 +81,10 @@ class Editor:
         if places and self.model() is not None:
             found.board = [Action("add", "Add agent", [Field("name", "Name", note="Such as fact_checker"), *self.fields(),
                                                        Field("under", "Where", "choice", places[0][0], choices=places)])]
-        if takers := [(n, n) for n, c in self.calls.items() if called(c) in MODELS and can_take(c)]:
+        if takers := [(n, n) for n, c in self.calls.items() if called(c) in self.MODELS and can_take(c)]:
             found.board.append(Action("tool", "New tool", tool_fields(self.project, takers, "For")))
         for name, call in self.calls.items():
-            actions = [Action("change", "Change", shown(call, self.fields()))] if called(call) in MODELS else []
+            actions = [Action("change", "Change", shown(call, self.fields()))] if called(call) in self.MODELS else []
             if actions and option(call, "tools") is not None:
                 found.nodes[f"{self.path(name)} tools"] = list(actions)
             if self.names[name]:
@@ -108,12 +114,12 @@ class Editor:
     def do_change(self, name: str, values: dict, fields: list) -> None:
         fill(self.source, self.calls[name], fields, values)
         if "tools" in values:
-            set_tools(self.project, self.source, self.calls[name], values["tools"], "")
+            set_tools(self.project, self.source, self.calls[name], values["tools"], self.TOOL)
 
     def do_tool(self, at: str, values: dict, fields: list) -> None:
         call = self.calls[values["owner"]]
         place = self.scope.function or min((s for s, _ in self.scope.of.values()), key=lambda s: s.lineno)
-        name = new_tool(self.project, self.source, values, "", place)
+        name = new_tool(self.project, self.source, values, self.TOOL, place)
         self.scope.set_names(call, "tools", [*(names_in(option(call, "tools")) or []), name])
 
     def do_add(self, at: str, values: dict, fields: list) -> None:
@@ -124,13 +130,13 @@ class Editor:
             raise FileProblem(f"There is already an agent {name}")
         own = variable(name, "agent", all_names(self.source))
         above = self.calls[under]
-        like = next((c for c in self.calls.values() if called(c) in MODELS))
-        lines = [("name", literal(name)), ("model", self.model()), *((k, literal(values[k])) for k in ("description", "instruction") if values[k])]
+        like = next((c for c in self.calls.values() if called(c) in self.MODELS))
+        lines = [("name", literal(name)), ("model", self.model()), *((k, literal(values[k])) for k in (self.ABOUT, self.INSTRUCTIONS) if values[k])]
         if values["tools"]:
-            self.project.tools(self.source, values["tools"], "")
+            self.project.tools(self.source, values["tools"], self.TOOL)
             lines.append(("tools", f"[{', '.join(values['tools'])}]"))
         self.source.add_before(self.statement(under), written(own, self.source.of(like.func), lines, self.scope.indent))
-        self.scope.set_names(above, "sub_agents", [*self.scope.listed(above, "sub_agents"), own])
+        self.scope.set_names(above, self.LIST, [*self.scope.listed(above, self.LIST), own])
         self.want.add(name)
 
     def statement(self, name: str) -> ast.stmt:
@@ -140,12 +146,12 @@ class Editor:
     def do_remove(self, name: str, values: dict, fields: list) -> None:
         own = self.names[name]
         above, beside = self.under[own]
-        if len(beside) == 1 and called(self.calls[above]) in FLOWS:
+        if len(beside) == 1 and called(self.calls[above]) in self.FLOWS:
             raise FileProblem(f"{above} needs at least one agent", 422)
-        if self.scope.listed(self.calls[name], "sub_agents"):
+        if self.scope.listed(self.calls[name], self.LIST):
             raise FileProblem(f"Remove the agents under {name} first", 422)
-        if other := self.scope.only_in(own, [option(self.calls[above], "sub_agents")]):
+        if other := self.scope.only_in(own, [option(self.calls[above], self.LIST)]):
             raise FileProblem(f"Line {other.lineno} of {self.source.path} still uses {own}. Change that in the code first", 422)
-        self.scope.set_names(self.calls[above], "sub_agents", [one for one in beside if one != own])
+        self.scope.set_names(self.calls[above], self.LIST, [one for one in beside if one != own])
         self.source.drop(self.scope.of[own][0])
         self.want.discard(name)

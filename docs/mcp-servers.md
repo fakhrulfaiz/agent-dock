@@ -57,6 +57,7 @@ A tool is known to the agent by both names together: `github_search_issues`.
 | CrewAI | Every member gets the tools. A task that lists tools of its own keeps to those |
 | Google ADK | Every agent with a model gets them |
 | Pydantic AI | The agent gets them |
+| OpenAI Agents SDK | The agent and all it can hand over to get them |
 | Coding agents | The program gets them as an MCP server called `agent-dock`. It may ask you as well, by its own rules |
 | Your own program | See [Agents in any language](any-language.md#what-run-can-do) |
 | LangGraph | A model gets them where your graph says so, see below |

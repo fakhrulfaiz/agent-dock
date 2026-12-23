@@ -9,7 +9,7 @@ import pytest
 
 from dock import attachments, ledger
 from helpers import TOKEN, reply_of, said, state_of, wait_until, write_agent, write_crew, write_with
-from samples import ADK, CREWAI, PYDANTIC_AI, write_python, write_sample
+from samples import ADK, CREWAI, ENVIRONMENTS, OPENAI_AGENTS, PYDANTIC_AI, write_python, write_sample
 from test_ways import events
 
 PNG = b"\x89PNG\r\n\x1a\n" + b"a picture" * 10
@@ -47,6 +47,9 @@ SEE = {
     "pydantic-ai": lambda agents: write_with(agents, "sample", PYDANTIC_AI.replace("from act import act, asyncio\n", "").replace("    await act(text, asyncio.sleep)\n", "").replace(
         "text = messages[-1].parts[-1].content", "kinds = [getattr(one, 'media_type', '') for m in messages for p in m.parts if isinstance(p.content, list) for one in p.content]").replace(
         "got {text}", "saw {[kinds.count(k) for k in ('image/png', 'application/pdf')]}"), "reminders", "pydantic-ai"),
+    "openai-agents": lambda agents: write_with(agents, "sample", OPENAI_AGENTS.replace("from act import act, asyncio\n", "").replace("    await act(text, asyncio.sleep)\n", "").replace(
+        'text = call.input[-1]["content"]', 'kinds = [p["type"] for i in call.input if isinstance(i.get("content"), list) for p in i["content"]]').replace(
+        "got {text}", "saw {[kinds.count(k) for k in ('input_image', 'input_file')]}"), "help-desk", "openai-agents"),
 }
 
 
@@ -57,7 +60,7 @@ def accept(directory, *types: str) -> None:
 
 @pytest.mark.parametrize("kind", sorted(SEE))
 def test_pictures_reach_the_model_also_after_a_restart(server, request, tmp_path, kind):
-    if fixture := {"crewai": "crew_environment", "adk": "adk_environment", "pydantic-ai": "pydantic_ai_environment"}.get(kind):
+    if fixture := ENVIRONMENTS.get(kind):
         request.getfixturevalue(fixture)
     directory = SEE[kind](tmp_path / "agents")
     dock = server()
