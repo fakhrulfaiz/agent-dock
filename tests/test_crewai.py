@@ -62,6 +62,36 @@ FAKE = """
 """
 
 
+PROJECT = """
+    from crewai.project import CrewBase, agent, crew, task
+
+    @CrewBase
+    class Shop:
+        agents_config, tasks_config = "agents.yaml", "tasks.yaml"
+
+        @agent
+        def writer(self):
+            return Agent(config=self.agents_config["writer"], llm=shared)
+
+        @task
+        def write(self):
+            return Task(config=self.tasks_config["write"])
+
+        @crew
+        def crew(self):
+            return Crew(agents=self.agents, tasks=self.tasks)
+"""
+
+
+def test_the_way_crewai_makes_a_project(server, tmp_path):
+    folder = write_crew(tmp_path / "agents", "shop", FAKE + PROJECT, entry="crew:Shop")
+    (folder / "agents.yaml").write_text("writer: {role: Writer, goal: g, backstory: b}\n", encoding="utf-8")
+    (folder / "tasks.yaml").write_text("write: {description: 'Write: {topic}', expected_output: text, agent: writer}\n", encoding="utf-8")
+    dock = server()
+    for text in ("tea", "milk"):
+        assert reply_of(dock.send("shop", text, text)) == f"Writer on {text} with fixed"
+
+
 def steps_of(events: list[dict]) -> list[str]:
     statuses = [e["statusUpdate"] for e in events if "statusUpdate" in e]
     return [s["metadata"]["step"] for s in statuses if "step" in s.get("metadata", {})]

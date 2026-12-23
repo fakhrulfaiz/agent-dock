@@ -158,6 +158,14 @@ function Found(props: { of: Looked; agent: NonNullable<Looked["agent"]> }) {
       <Facts title="Keys it gets" none="None">
         {agent.env.map((e) => `${e.name}${e.set ? "" : " (not set yet)"}`)}
       </Facts>
+      {agent.may_need.length > 0 && (
+        <Facts
+          title="Keys its example also names"
+          note="Maybe not all are needed. You can add them later under Settings."
+        >
+          {agent.may_need}
+        </Facts>
+      )}
       {agent.runs.length > 0 && (
         <Facts title="Commands it runs">{agent.runs}</Facts>
       )}
@@ -179,9 +187,17 @@ function Found(props: { of: Looked; agent: NonNullable<Looked["agent"]> }) {
   )
 }
 
-const Facts = (props: { title: string; none?: string; children: string[] }) => (
+const Facts = (props: {
+  title: string
+  note?: string
+  none?: string
+  children: string[]
+}) => (
   <div>
     <h4 className="text-xs font-medium text-muted-foreground">{props.title}</h4>
+    {props.note && (
+      <p className="text-xs text-muted-foreground">{props.note}</p>
+    )}
     {props.children.length ? (
       <ul className="font-mono text-xs leading-5 wrap-anywhere">
         {props.children.map((one) => (

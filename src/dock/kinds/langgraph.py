@@ -87,7 +87,9 @@ KIND = Kind(
     elsewhere=elsewhere,
     asks_note="On the picture, choose Add node, then Another agent. For a model that decides by itself, in code: [*mcp_tools(\"agents\")], from dock_tools.",
     tools_note="To let a model use them, choose Add node, then Tools for a model. In code: [*mcp_tools(\"github\")], from dock_tools.",
-    packages=tuple(PACKAGES), made_by=("langgraph", ("StateGraph",)),
+    packages=tuple(PACKAGES), made_by={
+        "langgraph": ("StateGraph", "create_react_agent"), "langchain.agents": ("create_agent",), "deepagents": ("create_deep_agent",),
+    },
     docs="https://docs.langchain.com/_llms/agent-runtime/build/python.txt",
     name="LangGraph", picture=True, editor=Editor, icon="langgraph", state=True, again=True, adapter="_dock_langgraph", file="graph.py", shared=True,
     input_label="Field the message goes in", output=True,

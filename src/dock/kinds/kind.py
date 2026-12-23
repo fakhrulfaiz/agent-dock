@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import re
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -70,7 +70,7 @@ class Kind:
     input_label: str | None = None  # what `input` in agent.yaml names; None when it is not used
     output: bool = False  # whether `output` in agent.yaml is used
     packages: tuple[str, ...] = ()  # what an agent of this kind always needs
-    made_by: tuple[str, tuple[str, ...]] | None = None  # the package and the names that make its entry, to recognise code from elsewhere
+    made_by: dict[str, tuple[str, ...]] = field(default_factory=dict)  # packages, and their names that make its entry, to recognise code from elsewhere
     docs: str = ""  # the list of pages (llms.txt) of its official documentation
     asks_note: str = ""  # the same for other agents
     tools_note: str = ""  # how its code gets the tools of MCP servers, when it does not get them by itself

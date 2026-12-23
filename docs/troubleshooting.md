@@ -88,8 +88,11 @@ agent first. Otherwise the package is added to agent-dock itself.
 **entry in agent.yaml must look like module:object**
 Write the file name without `.py`, a colon, and the variable: `graph:builder`.
 
-**entry 'graph:builder' must be an uncompiled StateGraph**
-Point `entry` at the graph before `.compile()`, not at the compiled one.
+**entry 'graph:builder' must be a StateGraph, or a function that gives one**
+Point `entry` at the variable with the graph, or at a function without arguments that returns it.
+
+**The graph waits at a step with interrupt_before or interrupt_after, …**
+Remove it from `.compile(…)`. In the node, ask with `interrupt("Send it?")`, which shows the question in the chat.
 
 **The graph's input needs 'messages' or one text field, but it has …**
 Set `input` in `agent.yaml` to the field your message should go into.

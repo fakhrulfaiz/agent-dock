@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import dataclasses
 import importlib
+import inspect
 import json
 import os
 import sys
@@ -16,6 +17,7 @@ from langchain_core.messages import AIMessage, AIMessageChunk, HumanMessage, Too
 from langgraph.checkpoint.sqlite.aio import AsyncSqliteSaver
 from langgraph.errors import GraphBubbleUp
 from langgraph.graph import END, StateGraph
+from langgraph.graph.state import CompiledStateGraph
 from langgraph.types import Command
 
 import dock_tools
@@ -219,6 +221,26 @@ async def without_open_ends(stream, active: dict, inside: set, emit):
         raise
 
 
+async def graph_of(entry: str) -> CompiledStateGraph:
+    """The graph that `entry` names: as it is, compiled already, or what a function there gives."""
+    module_name, _, attribute = entry.partition(":")
+    found = getattr(importlib.import_module(module_name), attribute, None)
+    if inspect.isroutine(found):
+        if any(p.default is p.empty and p.kind not in (p.VAR_POSITIONAL, p.VAR_KEYWORD) for p in inspect.signature(found).parameters.values()):
+            raise Problem(f"The function in entry '{entry}' must work without arguments, and give the graph")
+        found = found()
+        found = await found if inspect.isawaitable(found) else found
+        if not isinstance(found, (StateGraph, CompiledStateGraph)):
+            raise Problem(f"The function in entry '{entry}' gives no graph. It has to return a StateGraph")
+    if isinstance(found, StateGraph):
+        return found.compile()  # reports a graph with no way in, unknown nodes, and so on
+    if not isinstance(found, CompiledStateGraph):
+        raise Problem(f"entry '{entry}' must be a StateGraph, or a function that gives one")
+    if found.interrupt_before_nodes or found.interrupt_after_nodes:
+        raise Problem("The graph waits at a step with interrupt_before or interrupt_after, which nobody would see here. Ask with interrupt(\"…\") in the node instead")
+    return found
+
+
 class Adapter:
     FILES_IN_MESSAGE = True
 
@@ -228,12 +250,9 @@ class Adapter:
         directory = config["agent_dir"]
         os.chdir(directory)
         sys.path.insert(0, directory)
-        module_name, _, attribute = config["entry"].partition(":")
-        builder = getattr(importlib.import_module(module_name), attribute, None)
-        if not isinstance(builder, StateGraph):
-            raise Problem(f"entry '{config['entry']}' must be an uncompiled StateGraph")
-        self.builder, self.directory = builder, Path(directory)
-        builder.compile()  # reports a graph with no way in, unknown nodes, and so on
+        compiled = await graph_of(config["entry"])
+        builder = self.builder = compiled.builder
+        self.directory = Path(directory)
         inputs = fields_of(builder.input_schema)
         outputs = fields_of(builder.output_schema)
         takes, returns = config.get("takes") or [], config.get("returns") or []
@@ -257,7 +276,7 @@ class Adapter:
         self._saver_context = AsyncSqliteSaver.from_conn_string(config["checkpoint"])
         saver = await self._saver_context.__aenter__()
         await saver.setup()
-        self.graph = builder.compile(checkpointer=saver)
+        self.graph = compiled.copy({"checkpointer": saver})  # with all else that it was compiled with, such as its store
         abilities = ["steps", "ask", "models", "keeps", "shared", "picture", "usage", "again", *(["stream"] if self.final else [])]
         return {
             "input": self.input or ", ".join(takes), "output": self.output or ", ".join(returns), "inputs": list(inputs), "outputs": list(outputs), "abilities": abilities,

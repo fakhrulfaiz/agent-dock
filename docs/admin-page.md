@@ -182,7 +182,8 @@ About Git addresses:
 - The first line of `agent.yaml` says where the code came from, and which commit. agent-dock does not get later changes of the repository.
 
 If the folder has an `agent.yaml`, it is used. Otherwise agent-dock looks for a graph, a crew or an agent in the code and writes
-`agent.yaml` and, when it is missing, `pyproject.toml`. For a Go, Node.js or Rust project without Python it writes the `command` and `build`, and adds the helper file for JavaScript or Go. Then your
+`agent.yaml` and, when it is missing or made for Poetry, `pyproject.toml`. A `langgraph.json` says which graph it is. When the project has an example such as
+`.env.example`, the keys named there are shown, and written at the top of `agent.yaml`. Maybe not all are needed: add the ones that are under **Settings**. For a Go, Node.js or Rust project without Python it writes the `command` and `build`, and adds the helper file for JavaScript or Go. Then your
 code has to use it, see [Agents in any language](any-language.md). This is a guess. When the agent does not load, the page says why, and you can
 [ask a coding agent to repair it](#ask-a-coding-agent) or to write a small file that wraps the code.
 

@@ -7,8 +7,9 @@ description: Use when writing, changing or repairing a LangGraph agent for agent
 
 Packages: `langgraph==1.3.5` and `langgraph-checkpoint-sqlite==3.2.0`, and the package of the model, such as `langchain-deepseek`.
 
-`entry` is a `StateGraph` that is **not compiled**, in a variable at the top level of a file. Not a function, and no checkpointer: agent-dock
-compiles it and saves the conversations.
+`entry` is a `StateGraph` that is **not compiled**, in a variable at the top level of a file, and no checkpointer: agent-dock compiles it and
+saves the conversations. A compiled graph (`create_agent(…)`) or a function without arguments that returns one works too, but then the picture cannot
+be changed. Never `interrupt_before` or `interrupt_after`.
 
 ```python
 from typing import Annotated, TypedDict

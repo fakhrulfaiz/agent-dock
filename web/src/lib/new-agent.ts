@@ -33,6 +33,7 @@ export type Looked = {
     entry: string
     packages: string[]
     env: { name: string; set: boolean }[] // keys it gets
+    may_need: string[] // keys that its example of a .env file names
     runs: string[] // commands it starts
   } | null
   problem: string | null

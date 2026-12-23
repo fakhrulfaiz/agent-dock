@@ -1,0 +1,71 @@
+"""Code from elsewhere, in the shapes that people really publish."""
+
+import tomllib
+
+import pytest
+
+from dock.bring import may_need, packages, recognise
+from dock.edit import Project
+from helpers import reply_of, said, write_agent
+from test_connect import TALK
+
+COMPILED = "from langgraph.graph import StateGraph\n\ngraph = StateGraph(dict).add_node(len).add_edge('a', 'b').compile(name='x')\n"
+
+
+def seen(folder, files):
+    for path, text in files.items():
+        (folder / path).parent.mkdir(parents=True, exist_ok=True)
+        (folder / path).write_text(text, encoding="utf-8")
+    return recognise(Project(folder))[:2]
+
+
+@pytest.mark.parametrize("files, found", [
+    ({"graph.py": COMPILED}, ("langgraph", "graph:graph")),
+    ({"main.py": "from langchain.agents import create_agent\nagent = create_agent('openai:gpt', tools=[])\n"}, ("langgraph", "main:agent")),
+    ({"main.py": "from langgraph.prebuilt import create_react_agent\nagent = create_react_agent('openai:gpt', [])\n"}, ("langgraph", "main:agent")),
+    ({"main.py": "from agents import Agent\nhelper = Agent[dict](name='helper')\n"}, ("openai-agents", "main:helper")),
+    # What LangGraph's own server would run, and not the example beside it.
+    ({"langgraph.json": '{"graphs": {"agent": "./src/app/graph.py:app"}}', "src/app/graph.py": "from app.parts import make\napp = make()\n", "a.py": COMPILED}, ("langgraph", "src.app.graph:app")),
+    ({"langgraph.json": '{"graphs": {"agent": {"path": "./g.py:graph"}}}', "g.py": TALK + "\ngraph = builder.compile()\nother = StateGraph(State)\n"}, ("langgraph", "g:builder")),
+    ({"langgraph.json": '{"graphs": {"agent": "./g.py:graph"}}', "g.py": TALK + "\ngraph = builder.compile(interrupt_before=['work'])\n"}, ("langgraph", "g:graph")),
+    ({"crew.py": "from crewai import Crew\n@CrewBase\nclass Shop:\n    @crew\n    def crew(self):\n        return Crew(tasks=[])\n"}, ("crewai", "crew:Shop")),
+    ({"langgraph.json": "[broken", "graph.py": COMPILED}, ("langgraph", "graph:graph")),
+])
+def test_what_public_code_is(tmp_path, files, found):
+    assert seen(tmp_path, files) == found
+
+
+def test_packages_of_a_poetry_project(tmp_path):
+    (tmp_path / "pyproject.toml").write_text(
+        '[tool.poetry]\nname = "x"\n[tool.poetry.dependencies]\npython = ">=3.10,<3.13"\ncrewai = {extras = ["tools"], version = "^0.51.1"}\nhttpx = "~1.2"\n'
+        'rich = "*"\nplain = "1.2.3"\nbig = "^2.1"\nmine = {path = "../mine"}\n[build-system]\nrequires = ["poetry-core"]\n', encoding="utf-8")
+    project = Project(tmp_path)
+    packages(project, "shop", ("crewai==9.0.0", "extra==1.0"))
+    about = tomllib.loads(project.new["pyproject.toml"])
+    assert about["project"]["dependencies"] == ["crewai[tools]>=0.51.1,<0.52.0", "httpx>=1.2,<1.3", "rich", "plain==1.2.3", "big>=2.1,<3.0", "extra==1.0"]
+    assert "build-system" not in about and about["tool"]["uv"]["package"] is False
+
+
+def test_keys_that_its_example_names(tmp_path):
+    (tmp_path / ".env.example").write_text("# TAVILY_API_KEY=...\nOPENAI_API_KEY=sk-1\nexport A_TOKEN=\nPORT=1\nPATH=x\nOPENAI_API_KEY=2\n", encoding="utf-8")
+    assert may_need(tmp_path, ["A_TOKEN"]) == ["TAVILY_API_KEY", "OPENAI_API_KEY"]
+    assert may_need(tmp_path / "none", []) == []
+
+
+def test_a_graph_that_is_compiled_or_made_by_a_function(server, tmp_path):
+    agents, made = tmp_path / "agents", {
+        "compiled": "\ngraph = builder.compile()\n",
+        "function": "\ndef graph():\n    return builder.compile()\n",
+        "later": "\nasync def graph(model='x'):\n    return builder\n",
+        "stops": "\ngraph = builder.compile(interrupt_before=['work'])\n",
+        "demo": "\ndef graph():\n    print('a demo')\n",
+    }
+    for name, end in made.items():
+        about = write_agent(agents, name, TALK + end) / "agent.yaml"
+        about.write_text(about.read_text(encoding="utf-8").replace("graph:builder", "graph:graph"), encoding="utf-8")
+    dock = server()
+    for name in ("compiled", "function", "later"):
+        assert reply_of(dock.send(name, "c", "tea")) == "got tea", name
+        assert reply_of(dock.send(name, "c", "milk")) == "got milk", name
+    assert "interrupt_before" in said(dock.send("stops", "c", "tea"))
+    assert "gives no graph" in said(dock.send("demo", "c", "tea"))

@@ -20,6 +20,7 @@ def text_in(node: ast.AST | None) -> str | None:
 def called(node: ast.AST) -> str:
     """The last name of what is called: `Agent` for Agent(…) and crewai.Agent(…)."""
     function = node.func if isinstance(node, ast.Call) else None
+    function = function.value if isinstance(function, ast.Subscript) else function  # Agent[Context](…)
     return function.attr if isinstance(function, ast.Attribute) else function.id if isinstance(function, ast.Name) else ""
 
 

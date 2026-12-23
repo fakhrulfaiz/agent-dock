@@ -60,7 +60,7 @@ def blank(agent_id: str, data: dict) -> dict[str, str]:
 
 
 KIND = Kind(
-    packages=tuple(PACKAGES), made_by=("pydantic_ai", ("Agent",)),
+    packages=tuple(PACKAGES), made_by={"pydantic_ai": ("Agent",)},
     docs="https://pydantic.dev/docs/ai/llms.txt",
     name="Pydantic AI", picture=True, editor=Editor, icon="pydantic-ai", adapter="_dock_pydantic_ai", file="agent.py", shared=True, check=check, environment=environment,
     starters=(

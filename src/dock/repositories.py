@@ -19,7 +19,7 @@ from urllib.parse import unquote, urlsplit
 
 from dock import files, keys, system
 from dock.agents import Agent, load_agent
-from dock.bring import bring
+from dock.bring import bring, may_need
 from dock.config import base_env
 from dock.files import FileProblem
 
@@ -182,7 +182,7 @@ class Repositories:
             return found | {"problem": str(problem)}
         one.folder = folder
         agent = load_agent(seen, TRY)
-        return found | {"files": files.listing(seen / TRY), "agent": about(agent), "problem": agent.problem}
+        return found | {"files": files.listing(seen / TRY), "agent": about(agent) | {"may_need": may_need(source, agent.variables)}, "problem": agent.problem}
 
 
 def about(agent: Agent) -> dict:

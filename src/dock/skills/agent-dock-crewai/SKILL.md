@@ -5,7 +5,7 @@ description: Use when writing, changing or repairing a CrewAI crew for agent-doc
 
 # CrewAI in agent-dock
 
-agent.yaml has `framework: crewai`. `entry` is a function that returns a new `Crew` and may take `model`, or a ready-made `Crew`.
+agent.yaml has `framework: crewai`. `entry` is a function that returns a new `Crew` and may take `model`, a ready-made `Crew`, or a `@CrewBase` class with a `crew` method.
 
 ```python
 from crewai import LLM, Agent, Crew, Process, Task

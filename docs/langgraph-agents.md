@@ -1,7 +1,11 @@
 # LangGraph agents
 
-agent-dock runs an ordinary LangGraph `StateGraph`. Give it the graph **before** you call
-`.compile()`. agent-dock compiles it, so that it can save each conversation.
+agent-dock runs an ordinary LangGraph `StateGraph`. `entry` names the variable it is in. agent-dock saves each conversation, so the graph needs no
+checkpointer.
+
+`entry` can also be a compiled graph, such as `graph = builder.compile()` or `agent = create_agent(…)`, or a function without arguments that returns
+one. To change the graph on the picture, name the `StateGraph` itself. A graph that waits with `interrupt_before` or `interrupt_after` does not
+load: ask with `interrupt("…")` in the node instead.
 
 ```yaml
 name: Chat

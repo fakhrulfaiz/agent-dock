@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import ast
+import json
 import re
 import shutil
+import tomllib
 from pathlib import Path
 
 from dock import files, kinds, starters
@@ -17,6 +19,8 @@ from dock.helper import LOCK, copy_file
 from dock.kinds import program
 
 SECRET = re.compile(r"_(KEY|TOKEN|SECRET)$")
+EXAMPLES = (".env.example", ".env.sample", ".env.template", "env.example", ".env.dist")  # where projects name their keys, without the real ones
+CHAINED = re.compile(r"compile|with_config|(add|set)_\w+")  # StateGraph(…).add_node(…).compile() is still the graph
 
 
 def found_folder(path: str, settings: Settings) -> Path:
@@ -49,19 +53,67 @@ def bring(source: Path, target: Path, agent_id: str, name: str) -> None:
     else:
         kind, entry, env, _ = seen
         changed = starters.settings(name=name, framework=kind, entry=entry, env=env)
+        if more := may_need(source, env):
+            changed = f"# Its example of a .env file also names: {', '.join(more)}\n{changed}"
         packages(project, agent_id, kinds.KINDS[kind].packages)
     (target / "agent.yaml").write_bytes(files.encode(changed))
     for path, text in project.new.items():
         (target / path).write_bytes(files.encode(text))
 
 
+def may_need(source: Path, known: list[str]) -> list[str]:
+    """Keys that the project's own example names. Often only some of them are needed, so nobody has to set them."""
+    found = {}
+    for name in EXAMPLES:
+        if (source / name).is_file() and not (source / name).is_symlink():
+            for line in (source / name).read_text(encoding="utf-8", errors="replace")[:20_000].splitlines():
+                if (said := re.match(r"[#\s]*(?:export\s+)?([A-Z][A-Z0-9_]*)\s*=", line)) and SECRET.search(said[1]) and allowed_variable(said[1]):
+                    found[said[1]] = True
+    return [name for name in found if name not in known][:20]
+
+
+def of_poetry(text: str) -> list[str] | None:
+    """The packages of a project that lists them the way of Poetry, which uv does not read."""
+    try:
+        about = tomllib.loads(text)
+        listed = None if "project" in about else about["tool"]["poetry"]["dependencies"]
+    except (ValueError, KeyError, TypeError):
+        return None
+    if not isinstance(listed, dict):
+        return None
+    found = []
+    for name, wanted in listed.items():
+        wanted = {"version": wanted} if isinstance(wanted, str) else wanted
+        if name.lower() == "python" or not isinstance(wanted, dict) or not isinstance(wanted.get("version"), str):
+            continue  # one from a folder, or of another kind; loading says what is missing
+        extras = f"[{','.join(map(str, wanted['extras']))}]" if isinstance(wanted.get("extras"), list) and wanted["extras"] else ""
+        found.append(f"{name}{extras}{','.join(filter(None, map(version_of, wanted['version'].split(','))))}")
+    return found
+
+
+def version_of(one: str) -> str:
+    """`^1.2` and `~1.2` of Poetry as the versions that every tool knows."""
+    one = one.strip()
+    if (said := re.fullmatch(r"([~^])\s*(\d+(?:\.\d+)*)(\S*)", one)) is None:
+        return "" if one in ("", "*") else f"=={one}" if one[0].isdigit() else one.replace(" ", "")
+    parts = [int(n) for n in said[2].split(".")]
+    if said[1] == "~":
+        at = min(1, len(parts) - 1)
+    else:  # up to the next change of the first number that is not 0
+        at = next((i for i, n in enumerate(parts) if n), len(parts) - 1)
+    below = [*parts[:at], parts[at] + 1, *[0] * (len(parts) - at - 1)]
+    return f">={said[2]}{said[3]},<{'.'.join(map(str, below))}"
+
+
 def packages(project: Project, agent_id: str, needed: tuple[str, ...]) -> None:
-    if project.read("pyproject.toml") is None:
+    text = project.read("pyproject.toml")
+    poetry = of_poetry(text) if text is not None else None
+    if text is None or poetry is not None:
         listed = [line.split(" #")[0].strip() for line in (project.read("requirements.txt") or "").splitlines()]
-        listed = [line for line in listed if re.match(r"[A-Za-z0-9]", line)]
+        listed = poetry or [line for line in listed if re.match(r"[A-Za-z0-9]", line)]
         have = {re.split(r"[^\w.-]", line)[0].lower() for line in listed}
         listed += [p for p in needed if p.split("==")[0].split("[")[0] not in have]
-        project.known["pyproject.toml"] = None
+        project.known.setdefault("pyproject.toml", None)
         project.new["pyproject.toml"] = starters.project(agent_id, [line.replace('"', "'") for line in listed])
         return
     for one in needed:
@@ -83,13 +135,19 @@ def recognise(project: Project) -> tuple[str, str, list[str], bool]:
             except (SyntaxError, ValueError, FileProblem):
                 continue
     best = (0, "python", "agent:run")
+    if served := of_server(project, trees):
+        return "langgraph", served, variables(trees.values()), True
     own = {module.split(".")[0] for module in trees}  # a folder `agents` of the project is not the package of that name
     for module, tree in trees.items():
         imported = {n.module or "" for n in ast.walk(tree) if isinstance(n, ast.ImportFrom)} | {a.name for n in ast.walk(tree) if isinstance(n, ast.Import) for a in n.names}
         for key, kind in kinds.KINDS.items():
-            if kind.made_by is None or kind.made_by[0].split(".")[0] in own or not any(i == kind.made_by[0] or i.startswith(f"{kind.made_by[0]}.") for i in imported):
+            made = tuple(
+                name for package, names in kind.made_by.items()
+                if package.split(".")[0] not in own and any(i == package or i.startswith(f"{package}.") for i in imported) for name in names
+            )
+            if not made:
                 continue
-            sure, name = entry_in(tree, kind.made_by[1])
+            sure, name = entry_in(tree, made)
             sure = sure * 10 - module.count(".")
             if name and sure > best[0]:
                 best = (sure, key, f"{module}:{name}")
@@ -100,14 +158,52 @@ def recognise(project: Project) -> tuple[str, str, list[str], bool]:
     return *best[1:], variables(trees.values()), True
 
 
+def of_server(project: Project, trees: dict[str, ast.Module]) -> str | None:
+    """The first graph that `langgraph.json` names, for LangGraph's own server."""
+    try:
+        graphs = json.loads(project.read("langgraph.json") or "{}").get("graphs")
+        first = next(iter(graphs.values()))
+        path, _, name = (first["path"] if isinstance(first, dict) else first).rpartition(":")
+    except (ValueError, AttributeError, KeyError, TypeError, StopIteration, FileProblem):
+        return None
+    module = path.removeprefix("./").removesuffix(".py").replace("/", ".").removesuffix(".__init__")
+    if module not in trees or not name.isidentifier():
+        return None
+    for node in trees[module].body:  # the graph before it is compiled can also be changed on the picture
+        if isinstance(node, ast.Assign) and getattr(node.targets[0], "id", "") == name and called(node.value) == "compile" and not stops(node.value):
+            before = getattr(node.value.func.value, "id", "") if isinstance(node.value.func, ast.Attribute) else ""
+            if any(isinstance(n, ast.Assign) and getattr(n.targets[0], "id", "") == before and called(n.value) == "StateGraph" for n in trees[module].body):
+                return f"{module}:{before}"
+    return f"{module}:{name}"
+
+
+def stops(call: ast.AST) -> bool:
+    """It waits for a person at a step, which only the compiled graph knows."""
+    return isinstance(call, ast.Call) and any(option(call, name) is not None for name in ("interrupt_before", "interrupt_after"))
+
+
+def makes(node: ast.AST, made: tuple[str, ...]) -> bool:
+    while called(node) not in made:
+        if not isinstance(node, ast.Call) or not isinstance(node.func, ast.Attribute) or not CHAINED.fullmatch(node.func.attr):
+            return False
+        node = node.func.value
+    return True
+
+
 def entry_in(tree: ast.Module, made: tuple[str, ...]) -> tuple[int, str]:
     """How sure it is, and the name: a variable of the file, a function that makes it, or anything that does."""
-    variables_ = [n.targets[0].id for n in tree.body if isinstance(n, ast.Assign) and isinstance(n.targets[0], ast.Name) and called(n.value) in made]
+    variables_ = [n.targets[0].id for n in tree.body if isinstance(n, ast.Assign) and isinstance(n.targets[0], ast.Name) and makes(n.value, made)]
     if variables_:
+        for node in tree.body:
+            if isinstance(node, ast.Assign) and isinstance(node.targets[0], ast.Name) and called(node.value) == "compile" and stops(node.value):
+                return 3, node.targets[0].id
         return 4 if "root_agent" in variables_ else 3, "root_agent" if "root_agent" in variables_ else variables_[-1]
     for node in tree.body:
         if isinstance(node, ast.FunctionDef) and any(called(n) in made for n in ast.walk(node)):
             return 2 if len(node.args.args) == len(node.args.defaults) else 1, node.name
+    for node in tree.body:  # a class with a method that makes it, such as the projects of CrewAI
+        if isinstance(node, ast.ClassDef) and any(called(n) in made for n in ast.walk(node)):
+            return 1, node.name
     return (1, "build") if any(called(n) in made for n in ast.walk(tree)) else (0, "")
 
 

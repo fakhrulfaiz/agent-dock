@@ -254,6 +254,9 @@ class Adapter:
         sys.path.insert(0, config["agent_dir"])  # already the working directory
         module_name, _, attribute = config["entry"].partition(":")
         self.entry = getattr(importlib.import_module(module_name), attribute, None)
+        if inspect.isclass(self.entry) and callable(getattr(self.entry, "crew", None)):  # a project made by `crewai create`
+            project = self.entry
+            self.entry = lambda: project().crew()
         self.first: Crew | None = None
         self.tools = from_servers()
         if self.tools or config.get("accepts"):
@@ -290,7 +293,7 @@ class Adapter:
         if callable(crew):
             crew = crew(model=model) if self.takes_model() else crew()
         if not isinstance(crew, Crew):
-            raise Problem("entry must be a Crew, or a function that returns one")
+            raise Problem("entry must be a Crew, a function that returns one, or a class with a crew method")
         if crew is self.first:
             crew = crew.copy()
         if any(task.human_input for task in crew.tasks):

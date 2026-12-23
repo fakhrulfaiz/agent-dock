@@ -31,6 +31,8 @@ def build(model: str | None) -> Crew:
 `entry` can also be a ready-made `Crew`. That is shorter, but the crew then always uses the model
 written in its code.
 
+For a project made by `crewai create`, name the class: `entry: src.shop.crew:Shop`. agent-dock calls its `crew` method for each run.
+
 For another model provider, change the `LLM` line as
 [CrewAI describes](https://docs.crewai.com/concepts/llms) and put that provider's key in `env`.
 

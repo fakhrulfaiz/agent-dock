@@ -358,7 +358,7 @@ def told(seen: dict) -> None:
     print(f"{seen['address']} at {seen['commit'][:12]}{', folder ' + seen['folder'] if seen['folder'] else ''}\n")
     for title, lines in (
         ("Files", [f"{f['path']}  ({f['size']:,} bytes)" for f in seen["files"]]), ("Packages it installs", agent["packages"]),
-        ("Keys it gets", [f"{e['name']}{'' if e['set'] else '  (not set)'}" for e in agent["env"]]), ("Commands it runs", agent["runs"]),
+        ("Keys it gets", [f"{e['name']}{'' if e['set'] else '  (not set)'}" for e in agent["env"]]), ("Keys that its example of a .env file also names", agent["may_need"]), ("Commands it runs", agent["runs"]),
     ):
         if lines:
             print("\n".join([title, *(f"  {line}" for line in lines), ""]))

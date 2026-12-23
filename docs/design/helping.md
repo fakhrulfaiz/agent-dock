@@ -33,6 +33,11 @@ For people who build agent-dock. What a person can do is in [the web page](../ad
 
 `bring.py` copies a folder and guesses `framework` and `entry` from the code without running it. The guess may be wrong; loading shows it.
 
+- `made_by` of each kind says which packages and names make its entry. `langgraph.json` wins, as it says what LangGraph's own server would run.
+- The graph before `.compile()` is preferred, as only that can be changed on the picture. Not when it was compiled with `interrupt_before`: leaving that out
+  would do without asking what its author wanted a yes for. So the compiled one is named, and does not load.
+- Keys in `.env.example` are only told, not put into `env`: such files list one for each provider, and most are not needed.
+
 ## A Git address
 
 `repositories.py` gets one commit with the Git of the computer (`fetch --depth 1`), into `brought` in the state folder. The person's own settings of Git hold, as their
