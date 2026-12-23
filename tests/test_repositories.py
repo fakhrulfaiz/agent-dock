@@ -146,7 +146,7 @@ def test_newer_code_of_an_agent_that_is_there(server, tmp_path, hosted):
     changes = {c["path"]: c for c in found["changes"]}
     assert {path: c["yours"] for path, c in changes.items()} == {
         "both.py": "merged", "fight.py": "changed", "graph.py": "same", "new.py": "same", "requirements.txt": "same", "pyproject.toml": "same"}
-    assert changes["both.py"]["after"] == "A = 'theirs'\nB = 2\nC = 3\nD = 4\nE = 'mine'\n" and changes["new.py"]["after"] is None
+    assert changes["both.py"]["after"].replace("\r\n", "\n") == "A = 'theirs'\nB = 2\nC = 3\nD = 4\nE = 'mine'\n" and changes["new.py"]["after"] is None
 
     shown = {path: [c["version"], c["becomes"]] for path, c in changes.items() if path not in ("fight.py", "pyproject.toml", "requirements.txt")}
     take = lambda what, commit: dock.http.post("/agents/talk/newer/take", json={"commit": commit, "shown": what}, timeout=60)  # noqa: E731

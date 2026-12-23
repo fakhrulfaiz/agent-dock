@@ -104,15 +104,16 @@ def test_stop_ends_one_run_and_leaves_the_others(sample):
 
 def test_a_run_ends_when_its_time_is_over(sample):
     kind, server, directory, lines = sample
+    dock = server()
+    dock.send("sample", "c0", "first")  # an agent somewhere else has to start too, which on a slow computer takes longer than the limit
     with open(directory / "agent.yaml", "a", encoding="utf-8") as file:
         file.write("limits: {minutes: 0.05}\n")
-    dock = server()
     name = dock.http.get("/agents").json()["agents"][0]["name"]
     ended = dock.send("sample", "c1", "hang")
     assert (state_of(ended), said(ended)) == ("FAILED", f"{name} was stopped: it worked longer than 0.05 minutes")
     assert "start hang" in lines()
     assert reply_of(dock.send("sample", "c1", "next")) == "got next"
-    assert [r["status"] for r in dock.http.get("/agents/sample/runs").json()["runs"]] == ["completed", "failed"]
+    assert [r["status"] for r in dock.http.get("/agents/sample/runs").json()["runs"]] == ["completed", "failed", "completed"]
 
 
 def test_files_come_with_a_message_and_go_back(sample):
