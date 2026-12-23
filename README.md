@@ -145,6 +145,7 @@ Read [what that allows](docs/security.md#editing-on-the-page) first.
 | [A chat on your web page](docs/web-page.md) | AG-UI, with a sample page |
 | [Connect to Agentry](docs/connect-to-agentry.md) | Use your agents in Agentry |
 | [On a server with Docker](docs/docker.md) | Start, update, backup, and a message each morning |
+| [Backup and move](docs/backup.md) | Everything in one file, and back again on this or another computer |
 | [Agents in an image](docs/pack-agents.md) | `dock build`, for a service that runs containers, and taking a graph elsewhere |
 | [Traces](docs/traces.md) | Runs in Jaeger, Grafana, Langfuse and others, off until you want it |
 | [Settings](docs/settings.md) | Every environment variable |

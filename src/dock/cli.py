@@ -1,4 +1,4 @@
-"""dock serve | send | check | test | run | new | bring | build | export | skills | docs"""
+"""dock serve | send | check | test | run | new | bring | backup | restore | build | export | skills | docs"""
 
 from __future__ import annotations
 
@@ -12,6 +12,7 @@ import re
 import sys
 import tempfile
 import threading
+import time
 import uuid
 from pathlib import Path
 from urllib.parse import quote
@@ -352,6 +353,39 @@ def bring_in(settings: Settings, options) -> int | None:
     print(f"Next: uv run dock check {agent_id}")
 
 
+def back_up(settings: Settings, options) -> None:
+    from dock import backup
+
+    target = Path(options.file or f"agent-dock-{time.strftime('%Y%m%d-%H%M%S')}.zip").expanduser().resolve()
+    agents = backup.save(settings, target)
+    print(f"{target}  ({target.stat().st_size / 1024 / 1024:,.1f} MB, {len(agents)} agents with their conversations)")
+    print("Keep it in a safe place: it has all your conversations. The keys in it only open with the same DOCK_TOKEN, which is not in the file.")
+
+
+def put_back(settings: Settings, options) -> int | None:
+    from dock import backup
+
+    file = Path(options.file).expanduser().resolve()
+    settings.prepare_state()
+    lock = settings.claim_state()  # not while agent-dock works with these files
+    try:
+        seen = backup.what(settings, file)
+        print(f"A backup of {time.strftime('%Y-%m-%d %H:%M', time.localtime(seen['made']))} with {len(seen['agents'])} agents: {', '.join(seen['agents']) or 'none'}")
+        if seen["replaced"]:
+            print(f"It replaces these agents in {settings.agents_dir}: {', '.join(seen['replaced'])}")
+        if seen["conversations"]:
+            print(f"It replaces the conversations and keys in {settings.state_dir}")
+        if not options.yes and not sure("Put it back? What it replaces is kept aside."):
+            print("Nothing was changed.")
+            return 1
+        aside = backup.restore(settings, file)
+    finally:
+        lock.close()
+    print("Done. Start agent-dock with the same DOCK_TOKEN as before. The packages of agents are installed again with the first message.")
+    if aside:
+        print(f"What was here before is in {aside}")
+
+
 def told(seen: dict) -> None:
     """What a person wants to know of code of others before it is among the agents."""
     agent = seen["agent"]
@@ -448,6 +482,11 @@ def command() -> None:
     bringing.add_argument("--name")
     bringing.add_argument("--folder", dest="inside", help="the folder in the repository that has the agent")
     bringing.add_argument("--yes", action="store_true", help="do not ask before copying from a Git address")
+    saving = commands.add_parser("backup", help="write all agents, conversations and saved keys into one file")
+    saving.add_argument("file", nargs="?", help="the new file; without it, one with the date in this folder")
+    returning = commands.add_parser("restore", help="put a backup back, here or on another computer")
+    returning.add_argument("file")
+    returning.add_argument("--yes", action="store_true", help="do not ask first")
     packing = commands.add_parser("build", help="make a Docker image with chosen agents and their packages in it")
     packing.add_argument("agents", nargs="+", metavar="agent")
     packing.add_argument("--tag", required=True, help="the name of the image, such as my-agents")
@@ -499,6 +538,10 @@ def command() -> None:
         return new(settings, options)
     if options.command == "bring":
         return bring_in(settings, options)
+    if options.command == "backup":
+        return back_up(settings, options)
+    if options.command == "restore":
+        raise SystemExit(put_back(settings, options))
     if options.command == "serve":
         serve(settings, options.until_input_ends)
         return
