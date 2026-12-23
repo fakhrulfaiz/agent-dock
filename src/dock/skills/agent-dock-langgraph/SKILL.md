@@ -23,7 +23,7 @@ class State(TypedDict):
 
 
 async def answer(state: State, config: RunnableConfig):
-    name = config["configurable"].get("model", "deepseek-chat")  # what the caller chose
+    name = config["configurable"].get("model", "deepseek-flash")  # what the caller chose
     llm = ChatDeepSeek(model=name, stream_usage=True)
     return {"messages": [await llm.ainvoke(state["messages"])]}
 

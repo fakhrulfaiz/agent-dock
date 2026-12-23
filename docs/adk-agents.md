@@ -42,7 +42,7 @@ ADK reaches other models with LiteLLM. Add `litellm[mcp]==1.106.2` to `pyproject
 ```python
 from google.adk.models.lite_llm import LiteLlm
 
-LiteLlm(model="deepseek/deepseek-chat")  # reads DEEPSEEK_API_KEY
+LiteLlm(model="deepseek/deepseek-flash")  # reads DEEPSEEK_API_KEY
 ```
 
 An agent made on the page has this already when you choose such a provider.
@@ -66,6 +66,8 @@ is taken out before the next one.
 ## Files
 
 Text files become part of the message. Pictures and PDF files go to the model when you turn them on. `give_file` from `dock_tools` gives a file to the person. See [Files and pictures](files.md).
+
+LiteLLM takes pictures out for models that it does not know can see. Use the current name of a model: with `deepseek-flash` pictures arrive, with the old name `deepseek-chat` they do not.
 
 ## Privacy
 

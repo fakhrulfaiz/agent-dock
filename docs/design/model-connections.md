@@ -17,7 +17,7 @@ connection behaves differently than today.
 name: Chat
 entry: graph:builder
 connection: deepseek      # instead of env: [DEEPSEEK_API_KEY]
-model: deepseek-chat
+model: deepseek-flash
 ```
 
 The key comes from the page or from where the service starts (`keys.py`). `deepseek=OTHER_KEY` takes one with another name. The agent's code does not change.

@@ -2,7 +2,7 @@ from crewai import LLM, Agent, Crew, Process, Task
 
 
 def build(model: str | None) -> Crew:
-    llm = LLM(model=f"deepseek/{model or 'deepseek-chat'}")  # reads DEEPSEEK_API_KEY
+    llm = LLM(model=f"deepseek/{model or 'deepseek-flash'}")  # reads DEEPSEEK_API_KEY
     researcher = Agent(
         role="Researcher",
         goal="Collect the facts that matter about the topic",

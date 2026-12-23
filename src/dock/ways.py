@@ -18,6 +18,7 @@ from urllib.parse import urlsplit
 import httpx
 from a2a.server.context import ServerCallContext
 from a2a.types import CancelTaskRequest, Message, Part, Role, SendMessageRequest, Task, TaskArtifactUpdateEvent, TaskState, TaskStatusUpdateEvent
+from a2a.utils.errors import TaskNotCancelableError, TaskNotFoundError
 from google.protobuf.json_format import MessageToDict
 from sse_starlette.sse import EventSourceResponse
 from starlette.requests import Request
@@ -30,6 +31,7 @@ from dock.executor import BUSY, MAX_ID
 
 log = logging.getLogger("dock")
 
+SOON = 10  # seconds a message that is to be stopped may take to begin
 ENDS = {TaskState.TASK_STATE_COMPLETED: "completed", TaskState.TASK_STATE_INPUT_REQUIRED: "input_required", TaskState.TASK_STATE_FAILED: "failed",
         TaskState.TASK_STATE_REJECTED: "busy", TaskState.TASK_STATE_CANCELED: "cancelled"}
 STATUS = {"completed": 200, "input_required": 200, "running": 202, "busy": 409, "failed": 502, "cancelled": 200}
@@ -205,14 +207,27 @@ class Ways:
             raise Wrong("Nothing runs in this conversation", 409)
         return JSONResponse({"state": "cancelled"})
 
-    @staticmethod
-    async def stopped(entry, conversation: str) -> bool:
-        run, known = entry.executor.busy.get(conversation), entry.ledger.context(conversation)
-        task = run.task_id if run else known["waiting_task"] if known else None
-        if task is None:
-            return False
-        await entry.handler.on_cancel_task(CancelTaskRequest(id=task), ServerCallContext())
-        return True
+    async def stopped(self, entry, conversation: str) -> bool:
+        """False when there is nothing to stop. A message that has only just come is stopped as soon as it runs."""
+        agent, end = entry.executor.agent_id, asyncio.get_running_loop().time() + SOON
+        while True:
+            run, known = entry.executor.busy.get(conversation), entry.ledger.context(conversation)
+            coming = any(key[:2] == (agent, conversation) and not talk.over for key, talk in self.talks.items())
+            task = run.task_id if run else known["waiting_task"] if known else None
+            if task is None and not coming:
+                return False
+            if task is not None:
+                try:
+                    await entry.handler.on_cancel_task(CancelTaskRequest(id=task), ServerCallContext())
+                    return True
+                except TaskNotCancelableError:  # it ended at this very moment
+                    return False
+                except TaskNotFoundError:  # it runs, but was not saved yet
+                    if run is None:
+                        return False
+            if asyncio.get_running_loop().time() > end:
+                raise Wrong("It could not be stopped yet. Try again", 503)
+            await asyncio.sleep(0.02)
 
     # ---------- plain JSON ----------
 

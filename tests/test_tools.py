@@ -265,7 +265,7 @@ def test_pictures_reach_every_model_that_sees(shop, request, tmp_path, kind):
         return
     assert not [p for p in (tmp_path / "state").rglob("*") if p.is_file() and PNG in p.read_bytes()]  # conversations keep the words
     code = next(p for p in directory.glob("*.py") if "fake" in p.read_text())
-    code.write_text(code.read_text().replace('"fake"', '"deepseek-chat"'))
+    code.write_text(code.read_text().replace('"fake"', '"deepseek-v4-pro"'))
     blind = reply_of(dock.send("sample", "new", "shop_snap {}"))
     assert "this model cannot see" in blind and blind.endswith("saw 0"), blind
 
@@ -278,7 +278,7 @@ def test_only_the_latest_pictures_and_after_all_answers(monkeypatch):
     found = dock_tools.to_show([None, marks[0] + marks[1], None, marks[1] + marks[2], "", None, *marks[3:13]])
     assert {at: [name for name, _ in shown] for at, shown in found.items()} == {15: marks[4:12]}
     assert list(dock_tools.to_show([None, marks[0], "", None])) == [2]
-    assert [dock_tools.sees(name) for name in ("deepseek-flash", "deepseek-chat", "gpt-5", None)] == [True, False, None, None]
+    assert [dock_tools.sees(name) for name in ("deepseek-flash", "deepseek/deepseek-chat", "deepseek-v4-pro", "gpt-5", None)] == [True, True, False, None, None]
 
 
 def test_a_coding_agent_does_not_ask_about_our_tools_as_well(monkeypatch):

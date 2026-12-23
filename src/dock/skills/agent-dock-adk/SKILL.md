@@ -23,6 +23,6 @@ def build(model: str | None) -> LlmAgent:
 - The person's message is the input. Leave `input` and `output` out of agent.yaml. With `takes` it is JSON as text; with `returns`, tell the agent to reply with JSON only, and which fields.
 - Text files of the person are part of the message; pictures and PDF only with `accepts` in agent.yaml. A tool gives a file with `await give_file(path)` from `dock_tools`, and `files()` there lists what came.
 - Tools are functions with type hints and a docstring, in `tools=[...]`. One that needs a yes first: `FunctionTool(pay, require_confirmation=True)`.
-- Other models go through `LiteLlm(model="deepseek/deepseek-chat")` from `google.adk.models.lite_llm`, with `litellm[mcp]==1.106.2` in pyproject.toml.
+- Other models go through `LiteLlm(model="deepseek/deepseek-flash")` from `google.adk.models.lite_llm`, with `litellm[mcp]==1.106.2` in pyproject.toml.
 - Copy the version of `google-adk` from an agent that already works here, such as `agents/language-desk/pyproject.toml`.
 - Keep each agent in a variable of its own inside the function. Then a person can go on changing them on the picture.

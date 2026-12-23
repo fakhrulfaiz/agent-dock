@@ -405,7 +405,7 @@ For a model, add `metadata` to the message, with one of the names in the agent's
 {
   "role": "ROLE_USER", "messageId": "m1", "contextId": "talk-1",
   "parts": [{"text": "Hello"}],
-  "metadata": {"model": "deepseek-reasoner"}
+  "metadata": {"model": "deepseek-v4-pro"}
 }
 ```
 

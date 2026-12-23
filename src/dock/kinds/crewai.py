@@ -89,7 +89,7 @@ def crew(agent_id: str, data: dict) -> dict[str, str]:
 
 def blank(agent_id: str, data: dict) -> dict[str, str]:
     return {
-        "agent.yaml": starters.about(data, framework="crewai", entry="crew:build", model="deepseek-chat", env=["DEEPSEEK_API_KEY"]),
+        "agent.yaml": starters.about(data, framework="crewai", entry="crew:build", model="deepseek-flash", env=["DEEPSEEK_API_KEY"]),
         "crew.py": starters.example("crew.py"),
         "pyproject.toml": project(agent_id, PACKAGES),
     }

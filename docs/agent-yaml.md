@@ -9,8 +9,8 @@ framework: langgraph
 entry: graph:builder
 input: request
 output: answer
-model: deepseek-chat
-models: [deepseek-chat, deepseek-reasoner]
+model: deepseek-flash
+models: [deepseek-flash, deepseek-v4-pro]
 env: [DEEPSEEK_API_KEY]
 ```
 

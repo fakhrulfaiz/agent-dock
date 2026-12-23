@@ -18,7 +18,7 @@ from tools import add_reminder, delete_reminder
 
 
 def build(model: str | None) -> Agent:
-    llm = OpenAIChatModel(model or "deepseek-chat", provider=DeepSeekProvider(api_key=os.environ["DEEPSEEK_API_KEY"]))
+    llm = OpenAIChatModel(model or "deepseek-flash", provider=DeepSeekProvider(api_key=os.environ["DEEPSEEK_API_KEY"]))
     return Agent(
         model=llm, name="keeper", instructions="You keep the person's reminders.",
         tools=[add_reminder, Tool(delete_reminder, requires_approval=True)],  # asks the person first

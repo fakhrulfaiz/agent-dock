@@ -7,8 +7,8 @@ name: Research crew
 description: A researcher and a writer explain a topic
 framework: crewai
 entry: crew:build          # the function "build" in crew.py
-model: deepseek-chat
-models: [deepseek-chat, deepseek-reasoner]
+model: deepseek-flash
+models: [deepseek-flash, deepseek-v4-pro]
 env: [DEEPSEEK_API_KEY]
 ```
 
@@ -21,7 +21,7 @@ is a good one to copy. The first install takes a while, because CrewAI is large.
 
 ```python
 def build(model: str | None) -> Crew:
-    llm = LLM(model=f"deepseek/{model or 'deepseek-chat'}")
+    llm = LLM(model=f"deepseek/{model or 'deepseek-flash'}")
     ...
     return Crew(agents=[researcher, writer], tasks=[research, write])
 ```

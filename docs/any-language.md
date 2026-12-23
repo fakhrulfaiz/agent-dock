@@ -109,7 +109,7 @@ serve(async (message, run) => {
 })
 ```
 
-It needs `model: deepseek-chat` and `env: [DEEPSEEK_API_KEY]` in [`agent.yaml`](agent-yaml.md). With `connection: deepseek` instead of `env`,
+It needs `model: deepseek-flash` and `env: [DEEPSEEK_API_KEY]` in [`agent.yaml`](agent-yaml.md). With `connection: deepseek` instead of `env`,
 agent-dock [keeps the key](keys.md#keep-a-key-away-from-the-agent) and counts the tokens.
 
 ### LangGraph.js and other frameworks

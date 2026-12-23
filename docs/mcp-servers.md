@@ -118,7 +118,7 @@ When a tool answers with a picture, such as a screenshot, the model of the agent
 
 - A model gets the latest 8 pictures with each request. Pictures are not saved with the conversation: after a restart only the words are left.
 - PNG, JPEG, GIF and WebP, up to 8 in one answer and about 3.7 MB each.
-- A model that is known not to see, such as `deepseek-chat`, is told that there was a picture. For CrewAI, that is every model CrewAI does not list as
+- A model that is known not to see, such as `deepseek-v4-pro`, is told that there was a picture. For CrewAI, that is every model CrewAI does not list as
   one that can see. If a provider refuses the request because of a picture, choose another model or turn that tool off.
 - A Python function and a program get the pictures with `look`, see [Python](python-agents.md) and [any language](any-language.md).
 

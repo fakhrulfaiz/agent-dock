@@ -144,6 +144,11 @@ def test_a_long_one_is_fetched_later_or_stopped(make):
     wait_until(lambda: result("h")["state"] == "cancelled")
     assert dock.http.post("/agents/sample/stop", json={"conversation": "h"}).status_code == 409
 
+    for talk in "123456":  # more than can run at once: each is really stopped, although it has only just begun
+        assert dock.http.post("/agents/sample/invoke", json={"input": "hang", "conversation": talk, "wait": 0}).status_code == 202
+        assert dock.http.post("/agents/sample/stop", json={"conversation": talk}).json() == {"state": "cancelled"}
+        assert result(talk).get("state") != "running"
+
 
 def test_an_app_is_told_only_at_a_named_host_and_nothing_of_the_reply(make):
     told = []

@@ -4,7 +4,7 @@ from crewai import LLM, Agent, Crew, Process, Task
 
 
 def build(model: str | None) -> Crew:
-    llm = LLM(model=model or "deepseek-chat", provider="deepseek", api_key=os.environ["DEEPSEEK_API_KEY"])
+    llm = LLM(model=model or "deepseek-flash", provider="deepseek", api_key=os.environ["DEEPSEEK_API_KEY"])
     helper = Agent(
         role="Helper",
         goal="Answer the message",

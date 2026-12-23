@@ -12,7 +12,7 @@ from crewai import LLM, Agent, Crew, Process, Task
 
 
 def build(model: str | None) -> Crew:
-    llm = LLM(model=f"deepseek/{model or 'deepseek-chat'}")  # reads DEEPSEEK_API_KEY
+    llm = LLM(model=f"deepseek/{model or 'deepseek-flash'}")  # reads DEEPSEEK_API_KEY
     writer = Agent(role="Writer", goal="Explain the topic in plain words", backstory="You write short, clear texts.", llm=llm)
     write = Task(description="Write about this topic: {topic}", expected_output="2 to 4 short paragraphs", agent=writer)
     return Crew(agents=[writer], tasks=[write], process=Process.sequential)

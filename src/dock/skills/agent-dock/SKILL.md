@@ -14,8 +14,8 @@ name: Expense helper
 description: Says whether an expense is allowed
 framework: langgraph        # langgraph, crewai, adk, pydantic-ai, python or program
 entry: graph:builder        # module:object, here `builder` in graph.py; app.main:run is `run` in app/main.py
-model: deepseek-chat        # optional
-models: [deepseek-chat, deepseek-reasoner]  # optional: what a caller may choose
+model: deepseek-flash        # optional
+models: [deepseek-flash, deepseek-v4-pro]  # optional: what a caller may choose
 env: [DEEPSEEK_API_KEY]     # the names of the variables it needs; NAME=OTHER gives it the key OTHER as NAME
 # takes: {amount: number, currency: [USD, EUR], note: optional text}  # an app sends an object. Also whole number, yes or no, list, object
 # returns: {allowed: yes or no, reason: text}  # and gets one. A reply that does not fit fails

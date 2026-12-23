@@ -6,7 +6,7 @@ agent-dock runs agents made with [Pydantic AI](https://ai.pydantic.dev). Put `fr
 name: Reminders
 framework: pydantic-ai
 entry: agent:build
-models: [deepseek-chat]
+models: [deepseek-flash]
 env: [DEEPSEEK_API_KEY]
 ```
 
@@ -29,7 +29,7 @@ from pydantic_ai.models.openai import OpenAIChatModel
 from pydantic_ai.providers.deepseek import DeepSeekProvider
 
 def build(model: str | None):
-    llm = OpenAIChatModel(model or "deepseek-chat", provider=DeepSeekProvider(api_key=os.environ["DEEPSEEK_API_KEY"]))
+    llm = OpenAIChatModel(model or "deepseek-flash", provider=DeepSeekProvider(api_key=os.environ["DEEPSEEK_API_KEY"]))
     return Agent(model=llm, name="helper", instructions="Answer in a few clear sentences.")
 ```
 

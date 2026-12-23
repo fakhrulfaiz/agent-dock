@@ -248,7 +248,8 @@ def sees(model: str | None) -> bool | None:
     """Whether a model takes pictures. None: that is not known here."""
     name = (model or "").lower()
     if "deepseek" in name:  # it refuses the whole request otherwise
-        return any(word in name for word in ("flash", "vision", "-vl", "ocr"))
+        old = name.endswith(("deepseek-chat", "deepseek-reasoner"))  # their provider answers these with deepseek-flash
+        return old or any(word in name for word in ("flash", "vision", "-vl", "ocr"))
     return None
 
 

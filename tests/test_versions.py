@@ -39,7 +39,7 @@ def test_changes_get_numbers_and_one_click_goes_back(agent):
 
     # What going back would do, and doing it.
     found = dock.http.get("/agents/sample/versions/1").json()
-    assert [(c["path"], c["after"]) for c in found["changes"]] == [("agent.py", SAY.format("one")), ("more.py", None)]
+    assert [(c["path"], c["after"] and c["after"].replace("\r\n", "\n")) for c in found["changes"]] == [("agent.py", SAY.format("one")), ("more.py", None)]
     back = lambda number, now: dock.http.post(f"/agents/sample/versions/{number}/back", json={"now": now})
     assert back(1, 2).status_code == 409  # it was changed since the person looked
     assert back(9, 3).status_code == 404

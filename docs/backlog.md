@@ -27,7 +27,7 @@ Things that work for one and not yet for the others. A line goes away when it wo
 | **Seeing that a sign-in no longer works** | Claude, Codex, after a message or a load fails | Before the first message: **Signed in** only means that the file is there. The other programs show their command | S |
 | **Tried with the real program, up to a finished sign-in** | None | Claude and Codex: a first and a second account. So far only their sign-in page was opened | S |
 | **A connection, so that the key stays in agent-dock** | All frameworks, Python functions and programs, with DeepSeek, OpenAI and Gemini | Anthropic and others. Coding agents that use an API key (Claude, Gemini CLI): first find out whether each takes another address. A choice in the form for a new agent | S each |
-| **A connection, tried** | LangGraph, CrewAI, Pydantic AI, a function and JavaScript with DeepSeek, Google ADK with Gemini, each with a stand-in for the provider | With a real provider. Libraries with OpenAI. ADK through LiteLLM. Go | S |
+| **A connection, tried** | All four frameworks with the real DeepSeek. A function and JavaScript with a stand-in | OpenAI and Gemini for real. ADK with Gemini. Go | S |
 | **Connect other apps** | Claude Code, Codex, OpenCode, Gemini CLI, Agentry | Pi has no MCP of its own. The copied lines are for bash; PowerShell needs `$env:DOCK_TOKEN` | S |
 | **Connect other apps, tried** | Codex and Gemini CLI take the line and save it | Use agent-dock from a signed-in Codex and Gemini CLI | S |
 | **A limit of tokens for each day** | Checked at each request with a connection; otherwise after each message | Python functions, and programs that do not tell their tokens, only with a connection. A failed message without a connection is not counted | S |
@@ -53,12 +53,12 @@ Things that work for one and not yet for the others. A line goes away when it wo
 | **Files from an agent** | All kinds but coding agents, which give pictures only | Other files of a coding agent. In a try and in tests they are not shown. `get_reply` of our MCP server does not name them. The plugin for Agentry and the sample page leave them out. The code of an agent cannot read a file that another agent gave it | S each |
 | **Files between agents** | Over the service | In `dock run`, in a try and in tests they are not passed on | S |
 | **Files in a sandbox** | Copied there and back | They stay there until the sandbox goes, also when the run is removed here | S |
-| **Pictures and PDF of a person, tried** | A stand-in for the model, and the format OpenAI takes | A real model that sees. PDF with Anthropic and Gemini. Coding agents with a signed-in program | S |
+| **Pictures and PDF of a person, tried** | Pictures: the four frameworks, also after a restart, and OpenCode, with the real `deepseek-flash`. PDF: the format OpenAI takes, with a stand-in | PDF with a real model. Pictures with Anthropic, OpenAI and Gemini. Claude, Codex, Gemini CLI and Pi with a file | S |
 | **What a web page gets over AG-UI** | Reply, steps, questions, tokens, chosen fields of the state, chosen tools | Fields that the page itself changes (`state` in its request, which is ignored). CrewAI and Pydantic AI have no fields to show. What a coding agent did, apart from tools of MCP servers | S each |
 | **`shows` and `page_tools`** | `agent.yaml` | Fields for them in **Settings** | S |
 | **Tools of a web page** | All kinds, one after the other | Several at once in one request. An agent that is asked by another one cannot use the page of the first | S each |
 | **Asking other agents** | All kinds, and the helpers for JavaScript and Go | The node on the picture only offers agents that take a text. The chat does not show the steps of the agent that was asked, only its run does. Agents at an address (A2A) | S each |
-| **Asking other agents, tried** | All frameworks, a function, JavaScript and a stand-in for coding agents, with stand-ins for models | A real model that decides when to ask. Go was only compiled and tried by hand | S |
+| **Asking other agents, tried** | The four frameworks and OpenCode with a real model that decides when to ask, also with a file. A function and JavaScript | Claude, Codex and Gemini CLI. Go was only compiled and tried by hand | S |
 | **A warning before old conversations break** | Changes on the picture | Changes in **Code**, by **Ask** and by another program | S |
 | **Unsaved typing on the page** | Files, settings, tests, MCP servers, other agents | The form for a new MCP server while it is filled in | S |
 | **AG-UI, tried** | The official client, the sample page and CopilotKit | Other ready-made chats, such as assistant-ui | S |

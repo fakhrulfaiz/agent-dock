@@ -34,7 +34,7 @@ def delete_reminder(text: str) -> str:
 
 
 def build(model: str | None) -> Agent:
-    llm = OpenAIChatModel(model or "deepseek-chat", provider=DeepSeekProvider(api_key=os.environ["DEEPSEEK_API_KEY"]))
+    llm = OpenAIChatModel(model or "deepseek-flash", provider=DeepSeekProvider(api_key=os.environ["DEEPSEEK_API_KEY"]))
     keeper = Agent(
         model=llm,
         name="keeper",

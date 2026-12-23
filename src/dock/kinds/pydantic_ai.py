@@ -53,7 +53,7 @@ def agent(agent_id: str, data: dict) -> dict[str, str]:
 
 def blank(agent_id: str, data: dict) -> dict[str, str]:
     return {
-        "agent.yaml": starters.about(data, framework="pydantic-ai", entry="agent:build", model="deepseek-chat", env=["DEEPSEEK_API_KEY"]),
+        "agent.yaml": starters.about(data, framework="pydantic-ai", entry="agent:build", model="deepseek-flash", env=["DEEPSEEK_API_KEY"]),
         "agent.py": starters.example("pydantic_ai.py"),
         "pyproject.toml": project(agent_id, PACKAGES),
     }

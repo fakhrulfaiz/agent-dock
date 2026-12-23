@@ -6,7 +6,7 @@ from pydantic_ai.providers.deepseek import DeepSeekProvider
 
 
 def build(model: str | None) -> Agent:
-    llm = OpenAIChatModel(model or "deepseek-chat", provider=DeepSeekProvider(api_key=os.environ["DEEPSEEK_API_KEY"]))
+    llm = OpenAIChatModel(model or "deepseek-flash", provider=DeepSeekProvider(api_key=os.environ["DEEPSEEK_API_KEY"]))
     agent = Agent(
         llm,
         name="helper",

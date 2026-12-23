@@ -83,7 +83,7 @@ Then:
 ```sh
 uv run dock check chat
 uv run dock run chat "Tell me a short joke"
-uv run dock run chat --model deepseek-reasoner "Which is larger, 9.9 or 9.11?"
+uv run dock run chat --model deepseek-v4-pro "Which is larger, 9.9 or 9.11?"
 uv run dock run research-crew "Why is the sky blue?"
 ```
 

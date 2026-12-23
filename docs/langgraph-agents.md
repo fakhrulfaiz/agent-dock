@@ -7,8 +7,8 @@ agent-dock runs an ordinary LangGraph `StateGraph`. Give it the graph **before**
 name: Chat
 description: A plain chat with a DeepSeek model
 entry: graph:builder       # the variable "builder" in graph.py
-model: deepseek-chat
-models: [deepseek-chat, deepseek-reasoner]
+model: deepseek-flash
+models: [deepseek-flash, deepseek-v4-pro]
 env: [DEEPSEEK_API_KEY]
 ```
 
@@ -68,7 +68,7 @@ The caller can pick one of the `models` in `agent.yaml`. Read the choice in your
 from langchain_core.runnables import RunnableConfig
 
 async def model(state: State, config: RunnableConfig):
-    name = config["configurable"].get("model", "deepseek-chat")
+    name = config["configurable"].get("model", "deepseek-flash")
     llm = ChatDeepSeek(model=name, stream_usage=True)
     return {"messages": [await llm.ainvoke(state["messages"])]}
 ```

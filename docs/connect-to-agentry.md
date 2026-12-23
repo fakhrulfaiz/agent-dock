@@ -65,7 +65,7 @@ seconds.
 ## Names
 
 In Agentry an agent is `dock/<id>`, and goes in `runs_on`. `model` is then one of the models the agent
-offers, for example `"runs_on": "dock/chat", "model": "deepseek-reasoner"`. Leave `model` out for the
+offers, for example `"runs_on": "dock/chat", "model": "deepseek-v4-pro"`. Leave `model` out for the
 agent's own default. `GET /v1/agents/harnesses` lists your agents, their models and, when one cannot
 answer now, why.
 
