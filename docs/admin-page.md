@@ -27,7 +27,7 @@ The page is light or dark as your computer is. **Dark** or **Light** at the bott
 
 Enter sends a message, Shift+Enter starts a new line. You see each step as it happens, then the reply
 and the number of tokens, if the agent reports it. A [coding agent](coding-agents.md#cost) can also show what the message cost and how full the
-conversation is. Replies can use Markdown. Pictures in them are not loaded. When an agent asks a question, your next message is
+conversation is, and other agents show the cost when you set the [price of their model](limits.md#prices). Replies can use Markdown. Pictures in them are not loaded. When an agent asks a question, your next message is
 the answer. If the agent offers several models, choose one under the message box.
 
 The paper clip adds [files](files.md). You can also drop them on the chat or paste a screenshot.
@@ -106,6 +106,8 @@ The fields of [`agent.yaml`](agent-yaml.md) and the packages.
 **Files** turns on pictures and PDF files for an agent whose model can see them. See [Files and pictures](files.md).
 
 **Keys** shows which keys the agent needs, and sets them without a restart. See [Keys](keys.md).
+
+**Limits** says how long the agent may work, and how many tokens and how much money it may use. See [Limits](limits.md).
 
 **Other agents** lets the agent ask other agents for help. See [Agents that ask other agents](other-agents.md).
 

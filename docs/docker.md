@@ -51,6 +51,8 @@ These have another value than usual. Change them in `.env`.
 |---|---|---|
 | `DOCK_RUN_MINUTES` | `15` | How long an agent without a [limit](limits.md) of its own may work on one message. `0`: no limit |
 | `DOCK_DAY_TOKENS` | `1000000` | How many tokens an agent without a limit of its own may use in one day |
+| `DOCK_MONTH_MONEY` | no limit | How many US dollars such an agent may use in one month. This needs `DOCK_PRICES`, or prices set on the page |
+| `DOCK_PRICES` | none | What models cost. See [Prices](limits.md#prices) |
 | `TZ` | `UTC` | Your time zone, such as `Asia/Kuala_Lumpur`. It says when a day begins |
 | `DOCK_PORT` | `8790` | The port on the server |
 | `DOCK_EDIT` | off | `1` lets the page make and change agents. Everyone with the token can then [run code there](security.md#editing-on-the-page) |

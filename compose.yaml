@@ -13,6 +13,8 @@ services:
       # For agents that have no limits of their own
       DOCK_RUN_MINUTES: ${DOCK_RUN_MINUTES:-15}
       DOCK_DAY_TOKENS: ${DOCK_DAY_TOKENS:-1000000}
+      DOCK_MONTH_MONEY: ${DOCK_MONTH_MONEY:-} # US dollars. Needs prices, see docs/limits.md
+      DOCK_PRICES: ${DOCK_PRICES:-}
       TZ: ${TZ:-UTC} # when a day begins
     volumes:
       - ${DOCK_AGENTS:-./agents}:/agents

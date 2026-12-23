@@ -53,6 +53,7 @@ from dock.executor import DockExecutor, DockHandler
 from dock.helper import Helper
 from dock.kinds import KINDS, for_page
 from dock.ledger import CUT_OFF, Ledger, forget_old
+from dock.prices import prices
 from dock.process import Pool
 from dock.servers import Servers
 from dock.studio import Studio
@@ -237,6 +238,7 @@ def create_app(settings: Settings, token: str):
     claimed = settings.claim_state()
     keys.keys.open(settings.state_dir, token)
     limits.book.open(settings.state_dir)
+    prices.open(settings.state_dir)
     servers = Servers(settings.idle_seconds, lambda agent_id: load_agent(settings.agents_dir, agent_id))
     pool = Pool(settings.state_dir, settings.idle_seconds, settings.crew_processes, servers)
     hosted: dict[str, Hosted] = {}
@@ -298,6 +300,7 @@ def create_app(settings: Settings, token: str):
             rows.append({
                 "id": agent.id, "name": agent.name, "description": agent.description,
                 "framework": agent.framework, "icon": agent.icon, "state": state, "problem": problem,
+                "warning": agent.warning if agent.framework in KINDS and not agent.problem else None,
                 "model": agent.model, "models": agent.models, "version": agent.fingerprint(), "takes": forms.names(agent.takes), "returns": forms.names(agent.returns), "fields": forms.fields(agent.takes),
                 "files": attachments.offer(agent) if agent.framework in KINDS else None,
                 "account": KINDS[agent.framework].own_account(agent) if agent.framework in KINDS else None,

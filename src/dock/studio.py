@@ -26,6 +26,7 @@ from dock.config import Settings
 from dock.edit import Project
 from dock.files import FileProblem
 from dock.helper import Helper
+from dock.prices import prices
 from dock.process import Inspector, Pool, forget_packages
 from dock.servers import OWN_SCREEN, Server, ServerProblem, Servers
 from dock.servers import read as read_servers
@@ -188,7 +189,7 @@ class Studio:
             "missing": [name for name in agent.variables if not keys.value(name)], "runs_in": agent.runs_in, "network": agent.network,
             "shows": {"state": list(agent.shows.state), "tools": list(agent.shows.tools)},
             "page_tools": [{"name": t.name, "about": t.description, "fields": forms.fields(t.schema), "schema": None if t.schema == pages.NOTHING or forms.is_short(t.schema) else t.schema} for t in agent.page_tools.values()],
-            "limits": {**agent.limits.for_page(), "usual": limits.usual().for_page(), "used": limits.book.used(agent.id), "checked": None},
+            "limits": {**agent.limits.for_page(), "usual": limits.usual().for_page(), "used": limits.book.used(agent.id), "paid": limits.book.paid(agent.id), "checked": None},
         }
         if agent.framework in kinds.KINDS:
             about |= {s.name: getattr(agent, s.name) for s in agent.kind.settings}
@@ -381,6 +382,27 @@ class Studio:
             raise FileProblem("Send tests and version")
         await self.change(cases.replace, agent.directory, body.get("tests"), version, self.settings.file_bytes)
         return await self.tests(request, agent)
+
+    # ---------- prices ----------
+
+    async def list_prices(self, request: Request) -> JSONResponse:
+        for agent in list_agents(self.settings.agents_dir):  # so that a person can choose from the models they use
+            for model in filter(None, (agent.model, *agent.models)):
+                prices.of(model)
+        return JSONResponse(prices.listed())
+
+    async def set_price(self, request: Request, body: dict) -> dict:
+        return await self.priced(prices.put, body.get("model"), body)
+
+    async def remove_price(self, request: Request, body: dict) -> dict:
+        return await self.priced(prices.remove, body.get("model"))
+
+    async def priced(self, work: Callable, *args) -> dict:
+        try:
+            await self.change(work, *args)
+        except ValueError as problem:
+            raise FileProblem(str(problem)) from None
+        return prices.listed()
 
     # ---------- tokens for apps ----------
 
@@ -711,6 +733,9 @@ class Studio:
             Route("/apps", self.list_apps, methods=["GET"]),
             Route("/apps", self.writes(self.add_app), methods=["POST"]),
             Route("/apps/{app}", self.writes(self.remove_app), methods=["DELETE"]),
+            Route("/prices", self.list_prices, methods=["GET"]),
+            Route("/prices", self.writes(self.set_price), methods=["PUT"]),
+            Route("/prices", self.writes(self.remove_price), methods=["DELETE"]),
             Route("/keys", self.list_keys, methods=["GET"]),
             Route("/keys/{name}", self.writes(self.set_key), methods=["PUT"]),
             Route("/keys/{name}", self.writes(self.remove_key), methods=["DELETE"]),

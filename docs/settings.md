@@ -16,6 +16,8 @@ agent-dock is set up with environment variables. Only `DOCK_TOKEN` is required, 
 | `DOCK_CREW_PROCESSES` | `4` | How many messages one CrewAI agent, Python function or program works on at once. More messages wait. Each takes memory |
 | `DOCK_RUN_MINUTES` | no limit | How long an agent without a [limit](limits.md) of its own may work on one message |
 | `DOCK_DAY_TOKENS` | no limit | How many tokens an agent without a limit of its own may use in one day |
+| `DOCK_MONTH_MONEY` | no limit | How many US dollars an agent without a limit of its own may use in one month |
+| `DOCK_PRICES` | none | What models cost, such as `deepseek-flash=0.3/0.5/0.03`. See [Prices](limits.md#prices) |
 | `DOCK_RECORD_DAYS` | `14` | How many days [what goes in and out of steps](agent-yaml.md#what-goes-in-and-out-of-steps) is kept, for agents that keep it. `0` keeps it as long as the run |
 | `DOCK_FILE_MB` | `10` | The largest [file](files.md#limits) of a message, in MB. All files of a message together can have twice that |
 | `DOCK_TRACES_URL`, `DOCK_TRACES_HEADERS`, `DOCK_TRACES_TEXT` | none | Where [traces](traces.md) go, for another tool |

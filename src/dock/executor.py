@@ -34,7 +34,7 @@ from dock import attachments, forms
 from dock.agents import Agent, load_agent
 from dock.config import Settings
 from dock.ledger import Ledger
-from dock.limits import too_long, used_up
+from dock.limits import cost_of, too_long
 from dock.pages import OFFERS, PAGE
 from dock.process import AgentError, Pool, Worker
 from dock.team import CALLER, CHAIN, TEAM, Below, Team, files_of, identity, message_of, with_given
@@ -386,8 +386,14 @@ class DockExecutor(AgentExecutor):
             del self.runs[run.task_id]
         run.released.set()
 
+    def _pay(self, run: Run) -> None:
+        """What a program said a run cost that did not come to its end."""
+        if run.worker and run.worker.access is None and (cost := (run.spent or {}).get("cost")):
+            run.worker.agent.budget.count(None, cost=cost)
+
     async def _fail(self, run: Run, reply: Reply, text: str, where: dict | None = None) -> None:
         if run.accepted:
+            self._pay(run)
             self.ledger.finish(run.id, "failed", text, run.worker.counted() if run.worker else None, steps=run.end_steps("failed"), where=where, spent=run.spent)
         elif run.message:
             self.ledger.refuse(run.id, run.context_id, run.task_id, run.message, text, where)
@@ -438,8 +444,8 @@ class DockExecutor(AgentExecutor):
             raise AgentError(str(problem)) from None
 
         most = agent.limits.effective()
-        if not agent.budget.left():
-            raise AgentError(used_up(agent.name, most.tokens))
+        if problem := agent.budget.problem():
+            raise AgentError(problem)
 
         question = self._held(run.context_id)
         run.worker = question.worker if question else await self.pool.acquire(agent)
@@ -526,16 +532,21 @@ class DockExecutor(AgentExecutor):
                 await reply.chunk(event["text"])
             elif kind == "error":
                 access, text, where = worker.access, event["message"], event.get("where")
-                if access and access.refused and (not agent.kind.shared or access.over in text):  # said in the words of its library
-                    text, where = access.over, None
+                if access and access.refused and (not agent.kind.shared or access.refused in text):  # said in the words of its library
+                    text, where = access.refused, None
                 await self._fail(run, reply, text, where)
                 return
             else:
                 break
 
-        if worker.access is None:  # else it was counted with each request
-            agent.budget.count(event.get("usage"))
         event["usage"] = event.get("usage") or run.worker.counted()
+        told, model = (run.spent or {}).get("cost"), model or agent.model
+        if worker.access is None:
+            cost = agent.budget.count(event["usage"], model, told)
+        else:  # it was counted with each request
+            cost = worker.paid() or cost_of(event["usage"], model)
+        if cost and not told:
+            run.spent = {"context": None, **(run.spent or {}), "cost": cost}
         metadata = {**({"usage": event["usage"]} if event.get("usage") else {}), **run.costs()} or None
         if kind == "interrupt":
             self.ledger.finish(
@@ -711,6 +722,7 @@ class DockExecutor(AgentExecutor):
         if (cost := (run.spent or {}).get("cost")):
             before = work.cost["amount"] if work.cost and work.cost["currency"] == cost["currency"] else 0
             work.cost = {**cost, "amount": round(before + cost["amount"], 9)}
+        self._pay(run)
         self.ledger.finish(run.id, "input_required", question, None, run.end_steps("waiting"), ask=ask, spent=run.spent)
         self._hold(run, question, work)
         self._release(run)
@@ -778,6 +790,7 @@ class DockExecutor(AgentExecutor):
                 await run.work.ended()
                 await run.worker.cancel(run.work.id)
                 run.spend_rest()
+                self._pay(run)
                 self.ledger.finish(run.id, "cancelled", usage=run.worker.counted(), steps=run.end_steps("stopped"), spent=run.spent)
             self._release(run)
             await reply.status(TaskState.TASK_STATE_CANCELED)

@@ -31,7 +31,7 @@ env: [DEEPSEEK_API_KEY]
 | `models` | none | The models a caller may choose. A [coding agent](coding-agents.md#models) without it offers all its program has |
 | `env` | none | Environment variables the agent may see. `NAME=OTHER` gives it the [key](keys.md#different-keys-for-different-agents) `OTHER` as `NAME` |
 | `connection` | none | `deepseek`, `openai` or `gemini`: agent-dock [keeps the key and asks the model](keys.md#keep-a-key-away-from-the-agent) for the agent. `deepseek=OTHER` uses the key `OTHER`. Not for a coding agent |
-| `limits` | none | [Limits](limits.md): `{minutes: 10, tokens: 200000}` for one message and one day |
+| `limits` | none | [Limits](limits.md): `{minutes: 10, tokens: 200000, money: 5}` for one message, one day, and one month in US dollars |
 | `runs_in` | this computer | `sandbox` or `desktop`: the agent runs in a [sandbox](sandbox.md) and cannot reach your files |
 | `network` | the internet | Only with `runs_in`: `none`, or a list of the [addresses it can reach](sandbox.md#what-it-can-reach) |
 | `mcp` | none | [MCP servers](mcp-servers.md) whose tools the agent may use |

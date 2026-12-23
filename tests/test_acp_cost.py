@@ -90,6 +90,7 @@ def test_failed_stopped_and_asking_runs_keep_their_cost(coding):
     dock.send("repo", "c", "spend 2")
     assert [(run["status"], cost(run)) for run in runs(dock)] == [
         ("failed", 0.5), ("cancelled", 0.25), ("input_required", None), ("completed", 1), ("completed", 2)]
+    assert dock.http.get("/agents/repo/inside").json()["limits"]["paid"] == 3.75  # all of it counts for a limit in money
 
 
 def test_nonsense_and_silence_show_nothing(coding):

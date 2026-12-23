@@ -109,7 +109,6 @@ It is there for every kind of agent, see [sandbox.md](sandbox.md). What is left:
 | Item | Size | Notes |
 |---|---|---|
 | **Continue from an earlier step** | M | LangGraph keeps the state after each step, so a run can branch from one |
-| **Budgets in money** | M | [Limits](limits.md) count tokens per day. A price per model and a limit per month, with a warning at 80% |
 | **Run records** | M | Message, steps, questions and answers, result, time and cost of each run |
 
 ### Running it for more people

@@ -17,7 +17,7 @@ To see what went wrong inside, turn on [what goes in and out of steps](agent-yam
 
 A try is real. It asks the model, which can cost money, and what the agent's own code sends or changes elsewhere happens again: a mail is sent twice.
 Tools of [MCP servers](mcp-servers.md) that ask you first are not used in a try; the page says which. A try works in a copy of the agent's folder, so files it writes
-there are gone afterwards, and it does not show under **Runs**. Its tokens count for the [limits](limits.md) of the agent. It ends after `minutes`, or after 10 minutes.
+there are gone afterwards, and it does not show under **Runs**. Its tokens and money count for the [limits](limits.md) of the agent. It ends after `minutes`, or after 10 minutes.
 
 A change that gives the agent another key cannot be tried before you save it.
 

@@ -20,7 +20,7 @@ Open work is in `docs/backlog.md`; finished items are removed from it. Where it 
 - `keys.py` has the keys of agents. Read one only with `keys.value(name)`, never from `os.environ`.
 - `makers.py` knows whose key a name is, and asks that provider whether it accepts it when a person presses **Check**.
 - `connections.py` passes an agent's requests on to its model, with the real key, and counts the tokens. Never save or log what is in them. See `docs/design/model-connections.md`.
-- `limits.py` has how long an agent may work and how many tokens it may use in a day. See `docs/limits.md`.
+- `limits.py` has how long an agent may work and how many tokens and how much money it may use, `prices.py` what models cost. See `docs/limits.md`.
 - `Dockerfile`, `compose.yaml` and `docs/docker.md` belong together; `tests/test_docker.py` tries them, only with `DOCK_TEST_IMAGE`.
 - `packing.py` makes an image of agents (`dock build`) and writes one for other servers (`dock export`), `traces.py` sends finished runs to `DOCK_TRACES_URL`, without words unless asked.
 - `versions.py` keeps the code of agents after each change, `trials.py` tries an agent or a change in a copy, `cases.py` reads `tests.yaml`. See `docs/design/repair.md`.

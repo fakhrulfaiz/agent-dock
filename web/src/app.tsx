@@ -510,6 +510,7 @@ function Main(props: {
         />
       )}
       {look?.problem && <Strip bad>{look.problem}</Strip>}
+      {agent.warning && <Strip>{agent.warning}</Strip>}
       {inside && !inside.ok && !signsIn && (
         <Strip bad>
           {inside.problem}{" "}

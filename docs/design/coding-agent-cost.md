@@ -4,7 +4,7 @@ Status: built, but not seen in a live run yet. For people who build agent-dock.
 
 **Goal:** a person sees what a run of a coding agent cost, and how full its conversation is. Later, budgets use the same number.
 
-**Not goals:** a price list, costs of other kinds of agents, limits, totals per agent or month.
+**Not goals** of this step (limits in money and prices came later, see [model-connections.md](model-connections.md)): a price list, costs of other kinds of agents, limits, totals per agent or month.
 
 **It would be a failure if** the page shows an amount the program did not report, or counts the same money twice.
 

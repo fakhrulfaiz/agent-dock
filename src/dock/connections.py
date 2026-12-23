@@ -23,7 +23,7 @@ import uvicorn
 
 from dock import keys
 from dock.config import allowed_variable
-from dock.limits import OUTPUT, Budget
+from dock.limits import OUTPUT, Budget, OverBudget
 
 log = logging.getLogger("dock")
 
@@ -109,14 +109,15 @@ class Asked:
     """One request to a model that was not refused."""
 
     tokens: dict | None = None
+    cost: float | None = None  # in US dollars, when the price of its model is known
 
 
 class Access:
     """What one process of an agent has: a token that works while it lives."""
 
-    def __init__(self, connection: Connection, port: int, budget: Budget | None = None, over: str = "") -> None:
-        self.budget, self.over = budget, over  # its tokens for today, and what is said when they are used up
-        self.refused = False  # a request of the run it has now, for that reason
+    def __init__(self, connection: Connection, port: int, budget: Budget | None = None) -> None:
+        self.budget = budget  # its tokens for today, and its money for this month
+        self.refused = ""  # why a request of the run it has now was refused, when that is used up
         self.provider, self.address = connection.provider, address_of(connection.id)
         self.key = keys.value(connection.key) or ""
         self.token = f"dock-{secrets.token_urlsafe(32)}"
@@ -127,13 +128,19 @@ class Access:
 
     def begin(self) -> None:
         """A run begins. What an earlier one still waits for no longer counts."""
-        self.asked, self.refused = [], False
+        self.asked, self.refused = [], ""
 
     def tokens(self) -> dict | None:
         """Of the run so far. None when one request did not tell, rather than a number that is too low."""
         if not self.asked or any(one.tokens is None for one in self.asked):
             return None
         return {name: sum(one.tokens[name] for one in self.asked) for name in self.asked[0].tokens}
+
+    def cost(self) -> float | None:
+        """The same in money. None also when the price of one model is not known."""
+        if not self.asked or any(one.cost is None for one in self.asked):
+            return None
+        return sum(one.cost for one in self.asked)
 
 
 class Quiet(uvicorn.Server):
@@ -151,11 +158,11 @@ class PassThrough:
         self.port = 0
         self._starting = asyncio.Lock()
 
-    async def open(self, connection: Connection, budget: Budget | None = None, over: str = "") -> Access:
+    async def open(self, connection: Connection, budget: Budget | None = None) -> Access:
         async with self._starting:
             if self.server is None:
                 await self._start()
-        access = Access(connection, self.port, budget, over)
+        access = Access(connection, self.port, budget)
         self.open_[access.token] = access
         return access
 
@@ -229,11 +236,12 @@ class PassThrough:
         if scope["method"] == "POST" and not path.endswith(":countTokens"):
             if access.budget is not None:
                 guess = len(body) // 4  # about, for what is asked
-                reserved = access.budget.reserve(guess + longest_answer(body))
-                if reserved is None:
-                    access.refused = True
+                try:
+                    reserved = access.budget.reserve({"input_tokens": guess, "output_tokens": longest_answer(body)}, model_of(path, body))
+                except OverBudget as problem:
+                    access.refused = str(problem)
                     # Not 429, as libraries would try that again and again.
-                    return await refuse(send, 403, access.over)
+                    return await refuse(send, 403, access.refused)
             access.asked.append(asked)
         run = access.asked
         body, added = with_count(path, body)
@@ -245,8 +253,9 @@ class PassThrough:
 
         def settle() -> None:
             """Before the end of the answer is sent, as the agent may ask again at once."""
-            if reserved is not None:
-                reserved.settle(asked.tokens["input_tokens"] + asked.tokens["output_tokens"] if asked.tokens else min(guess + received // 4, reserved.guess))
+            if reserved is not None and reserved.open:
+                cost = reserved.settle(asked.tokens or {"input_tokens": min(guess, reserved.tokens), "output_tokens": min(received // 4, max(0, reserved.tokens - guess))})
+                asked.cost = cost if asked.tokens else None
 
         try:
             async with self.client.stream(scope["method"], address, headers=headers, content=body) as answer:
@@ -299,6 +308,14 @@ def longest_answer(body: bytes) -> int:
     inside = value.get("generationConfig")
     said = [value.get(name) for name in ("max_tokens", "max_completion_tokens", "max_output_tokens")] + [inside.get("maxOutputTokens") if isinstance(inside, dict) else None]
     return max((n for n in said if isinstance(n, int) and n > 0), default=OUTPUT)
+
+
+def model_of(path: str, body: bytes) -> str | None:
+    """Gemini has it in the path, the others in the request."""
+    if found := re.search(r"/models/([^/:?]+):", path):
+        return unquote(found[1])
+    value = parsed(body)
+    return value["model"] if isinstance(value, dict) and isinstance(value.get("model"), str) else None
 
 
 def forget(run: list[Asked], asked: Asked) -> None:

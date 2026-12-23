@@ -1,4 +1,4 @@
-"""How long an agent may work on one message, and how many tokens it may use in a day. See docs/limits.md.
+"""How long an agent may work on one message, how many tokens it may use in a day, and how much money in a month. See docs/limits.md.
 
 With a connection each request to the model is checked before it is passed on, so an agent in a loop stops at its next one. The tokens
 of an agent that asks its model itself are known only after a message, so there only the next message can be refused.
@@ -13,7 +13,10 @@ import time
 from dataclasses import dataclass
 from pathlib import Path
 
+from dock.prices import Price, prices
+
 DAYS = 40  # that are kept
+MONTHS = 400  # days for which money is kept
 OUTPUT = 4096  # tokens an answer is expected to take at most, when the request does not say
 
 
@@ -23,89 +26,155 @@ class Limits:
 
     minutes: float | None = None  # for one message; the time it waits for a person does not count
     tokens: int | None = None  # for one day, both ways together
+    money: float | None = None  # US dollars for one month
 
     def effective(self) -> Limits:
         """With the usual limits where the agent says nothing, and None where there is none."""
         general = usual()
         minutes = general.minutes if self.minutes is None else self.minutes
         tokens = general.tokens if self.tokens is None else self.tokens
-        return Limits(minutes or None, tokens or None)
+        money = general.money if self.money is None else self.money
+        return Limits(minutes or None, tokens or None, money or None)
 
     def for_page(self) -> dict:
-        return {"minutes": self.minutes, "tokens": self.tokens}
+        return {"minutes": self.minutes, "tokens": self.tokens, "money": self.money}
 
 
 def read(value) -> Limits:
     if value is None:
         return Limits()
-    if not isinstance(value, dict) or set(value) - {"minutes", "tokens"}:
-        raise ValueError("limits in agent.yaml takes minutes and tokens, such as {minutes: 10, tokens: 200000}")
-    minutes, tokens = value.get("minutes"), value.get("tokens")
+    if not isinstance(value, dict) or set(value) - {"minutes", "tokens", "money"}:
+        raise ValueError("limits in agent.yaml takes minutes, tokens and money, such as {minutes: 10, tokens: 200000, money: 5}")
+    minutes, tokens, money = value.get("minutes"), value.get("tokens"), value.get("money")
     if minutes is not None and (isinstance(minutes, bool) or not isinstance(minutes, int | float) or not 0 <= minutes < math.inf):
         raise ValueError("minutes under limits in agent.yaml must be a number, or 0 for no limit")
     if tokens is not None and (isinstance(tokens, bool) or not isinstance(tokens, int) or tokens < 0):
         raise ValueError("tokens under limits in agent.yaml must be a whole number, or 0 for no limit")
-    return Limits(minutes, tokens)
+    if money is not None and (isinstance(money, bool) or not isinstance(money, int | float) or not 0 <= money < math.inf):
+        raise ValueError("money under limits in agent.yaml must be a number of US dollars for one month, or 0 for no limit")
+    return Limits(minutes, tokens, money)
 
 
 def usual() -> Limits:
     """For agents that say nothing themselves."""
     try:
         minutes, tokens = float(os.environ.get("DOCK_RUN_MINUTES") or 0), int(os.environ.get("DOCK_DAY_TOKENS") or 0)
-        if not 0 <= minutes < math.inf or tokens < 0:
+        money = float(os.environ.get("DOCK_MONTH_MONEY") or 0)
+        if not 0 <= minutes < math.inf or tokens < 0 or not 0 <= money < math.inf:
             raise ValueError
     except ValueError:
-        raise SystemExit("DOCK_RUN_MINUTES and DOCK_DAY_TOKENS must be numbers, 0 or more") from None
-    return Limits(minutes or None, tokens or None)
+        raise SystemExit("DOCK_RUN_MINUTES, DOCK_DAY_TOKENS and DOCK_MONTH_MONEY must be numbers, 0 or more") from None
+    return Limits(minutes or None, tokens or None, money or None)
 
 
 def too_long(name: str, minutes: float) -> str:
     return f"{name} was stopped: it worked longer than {minutes:g} minute{'' if minutes == 1 else 's'}"
 
 
-def used_up(name: str, tokens: int) -> str:
-    return f"{name} has used its {tokens:,} tokens for today. It goes on tomorrow, or with a higher limit in its settings"
+NO_PRICE = "There is no price for the model {model}, so the limit in money of {name} {so}. Set the price under Keys and accounts"
+NEARLY = 0.8  # of a limit, from where on a person is told
+
+
+def dollars(amount: float) -> str:
+    return f"{amount:,.2f}" if amount >= 0.01 else f"{amount:g}"
+
+
+def tokens_of(usage: dict) -> int:
+    return sum(usage.get(name) or 0 for name in ("input_tokens", "output_tokens"))
 
 
 class Reserved:
-    """Tokens kept free for one request that is under way."""
+    """Tokens and money kept free for one request that is under way."""
 
-    def __init__(self, book: Book, who: str, guess: int) -> None:
-        self.book, self.who, self.guess, self.open = book, who, guess, True
-        book.reserved[who] = book.reserved.get(who, 0) + guess
+    def __init__(self, book: Book, who: str, guess: dict, price: Price | None) -> None:
+        self.book, self.who, self.price, self.open = book, who, price, True
+        self.tokens, self.money = tokens_of(guess), price.cost(guess) if price else 0
+        self._keep(1)
 
-    def settle(self, tokens: int) -> None:
-        if self.open:
-            self.open = False
-            self.book.reserved[self.who] -= self.guess
-            self.book.add(self.who, tokens)
+    def _keep(self, sign: int) -> None:
+        tokens, money = self.book.reserved.get(self.who, (0, 0))
+        self.book.reserved[self.who] = (tokens + sign * self.tokens, money + sign * self.money)
+
+    def settle(self, usage: dict | None) -> float | None:
+        """Returns what it cost, when its price is known."""
+        if not self.open:
+            return None
+        self.open = False
+        self._keep(-1)
+        if not usage:
+            return None
+        self.book.add(self.who, tokens_of(usage))
+        cost = self.price.cost(usage) if self.price else None
+        self.book.pay(self.who, cost or 0)
+        return cost
 
 
 @dataclass(frozen=True)
 class Budget:
-    """The tokens of one agent. `most` None: they are only counted."""
+    """The tokens of one agent for a day, and its money for a month. Without limits they are only counted."""
 
     book: Book
     who: str
-    most: int | None
+    most: Limits
+    name: str = "This agent"
 
-    def left(self) -> bool:
-        return self.most is None or self.book.used(self.who) + self.book.reserved.get(self.who, 0) < self.most
+    def problem(self) -> str | None:
+        """Why it may not ask its model any more."""
+        tokens, money = self.book.reserved.get(self.who, (0, 0))
+        if self.most.tokens and self.book.used(self.who) + tokens >= self.most.tokens:
+            return f"{self.name} has used its {self.most.tokens:,} tokens for today. It goes on tomorrow, or with a higher limit in its settings"
+        if self.most.money and self.book.paid(self.who) + money >= self.most.money:
+            return f"{self.name} has used its {dollars(self.most.money)} US dollars for this month. It goes on next month, or with a higher limit in its settings"
+        return None
 
-    def count(self, usage: dict | None) -> None:
-        """What an agent says it used, when its requests do not pass through here."""
-        self.book.add(self.who, sum((usage or {}).get(name) or 0 for name in ("input_tokens", "output_tokens")))
+    def warning(self) -> str | None:
+        """That a limit is reached, or nearly. What only is kept free for a request under way does not count."""
+        tokens, money = self.book.used(self.who), self.book.paid(self.who)
+        if (self.most.tokens and tokens >= self.most.tokens) or (self.most.money and money >= self.most.money):
+            return self.problem()
+        if self.most.money and money >= NEARLY * self.most.money:
+            return f"{self.name} has used {min(99, round(100 * money / self.most.money))}% of its {dollars(self.most.money)} US dollars for this month"
+        if self.most.tokens and tokens >= NEARLY * self.most.tokens:
+            return f"{self.name} has used {min(99, round(100 * tokens / self.most.tokens))}% of its {self.most.tokens:,} tokens for today"
+        return None
 
-    def reserve(self, guess: int) -> Reserved | None:
-        """None: nothing is left. The last request may take more than there was, as nobody knows before how long an answer gets."""
-        return Reserved(self.book, self.who, guess) if self.left() else None
+    def count(self, usage: dict | None, model: str | None = None, cost: dict | None = None) -> dict | None:
+        """What an agent says it used, when its requests do not pass through here. Returns what that cost: as it says itself, else with the price of its model."""
+        if usage:
+            self.book.add(self.who, tokens_of(usage))
+        paid = cost if cost and cost["currency"] == "USD" else cost_of(usage, model)
+        if paid:
+            self.book.pay(self.who, paid["amount"])
+        return cost or paid
+
+    def reserve(self, guess: dict, model: str | None) -> Reserved:
+        """The last request may take more than there was, as nobody knows before how long an answer gets. Raises OverBudget."""
+        price = prices.of(model)
+        if self.most.money and price is None:
+            raise OverBudget(NO_PRICE.format(model=(model or "it asked")[:100], name=self.name, so="cannot be checked"))
+        if problem := self.problem():
+            raise OverBudget(problem)
+        return Reserved(self.book, self.who, guess, price)
+
+
+class OverBudget(Exception):
+    """One sentence for a person."""
+
+
+def cost_of(usage: dict | None, model: str | None) -> dict | None:
+    price = prices.of(model) if usage else None
+    return in_dollars(price.cost({"input_tokens": 0, **usage})) if price else None
+
+
+def in_dollars(amount: float) -> dict:
+    return {"amount": round(amount, 9), "currency": "USD"}
 
 
 class Book:
-    """The tokens of each agent and day, kept over a restart. Before it is open, as for `dock check`, only in memory."""
+    """The tokens of each agent and day, and its money of each month, kept over a restart. Before it is open, as for `dock check`, only in memory."""
 
     def __init__(self) -> None:
-        self.reserved: dict[str, int] = {}
+        self.reserved: dict[str, tuple[int, float]] = {}  # tokens and money
         self.db: sqlite3.Connection | None = None
 
     def open(self, state_dir: Path) -> None:
@@ -114,15 +183,17 @@ class Book:
     def _use(self, place: str) -> sqlite3.Connection:
         self.close()
         self.db = sqlite3.connect(place, isolation_level=None)
-        self.db.executescript("PRAGMA journal_mode=WAL; CREATE TABLE IF NOT EXISTS used (agent TEXT, day TEXT, tokens INTEGER, PRIMARY KEY (agent, day));")
+        self.db.executescript("PRAGMA journal_mode=WAL; CREATE TABLE IF NOT EXISTS used (agent TEXT, day TEXT, tokens INTEGER, PRIMARY KEY (agent, day));"
+                              "CREATE TABLE IF NOT EXISTS paid (agent TEXT, month TEXT, money REAL, PRIMARY KEY (agent, month));")
         self.db.execute("DELETE FROM used WHERE day < ?", (time.strftime("%Y-%m-%d", time.localtime(time.time() - DAYS * 86400)),))
+        self.db.execute("DELETE FROM paid WHERE month < ?", (time.strftime("%Y-%m", time.localtime(time.time() - MONTHS * 86400)),))
         return self.db
 
     def _db(self) -> sqlite3.Connection:
         return self.db or self._use(":memory:")
 
-    def budget(self, who: str, most: int | None) -> Budget:
-        return Budget(self, who, most)
+    def budget(self, who: str, most: Limits, name: str = "This agent") -> Budget:
+        return Budget(self, who, most, name)
 
     def used(self, who: str) -> int:
         """Today, in the time zone of this computer."""
@@ -134,8 +205,19 @@ class Book:
             self._db().execute("INSERT INTO used VALUES (?,?,?) ON CONFLICT (agent, day) DO UPDATE SET tokens = tokens + excluded.tokens",
                                (who, time.strftime("%Y-%m-%d"), tokens))
 
+    def paid(self, who: str) -> float:
+        """This month, in US dollars."""
+        row = self._db().execute("SELECT money FROM paid WHERE agent=? AND month=?", (who, time.strftime("%Y-%m"))).fetchone()
+        return row[0] if row else 0
+
+    def pay(self, who: str, money: float) -> None:
+        if money > 0:
+            self._db().execute("INSERT INTO paid VALUES (?,?,?) ON CONFLICT (agent, month) DO UPDATE SET money = money + excluded.money",
+                               (who, time.strftime("%Y-%m"), money))
+
     def forget(self, who: str) -> None:
-        self._db().execute("DELETE FROM used WHERE agent=? OR agent=?", (who, f"{who}/ask"))
+        for table in ("used", "paid"):
+            self._db().execute(f"DELETE FROM {table} WHERE agent=? OR agent=?", (who, f"{who}/ask"))
 
     def close(self) -> None:
         if self.db is not None:

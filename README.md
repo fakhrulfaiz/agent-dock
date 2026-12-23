@@ -147,7 +147,7 @@ Read [what that allows](docs/security.md#editing-on-the-page) first.
 | [Traces](docs/traces.md) | Runs in Jaeger, Grafana, Langfuse and others, off until you want it |
 | [Settings](docs/settings.md) | Every environment variable |
 | [Repair and test an agent](docs/tests.md) | From a failed run to a change that works, and going back |
-| [Limits](docs/limits.md) | How long an agent may work, and how many tokens it may use in a day |
+| [Limits](docs/limits.md) | How long an agent may work, and how many tokens and how much money it may use |
 | [Security](docs/security.md) | Read this before you put it on a server |
 | [Architecture](docs/architecture.md) | How it works inside |
 | [Troubleshooting](docs/troubleshooting.md) | Messages and what to do |

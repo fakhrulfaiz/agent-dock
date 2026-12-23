@@ -67,6 +67,7 @@ export type Agent = {
   returns: string[] // the fields of the JSON it returns
   files: { any: boolean; text: boolean; types: string[] } | null // which it takes
   version: string
+  warning: string | null // a limit that is reached, or nearly
   account: { program: string; account: string; signed_in: boolean } | null // of the person, when it uses one
 }
 export type OtherRun = {
@@ -179,10 +180,15 @@ export type Inside = {
 /** `short`: the page can change them. Else they are a JSON Schema in agent.yaml. */
 type FormFields = { fields: FormField[]; short: boolean }
 /** `null`: nothing is said, so the usual one holds. 0: no limit. */
-type Most = { minutes: number | null; tokens: number | null }
+type Most = {
+  minutes: number | null
+  tokens: number | null
+  money: number | null // US dollars for one month
+}
 export type Limits = Most & {
   usual: Most
   used: number // tokens today
+  paid: number // US dollars this month
   checked: "call" | "message" | "never" | null // when the tokens are compared with the limit; null: it does not load, so nobody knows
 }
 export type Kind = {

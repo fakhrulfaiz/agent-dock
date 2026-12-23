@@ -266,12 +266,14 @@ def send(agent_id: str, message: str, conversation: str | None, paths: list[str]
 async def test(settings: Settings, agent: Agent) -> int:
     """Its kept tests, each as a message of its own."""
     from dock import cases, limits
+    from dock.prices import prices
 
     found, _ = cases.read(agent.directory)
     if not found:
         raise SystemExit(f"{agent.name} has no tests yet. They are in {cases.FILE} in its folder")
     settings.prepare_state()
     limits.book.open(settings.state_dir)
+    prices.open(settings.state_dir)
     servers, results = Servers(settings.idle_seconds, lambda agent_id: load_agent(settings.agents_dir, agent_id)), [Result(one) for one in found]
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as scratch:
         try:

@@ -1,13 +1,47 @@
-"""How long an agent may work on one message, and how many tokens it may use in a day."""
+"""How long an agent may work on one message, how many tokens it may use in a day, and how much money in a month."""
 
 import pytest
 
 from dock.ledger import CUT_OFF
 from dock.limits import Book, Limits, read
+from dock.prices import Price, Prices, typed
 from fake_provider import KEY
-from helpers import reply_of, said, state_of, wait_until
+from helpers import reply_of, said, state_of, wait_until, write_agent
 from samples import write_sample
 from test_connections import FUNCTION, function, last_run, provider  # noqa: F401 - fixtures
+
+COUNTS = """
+from typing import TypedDict
+from langchain_core.language_models.chat_models import BaseChatModel
+from langchain_core.messages import AIMessage
+from langchain_core.outputs import ChatGeneration, ChatResult
+from langgraph.graph import END, START, StateGraph
+
+class Counting(BaseChatModel):
+    @property
+    def _llm_type(self):
+        return "counting"
+
+    def _generate(self, messages, stop=None, run_manager=None, **kwargs):
+        usage = {"input_tokens": 20, "output_tokens": 3, "total_tokens": 23}
+        return ChatResult(generations=[ChatGeneration(message=AIMessage(content="ok", usage_metadata=usage))])
+
+class State(TypedDict):
+    text: str
+
+async def work(state):
+    return {"text": (await Counting().ainvoke("count me")).content}
+
+builder = StateGraph(State)
+builder.add_node("Work", work)
+builder.add_edge(START, "Work")
+builder.add_edge("Work", END)
+"""
+
+
+def write_with_usage(agents) -> None:
+    write_agent(agents, "sample", COUNTS, "model: m\n")
+
 
 OVER = "Sample has used its 25 tokens for today. It goes on tomorrow, or with a higher limit in its settings"
 
@@ -20,14 +54,16 @@ def limited(tmp_path, text: str) -> None:
 def test_two_calls_at_once_do_not_both_get_the_last_tokens(tmp_path):
     book = Book()
     book.open(tmp_path)
-    budget = book.budget("a", 100)
-    first = budget.reserve(60)
-    first.settle(90)
-    last = budget.reserve(20)
-    assert last and budget.reserve(20) is None and book.budget("b", 100).reserve(20)
-    last.settle(5)  # it took less than it could have
-    last.settle(5)  # and counts once
-    assert book.used("a") == 95 and budget.reserve(500)  # one that fits in part may still go
+    budget = book.budget("a", Limits(tokens=100))
+    ask = lambda tokens, of=budget: of.reserve({"input_tokens": tokens, "output_tokens": 0}, "m")  # noqa: E731
+    took = lambda tokens: {"input_tokens": tokens, "output_tokens": 0}  # noqa: E731
+    first = ask(60)
+    first.settle(took(90))
+    last = ask(20)
+    assert last and budget.problem() and ask(20, book.budget("b", Limits(tokens=100)))
+    last.settle(took(5))  # it took less than it could have
+    last.settle(took(5))  # and counts once
+    assert book.used("a") == 95 and not budget.problem() and ask(500)  # one that fits in part may still go
     again = Book()
     again.open(tmp_path)
     assert again.used("a") == 95 and again.used("b") == 0
@@ -42,7 +78,7 @@ def test_an_agent_in_a_loop_is_refused_at_its_next_call(function, provider, tmp_
     refused = dock.send("sample", "c", "environment")
     assert (state_of(refused), said(refused)) == ("FAILED", OVER)
     limits = dock.http.get("/agents/sample/inside").json()["limits"]
-    assert limits == {"minutes": None, "tokens": 25, "usual": {"minutes": None, "tokens": None}, "used": 30, "checked": "call"}
+    assert limits == {"minutes": None, "tokens": 25, "money": None, "usual": {"minutes": None, "tokens": None, "money": None}, "used": 30, "paid": 0, "checked": "call"}
     dock.stop()
 
     dock = function()  # a restart does not give new tokens
@@ -62,16 +98,69 @@ def test_an_answer_that_was_not_counted_costs_a_guess(function, tmp_path):
 def test_limits_for_agents_that_have_none_of_their_own(function, tmp_path):
     dock = function(DOCK_DAY_TOKENS="5", DOCK_RUN_MINUTES="7")
     limits = dock.http.get("/agents/sample/inside").json()["limits"]
-    assert (limits["minutes"], limits["tokens"], limits["usual"]) == (None, None, {"minutes": 7, "tokens": 5})
+    assert (limits["minutes"], limits["tokens"], limits["usual"]) == (None, None, {"minutes": 7, "tokens": 5, "money": None})
     dock.send("sample", "c", "whole")
     assert "used its 5 tokens" in said(dock.send("sample", "c", "whole"))
     limited(tmp_path, "limits: {tokens: 0}\n")
     assert reply_of(dock.send("sample", "c", "whole")) == "Hello there"
 
 
+def test_a_budget_in_money(function, provider, tmp_path):
+    limited(tmp_path, "limits: {money: 0.05}\n")
+    dock = function()
+    warning = lambda: dock.http.get("/agents").json()["agents"][0]["warning"]  # noqa: E731
+    unknown = dock.send("sample", "c", "whole")
+    assert said(unknown) == "There is no price for the model m, so the limit in money of Sample cannot be checked. Set the price under Keys and accounts"
+    assert provider.asked == [] and dock.http.get("/prices").json() == {"prices": [], "unknown": ["m"]}
+
+    # Of 7 tokens asked 2 were known already. 5 × 1000 + 2 × 100 + 3 × 5000, for a million.
+    price = {"model": "m", "input": 1000, "output": 5000, "cached": 100}
+    assert dock.http.put("/prices", json=price).status_code == 200
+    assert dock.http.get("/prices").json() == {"prices": [{**price, "from": "page"}], "unknown": []}
+    assert reply_of(dock.send("sample", "c", "whole")) == "Hello there"
+    assert last_run(dock)["spent"]["cost"] == {"amount": 0.0202, "currency": "USD"}
+    assert round(dock.http.get("/agents/sample/inside").json()["limits"]["paid"], 6) == 0.0202 and warning() is None
+    dock.send("sample", "c", "whole")
+    assert warning() == "Sample has used 81% of its 0.05 US dollars for this month"
+    over = "Sample has used its 0.05 US dollars for this month. It goes on next month, or with a higher limit in its settings"
+    looped = dock.send("sample", "c", "loop")
+    assert (state_of(looped), said(looped), len(provider.asked), warning()) == ("FAILED", over, 3, over)
+    dock.stop()
+    dock = function()  # neither the prices nor what was spent goes with a restart
+    assert said(dock.send("sample", "c", "whole")) == over
+    assert dock.http.request("DELETE", "/prices", json={"model": "m"}).status_code == 200
+    assert dock.http.put("/prices", json={**price, "input": -1}).status_code == 400
+
+
+def test_a_model_is_found_by_its_other_names(tmp_path, monkeypatch):
+    monkeypatch.setenv("DOCK_PRICES", "deepseek-flash=0.3/0.5/0.03, gpt-x=1/2")
+    prices = Prices()
+    prices.open(tmp_path)
+    flash = Price(0.3, 0.5, 0.03)
+    assert [prices.of(name) for name in ("deepseek-flash", "deepseek/deepseek-flash", "deepseek:deepseek-flash", "Deepseek-Flash-2026-08-01")] == [flash] * 4
+    assert prices.of("deepseek-flash-lite") is None and prices.of(None) is None
+    prices.put("gpt-x", {"input": 3, "output": 4})
+    assert prices.of("models/gpt-x") == Price(3, 4) and prices.of("gpt-x").cost({"input_tokens": 1_000_000, "output_tokens": 500_000, "cached_tokens": 400_000}) == 5
+    with pytest.raises(ValueError, match="DOCK_PRICES"):
+        typed("deepseek-flash=cheap")
+
+
+def test_money_without_a_connection(server, tmp_path):
+    """An agent that asks its model itself is counted after each message, with the price of the model it was given."""
+    write_with_usage(tmp_path / "agents")
+    dock = server({"DOCK_EDIT": "1", "DOCK_PRICES": "m=1000/5000", "DOCK_MONTH_MONEY": "0.03"})
+    assert state_of(dock.send("sample", "c", "hi")) == "COMPLETED"
+    assert last_run(dock)["spent"]["cost"] == {"amount": 0.035, "currency": "USD"}
+    assert said(dock.send("sample", "c", "hi")).startswith("Sample has used its 0.03 US dollars")
+    limited(tmp_path, "limits: {money: 1}\n")
+    text = (tmp_path / "agents/sample/agent.yaml").read_text(encoding="utf-8")
+    (tmp_path / "agents/sample/agent.yaml").write_text(text.replace("model: m\n", "model: other\n"), encoding="utf-8")
+    assert dock.http.get("/agents").json()["agents"][0]["warning"] == "There is no price for the model other, so the limit in money of Sample has no effect. Set the price under Keys and accounts"
+
+
 def test_what_agent_yaml_may_say():
-    assert read({"minutes": 10, "tokens": 200000}) == Limits(10, 200000) and read(None) == Limits(None, None)
-    for wrong in ([], 5, {"hours": 1}, {"minutes": -1}, {"tokens": 1.5}, {"tokens": True}, {"minutes": float("nan")}):
+    assert read({"minutes": 10, "tokens": 200000, "money": 2.5}) == Limits(10, 200000, 2.5) and read(None) == Limits(None, None, None)
+    for wrong in ([], 5, {"hours": 1}, {"minutes": -1}, {"tokens": 1.5}, {"tokens": True}, {"money": -1}, {"money": "5 USD"}, {"minutes": float("nan")}):
         with pytest.raises(ValueError, match="limits in agent.yaml"):
             read(wrong)
 

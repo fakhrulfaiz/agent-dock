@@ -23,7 +23,7 @@ from dock.cases import Case
 from dock.config import file_bytes
 from dock.executor import Run
 from dock.files import FileProblem
-from dock.limits import too_long, used_up
+from dock.limits import too_long
 from dock.process import AgentError, Worker
 from dock.servers import Servers
 from dock.team import DEEPEST, TEAM, files_of, message_of, with_given
@@ -97,8 +97,8 @@ async def attempt(agent: Agent, result: Result, place: Path, servers: Servers | 
     minutes, case, run = most.minutes or MINUTES, result.case, result.run
     if variable := agent.missing_variable():
         raise AgentError(f"{agent.name} needs {variable}")
-    if not agent.budget.left():
-        raise AgentError(used_up(agent.name, most.tokens))
+    if problem := agent.budget.problem():
+        raise AgentError(problem)
     try:
         data = forms.taken(agent, case.message)
     except ValueError as problem:
@@ -124,13 +124,16 @@ async def attempt(agent: Agent, result: Result, place: Path, servers: Servers | 
             while (event := await events.get())["type"] not in ("done", "interrupt", "error"):
                 if event["type"] in ("step", "node"):
                     run.note(event)
+                elif event["type"] == "spent":
+                    run.spend(event)
                 elif event["type"] == "call":
                     await use(worker, run.id, event, result, place, servers)
                 elif event["type"] == "file" and (file := await worker.take(run.id, event, len(result.given))):
                     give(result, [file])
         result.usage = event.get("usage") or worker.counted()
         if worker.access is None:
-            agent.budget.count(event.get("usage"))
+            agent.budget.count(event.get("usage"), model or agent.model, (run.spent or {}).get("cost"))
+        run.spent = None
         if event["type"] == "done":
             try:
                 forms.returned(agent, event["reply"])
@@ -140,7 +143,7 @@ async def attempt(agent: Agent, result: Result, place: Path, servers: Servers | 
         elif event["type"] == "interrupt":
             result.end("input_required", (event.get("ask") or {}).get("text") or event["question"])
         elif worker.access and worker.access.refused:
-            result.end("failed", worker.access.over)
+            result.end("failed", worker.access.refused)
         else:
             result.end("failed", event["message"], event.get("where"))
     except Refused as problem:
@@ -148,6 +151,8 @@ async def attempt(agent: Agent, result: Result, place: Path, servers: Servers | 
     except TimeoutError:
         result.end("failed", too_long(agent.name, minutes))
     finally:
+        if run.spent and worker.access is None:  # it did not come to its end
+            agent.budget.count(None, cost=run.spent["cost"])
         ended = run.end_steps({"completed": "done", "input_required": "waiting", "failed": "failed"}.get(result.state, "stopped"))
         run.steps = {step["id"]: step for step in ended}
         result.seconds = round(time.time() - began, 3)

@@ -69,6 +69,15 @@ is below the limit. The reservation is a guess: the length of the request, and t
 the last part. After the answer the real count takes its place. When there is none, the guess for the request and the length of what arrived count.
 A refused request gets 403, as libraries try again after 429.
 
+## A limit in money
+
+`prices.py` has what a person typed for each model, in `.prices.json`. We ship no list: it would be wrong after some weeks, and a budget that is wrong
+in silence is worse than one that asks. The same reservation holds for money, with the price of the model named in the request. Without a price a
+request of an agent with such a limit is refused, as nobody could say when the limit is reached.
+
+An agent without a connection is counted after each message: with what its program says in US dollars, else its tokens times the price of its model.
+What it says also counts when the message failed or was stopped. The two are never added for one message.
+
 ## Honest limits, for the docs
 
 - This is not a sandbox. It keeps a key out of the wrong place by mistake. Code that is out to do harm runs as you and can find it.

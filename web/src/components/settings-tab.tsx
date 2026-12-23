@@ -14,6 +14,7 @@ import { Input } from "@/components/ui/input"
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select"
 import { filePath, get, messageOf, of, send } from "@/lib/api"
 import { dock, type Form } from "@/lib/dock"
+import { money } from "@/lib/format"
 import { idFrom, inFolder } from "@/lib/new-agent"
 import { rowsOf, yamlOf, type Row } from "@/lib/objects"
 import { pageToolsOf, pageToolsYaml, type PageTool } from "@/lib/page-tools"
@@ -30,7 +31,7 @@ const SEEN = [
   { type: "application/pdf", name: "PDF" },
 ]
 const LISTS = ["models", "env", "accepts"]
-const LIMITS = ["minutes", "tokens"]
+const LIMITS = ["minutes", "tokens", "money"]
 const OBJECTS = ["takes", "returns"] as const
 const NETWORK = ["network", "sites"]
 const SHOWS = ["shows_state", "shows_tools"]
@@ -114,6 +115,7 @@ function Settings(loaded: Loaded) {
     page_tools: JSON.stringify(pageToolsOf(inside)),
     minutes: String(inside.limits.minutes ?? ""),
     tokens: String(inside.limits.tokens ?? ""),
+    money: String(inside.limits.money ?? ""),
     record: inside.record ? "yes" : "",
     accepts: inside.accepts.join(", "),
     takes: JSON.stringify(rowsOf(inside.takes.fields)),
@@ -426,6 +428,14 @@ function Settings(loaded: Loaded) {
           note={<Used id={agent.id} connects={!!kind.connects} />}
           onChange={set}
         />
+        <Most
+          name="money"
+          label="US dollars for one month"
+          value={values.money}
+          usual={inside.limits.usual.money}
+          note={<Paid id={agent.id} />}
+          onChange={set}
+        />
       </Group>
       {kind.input_label && (
         <Group title="Messages">
@@ -648,7 +658,7 @@ const Most = (props: {
         id={id}
         type="number"
         min={0}
-        step={props.name === "minutes" ? "any" : 1}
+        step={props.name === "tokens" ? 1 : "any"}
         value={props.value}
         placeholder={
           props.usual
@@ -662,10 +672,10 @@ const Most = (props: {
   </Field>
 )
 
-/** What was used today, and when that is compared with the limit. */
-function Used({ id, connects }: { id: string; connects: boolean }) {
+/** As they are now: it used more when a run ended. */
+function useLimits(id: string) {
   const { runs } = useWatched(dock)
-  const working = runs.filter((r) => r.agent === id).length // it used more when one ended
+  const working = runs.filter((r) => r.agent === id).length
   const [limits, setLimits] = useState<Limits | null>(null)
   useEffect(() => {
     let current = true
@@ -677,6 +687,26 @@ function Used({ id, connects }: { id: string; connects: boolean }) {
       current = false
     }
   }, [id, working])
+  return limits
+}
+
+function Paid({ id }: { id: string }) {
+  const limits = useLimits(id)
+  if (!limits) return "…"
+  return (
+    <>
+      {money({ amount: limits.paid, currency: "USD" })} used this month. Counted
+      with the prices under{" "}
+      <a className="underline underline-offset-3" href="#/keys">
+        Keys and accounts
+      </a>
+    </>
+  )
+}
+
+/** What was used today, and when that is compared with the limit. */
+function Used({ id, connects }: { id: string; connects: boolean }) {
+  const limits = useLimits(id)
   if (!limits) return "…"
   const hint = connects ? ". With a connection, each request is checked" : ""
   const used = `${limits.used.toLocaleString()} used today`

@@ -20,7 +20,7 @@ from dock import attachments, forms, keys, system, team
 from dock.agents import Agent, remember_load
 from dock.config import allowed_variable, base_env, file_bytes
 from dock.connections import Access, through
-from dock.limits import used_up
+from dock.limits import in_dollars
 from dock.messages import MAX_LINE, BadMessage, checked, explained
 from dock.sandbox import Relay, SandboxProblem, There, prepare
 from dock.servers import OWN_SCREEN, ServerProblem, Servers, Tool
@@ -246,8 +246,7 @@ class Worker:
             raise AgentError(f"{self.agent.name} could not be prepared: {error.strerror or error}") from error
         env = agent_env(self.agent, checkpoint.parent) | (extra_env or {})
         if self.agent.connection:
-            tokens = self.agent.limits.effective().tokens
-            self.access = await through.open(self.agent.connection, self.agent.budget, used_up(self.agent.name, tokens) if tokens else "")
+            self.access = await through.open(self.agent.connection, self.agent.budget)
             self._secrets += [self.access.key, self.access.token]
             env = connected(self.access, env)
         try:
@@ -418,6 +417,11 @@ class Worker:
     def counted(self) -> dict | None:
         """The tokens of its run, when only that one can have used them. For a kind that does not tell them itself."""
         return self.access.tokens() if self.access and not self.agent.kind.shared else None
+
+    def paid(self) -> dict | None:
+        """The same in money."""
+        cost = self.access.cost() if self.access and not self.agent.kind.shared else None
+        return in_dollars(cost) if cost is not None else None
 
     def _send(self, command: dict) -> None:
         self.process.stdin.write((json.dumps(command) + "\n").encode())

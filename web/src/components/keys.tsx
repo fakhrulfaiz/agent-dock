@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from "react"
 import { AddKey } from "@/components/add-key"
 import { KeyChoice } from "@/components/key-choice"
 import { Card, Problem, Quiet } from "@/components/form"
+import { Prices } from "@/components/prices"
 import { Programs } from "@/components/programs"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -255,6 +256,7 @@ export function KeysPage() {
           )}
         </Card>
         <Programs />
+        <Prices />
       </div>
     </div>
   )

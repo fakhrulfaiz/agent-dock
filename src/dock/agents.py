@@ -14,6 +14,7 @@ from dock import attachments, connections, forms, keys, limits, pages, sandbox, 
 from dock.config import allowed_variable
 from dock.files import leads_out, made_by_tool
 from dock.kinds import DEFAULT, KINDS, Kind
+from dock.prices import prices
 from dock.servers import OWN_SCREEN, Server, Tool
 from dock.servers import read as read_servers
 
@@ -76,7 +77,15 @@ class Agent:
 
     @property
     def budget(self) -> limits.Budget:
-        return limits.book.budget(self.counted_as or self.id, self.limits.effective().tokens)
+        return limits.book.budget(self.counted_as or self.id, self.limits.effective(), self.name)
+
+    @property
+    def warning(self) -> str | None:
+        """A limit that is reached, or nearly, or that cannot be checked."""
+        said = self.budget.warning()
+        if said is None and self.limits.effective().money and self.model and self.kind.code and prices.of(self.model) is None:
+            said = limits.NO_PRICE.format(model=self.model, name=self.name, so="cannot be checked" if self.connection else "has no effect")
+        return said
 
     @property
     def servers(self) -> list[Server]:
