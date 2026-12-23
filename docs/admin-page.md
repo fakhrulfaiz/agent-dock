@@ -143,15 +143,19 @@ Read [Security](security.md#editing-on-the-page) first. Whoever has the token ca
 
 ![The form for a new agent](images/new-agent.png)
 
-Choose what it is made with. LangGraph, CrewAI, Google ADK and Pydantic AI can start from a form or from a little code:
+Choose what it is made with. LangGraph, CrewAI, Google ADK, Pydantic AI and the OpenAI Agents SDK can start from a form or from a little code:
 
-- **LangGraph**, **Google ADK** and **Pydantic AI**: a prompt, a model and tools.
+- **LangGraph**, **Google ADK**, **Pydantic AI** and **OpenAI Agents SDK**: a prompt, a model and tools.
 - **CrewAI**: members and tasks. Write `{message}` where the person's message belongs.
 - **Coding agent**: a [program](coding-agents.md) such as OpenCode, and the folder it works in.
 - [**Python**](python-agents.md): one small function that opens in Code.
 - [**JavaScript** and **Go**](any-language.md): the same in another language, with a helper file.
 - [**Somewhere else**](agents-elsewhere.md): an agent that already runs on another computer. You need its address.
 - **Code I have**: [a folder with code](#code-you-already-have) that is already there, or a Git address.
+
+Above the prompt, and above the members of a crew, are a few **examples**: research, support desk, questions about a document, meeting notes, and two crews. They fill in the form.
+Read what they say and change it: the support desk, for one, knows only what you write into its prompt. For a flow that asks somebody for a yes, look at
+[`agents/approve-expense`](../agents/approve-expense), and make a copy of it with **Duplicate** under its **Settings**.
 
 **Key variable** is the name of an environment variable, not the key itself. Set the key
 afterwards under **Settings**. With **OpenAI-compatible** you can use any service with the same API, also a model on

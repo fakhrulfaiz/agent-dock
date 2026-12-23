@@ -5,6 +5,7 @@ import {
   FolderInputIcon,
   GitBranchIcon,
   PlusIcon,
+  Undo2Icon,
   XIcon,
 } from "lucide-react"
 import { useEffect, useState } from "react"
@@ -35,6 +36,7 @@ import {
   type NewAgent,
 } from "@/lib/new-agent"
 import { go, linkTo } from "@/lib/route"
+import { CHATS, CREWS, type Template } from "@/lib/templates"
 import type { Program, Starter } from "@/lib/types"
 import { cn } from "@/lib/utils"
 import { useWatched } from "@/lib/watched"
@@ -461,9 +463,73 @@ function Engine({ form, starter, set }: Part) {
   )
 }
 
+/** Fills in the form. What the person wrote there before can come back. */
+function Examples(props: {
+  templates: Template[]
+  form: NewAgent
+  set: Part["set"]
+}) {
+  const { templates, form, set } = props
+  const [before, setBefore] = useState<Partial<NewAgent> | null>(null)
+  return (
+    <div role="group" aria-label="Examples" className="grid gap-1.5">
+      <p className="text-xs text-muted-foreground">
+        Begin with an example, and change it as you like
+      </p>
+      <div className="flex flex-wrap gap-2">
+        {templates.map((t) => (
+          <Button
+            key={t.name}
+            variant="outline"
+            size="sm"
+            title={t.description}
+            onClick={() => {
+              const change = {
+                ...t.fill(),
+                // Not when the person wrote one.
+                ...((!form.description ||
+                  templates.some(
+                    (o) => o.description === form.description
+                  )) && {
+                  description: t.description,
+                }),
+              }
+              if (!before)
+                setBefore(
+                  Object.fromEntries(
+                    Object.keys(change).map((k) => [
+                      k,
+                      form[k as keyof NewAgent],
+                    ])
+                  )
+                )
+              set(change)
+            }}
+          >
+            {t.name}
+          </Button>
+        ))}
+        {before && (
+          <Button
+            variant="ghost"
+            size="sm"
+            onClick={() => {
+              set(before)
+              setBefore(null)
+            }}
+          >
+            <Undo2Icon /> As it was
+          </Button>
+        )}
+      </div>
+    </div>
+  )
+}
+
 function ChatPart({ form, starter, set }: Part) {
   return (
     <>
+      <Examples templates={CHATS} form={form} set={set} />
       <Field label="Prompt">
         {(id) => (
           <Textarea
@@ -644,6 +710,7 @@ function CrewPart({ form, starter, set }: Part) {
   const { members, tasks } = form
   return (
     <>
+      <Examples templates={CREWS} form={form} set={set} />
       <Engine form={form} starter={starter} set={set} />
       <Rows
         label="Member"
