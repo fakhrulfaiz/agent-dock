@@ -6,6 +6,7 @@ from helpers import reply_of, said, state_of, write_agent
 
 CODE = """
     from pathlib import Path
+    from threading import Lock
     from typing import TypedDict
     from langgraph.graph import END, START, StateGraph
     from langgraph.types import interrupt
@@ -14,8 +15,10 @@ CODE = """
         text: str
         seen: list
 
+    one_at_a_time = Lock()  # on Windows, two that add to a file at once can lose a line
+
     def note(name):
-        with open("lines", "a") as f:
+        with one_at_a_time, open("lines", "a") as f:
             f.write(name + "\\n")
 
     def look(state):

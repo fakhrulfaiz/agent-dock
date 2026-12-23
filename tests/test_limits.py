@@ -1,7 +1,6 @@
 """How long an agent may work on one message, how many tokens it may use in a day, and how much money in a month."""
 
 import asyncio
-import time
 from concurrent.futures import ThreadPoolExecutor
 
 import pytest
@@ -185,12 +184,23 @@ def test_a_run_cut_off_by_a_sudden_stop_says_so_and_does_not_start_again(server,
     assert dock.http.get("/runs").json()["runs"] == [] and (directory / "lines").read_text().count("start") == 1
 
 
-SLOW = """
-import asyncio, time
+TOGETHER = """
+import time
+from pathlib import Path
 
-def run(message, context):
-    time.sleep(0.8)
-    return "did " + message
+def work(message):
+    # How many work at the same time as this one. `meet` waits for two others.
+    here = Path("here")
+    here.mkdir(exist_ok=True)
+    me, most = here / message.replace(" ", "-"), 1
+    me.touch()
+    until = time.monotonic() + (20 if "meet" in message else 1)
+    while time.monotonic() < until and most < 3:
+        time.sleep(0.05)
+        most = max(most, len(list(here.iterdir())))
+    time.sleep(0.3)
+    me.unlink()
+    return str(most)
 """
 
 
@@ -201,32 +211,28 @@ def test_messages_that_wait_for_their_turn(server, tmp_path, kind):
         folder = tmp_path / "agents/slow"
         folder.mkdir(parents=True)
         (folder / "agent.yaml").write_text("name: Slow\nframework: python\nentry: agent:run\n", encoding="utf-8")
-        (folder / "agent.py").write_text(SLOW, encoding="utf-8")
+        (folder / "agent.py").write_text(TOGETHER + "\ndef run(message, context):\n    return work(message)\n", encoding="utf-8")
     else:
-        folder = write_agent(tmp_path / "agents", "slow", COUNTS.replace("async def work(state):", "async def work(state):\n    import asyncio\n    await asyncio.sleep(0.8)\n    return {'text': 'did ' + state['text']}"))
+        code = COUNTS.replace('async def work(state):\n    return {"text": (await Counting().ainvoke("count me")).content}', 'def step(state):\n    return {"text": work(state["text"])}')
+        folder = write_agent(tmp_path / "agents", "slow", TOGETHER + code.replace('"Work", work', '"Work", step'))
     about = folder / "agent.yaml"
-    plain = about.read_text(encoding="utf-8")
-    about.write_text(plain + "limits: {at_once: 1, waiting: 1}\n", encoding="utf-8")
+    about.write_text(about.read_text(encoding="utf-8") + "limits: {at_once: 1, waiting: 1}\n", encoding="utf-8")
     dock = server({"DOCK_EDIT": "1"})
     dock.send("slow", "warm", "up")
 
-    def together(count):
-        with ThreadPoolExecutor(count) as crowd:
-            begun = time.monotonic()
-            found = list(crowd.map(lambda i: dock.send("slow", f"{count}-{i}", str(i)), range(count)))
-            return found, time.monotonic() - begun
+    def together(word):
+        with ThreadPoolExecutor(3) as crowd:
+            return list(crowd.map(lambda i: dock.send("slow", f"{word}-{i}", f"{word} {i}"), range(3)))
 
-    found, took = together(3)
-    states = sorted(state_of(one) for one in found)
-    assert states == ["COMPLETED", "COMPLETED", "FAILED"] and took > 1.6
+    found = together("alone")
+    assert sorted(state_of(one) for one in found) == ["COMPLETED", "COMPLETED", "FAILED"]
+    assert [reply_of(one) for one in found if state_of(one) == "COMPLETED"] == ["1", "1"]
     assert said(next(one for one in found if state_of(one) == "FAILED")) == "Slow has enough to do: it works on 1 message, and 1 waits already. Try again later"
 
-    # A new number counts at once, and a message that is stopped gives its place back.
+    # A new number counts at once.
     version = dock.http.get("/agents/slow/files/agent.yaml").json()["version"]
     assert dock.http.put("/agents/slow/settings", json={"version": version, "values": {"limits": {"at_once": 3}}}).status_code == 200
-    dock.send("slow", "warm2", "up")
-    found, took = together(3)
-    assert {state_of(one) for one in found} == {"COMPLETED"} and took < 1.6
+    assert "3" in [reply_of(one) for one in together("meet")]
     assert dock.http.get("/agents/slow/inside").json()["limits"]["at_once"] == 3
 
 

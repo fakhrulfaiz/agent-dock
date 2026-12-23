@@ -488,7 +488,7 @@ function Examples(props: {
                 ...t.fill(),
                 // Not when the person wrote one.
                 ...((!form.description ||
-                  templates.some(
+                  [...CHATS, ...CREWS].some(
                     (o) => o.description === form.description
                   )) && {
                   description: t.description,
