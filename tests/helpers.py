@@ -72,6 +72,13 @@ class Server:
         self.process = None
 
     def start(self) -> "Server":
+        for _ in range(5):
+            if self._started():
+                return self
+        raise RuntimeError(self.log())
+
+    def _started(self) -> bool:
+        """False when another test took the port meanwhile. That one answers there too, so only what our own process says counts."""
         with socket.socket() as s:
             s.bind(("127.0.0.1", 0))
             port = s.getsockname()[1]
@@ -80,20 +87,24 @@ class Server:
             "DOCK_AGENTS_DIR": str(self.root / "agents"), "DOCK_STATE_DIR": str(self.root / "state"), **self.extra,
         }
         with open(self.root / "server.log", "a") as log:
+            before = log.tell()
             self.process = subprocess.Popen(
                 [sys.executable, "-m", "dock", "serve", "--until-input-ends"], env=env, stdin=subprocess.PIPE, stdout=log, stderr=log
             )
+        said = lambda: (self.root / "server.log").read_bytes()[before:]  # noqa: E731
         self.url = f"http://127.0.0.1:{port}"
-        self.http = httpx.Client(
-            base_url=self.url, timeout=30, headers={"Authorization": f"Bearer {TOKEN}", "A2A-Version": "1.0"}
-        )
         deadline = time.monotonic() + 30
         while time.monotonic() < deadline:
-            try:
-                if self.http.get("/healthz").status_code == 200:
-                    return self
-            except httpx.TransportError:
-                time.sleep(0.05)
+            if f":{port} (Press".encode() in said():
+                self.http = httpx.Client(
+                    base_url=self.url, timeout=30, headers={"Authorization": f"Bearer {TOKEN}", "A2A-Version": "1.0"}
+                )
+                return True
+            if self.process.poll() is not None:
+                if b"Uvicorn" in said() or b"address" not in said():
+                    break
+                return False
+            time.sleep(0.05)
         raise RuntimeError(self.log())
 
     def log(self) -> str:
