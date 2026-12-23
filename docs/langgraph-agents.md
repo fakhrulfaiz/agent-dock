@@ -123,17 +123,8 @@ After a stop, the next message starts the graph from the beginning, with the sav
 
 ## Run again from a step
 
-LangGraph saves the state after each step. So when a late step failed, or you changed its code, the steps before it need not run again:
-open the run under **Runs**, and press the round arrow beside the step. That step and those after it run again with the code as it is now, in a new conversation.
-The earlier conversation stays as it was.
-
-- Steps that ran side by side run again together. A step inside a graph that is itself a node cannot be chosen; choose that node.
-- What the steps do outside the graph happens again, such as sending an email.
-- When a step asked a question, it asks again.
-- It works as long as the run is under **Runs** and the graph still has the step.
-
-A program does the same over [A2A](use-from-your-app.md#a2a) with the token of agent-dock: a message with a new `contextId`, and in its `metadata`
-`"again": {"run": "<id of the run>", "step": "<id of the step>"}`. Both ids are in `GET /agents/<id>/runs/<run>`. The text of the message is not used.
+When a late step failed, or you changed its code, begin with that step instead of sending the message once more: the round arrow beside a step of a run.
+See [Run again from a step](run-again.md).
 
 ## Tools of MCP servers
 

@@ -149,6 +149,7 @@ Read [what that allows](docs/security.md#editing-on-the-page) first.
 | [Agents in an image](docs/pack-agents.md) | `dock build`, for a service that runs containers, and taking a graph elsewhere |
 | [Traces](docs/traces.md) | Runs in Jaeger, Grafana, Langfuse and others, off until you want it |
 | [Settings](docs/settings.md) | Every environment variable |
+| [Run again from a step](docs/run-again.md) | Begin with the step that failed instead of the whole message |
 | [Repair and test an agent](docs/tests.md) | From a failed run to a change that works, and going back |
 | [Limits](docs/limits.md) | How long an agent may work, and how many tokens and how much money it may use |
 | [Security](docs/security.md) | Read this before you put it on a server |

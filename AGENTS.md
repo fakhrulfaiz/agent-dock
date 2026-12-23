@@ -13,6 +13,7 @@ Open work is in `docs/backlog.md`; finished items are removed from it. Where it 
 - `src/dock/kinds/`: one entry for each kind of agent. No other code of the service or the page asks which kind an agent is.
   How a process talks to the service is in `docs/design/contract.md`; keep it, `PROTOCOL` and the adapters together.
 - `kinds/a2a.py` with `worker/_dock_a2a.py` passes messages on to an agent that runs somewhere else; `worker/_dock_card.py` reads its description.
+- `worker/_dock_points.py` keeps what was there before each step, for frameworks that keep only the end of a run. See `docs/run-again.md` and `again` in `docs/design/contract.md`.
 - `messages.py` checks what programs in other languages send (`kinds/program.py`). Their guide is `docs/any-language.md`, their helper files `starters/dock.mjs` and `starters/dock.go`.
 - `src/dock/edit/`: changes made on the picture, as new Python text. One editor for each kind that has one. See `docs/design/editing.md`.
 - `programs.py` installs coding agents from npm when a person asks, and `signing.py` starts their own sign-in; their pinned versions are in `kinds/acp.py`.

@@ -282,11 +282,15 @@ export class Chat extends Watched {
   /** Runs a step of an earlier run again, and those after it, in a new conversation. */
   async again(run: WholeRun, step: Step) {
     if (this.busy || this.loading) return
-    // With a question in between, the message is in the first run that has the step.
+    // A run that went on after a question has the answer as its message. The one that asked first has the message.
     const { runs } = await get<{ runs: WholeRun[] }>(
       of(this.agent, `/conversations/${encodeURIComponent(run.context)}`)
     )
-    const first = runs.find((r) => r.steps.some((s) => s.id === step.id)) ?? run
+    let first = run
+    for (const one of runs.filter((r) => r.started < run.started).reverse()) {
+      if (one.status !== "input_required") break
+      first = one
+    }
     this.restart()
     void this.send(
       first.message,

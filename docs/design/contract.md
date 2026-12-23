@@ -24,7 +24,8 @@ Unknown fields are ignored. When its input closes, the process ends itself and e
 - `record` is true when `agent.yaml` says so. Then a `step` or `node` may have `got` and `gave`, as text. The service ignores them otherwise, and never sends them to a client.
 - Each of `files` has `id`, `name`, `type`, `size`, `path` (where the process can read it) and `text`: whether it is short enough and text, so that it can be put into a message.
 - `again` is only sent to a kind with that ability, for a new conversation: `context` and `step`, the conversation and the id of a step in it. The run begins with the state from before
-  that step. `messages` then has the message of the earlier run, only for reading.
+  that step. `messages` then has the message of the earlier run, only for reading. When what came before the step is gone, or the agent no longer has it, the run ends in an `error` with
+  one sentence that says so.
 - `earlier` is only sent to a kind with `history`: a list of `role` (`user` or `assistant`) and `content`, oldest first.
 
 ## Answers
@@ -67,6 +68,9 @@ out). A change has `path`, `new`, `text` (lines of a diff, or null when the file
 `step` and `node` may also have `about`, a few words that tell steps side by side from each other, an inner step `parent`, the
 `id` of the step it belongs to, and at the end `tries`, one sentence for each earlier try that failed.
 
+When a step starts it may have `again`, true or false: whether a run can begin with it. Without it, a run can begin with every step that has no `parent`. A step that says true has
+an `id` that finds what was there before it, also after a restart.
+
 `usage` is null, or `input_tokens`, `output_tokens` and `cached_tokens`.
 
 ## Abilities
@@ -84,7 +88,7 @@ out). A change has `path`, `new`, `text` (lines of a diff, or null when the file
 | `shared` | One process serves several runs at once. Without it, each running message has its own process |
 | `picture` | It answers `describe` with a graph or a crew |
 | `usage` | It reports tokens |
-| `again` | A run can begin with the state from before a step of an earlier one. The id of a step finds that state again |
+| `again` | A run can begin with the state from before a step of an earlier one. The id of a step finds that state again. LangGraph and Google ADK save each step themselves. For the others `worker/_dock_points.py` keeps what a step began with |
 
 ## Programs that are not ours
 

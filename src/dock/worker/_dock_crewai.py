@@ -11,11 +11,13 @@ import inspect
 import os
 import re
 import sys
+import threading
 import time
 from collections.abc import Callable
 from pathlib import Path
 
 import dock_tools
+from _dock_points import Gone, Points
 
 # Importing CrewAI writes a login key and a settings folder into the home folder, and reads a saved
 # `crewai login` from there. Show it another one while it does; the agent's code gets the real one.
@@ -65,6 +67,8 @@ from crewai.events import (
     crewai_event_bus,
 )
 from crewai.events.listeners.tracing.utils import set_tracing_enabled
+from crewai.tasks.conditional_task import ConditionalTask
+from crewai.tasks.task_output import TaskOutput
 from crewai.types.usage_metrics import UsageMetrics
 
 for name, value in home.items():
@@ -85,13 +89,34 @@ class Run:
 
     current: contextvars.ContextVar[Run | None] = contextvars.ContextVar("dock_crew_run", default=None)
 
-    def __init__(self, emit: Callable[[dict], None]) -> None:
-        self.emit = emit
+    def __init__(self, emit: Callable[[dict], None], name: str = "", keep: Callable[[dict], None] | None = None) -> None:
+        self.emit, self.name, self.keep = emit, name, keep
         self.tasks: list = []
+        self.kept: dict = {}  # what to begin with when a task runs again
+        self.lock = threading.Lock()
         self.usage: dict[str, UsageMetrics] = {}  # by event, as handlers run in several threads
 
     def path(self, task) -> str:
-        return next((f"task-{i}" for i, one in enumerate(self.tasks) if one is task), "")
+        return "" if (at := self.place(task)) is None else f"task-{at}"
+
+    def place(self, task) -> int | None:
+        return next((i for i, one in enumerate(self.tasks) if one is task), None)
+
+    def step(self, task) -> str:
+        """The id of its step. Work a member gave to another one is no task of the crew."""
+        return f"{self.name}.{id(task) if (at := self.place(task)) is None else at}"
+
+    def begin(self, inputs: dict, before: dict) -> None:
+        self.kept = {"inputs": inputs, "names": names_of(self.tasks), "outputs": before}
+        if self.keep:
+            self.keep(self.kept)
+
+    def done(self, task, output) -> None:
+        if self.keep and (at := self.place(task)) is not None:
+            kept = output.model_dump(mode="json", include={"description", "name", "expected_output", "raw", "json_dict", "agent", "output_format"})
+            with self.lock:
+                self.kept["outputs"][str(at)] = kept | {"object": output.pydantic.model_dump(mode="json") if output.pydantic else None}
+                self.keep(self.kept)
 
     def total(self) -> dict | None:
         if not self.usage:
@@ -109,7 +134,7 @@ class Run:
 def task_started(source, event) -> None:
     if run := Run.current.get():
         run.emit({
-            "type": "step", "node": source.agent.role.strip(), "id": str(id(source)), "path": run.path(source),
+            "type": "step", "node": source.agent.role.strip(), "id": run.step(source), "path": run.path(source), "again": run.keep is not None and run.place(source) is not None,
             "state": "running", "got": "\n\n".join(text for text in (source.description, event.context) if text),
         })
 
@@ -117,13 +142,14 @@ def task_started(source, event) -> None:
 @crewai_event_bus.on(TaskCompletedEvent)
 def task_completed(source, event) -> None:
     if run := Run.current.get():
-        run.emit({"type": "node", "id": str(id(source)), "state": "done", "gave": event.output.raw})
+        run.done(source, event.output)
+        run.emit({"type": "node", "id": run.step(source), "state": "done", "gave": event.output.raw})
 
 
 @crewai_event_bus.on(TaskFailedEvent)
 def task_failed(source, event) -> None:
     if run := Run.current.get():
-        run.emit({"type": "node", "id": str(id(source)), "state": "failed"})
+        run.emit({"type": "node", "id": run.step(source), "state": "failed"})
 
 
 @crewai_event_bus.on(LLMCallCompletedEvent)
@@ -148,6 +174,31 @@ def told(event, result) -> None:
     if (run := Run.current.get()) and dock_tools.shown(event.tool_name):
         given = event.tool_args if isinstance(event.tool_args, dict) else {"input": event.tool_args}
         run.emit({"type": "used", "id": event.event_id, "name": event.tool_name, "arguments": given, "result": result})
+
+
+def names_of(tasks: list) -> list[str]:
+    return [task.name or (task.agent.role if task.agent is not None else "") for task in tasks]
+
+
+def go_on(crew: Crew, kept: dict, chosen: int) -> dict:
+    """Gives the tasks before the chosen one what they gave then, which is how CrewAI knows where to begin. Returns those."""
+    if chosen >= len(crew.tasks) or names_of(crew.tasks)[:chosen + 1] != kept["names"][:chosen + 1]:
+        raise Gone
+    before = {}
+    for at, task in enumerate(crew.tasks[:chosen]):
+        if found := kept["outputs"].get(str(at)):
+            before[str(at)], given = found, {k: v for k, v in found.items() if k != "object"}
+            try:
+                made = task.output_pydantic.model_validate(found["object"]) if found["object"] is not None and task.output_pydantic else None
+            except ValueError:
+                raise Gone from None
+            task.output = TaskOutput(**given, pydantic=made)
+        elif isinstance(task, ConditionalTask):  # left out
+            task.output = task.get_skipped_task_output()
+        else:  # it was still at work beside the others
+            break
+    crew.checkpoint_kickoff_event_id = "dock"
+    return before
 
 
 def placeholders(crew: Crew) -> list[str]:
@@ -265,6 +316,7 @@ class Adapter:
             register_before_llm_call_hook(show)
             register_after_llm_call_hook(put_away)
         self.first = await asyncio.to_thread(self.build, config.get("model"))
+        self.points = Points(config["checkpoint"]) if "checkpoint_kickoff_event_id" in Crew.model_fields else None  # older versions always begin with the first task
         names = placeholders(self.first)
         filled, takes = bool(self.first.before_kickoff_callbacks), config.get("takes") or []
         if takes and not config.get("input"):  # each field of what comes in fills its placeholder
@@ -281,7 +333,7 @@ class Adapter:
             )
         return {
             "input": self.input or ", ".join(takes), "output": "the last task", "inputs": names, "outputs": ["raw"], "warnings": warnings,
-            "abilities": ["steps", "picture", "usage", *(["models"] if self.takes_model() else [])],
+            "abilities": ["steps", "picture", "usage", *(["again"] if self.points else []), *(["models"] if self.takes_model() else [])],
         }
 
     def takes_model(self) -> bool:
@@ -338,15 +390,22 @@ class Adapter:
         }}
 
     async def run(self, request: dict, emit) -> None:
-        run = Run(emit)
+        run = Run(emit, request["run"], (lambda kept: self.points.keep(request["run"], request["context"], kept)) if self.points else None)
         text = "\n\n".join(m["text"] for m in request["messages"])
 
         def work() -> str:
             Run.current.set(run)
             crew = self.build(request.get("model"))
             run.tasks = list(crew.tasks)
-            result = crew.kickoff(inputs={self.input: text} if self.input else request["data"])
-            crewai_event_bus.flush(timeout=5)
+            inputs, before = {self.input: text} if self.input else request["data"], {}
+            if request.get("again"):
+                kept, chosen = self.points.find(request["again"])
+                inputs, before = kept["inputs"], go_on(crew, kept, int(chosen))
+            run.begin(inputs, before)
+            try:
+                result = crew.kickoff(inputs=dict(inputs))
+            finally:
+                crewai_event_bus.flush(timeout=5)  # also what was done before a failure is kept
             return str(getattr(result, "raw", result))
 
         # In a thread, as a crew blocks. Stop kills this process, which has no other run.

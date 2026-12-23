@@ -10,8 +10,11 @@ import sqlite3
 import sys
 
 import dock_tools
-from agents import Agent, FunctionTool, Handoff, ModelSettings, RunConfig, RunHooks, Runner, RunState
+from _dock_points import Gone, Points, packed, unpacked
+from agents import Agent, FunctionTool, Handoff, Model, ModelResponse, ModelSettings, RunConfig, RunHooks, Runner, RunState, Usage
 from agents.run_config import ModelInputData
+from openai.types.responses import Response, ResponseCompletedEvent, ResponseOutputItem
+from pydantic import TypeAdapter
 
 YES = {"y", "yes", "ok", "approve", "approved", "allow", "true"}
 ROUNDS = 50  # requests to a model for one message; the library stops after 10
@@ -134,19 +137,64 @@ def show(data) -> ModelInputData:
 # ---------- a run ----------
 
 
-class Steps(RunHooks):
-    """Says when an agent or a tool starts and ends."""
+class Answered(Model):
+    """A model that begins with an answer it gave before, so that the tools in it run without asking for them again."""
 
-    def __init__(self, emit, known: set[str], said: str) -> None:
-        self.emit, self.known, self.said = emit, known, said
+    def __init__(self, model: Model, answer: list[dict]) -> None:
+        self.inner, self.model = model, getattr(model, "model", None)
+        self.answer = [TypeAdapter(ResponseOutputItem).validate_python(item) for item in answer]
+
+    async def get_response(self, *args, **more) -> ModelResponse:
+        if answer := self.taken():
+            return ModelResponse(output=answer, usage=Usage(), response_id=None)
+        return await self.inner.get_response(*args, **more)
+
+    async def stream_response(self, *args, **more):
+        if answer := self.taken():
+            response = Response(id="earlier", created_at=0, model=str(self.model or ""), object="response", output=answer, tool_choice="auto", tools=[], parallel_tool_calls=True)
+            yield ResponseCompletedEvent(response=response, type="response.completed", sequence_number=0)
+            return
+        async for event in self.inner.stream_response(*args, **more):
+            yield event
+
+    def taken(self) -> list:
+        answer, self.answer = self.answer, []
+        return answer
+
+
+for name in ("get_default_model_settings", "_get_request_settings", "_cleanup_on_run_end", "close", "get_retry_advice"):  # as the model behind it
+    if hasattr(Model, name):
+        setattr(Answered, name, lambda self, *args, _name=name, **more: getattr(self.inner, _name)(*args, **more))
+
+
+class Steps(RunHooks):
+    """Says when an agent or a tool starts and ends, and keeps what each request to a model was, and its answer."""
+
+    def __init__(self, emit, known: set[str], said: str, run: str, asked: list[dict]) -> None:
+        self.emit, self.known, self.said, self.run = emit, known, said, run
+        self.asked = asked  # `agent`, `items` and, once it is there, `answer`
+        self.at: dict[str, list] = {}  # by the number of a step: which request it begins with, and whether with its answer
         self.count, self.agent = 0, ("", "")  # the name and the step of the one at work
         self.open: dict[str, str] = {}  # tool call -> step
 
-    def begin(self, name: str) -> None:
+    def show(self, data) -> ModelInputData:
+        self.asked.append({"agent": data.agent.name, "items": list(data.model_data.input)})
+        return show(data)
+
+    async def on_llm_end(self, context, agent, response) -> None:
+        if self.asked:
+            self.asked[-1]["answer"] = [item if isinstance(item, dict) else item.model_dump(mode="json", exclude_unset=True) for item in response.output]
+
+    def new(self, answered: bool) -> str:
+        """The id of a step that begins with the next request, or with the answer to the latest one."""
+        self.count += 1
+        self.at[str(self.count)] = [len(self.asked) - answered, answered]
+        return f"{self.run}.{self.count}"
+
+    def begin(self, name: str, answered: bool = False) -> None:
         if self.agent[0] != name and name in self.known:
             self.finish("done")
-            self.count += 1
-            self.agent = (name, f"agent-{self.count}")
+            self.agent = (name, self.new(answered))
             self.emit({"type": "step", "node": name, "id": self.agent[1], "path": name, "state": "running", "got": self.said})
 
     def finish(self, state: str, gave=None) -> None:
@@ -161,13 +209,12 @@ class Steps(RunHooks):
         self.finish("done", f"Hands over to {to_agent.name}")
 
     async def on_tool_start(self, context, agent, tool) -> None:
-        self.begin(agent.name)
+        self.begin(agent.name, True)
         call, given = getattr(context, "tool_call_id", tool.name), arguments_of(getattr(context, "tool_arguments", None))
-        self.count += 1
-        self.open[call] = f"tool-{self.count}"
+        self.open[call] = self.new(True)
         if dock_tools.shown(tool.name):
             self.emit({"type": "used", "id": call, "name": tool.name, "arguments": given})
-        self.emit({"type": "node", "node": tool.name, "id": self.open[call], "path": f"{agent.name} tools", "state": "running", "parent": self.agent[1], "got": given})
+        self.emit({"type": "node", "node": tool.name, "id": self.open[call], "path": f"{agent.name} tools", "state": "running", "parent": self.agent[1], "again": True, "got": given})
 
     async def on_tool_end(self, context, agent, tool, result) -> None:
         call = getattr(context, "tool_call_id", tool.name)
@@ -191,10 +238,10 @@ class Adapter:
         module, _, name = config["entry"].partition(":")
         self.word, self.entry = config["entry"], getattr(importlib.import_module(module), name, None)
         self.first = self.build(config.get("model"))
-        self.kept = Kept(config["checkpoint"])
+        self.kept, self.points = Kept(config["checkpoint"]), Points(config["checkpoint"])
         return {
             "input": "message", "output": "the last agent's words", "inputs": ["message"], "outputs": ["text"],
-            "abilities": ["steps", "stream", "ask", "keeps", "shared", "picture", "usage", *(["models"] if self.takes_model() else [])],
+            "abilities": ["steps", "stream", "ask", "keeps", "shared", "picture", "usage", "again", *(["models"] if self.takes_model() else [])],
         }
 
     def takes_model(self) -> bool:
@@ -231,21 +278,26 @@ class Adapter:
         items, last, waits = self.kept.get(request["context"])
         text = "\n\n".join(m["text"] for m in request["messages"])
         before = None  # what the part before the question used
-        if request.get("resume") and waits:
+        begun, asked = {"before": len(items), "last": last}, []  # how much of the first request was there before the message, and who had spoken last
+        if request.get("again"):
+            begun, items, last, given, agent = self.before_step(request["again"], team)
+        elif request.get("resume") and waits:
+            if kept := self.points.latest(request["context"]):
+                begun, asked = kept["begun"], requests_of(kept)
             given = await RunState.from_json(first, waits)
-            for asked in given.get_interruptions():
+            for question in given.get_interruptions():
                 if text.strip().lower() in YES:
-                    given.approve(asked)
+                    given.approve(question)
                 else:
-                    given.reject(asked, rejection_message="The person did not allow this. Do not try it again in another way")
+                    given.reject(question, rejection_message="The person did not allow this. Do not try it again in another way")
             before = counted(given._context.usage) if given._context else None
             agent = first
         else:  # nobody answered: that message and what came of it were not kept
             if not items and request.get("history"):
                 text = f"Earlier in this conversation:\n{request['history']}\n\nNew message:\n{text}"
             given, agent = [*items, {"role": "user", "content": text}], team.get(last, first)
-        steps = Steps(emit, set(team), text)
-        config = RunConfig(tracing_disabled=True, call_model_input_filter=show, model_settings=ModelSettings(include_usage=True))
+        steps = Steps(emit, set(team), text, request["run"], asked)
+        config = RunConfig(tracing_disabled=True, call_model_input_filter=steps.show, model_settings=ModelSettings(include_usage=True))
         streamed, whole, ended = "", False, False
         result = Runner.run_streamed(agent, given, hooks=steps, run_config=config, max_turns=ROUNDS)
         try:
@@ -264,6 +316,9 @@ class Adapter:
             result.cancel()
             steps.finish("failed" if isinstance(error, Exception) else "stopped")
             raise
+        finally:
+            requests = [{**one, **{k: v for k, v in part.items() if k != "items"}} for one, part in zip(packed([one["items"] for one in asked]), asked)]
+            self.points.keep(request["run"], request["context"], {"begun": begun, "requests": requests, "at": steps.at})
         usage = counted(result.context_wrapper.usage)
         usage = {name: count - (before or {}).get(name, 0) for name, count in usage.items()}
         if result.interruptions:
@@ -276,3 +331,19 @@ class Adapter:
         steps.finish("done", reply)
         self.kept.put(request["context"], result.to_input_list(), result.last_agent.name)
         emit({"type": "done", "reply": reply, "streamed": streamed, "usage": usage})
+
+    def before_step(self, again: dict, team: dict[str, Agent]) -> tuple[dict, list, str | None, list, Agent]:
+        """What was there before the message and who had spoken last, then what to begin with and who begins."""
+        kept, number = self.points.find(again)
+        requests, (at, answered) = requests_of(kept), kept["at"].get(number, (-1, False))
+        if not 0 <= at < len(requests) or requests[at]["agent"] not in team or answered and "answer" not in requests[at]:
+            raise Gone
+        begun, asked, agent = kept["begun"], requests[at], team[requests[at]["agent"]]
+        if answered:
+            model = agent.model if isinstance(agent.model, Model) else RunConfig().model_provider.get_model(agent.model)
+            agent = agent.clone(model=Answered(model, asked["answer"]))
+        return begun, requests[0]["items"][:begun["before"]], begun["last"], asked["items"], agent
+
+
+def requests_of(kept: dict) -> list[dict]:
+    return [{**{k: v for k, v in one.items() if k not in ("same", "new")}, "items": items} for one, items in zip(kept["requests"], unpacked(kept["requests"]))]

@@ -28,6 +28,7 @@ export type Step = {
   work?: Work
   about?: string // what tells it from others side by side
   parent?: string // the step it is inside of
+  again?: boolean // whether a run can begin with it; without a word, when it is inside of none
   tries?: string[] // why earlier tries failed
   got?: string // what went in, kept only when agent.yaml says so
   gave?: string // and what came out

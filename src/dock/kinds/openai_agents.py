@@ -62,7 +62,7 @@ def blank(agent_id: str, data: dict) -> dict[str, str]:
 KIND = Kind(
     packages=tuple(PACKAGES), made_by={"agents": ("Agent",)},
     docs="https://openai.github.io/openai-agents-python/llms.txt",
-    name="OpenAI Agents SDK", picture=True, editor=Editor, icon="openai-agents", adapter="_dock_openai_agents", file="agent.py", shared=True, check=check, environment=environment,
+    name="OpenAI Agents SDK", picture=True, again=True, editor=Editor, icon="openai-agents", adapter="_dock_openai_agents", file="agent.py", shared=True, check=check, environment=environment,
     starters=(
         Starter("openai-agents-agent", "OpenAI Agents SDK agent", agent, form="prompt",
                 about="An agent with your instructions and tools. On its picture you can give it more agents to hand over to."),

@@ -63,6 +63,11 @@ is shown the same way.
 ADK keeps each conversation in a file of this agent, so it continues after a restart. A message that was stopped or failed halfway
 is taken out before the next one.
 
+## Run again from a step
+
+When something failed late, or you repaired a tool, [begin with that step](run-again.md) instead of sending the message once more. A tool runs with the same input as
+then, without asking the model for it.
+
 ## Files
 
 Text files become part of the message. Pictures and PDF files go to the model when you turn them on. `give_file` from `dock_tools` gives a file to the person. See [Files and pictures](files.md).

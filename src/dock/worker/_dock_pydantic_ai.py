@@ -12,7 +12,8 @@ import sys
 from dataclasses import replace
 
 import dock_tools
-from pydantic_ai import Agent, DeferredToolRequests, DeferredToolResults, FunctionToolset, Tool
+from _dock_points import Gone, Points
+from pydantic_ai import Agent, DeferredToolRequests, DeferredToolResults, FunctionToolset, Tool, capture_run_messages
 from pydantic_ai.messages import (
     BinaryContent,
     FunctionToolCallEvent,
@@ -146,10 +147,10 @@ class Adapter:
         self.name = self.agent.name or self.variable
         self.more = from_servers()
         self.pictures = pictures() if self.more or config.get("accepts") else {}
-        self.kept = Kept(config["checkpoint"])
+        self.kept, self.points = Kept(config["checkpoint"]), Points(config["checkpoint"])
         return {
             "input": "message", "output": "the agent's output", "inputs": ["message"], "outputs": ["output"],
-            "abilities": ["steps", "stream", "ask", "keeps", "shared", "picture", "usage", *(["models"] if self.takes_model() else [])],
+            "abilities": ["steps", "stream", "ask", "keeps", "shared", "picture", "usage", "again", *(["models"] if self.takes_model() else [])],
         }
 
     def takes_model(self) -> bool:
@@ -184,7 +185,11 @@ class Adapter:
         messages, asks = self.kept.get(request["context"])
         text = "\n\n".join(m["text"] for m in request["messages"])
         options: dict = {}
-        if request.get("resume") and asks:
+        calls: int | None = None  # how many messages there are, when it begins with the tools that the last one asks for
+        if request.get("again"):
+            messages, prompt, calls = self.before_step(request["again"])
+        elif request.get("resume") and asks:
+            calls = len(messages)
             yes = text.strip().lower() in YES
             options["deferred_tool_results"], prompt = DeferredToolResults(approvals={call: yes for call in asks}), None
         else:
@@ -197,52 +202,70 @@ class Adapter:
             options["output_type"] = [agent.output_type, DeferredToolRequests]
 
         open_: dict[str, str] = {}  # tool call -> step
-        count, streamed, whole = 1, "", False
-        emit({"type": "step", "node": name, "id": "agent", "path": name, "state": "running", "got": prompt})
+        count, streamed, whole = 0, "", False
+        me, at = f"{request['run']}.0", {"0": calls} if calls else {}  # by the number of a step: how many messages it begins with
+        begun = {"prompt": prompt, "before": len(messages)} if not calls else {"prompt": None, "before": calls}
+        emit({"type": "step", "node": name, "id": me, "path": name, "state": "running", "got": prompt})
+        told: list = []
         try:
-            async with agent.run_stream_events(prompt, message_history=messages or None, toolsets=self.more or None, **self.pictures, **options) as events:
-                async for event in events:
-                    piece = ""
-                    if isinstance(event, PartStartEvent) and isinstance(event.part, TextPart):
-                        whole = whole or bool(streamed)
-                        piece = event.part.content
-                    elif isinstance(event, PartDeltaEvent) and isinstance(event.delta, TextPartDelta):
-                        piece = event.delta.content_delta
-                    elif isinstance(event, FunctionToolCallEvent):
-                        count += 1
-                        open_[event.part.tool_call_id] = step = f"tool-{count}"
-                        if dock_tools.shown(event.part.tool_name):
-                            emit({"type": "used", "id": event.part.tool_call_id, "name": event.part.tool_name, "arguments": event.part.args_as_dict()})
-                        emit({"type": "node", "node": event.part.tool_name, "id": step, "path": f"{name} tools", "state": "running", "parent": "agent", "got": event.part.args})
-                    elif isinstance(event, FunctionToolResultEvent) and (step := open_.pop(event.part.tool_call_id, None)):
-                        failed = isinstance(event.part, RetryPromptPart)
-                        if dock_tools.shown(event.part.tool_name or ""):
-                            emit({"type": "used", "id": event.part.tool_call_id, "result": f"Error: {as_text(event.part.content)}" if failed else event.part.content})
-                        emit({"type": "node", "id": step, "state": "failed" if failed else "done", "gave": event.part.content})
-                    if piece and not whole:
-                        streamed += piece
-                        emit({"type": "token", "text": piece})
-                result = events.result
+            with capture_run_messages() as told:
+                async with agent.run_stream_events(prompt, message_history=messages or None, toolsets=self.more or None, **self.pictures, **options) as events:
+                    async for event in events:
+                        piece = ""
+                        if isinstance(event, PartStartEvent) and isinstance(event.part, TextPart):
+                            whole = whole or bool(streamed)
+                            piece = event.part.content
+                        elif isinstance(event, PartDeltaEvent) and isinstance(event.delta, TextPartDelta):
+                            piece = event.delta.content_delta
+                        elif isinstance(event, FunctionToolCallEvent):
+                            count += 1
+                            open_[event.part.tool_call_id] = step = f"{request['run']}.{count}"
+                            at[str(count)] = len(told)
+                            if dock_tools.shown(event.part.tool_name):
+                                emit({"type": "used", "id": event.part.tool_call_id, "name": event.part.tool_name, "arguments": event.part.args_as_dict()})
+                            emit({"type": "node", "node": event.part.tool_name, "id": step, "path": f"{name} tools", "state": "running", "parent": me, "again": True, "got": event.part.args})
+                        elif isinstance(event, FunctionToolResultEvent) and (step := open_.pop(event.part.tool_call_id, None)):
+                            failed = isinstance(event.part, RetryPromptPart)
+                            if dock_tools.shown(event.part.tool_name or ""):
+                                emit({"type": "used", "id": event.part.tool_call_id, "result": f"Error: {as_text(event.part.content)}" if failed else event.part.content})
+                            emit({"type": "node", "id": step, "state": "failed" if failed else "done", "gave": event.part.content})
+                        if piece and not whole:
+                            streamed += piece
+                            emit({"type": "token", "text": piece})
+                    result = events.result
         except BaseException as error:
-            for step in [*open_.values(), "agent"]:
+            for step in [*open_.values(), me]:
                 emit({"type": "node", "id": step, "state": "failed" if isinstance(error, Exception) else "stopped"})
             raise
+        finally:
+            known = [*told[:max([begun["before"], *at.values()])]] or messages
+            self.points.keep(request["run"], request["context"], {**begun, "messages": json.loads(ModelMessagesTypeAdapter.dump_json(known)), "at": at})
         spent = result.usage
         usage = {"input_tokens": spent.input_tokens, "output_tokens": spent.output_tokens, "cached_tokens": spent.cache_read_tokens}
         output = result.output
         if isinstance(output, DeferredToolRequests):
             if output.calls or not output.approvals:
                 raise Problem(f"The tool {output.calls[0].tool_name if output.calls else ''} is run elsewhere, which does not work here")
-            for step in [*open_.values(), "agent"]:
+            for step in [*open_.values(), me]:
                 emit({"type": "node", "id": step, "state": "waiting"})
             self.kept.put(request["context"], result.all_messages_json(), [call.tool_call_id for call in output.approvals])
             wanted = [f"{c.tool_name} ({', '.join(f'{k}: {as_text(v)}' for k, v in c.args_as_dict().items())})".replace(" ()", "") for c in output.approvals]
             emit({"type": "interrupt", "question": f"Allow {' and '.join(wanted)}? (yes or no)", "usage": usage})
             return
         self.kept.put(request["context"], result.all_messages_json(), [])
-        for step in [*open_.values(), "agent"]:
-            emit({"type": "node", "id": step, "state": "done", **({"gave": output} if step == "agent" else {})})
+        for step in [*open_.values(), me]:
+            emit({"type": "node", "id": step, "state": "done", **({"gave": output} if step == me else {})})
         emit({"type": "done", "reply": as_text(output), "streamed": streamed, "usage": usage})
+
+    def before_step(self, again: dict) -> tuple[list, str | None, int | None]:
+        """The messages to begin with, and either what the person wrote or how many messages there are, when the last asks for tools."""
+        kept, number = self.points.find(again)
+        messages, calls = ModelMessagesTypeAdapter.validate_json(json.dumps(kept["messages"])), kept["at"].get(number)
+        if calls is not None:
+            return messages[:calls], None, calls
+        if number != "0":
+            raise Gone
+        return messages[:kept["before"]], kept["prompt"], None
 
     @staticmethod
     def before_question(messages: list) -> list:

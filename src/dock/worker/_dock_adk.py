@@ -18,9 +18,11 @@ from pathlib import Path
 warnings.filterwarnings("ignore", module=r"google\.adk")  # that parts of it are new or old; not for the person
 
 import dock_tools
+from _dock_points import Gone
 from google.adk.agents import BaseAgent, LlmAgent, LoopAgent, ParallelAgent, SequentialAgent
 from google.adk.agents.run_config import RunConfig, StreamingMode
 from google.adk.apps import App
+from google.adk.events import Event, EventActions
 from google.adk.plugins.base_plugin import BasePlugin
 from google.adk.runners import Runner
 from google.adk.sessions.sqlite_session_service import SqliteSessionService
@@ -33,6 +35,11 @@ try:  # a tool that blocks would hold up every other conversation, so it gets a 
     from google.adk.utils._sync_runner import use_sync_callable_runner
 except ImportError:  # another version of ADK; there such tools run as ADK runs them
     use_sync_callable_runner = None
+
+try:
+    from google.adk.apps import ResumabilityConfig
+except ImportError:  # an older version, which cannot go on in the middle of a run
+    ResumabilityConfig = None
 
 USER, APP = "person", "dock"
 ASKS = {"adk_request_input", "adk_request_confirmation"}
@@ -224,24 +231,73 @@ def final_agents(agent) -> list[str]:
     return [agent.name]
 
 
+# ---------- running again from a step ----------
+
+
+def chain_of(root) -> list[str]:
+    """The agents of a chain or a loop, which goes on with the one it is told."""
+    return [one.name for one in root.sub_agents] if isinstance(root, (SequentialAgent, LoopAgent)) else []
+
+
+def can_begin(root, agent, path: str) -> bool:
+    """Whether ADK can go on with this agent or node: not inside a flow that is itself a part of something."""
+    if isinstance(root, LlmAgent):
+        return ":" not in path and isinstance(agent, LlmAgent)
+    return agent is root or agent.name in chain_of(root) or isinstance(root, (ParallelAgent, Workflow)) and ":" not in path
+
+
+def before_step(root, events: list, step: str) -> tuple[list, str, int]:
+    """The events before a step, copied, with a word for ADK on where to go on. Then the name of its agent and the round of a loop."""
+    try:
+        at, times, name, _ = step.split(".", 3)
+        if isinstance(root, Workflow):
+            invocation, _, path = at.partition("/")
+            there = [i for i, one in enumerate(events) if one.invocation_id == invocation]
+            cut = next((i for i in there if f"{events[i].node_info.path}/".startswith(f"{path}/")), there[-1] + 1 if there else 0)
+        else:
+            cut = next(i for i, one in enumerate(events) if one.id == at) + 1
+            invocation = events[cut - 1].invocation_id
+            if isinstance(root, ParallelAgent):  # all of them once more
+                cut = next(i for i, one in enumerate(events) if one.invocation_id == invocation) + 1
+        if not cut:
+            raise Gone
+    except (ValueError, StopIteration):
+        raise Gone from None
+    copied = [one.model_copy(deep=True) for one in events[:cut]]
+    for one in copied:  # what all conversations share is as it is now
+        one.actions.state_delta = {k: v for k, v in one.actions.state_delta.items() if not k.startswith(("user:", "app:", "temp:"))}
+    if isinstance(root, (SequentialAgent, LoopAgent)):
+        if name not in chain_of(root):
+            raise Gone
+        where = {"current_sub_agent": name, **({"times_looped": int(times)} if isinstance(root, LoopAgent) else {})}
+        mark = Event(invocation_id=invocation, author=root.name, actions=EventActions(agent_state=where))
+        calls = bool(copied[-1].get_function_calls())  # a tool of the agent: its call has to stay the last event
+        mark.timestamp = (copied[-2].timestamp + copied[-1].timestamp) / 2 if calls else copied[-1].timestamp + 1e-6  # they are kept in the order of time
+        copied.insert(len(copied) - calls, mark)
+    return copied, name, int(times)
+
+
 # ---------- a run ----------
 
 
 class Steps(BasePlugin):
     """Says when an agent or a tool starts and ends, and shows pictures to the model."""
 
-    def __init__(self, emit, places: dict[str, str]) -> None:
+    def __init__(self, emit, places: dict[str, str], root, begins: tuple[str, int] | None = None) -> None:
         super().__init__(name="dock_steps")
-        self.emit, self.places = emit, places
+        self.emit, self.places, self.root = emit, places, root
+        self.around = chain_of(root)[:1] if isinstance(root, LoopAgent) else []  # who begins a round
+        self.times = begins[1] - (begins[0] in self.around) if begins else -len(self.around)
         self.open: dict[tuple, tuple[str, str]] = {}  # (kind, name, branch or call) -> (id, path)
         self.count = 0
         self.heard: dict[str, str] = {}  # by agent: the last words before its first request to a model
         self.wrote: dict[str, str] = {}  # and the last ones it got back
         self.asked = False  # a person has to answer before it goes on
 
-    def start(self, key: tuple, name: str, path: str, parent: str | None = None, **more) -> None:
+    def start(self, key: tuple, name: str, path: str, parent: str | None = None, after: str = "", agent: str = "", **more) -> None:
+        """`after` is the event it comes after, or its place in a Workflow. With the round and the agent it is all it takes to begin with it again."""
         self.count += 1
-        step = f"step-{self.count}"
+        step = f"{after}.{self.times}.{agent or name}.{self.count}"
         if parent is None and ":" in path:
             above = path.rsplit(":", 1)[0]
             parent = next((i for i, p in reversed(self.open.values()) if p == above), None)
@@ -266,7 +322,13 @@ class Steps(BasePlugin):
         if path := self.places.get(agent.name):
             above = getattr(agent, "parent_agent", None)
             parent = self.of_agent(above.name) if above is not None and isinstance(above, LlmAgent) else None
-            self.start(("agent", agent.name, callback_context._invocation_context.branch), agent.name, path, parent)
+            context = callback_context._invocation_context
+            self.times += agent.name in self.around and agent.parent_agent is self.root
+            if isinstance(self.root, Workflow):
+                after = f"{context.invocation_id}/{getattr(callback_context, 'node_path', '')}"
+            else:
+                after = context.session.events[-1].id if context.session.events else ""
+            self.start(("agent", agent.name, context.branch), agent.name, path, parent, after, again=can_begin(self.root, agent, path))
 
     async def after_agent_callback(self, *, agent, callback_context):
         self.end(("agent", agent.name, callback_context._invocation_context.branch), "waiting" if self.asked else "done")
@@ -284,7 +346,14 @@ class Steps(BasePlugin):
         if dock_tools.shown(tool.name):
             self.emit({"type": "used", "id": str(tool_context.function_call_id), "name": tool.name, "arguments": tool_args})
         if (name := tool_context.agent_name) in self.places:
-            self.start(("tool", tool.name, tool_context.function_call_id), tool.name, f"{self.places[name]} tools", self.of_agent(name), got=tool_args)
+            self.start(("tool", tool.name, tool_context.function_call_id), tool.name, f"{self.places[name]} tools", self.of_agent(name),
+                       self.asked_in(tool_context), name, again=isinstance(self.root, LlmAgent) and ":" not in self.places[name] or name in chain_of(self.root), got=tool_args)
+
+    @staticmethod
+    def asked_in(context) -> str:
+        """The event in which the model asked for this tool."""
+        events = context._invocation_context.session.events
+        return next((e.id for e in reversed(events) if any(c.id == context.function_call_id for c in e.get_function_calls())), "")
 
     async def after_tool_callback(self, *, tool, tool_args, tool_context, result):
         waiting = bool(getattr(tool_context.actions, "requested_tool_confirmations", None))
@@ -304,7 +373,7 @@ class Steps(BasePlugin):
         name = path[-1]
         if len(path) < 2 or name not in self.places or self.of_agent(name) or (event.output is None and not event.get_function_calls()):
             return
-        self.start(("node", name, None), name, self.places[name])
+        self.start(("node", name, None), name, self.places[name], after=f"{event.invocation_id}/{event.node_info.path}", again=":" not in self.places[name])
         self.end(("node", name, None), "waiting" if event.long_running_tool_ids else "done", gave=event.output)
 
 
@@ -364,7 +433,7 @@ class Adapter:
         self.sessions = SqliteSessionService(config["checkpoint"])
         return {
             "input": "message", "output": "the last agent's words", "inputs": ["message"], "outputs": ["text"],
-            "abilities": ["steps", "stream", "ask", "keeps", "shared", "picture", "usage", *(["models"] if self.takes_model() else [])],
+            "abilities": ["steps", "stream", "ask", "keeps", "shared", "picture", "usage", *(["again"] if ResumabilityConfig else []), *(["models"] if self.takes_model() else [])],
         }
 
     def takes_model(self) -> bool:
@@ -398,34 +467,47 @@ class Adapter:
 
     async def run(self, request: dict, emit) -> None:
         app = self.build(request.get("model"))
-        steps, usage = Steps(emit, self.picture.places), Usage()
-        app = app.model_copy(update={"plugins": [*app.plugins, steps]})
+        usage, who, again, known = Usage(), {"user_id": USER, "session_id": request["context"]}, request.get("again"), set()
+        if again:
+            earlier = await self.sessions.get_session(app_name=app.name, user_id=USER, session_id=again["context"])
+            copied, *begins = before_step(app.root_agent, earlier.events if earlier else [], again["step"])
+            if begins[0] not in self.picture.places:
+                raise Gone
+            made = await self.sessions.create_session(app_name=app.name, **who)
+            for event in copied:
+                await self.sessions.append_event(made, event)
+            going = {"invocation_id": copied[-1].invocation_id}
+            if isinstance(app.root_agent, Workflow):  # it says again what the nodes before gave
+                known = {e.node_info.path for e in copied if e.invocation_id == copied[-1].invocation_id and e.node_info.path}
+        steps = Steps(emit, self.picture.places, app.root_agent, begins if again else None)
+        app = app.model_copy(update={"plugins": [*app.plugins, steps], **({"resumability_config": ResumabilityConfig(is_resumable=True)} if again else {})})
         runner = Runner(app=app, session_service=self.sessions, auto_create_session=True)
-        who = {"user_id": USER, "session_id": request["context"]}
         text = "\n\n".join(m["text"] for m in request["messages"])
         session = await self.sessions.get_session(app_name=runner.app_name, **who)
         waiting = await self.pending(session)
-        if request.get("resume") and waiting:
+        if again:
+            pass
+        elif request.get("resume") and waiting:
             call = waiting[0]
             answer = {"confirmed": text.strip().lower() in YES} if call.name == "adk_request_confirmation" else {"result": text}
-            part = types.Part(function_response=types.FunctionResponse(id=call.id, name=call.name, response=answer))
+            going = {"new_message": types.Content(role="user", parts=[types.Part(function_response=types.FunctionResponse(id=call.id, name=call.name, response=answer))])}
         else:
-            if session and session.events and not self.complete(session.events[-1]):
+            if session and session.events and not self.complete(session.events):
                 # Left halfway by a stop or a failure: a model would trip over a call without its result.
                 await runner.rewind_async(**who, rewind_before_invocation_id=session.events[-1].invocation_id)
             if not (session and session.events) and request.get("history"):
                 text = f"Earlier in this conversation:\n{request['history']}\n\nNew message:\n{text}"
-            part = types.Part(text=text)
+            going = {"new_message": types.Content(role="user", parts=[types.Part(text=text)])}
 
         final = final_agents(app.root_agent)
         agents = final if len(final) > 1 else None
         replies: dict[str, str] = {}
         streamed, whole, asks, failed = "", False, [], None
         state = dict(session.state) if session else {}
-        stream = runner.run_async(**who, new_message=types.Content(role="user", parts=[part]), run_config=RunConfig(streaming_mode=StreamingMode.SSE))
+        stream = runner.run_async(**who, **going, run_config=RunConfig(streaming_mode=StreamingMode.SSE))
         try:
             async for event in in_threads(stream):
-                if event.author == "user":
+                if event.author == "user" or event.author == app.root_agent.name and event.node_info.path in known:
                     continue
                 words = text_of(event)
                 if event.partial:
@@ -471,6 +553,7 @@ class Adapter:
         return next((n["id"] for n in self.picture.graph["nodes"] if n["kind"] == "agent"), "")
 
     @staticmethod
-    def complete(event) -> bool:
+    def complete(events: list) -> bool:
+        event = next((e for e in reversed(events) if e.content or e.output is not None or e.actions.agent_state is None and not e.actions.end_of_agent), events[-1])  # not only where it is
         return bool(event.actions.rewind_before_invocation_id) or (
             event.author != "user" and event.is_final_response() and (bool(text_of(event)) or event.output is not None))

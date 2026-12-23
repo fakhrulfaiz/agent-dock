@@ -67,6 +67,11 @@ answers without it. The question is still there after a restart.
 
 Each conversation is kept in a file of this agent and continues after a restart. A message that was stopped or failed is left out.
 
+## Run again from a step
+
+When something failed late, or you repaired a tool, [begin with that step](run-again.md) instead of sending the message once more. A tool runs with the same input as
+then, without asking the model for it.
+
 ## Files
 
 Text files become part of the message. Pictures and PDF files go to the model when you turn them on. `give_file` from `dock_tools` gives a file to the person. See [Files and pictures](files.md).

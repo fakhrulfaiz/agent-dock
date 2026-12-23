@@ -55,6 +55,11 @@ The reply is the output of the last task. It arrives in one piece when the crew 
 works, you see a step for each task, with the role of the agent doing it. `output` in `agent.yaml`
 has no effect.
 
+## Run again from a task
+
+When a later task failed, or you changed it, [begin with that task](run-again.md). It gets the results of the tasks before it from the earlier run. What fills the
+placeholders is as it was, and functions under `before_kickoff` and `after_kickoff` run as always. It needs `crewai` 1.14 or newer.
+
 ## Several at once
 
 Each running crew has a process of its own, so stopping one is immediate and leaves the others

@@ -146,6 +146,8 @@ class Run:
             kept = {k: text if len(text) <= MAX_KEPT else f"{text[:MAX_KEPT]}\n… (the rest was not kept)" for k, text in kept.items()}
             self.kept[event["id"]] = self.kept.get(event["id"], {}) | kept
         step, work = self.steps.get(event["id"]), {k: event[k] for k in ("work", "about", "parent", "tries") if event.get(k)}
+        if isinstance(event.get("again"), bool):
+            work["again"] = event["again"]
         if event["state"] == "running":
             started = step["started"] if step and step["state"] == "running" else now
             step = {"id": event["id"], "path": event["path"], "name": event["node"], "state": "running", "started": started, **work}
@@ -603,13 +605,20 @@ class DockExecutor(AgentExecutor):
         found = self.ledger.details(again[0])
         if found is None:
             raise AgentError("This run is no longer kept")
-        step = next((step for step in found["steps"] if step["id"] == again[1] and not step.get("parent")), None)
+        step = next((step for step in found["steps"] if step["id"] == again[1]), None)
         if step is None:
             raise AgentError("This run has no such step")
+        if not step.get("again", not step.get("parent")):
+            raise AgentError("This step cannot run again by itself. Choose the one it is in")
         if self.ledger.context(run.context_id):
             raise AgentError("Running again from a step needs a new conversation")
-        # A step that asked a question is also in the run with the answer. The first of them has the message.
-        first = next((one for one in self.ledger.runs_in(found["context"]) if any(s["id"] == step["id"] for s in one["steps"])), found)
+        # The message of a run that went on after a question is the answer. That of the one which asked first is meant.
+        first = found
+        for one in reversed(self.ledger.runs_in(found["context"])):
+            if one["started"] < first["started"]:
+                if one["status"] != "input_required":
+                    break
+                first = one
         return {"run": found["id"], "context": found["context"], "step": step["name"]}, first["message"]
 
     async def _stop_late(self, run: Run, text: str) -> dict:

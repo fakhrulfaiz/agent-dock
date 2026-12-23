@@ -410,7 +410,7 @@ function Run(props: {
                     onOpen={picture ? () => show(step.path) : undefined}
                     held={held}
                     onAgain={
-                      rewinds && !depth
+                      rewinds && (step.again ?? !step.parent)
                         ? () =>
                             chat.again(found, step).then(
                               () => {
