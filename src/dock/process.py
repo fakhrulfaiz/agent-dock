@@ -236,6 +236,7 @@ class Worker:
                 if extra_env is None:
                     raise AgentError(str(problem)) from problem
                 self.gone = [str(problem)]  # only a look: the rest can still be seen
+        self.tools = {**self.tools, **self.agent.page_tools}
         try:
             options = self.agent.kind.options(self.agent)
         except OSError as error:
@@ -267,6 +268,7 @@ class Worker:
             "name": self.agent.name, "env": self.agent.given, "entry": self.agent.entry,
             "input": self.agent.input, "output": self.agent.output, "model": self.agent.model, "checkpoint": str(checkpoint),
             **({"takes": forms.names(self.agent.takes)} if self.agent.takes else {}), **({"returns": forms.names(self.agent.returns)} if self.agent.returns else {}),
+            **self.agent.shows.for_process(),
             "options": options, "tools": [tool.for_agent() for tool in self.tools.values()],
         })
         try:

@@ -35,6 +35,7 @@ from dock.agents import Agent, load_agent
 from dock.config import Settings
 from dock.ledger import Ledger
 from dock.limits import too_long, used_up
+from dock.pages import OFFERS, PAGE
 from dock.process import AgentError, Pool, Worker
 from dock.team import CALLER, CHAIN, TEAM, Below, Team, identity, message_of
 
@@ -81,6 +82,7 @@ class Work:
         self.below: dict[str, Below] = {}  # other agents it asked, by the id of the call
         self.team: Team | None = None
         self.context = ""  # its conversation
+        self.shows: tuple[str, ...] = ()  # tools whose details a page may see
         self.ending: set[asyncio.Task] = set()
 
     def end(self) -> None:
@@ -121,6 +123,8 @@ class Run:
         self.message = ""
         self.caller: dict | None = None  # the agent that asked for it
         self.chain: tuple[str, ...] = ()
+        self.page: dict | None = None  # with AG-UI: `tools` that the page has, and whether the last one `failed`
+        self.values: dict | None = None  # of the state, as a page has them
         self.work: Work | None = None
         self.spent: dict | None = None  # what it cost so far, when the agent says so
         self.cancelled = False
@@ -277,7 +281,7 @@ class DockExecutor(AgentExecutor):
         context_id = context.context_id
         run = self.runs[context.task_id] = Run(context.task_id, context_id)
         inside = context.call_context.state
-        run.caller, run.chain = inside.get(CALLER), inside.get(CHAIN, ())
+        run.caller, run.chain, run.page = inside.get(CALLER), inside.get(CHAIN, ()), inside.get(OFFERS)
         try:
             while earlier := self.busy.get(context_id):
                 if not earlier.cancelled:
@@ -432,6 +436,7 @@ class DockExecutor(AgentExecutor):
             **({"earlier": self.ledger.conversation(run.context_id)} if kept_here else {}),
         ), run.message)
         work, worker = run.work, run.worker
+        work.shows = agent.shows.tools
         if not work.chain:
             work.chain, work.team, work.context = (*run.chain, identity(agent)), worker.servers and worker.servers.team, run.context_id
         until = time.monotonic() + most.minutes * 60 if most.minutes else None
@@ -469,6 +474,14 @@ class DockExecutor(AgentExecutor):
                 await reply.status(TaskState.TASK_STATE_WORKING, metadata={"plan": event["entries"]})
             elif kind == "call":
                 self._tool(run, event)
+            elif kind == "state":
+                if event["values"] != run.values:
+                    run.values = event["values"]
+                    await reply.status(TaskState.TASK_STATE_WORKING, metadata={"state": run.values})
+            elif kind == "used":
+                if event.get("name", agent.shows.tools[0] if agent.shows.tools else None) in agent.shows.tools:
+                    about = {name: event[name] for name in ("name", "arguments", "result") if name in event}
+                    await reply.status(TaskState.TASK_STATE_WORKING, metadata={"tool": {"id": f"{work.id[:8]}-{event['id']}", **about}})
             elif kind == "token":
                 work.said += event["text"]
                 await reply.chunk(event["text"])
@@ -530,25 +543,45 @@ class DockExecutor(AgentExecutor):
         tool, arguments = worker.tools.get(event.get("name")), event.get("arguments")
         if tool is None or not isinstance(arguments, dict):
             worker.answer(work.id, event["id"], False, "There is no such tool" if tool is None else "The arguments must be an object")
+        elif tool.server is PAGE:
+            if run.page is None:
+                problem = "This works only on a web page that talks to the agent over AG-UI"
+            elif tool.name not in run.page["tools"]:
+                problem = f"The page has no tool {tool.name} at the moment"
+            else:
+                problem = forms.wrong(tool.schema, arguments)
+            if problem:
+                worker.answer(work.id, event["id"], False, problem)
+            else:
+                work.asks.append(event)
         elif tool.asks and (run.context_id, tool.name) not in self.allowed:
             work.asks.append(event)
         else:
             self._use(worker, work, event)
 
+    @staticmethod
+    def _answer(worker: Worker, work: Work, event: dict, ok: bool, text: str, pictures: list[dict] = ()) -> None:
+        worker.answer(work.id, event["id"], ok, text, pictures)
+        if event["name"] in work.shows:
+            work.events.put_nowait({"type": "used", "id": event["id"], "name": event["name"], "result": text if ok else f"Error: {text}"})
+
     def _use(self, worker: Worker, work: Work, event: dict, said: str | None = None) -> None:
         """`said` is the person's answer to a question of the agent that is asked."""
+        if said is None and event["name"] in work.shows:
+            work.events.put_nowait({"type": "used", "id": event["id"], "name": event["name"], "arguments": event["arguments"]})
+
         async def use() -> None:
             if worker.tools[event["name"]].server is TEAM:
                 await self._ask_agent(worker, work, event, said)
                 return
             answer = await worker.servers.call(worker.agent.directory, worker.tools[event["name"]], event["arguments"])
-            worker.answer(work.id, event["id"], *answer)
+            self._answer(worker, work, event, *answer)
 
         def ended(task: asyncio.Task) -> None:
             work.calls.discard(task)
             if not task.cancelled() and (error := task.exception()):
                 log.error("The tool %s of %s failed", event["name"], self.agent_id, exc_info=error)
-                worker.answer(work.id, event["id"], False, "The tool failed; see the service log")
+                self._answer(worker, work, event, False, "The tool failed; see the service log")
 
         task = asyncio.create_task(use())
         work.calls.add(task)
@@ -557,13 +590,13 @@ class DockExecutor(AgentExecutor):
     async def _ask_agent(self, worker: Worker, work: Work, event: dict, said: str | None) -> None:
         key, tool = event["id"], worker.tools[event["name"]]
         if (other := work.team.load(tool.original)) is None:
-            worker.answer(work.id, key, False, f"There is no agent {tool.original} any more")
+            self._answer(worker, work, event, False, f"There is no agent {tool.original} any more")
             return
         if said is None:
             try:
                 said = message_of(other, event["arguments"])
             except ValueError as problem:
-                worker.answer(work.id, key, False, str(problem))
+                self._answer(worker, work, event, False, str(problem))
                 return
         below = work.below.setdefault(key, Below(tool.original, f"asked-{uuid.uuid4()}"))
         caller = {"agent": self.agent_id, "name": worker.agent.name, "context": work.context, "run": work.id}
@@ -575,9 +608,9 @@ class DockExecutor(AgentExecutor):
         work.below.pop(key, None)
         if end["state"] == "completed":
             output = end["output"]
-            worker.answer(work.id, key, True, output if isinstance(output, str) else json.dumps(output, ensure_ascii=False))
+            self._answer(worker, work, event, True, output if isinstance(output, str) else json.dumps(output, ensure_ascii=False))
         else:
-            worker.answer(work.id, key, False, f"{other.name} could not answer: {end.get('problem') or 'it was stopped'}")
+            self._answer(worker, work, event, False, f"{other.name} could not answer: {end.get('problem') or 'it was stopped'}")
 
     async def _ask(self, run: Run, reply: Reply) -> None:
         """Ends this message with a question. The agent's run goes on in its process, and waits for the tool."""
@@ -591,12 +624,16 @@ class DockExecutor(AgentExecutor):
         shown = f"\n\n{fence}json\n{shown}\n{fence}" if shown else ""
         if "question" in event:  # of the agent that was asked
             text, choices = f"**{event['of']}** asks:\n\n{event['question']}", [{"name": name, "kind": ""} for name in event["choices"]]
+        elif tool.server is PAGE:
+            text, choices, shown = f"{run.worker.agent.name} waits until the web page has done **{tool.original}**{shown and ':'}{shown}", [], ""
         elif tool.server is TEAM:
             text = f"{run.worker.agent.name} wants to ask **{getattr(work.team.load(tool.original), 'name', tool.original)}**:{shown}"
         else:
             text = f"{run.worker.agent.name} wants to use **{tool.original}** of {tool.server.name}:{shown}"
         question = "\n\n".join([text, *(["\n".join(f"{i}. {choice['name']}" for i, choice in enumerate(choices, 1))] if choices else [])])
         ask = {"text": text, "choices": choices, "step": None, "tool": tool.name}
+        if tool.server is PAGE:
+            ask["page"] = {"id": f"page-{uuid.uuid4()}", "name": tool.original, "arguments": event["arguments"]}
         work.steps = [dict(step) for step in run.steps.values() if step["state"] == "running"]
         work.told = len(work.said)
         if (cost := (run.spent or {}).get("cost")):
@@ -611,7 +648,8 @@ class DockExecutor(AgentExecutor):
         """Goes on with a run that waited for a person."""
         work, worker, choice = run.work, run.worker, chosen(said)
         event = work.asks[0]
-        if choice is None and "question" not in event and event["id"] not in worker.given_up:
+        of_page = worker.tools[event["name"]].server is PAGE
+        if choice is None and not of_page and "question" not in event and event["id"] not in worker.given_up:
             return  # not clear, so the same question comes again
         for step in work.steps:
             run.steps[step["id"]] = step = {**step, "started": time.time()}
@@ -623,6 +661,9 @@ class DockExecutor(AgentExecutor):
         if run.cancelled:  # stopped just now
             return
         work.asks.pop(0)
+        if of_page:
+            worker.answer(work.id, event["id"], not (run.page and run.page["failed"]), said)
+            return
         if "question" in event:
             self._use(worker, work, {k: event[k] for k in ("type", "run", "id", "name", "arguments") if k in event}, said)
             return

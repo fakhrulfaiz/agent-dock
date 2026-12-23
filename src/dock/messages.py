@@ -87,6 +87,14 @@ def checked(event: dict) -> dict:
         if kind == "call":
             field(event, "name", str)
             event = {"arguments": {}, **event}
+    elif kind == "state":
+        field(event, "values", dict)
+    elif kind == "used":
+        field(event, "id", str)
+        for name, what in (("name", str), ("arguments", dict), ("result", str)):
+            field(event, name, what, True)
+        if "name" not in event and "result" not in event:
+            raise BadMessage("used needs name when it starts, and result when it ends")
     elif kind == "interrupt":
         field(event, "question", str)
         event = {**event, "usage": usage(event)}

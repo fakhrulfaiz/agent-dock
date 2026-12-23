@@ -6,6 +6,16 @@ const newId = () => crypto.randomUUID()
 const kept = JSON.parse(sessionStorage.getItem("talk") ?? "null") ?? { thread: newId(), messages: [], running: false }
 const keep = () => sessionStorage.setItem("talk", JSON.stringify(kept))
 let question = null // what the agent asked and nobody answered
+let calls = {} // tools the agent wants this page to carry out, by id
+
+// What this page can do for an agent that has it under `page_tools` in agent.yaml. What it returns goes back to the agent.
+const pageTools = {
+  show_note: ({ text }) => {
+    byId("note").textContent = text
+    byId("note").hidden = false
+    return "The person sees the note now"
+  },
+}
 
 /** Shows a message, or its text as it is now. */
 function show({ id, role, content }) {
@@ -92,6 +102,20 @@ function take(event) {
     case "MESSAGES_SNAPSHOT": // the whole conversation as it is now
       event.messages.forEach(add)
       break
+    case "STATE_SNAPSHOT": // the fields that agent.yaml names under `shows`
+      byId("state").textContent = Object.entries(event.snapshot)
+        .map(([name, value]) => `${name}: ${typeof value === "string" ? value : JSON.stringify(value)}`)
+        .join("\n")
+      break
+    case "TOOL_CALL_START":
+      calls[event.toolCallId] = { name: event.toolCallName, given: "" }
+      break
+    case "TOOL_CALL_ARGS":
+      calls[event.toolCallId].given += event.delta
+      break
+    case "TOOL_CALL_RESULT": // the agent did this one itself
+      add({ id: event.toolCallId, role: "assistant", content: `${calls[event.toolCallId].name} ${calls[event.toolCallId].given}` })
+      break
     case "RUN_ERROR":
       show({ id: newId(), role: "problem", content: event.message })
       break
@@ -105,14 +129,28 @@ function take(event) {
   return event.type === "RUN_FINISHED" || event.type === "RUN_ERROR"
 }
 
+const tools = Object.keys(pageTools).map((name) => ({ name, description: "", parameters: {} })) // which ones this page has
+
+/** Carries out what the agent wants from this page, and tells it what came of it. */
+function carryOut(id, name, given) {
+  try {
+    if (!pageTools[name]) throw new Error("This page cannot do that")
+    return { id: newId(), role: "tool", toolCallId: id, content: pageTools[name](given) }
+  } catch (error) {
+    return { id: newId(), role: "tool", toolCallId: id, content: "", error: error.message }
+  }
+}
+
 async function run(more = {}) {
   busy(true)
   let ended = false
+  let waits = []
+  calls = {}
   try {
     const response = await fetch("api/run", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ threadId: kept.thread, runId: newId(), messages: kept.messages, tools: [], context: [], ...more }),
+      body: JSON.stringify({ threadId: kept.thread, runId: newId(), messages: kept.messages, tools, context: [], ...more }),
     })
     if (!response.ok) throw new Error((await response.json()).error)
     const reader = response.body.pipeThrough(new TextDecoderStream()).getReader()
@@ -120,11 +158,20 @@ async function run(more = {}) {
     for (let part = await reader.read(); !part.done; part = await reader.read()) {
       const events = (rest + part.value).split("\n\n")
       rest = events.pop()
-      for (const text of events) if (text.startsWith("data: ")) ended = take(JSON.parse(text.slice(6))) || ended
+      for (const text of events) {
+        if (!text.startsWith("data: ")) continue
+        const event = JSON.parse(text.slice(6))
+        ended = take(event) || ended
+        waits = event.outcome?.pendingToolCallIds ?? waits
+      }
     }
     if (!ended) await missed()
   } catch (error) {
     show({ id: newId(), role: "problem", content: error.message })
+  }
+  if (waits.length) {
+    const done = waits.map((id) => carryOut(id, calls[id].name, JSON.parse(calls[id].given)))
+    return run({ messages: [...kept.messages, ...done] })
   }
   busy(false)
 }
@@ -138,7 +185,10 @@ async function missed() {
     if (found.state !== "running") {
       const last = kept.messages.at(-1) // perhaps the beginning of the reply
       if (found.state === "completed") add({ id: last?.role === "assistant" ? last.id : newId(), role: "assistant", content: found.output })
-      else if (found.state === "input_required") {
+      else if (found.page_tool) {
+        const { id, name, arguments: given } = found.page_tool
+        return run({ messages: [...kept.messages, carryOut(id, name, given)] })
+      } else if (found.state === "input_required") {
         add({ id: found.question_id, role: "assistant", content: found.question })
         ask({ id: found.question_id, responseSchema: found.choices.length ? { enum: found.choices } : {} })
       } else show({ id: newId(), role: "problem", content: found.problem ?? "Stopped" })

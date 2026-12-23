@@ -12,12 +12,13 @@ import typing
 from pathlib import Path
 
 from langchain_core.callbacks import BaseCallbackHandler
-from langchain_core.messages import AIMessage, AIMessageChunk, HumanMessage
+from langchain_core.messages import AIMessage, AIMessageChunk, HumanMessage, ToolMessage
 from langgraph.checkpoint.sqlite.aio import AsyncSqliteSaver
 from langgraph.errors import GraphBubbleUp
 from langgraph.graph import END, StateGraph
 from langgraph.types import Command
 
+import dock_tools
 from _dock_graph_view import describe_graph
 
 
@@ -109,6 +110,14 @@ def text_of(message) -> str:
     )
 
 
+def unanswered(messages: list) -> list[ToolMessage]:
+    """Answers for tools that were asked for just before a stop. Models refuse a conversation in which one is missing."""
+    last = next((i for i in range(len(messages) - 1, -1, -1) if messages[i].type != "tool"), None)
+    calls = getattr(messages[last], "tool_calls", None) or [] if last is not None else []
+    there = {m.tool_call_id for m in messages[last + 1:]} if calls else set()
+    return [ToolMessage("Error: This was stopped before it had an answer", tool_call_id=c["id"], name=c["name"]) for c in calls if c["id"] not in there]
+
+
 def as_text(value) -> str:
     if value is None:
         return ""
@@ -143,6 +152,31 @@ class Tries(BaseCallbackHandler):
         if task and not isinstance(error, GraphBubbleUp):
             text = f"{type(error).__name__}: {error}".splitlines()[0]
             self.failed.setdefault(task, []).append(text)
+
+
+class Used(BaseCallbackHandler):
+    """Tells what the tools get and answer that a page may see."""
+
+    run_inline = True
+
+    def __init__(self, emit) -> None:
+        self.emit, self.open = emit, set()
+
+    def on_tool_start(self, serialized, input_str, *, run_id, inputs=None, **kwargs) -> None:
+        name = kwargs.get("name") or (serialized or {}).get("name", "")
+        if dock_tools.shown(name):
+            self.open.add(run_id)
+            self.emit({"type": "used", "id": str(run_id), "name": name, "arguments": inputs if isinstance(inputs, dict) else {"input": input_str}})
+
+    def on_tool_end(self, output, *, run_id, **kwargs) -> None:
+        if run_id in self.open:
+            self.open.discard(run_id)
+            self.emit({"type": "used", "id": str(run_id), "result": getattr(output, "content", output)})
+
+    def on_tool_error(self, error, *, run_id, **kwargs) -> None:
+        if run_id in self.open:
+            self.open.discard(run_id)
+            self.emit({"type": "used", "id": str(run_id), "result": "Error" if isinstance(error, GraphBubbleUp) else f"Error: {error}"})
 
 
 class Usage(BaseCallbackHandler):
@@ -207,6 +241,9 @@ class Adapter:
             self.input = choose_input(inputs, config.get("input"))
         self.returns = returns if returns and not config.get("output") and all(name in outputs for name in returns) else []
         self.output = "" if self.returns else choose_output(outputs, config.get("output"))
+        self.shows = dock_tools.shows["state"]
+        if missing := [name for name in self.shows if name not in builder.channels]:
+            raise Problem(f"shows in agent.yaml names '{missing[0]}', but the graph's state has no such field")
         texts = [n for n, (t, _) in outputs.items() if is_text(t)]
         self.fallback = texts[0] if len(texts) == 1 else None
         self.final = final_nodes(builder) if self.output == "messages" else set()
@@ -227,7 +264,7 @@ class Adapter:
         configurable = {"thread_id": request["context"]}
         if request.get("model"):
             configurable["model"] = request["model"]
-        config = {"configurable": configurable, "callbacks": [usage, tries]}
+        config = {"configurable": configurable, "callbacks": [usage, tries, *([Used(emit)] if dock_tools.shows["tools"] else [])]}
         state = await self.graph.aget_state(config)
         pending = [i for task in state.tasks for i in task.interrupts]
         messages = request["messages"]
@@ -246,7 +283,7 @@ class Adapter:
                 new = [HumanMessage(content=m["text"], id=m["id"]) for m in messages]
                 if history:
                     new[0].content = f"Earlier in this conversation:\n{history}\n\nNew message:\n{new[0].content}"
-                graph_input = {"messages": new}
+                graph_input = {"messages": [*unanswered(state.values.get("messages", [])), *new]}
             else:
                 graph_input = {self.input: joined}
         before = {m.id for m in state.values.get("messages", [])} if self.output == "messages" else set()
@@ -254,8 +291,12 @@ class Adapter:
         active: dict[str, str] = {}  # task id -> node, of the graph itself
         inside: set[str] = set()  # the same for graphs inside it
         streamed, streamed_id = "", None
-        stream = self.graph.astream(graph_input, config, stream_mode=["tasks", "messages"], subgraphs=True)
+        stream = self.graph.astream(graph_input, config, stream_mode=["tasks", "messages", *(["values"] if self.shows else [])], subgraphs=True)
         async for space, mode, data in without_open_ends(stream, active, inside, emit):
+            if mode == "values":
+                if not space:
+                    emit({"type": "state", "values": {name: data[name] for name in self.shows if name in data}})
+                continue
             if mode == "tasks":
                 key, name = data["id"], data["name"]
                 if "input" in data:

@@ -278,15 +278,21 @@ class Steps(BasePlugin):
             self.wrote[callback_context.agent_name] = words
 
     async def before_tool_callback(self, *, tool, tool_args, tool_context):
+        if dock_tools.shown(tool.name):
+            self.emit({"type": "used", "id": str(tool_context.function_call_id), "name": tool.name, "arguments": tool_args})
         if (name := tool_context.agent_name) in self.places:
             self.start(("tool", tool.name, tool_context.function_call_id), tool.name, f"{self.places[name]} tools", self.of_agent(name), got=tool_args)
 
     async def after_tool_callback(self, *, tool, tool_args, tool_context, result):
         waiting = bool(getattr(tool_context.actions, "requested_tool_confirmations", None))
         self.asked = self.asked or waiting
+        if dock_tools.shown(tool.name):
+            self.emit({"type": "used", "id": str(tool_context.function_call_id), "result": "It waits for an answer" if waiting else words_of(result)})
         self.end(("tool", tool.name, tool_context.function_call_id), "waiting" if waiting else "done", gave=None if waiting else result)
 
     async def on_tool_error_callback(self, *, tool, tool_args, tool_context, error):
+        if dock_tools.shown(tool.name):
+            self.emit({"type": "used", "id": str(tool_context.function_call_id), "result": f"Error: {error}"})
         self.end(("tool", tool.name, tool_context.function_call_id), "failed")
 
     def seen(self, event) -> None:
@@ -297,6 +303,11 @@ class Steps(BasePlugin):
             return
         self.start(("node", name, None), name, self.places[name])
         self.end(("node", name, None), "waiting" if event.long_running_tool_ids else "done", gave=event.output)
+
+
+def words_of(result):
+    """What a tool answered. ADK puts what is no object into one."""
+    return result["result"] if isinstance(result, dict) and list(result) == ["result"] else result
 
 
 class Usage:
@@ -405,6 +416,7 @@ class Adapter:
         agents = final if len(final) > 1 else None
         replies: dict[str, str] = {}
         streamed, whole, asks, failed = "", False, [], None
+        state = dict(session.state) if session else {}
         stream = runner.run_async(**who, new_message=types.Content(role="user", parts=[part]), run_config=RunConfig(streaming_mode=StreamingMode.SSE))
         try:
             async for event in in_threads(stream):
@@ -418,6 +430,9 @@ class Adapter:
                     continue
                 whole = whole or bool(streamed)
                 steps.seen(event)
+                if dock_tools.shows["state"] and event.actions.state_delta:
+                    state |= event.actions.state_delta
+                    emit({"type": "state", "values": state})
                 if event.usage_metadata:
                     usage.seen.append(event.usage_metadata)
                 asks += [c for c in event.get_function_calls() if c.name in ASKS and c.id in (event.long_running_tool_ids or ())]

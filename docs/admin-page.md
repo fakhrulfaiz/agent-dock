@@ -196,7 +196,8 @@ that code before anything is saved.
 - To connect two nodes, drag from the point under one node to the other. With the keyboard, open the node and choose **Connect to**.
 - Click a node to change its prompt, code, ways, instructions or tools, or to remove it.
 
-After **Save** you can still press **Undo**, until you make the next change.
+After **Save** you can still press **Undo**, until you make the next change. When conversations wait for an answer in a node that you remove, the page says how many
+before you save: they may not go on afterwards.
 
 | Made with | What you can change |
 |---|---|

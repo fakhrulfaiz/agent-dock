@@ -18,6 +18,13 @@ import { serve } from "./dock.mjs"
 serve(async (message, run) => {
   console.log("for the log")
   if (message === "boom") throw new Error(`no ${process.env.SHOP_KEY}`)
+  if (message === "show") {
+    run.show("plan", ["one"])
+    run.show("secret", "s3cret")
+    run.used("find", { what: "tea" }, "found tea")
+    run.used("private", {}, "hidden")
+    return "shown"
+  }
   if (message === "earlier") return JSON.stringify(run.history)
   run.step("Look")
   run.say("Hello ")
@@ -48,6 +55,13 @@ func main() {
 		fmt.Println("for the log")
 		if message == "boom" {
 			return "", errors.New("no " + os.Getenv("SHOP_KEY"))
+		}
+		if message == "show" {
+			run.Show("plan", []string{"one"})
+			run.Show("secret", "s3cret")
+			run.Used("find", map[string]any{"what": "tea"}, "found tea")
+			run.Used("private", nil, "hidden")
+			return "shown", nil
 		}
 		if message == "earlier" {
 			text, err := json.Marshal(run.History)
@@ -95,7 +109,7 @@ def write(agents: Path, language: str, code: str | None = None, extra: str = "")
 def test_a_helper_file_can_do_everything(server, tmp_path, language):
     shop = json.dumps([sys.executable, str(Path(__file__).with_name("mcp_server.py")), "stdio"])
     write(tmp_path / "agents", language, LANGUAGES[language][2],
-          f"model: small\nenv: [SHOP_KEY]\nmcp:\n  shop: {{command: {shop}, env: [SHOP_KEY], ask: [order]}}\nagents: [mate]\n")
+          f"model: small\nenv: [SHOP_KEY]\nmcp:\n  shop: {{command: {shop}, env: [SHOP_KEY], ask: [order]}}\nagents: [mate]\nshows: {{state: [plan], tools: [find]}}\n")
     mate = tmp_path / "agents/mate"
     mate.mkdir()
     (mate / "agent.yaml").write_text("framework: python\nentry: agent:run\n", encoding="utf-8")
@@ -116,6 +130,11 @@ def test_a_helper_file_can_do_everything(server, tmp_path, language):
     assert reply_of(dock.send("sample", "c", "mate")) == "Hello the mate had tea"
     assert state_of(dock.send("sample", "c", "tool")) == "INPUT_REQUIRED"
     assert reply_of(dock.send("sample", "c", "yes")).startswith("ordered 2 tea")
+
+    told = [e["statusUpdate"].get("metadata", {}) for e in dock.stream("sample", "s", "show") if "statusUpdate" in e]
+    assert [m["state"] for m in told if "state" in m] == [{"plan": ["one"]}] and "s3cret" not in str(told) and "private" not in str(told)
+    [tool] = [m["tool"] for m in told if "tool" in m]
+    assert (tool["name"], tool["arguments"], tool["result"]) == ("find", {"what": "tea"}, "found tea")
 
     failed = dock.send("sample", "c", "boom")
     assert state_of(failed) == "FAILED" and said(failed) == "no ***"

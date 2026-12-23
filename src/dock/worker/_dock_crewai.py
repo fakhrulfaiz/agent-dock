@@ -60,6 +60,8 @@ from crewai.events import (
     TaskCompletedEvent,
     TaskFailedEvent,
     TaskStartedEvent,
+    ToolUsageErrorEvent,
+    ToolUsageFinishedEvent,
     crewai_event_bus,
 )
 from crewai.events.listeners.tracing.utils import set_tracing_enabled
@@ -129,6 +131,23 @@ def model_answered(source, event) -> None:
     # Not crew.token_usage: that counts a model shared by two agents, or by two runs, twice.
     if (run := Run.current.get()) and (usage := UsageMetrics.from_provider_dict(event.usage)):
         run.usage[event.event_id] = usage
+
+
+@crewai_event_bus.on(ToolUsageFinishedEvent)
+def tool_answered(source, event) -> None:
+    told(event, event.output)
+
+
+@crewai_event_bus.on(ToolUsageErrorEvent)
+def tool_failed(source, event) -> None:
+    told(event, f"Error: {event.error}")
+
+
+def told(event, result) -> None:
+    """At its end only: the event of its start cannot be told apart from that of another use."""
+    if (run := Run.current.get()) and dock_tools.shown(event.tool_name):
+        given = event.tool_args if isinstance(event.tool_args, dict) else {"input": event.tool_args}
+        run.emit({"type": "used", "id": event.event_id, "name": event.tool_name, "arguments": given, "result": result})
 
 
 def placeholders(crew: Crew) -> list[str]:

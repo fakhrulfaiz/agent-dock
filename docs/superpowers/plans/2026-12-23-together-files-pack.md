@@ -28,10 +28,10 @@ Commit after each numbered part, when its tests pass. Do not push. AGENTS.md hol
 - [x] Small: versions, compare and go back over MCP
 
 ## 2. More over AG-UI
-- [ ] `shows`: fields of the state (LangGraph, ADK, functions, programs), details of tools
-- [ ] `page_tools`, `context`
-- [ ] Tried with CopilotKit; what breaks is fixed; docs and the sample page
-- [ ] Small: a warning before a change of a graph breaks conversations that wait in it
+- [x] `shows`: fields of the state (LangGraph, ADK, functions, programs), details of tools
+- [x] `page_tools`, `context`
+- [x] Tried with CopilotKit; what breaks is fixed; docs and the sample page
+- [x] Small: a warning before a change of a graph breaks conversations that wait in it
 
 ## 3. Forms for objects
 - [ ] Settings: fields of `takes` and `returns`. Chat, **Try** and tests: fields instead of JSON

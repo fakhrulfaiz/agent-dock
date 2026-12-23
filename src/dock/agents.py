@@ -10,11 +10,11 @@ from pathlib import Path
 
 import yaml
 
-from dock import connections, forms, keys, limits, sandbox, team
+from dock import connections, forms, keys, limits, pages, sandbox, team
 from dock.config import allowed_variable
 from dock.files import leads_out, made_by_tool
 from dock.kinds import DEFAULT, KINDS, Kind
-from dock.servers import OWN_SCREEN, Server
+from dock.servers import OWN_SCREEN, Server, Tool
 from dock.servers import read as read_servers
 
 ID_PATTERN = re.compile(r"[a-z0-9][a-z0-9-]{0,62}")
@@ -51,6 +51,8 @@ class Agent:
     takes: dict | None = None  # JSON Schemas of what goes in and comes out, see dock.forms; None is text
     returns: dict | None = None
     record: bool = False  # what goes in and out of its steps is kept with its runs
+    shows: pages.Shows = pages.Shows()  # what a page may see beside the reply
+    page_tools: dict[str, Tool] = field(default_factory=dict)  # tools that a page carries out
     problem: str | None = None  # agent.yaml itself is wrong
     # Only for a coding agent that changes a copy of another agent (dock.helper), never from agent.yaml.
     packages: Path | None = None  # the folder of the agent whose packages it uses, for a copy (dock.trials)
@@ -162,6 +164,9 @@ def load_agent(agents_dir: Path, agent_id: str) -> Agent | None:
         agent.record = bool(data.get("record"))
         if agent.record and not agent.kind.code:
             raise ValueError("What a coding agent does is already kept with its steps. Remove record")
+        agent.shows, agent.page_tools = pages.read(data.get("shows")), pages.read_tools(data.get("page_tools"))
+        if agent.shows.state and not agent.kind.state:
+            raise ValueError(f"{agent.kind.name} has no state with fields to show. Remove state under shows in agent.yaml")
         if data.get("connection") is not None and not agent.kind.connects:  # before it asks to install or sign in
             raise ValueError("A coding agent cannot have a connection. It uses its own sign-in, or a key in env")
         agent.kind.check(agent)

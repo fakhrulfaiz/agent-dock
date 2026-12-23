@@ -40,6 +40,16 @@ ul {
 #steps {
   color: light-dark(#555, #aaa);
 }
+#note {
+  padding: 0.75rem;
+  border-radius: 0.5rem;
+  background: light-dark(#fff3c4, #4a3d10);
+}
+#state {
+  margin: 0;
+  color: light-dark(#555, #aaa);
+  white-space: pre-wrap;
+}
 [hidden] {
   display: none !important;
 }

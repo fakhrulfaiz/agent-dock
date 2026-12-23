@@ -208,9 +208,14 @@ class Adapter:
                     elif isinstance(event, FunctionToolCallEvent):
                         count += 1
                         open_[event.part.tool_call_id] = step = f"tool-{count}"
+                        if dock_tools.shown(event.part.tool_name):
+                            emit({"type": "used", "id": event.part.tool_call_id, "name": event.part.tool_name, "arguments": event.part.args_as_dict()})
                         emit({"type": "node", "node": event.part.tool_name, "id": step, "path": f"{name} tools", "state": "running", "parent": "agent", "got": event.part.args})
                     elif isinstance(event, FunctionToolResultEvent) and (step := open_.pop(event.part.tool_call_id, None)):
-                        emit({"type": "node", "id": step, "state": "failed" if isinstance(event.part, RetryPromptPart) else "done", "gave": event.part.content})
+                        failed = isinstance(event.part, RetryPromptPart)
+                        if dock_tools.shown(event.part.tool_name or ""):
+                            emit({"type": "used", "id": event.part.tool_call_id, "result": f"Error: {as_text(event.part.content)}" if failed else event.part.content})
+                        emit({"type": "node", "id": step, "state": "failed" if failed else "done", "gave": event.part.content})
                     if piece and not whole:
                         streamed += piece
                         emit({"type": "token", "text": piece})

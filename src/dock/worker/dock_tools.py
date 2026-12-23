@@ -24,6 +24,7 @@ import re
 import threading
 
 offered: list[dict] = []  # `name`, `server`, `description` and `schema` of each tool
+shows: dict[str, list[str]] = {"state": [], "tools": []}  # what agent.yaml lets a page see
 running: set[str] = set()
 current: contextvars.ContextVar[str | None] = contextvars.ContextVar("dock_run_id", default=None)
 _waiting: dict[str, tuple[str, concurrent.futures.Future]] = {}
@@ -116,6 +117,11 @@ def of(*servers: str) -> list[dict]:
     if missing := set(servers) - {tool["server"] for tool in offered}:
         print(f"agent.yaml allows no tool of the MCP server {', '.join(sorted(missing))}", flush=True)
     return [tool for tool in offered if not servers or tool["server"] in servers]
+
+
+def shown(name: str) -> bool:
+    """Whether a page may see what this tool of the agent itself gets and answers. Those of MCP servers go through the service, which knows it."""
+    return name in shows["tools"] and all(name != tool["name"] for tool in offered)
 
 
 # ---------- other agents ----------

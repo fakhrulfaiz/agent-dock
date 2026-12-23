@@ -49,6 +49,7 @@ builder.add_edge("answer", END)
   added with `destinations=...`, so that the picture shows its lines.
 - **Loop:** a way back to an earlier node, with a counter in the state that ends it.
 - **Tools:** `llm.bind_tools(TOOLS)`, `ToolNode(TOOLS)` and `tools_condition`.
+- **Tools of a web page** (`page_tools` in agent.yaml): `*mcp_tools("page")` among the tools of the model.
 - **Asking another agent** listed under `agents` in agent.yaml: `from dock_tools import ask_agent`, then `await ask_agent("writer", state["topic"])` in a node (`ask_agent_and_wait` when it is not async). For a model that decides: `*mcp_tools("agents")` among its tools. Send all it needs; it sees nothing of this conversation.
 - **Tools of MCP servers in agent.yaml:** `from dock_tools import mcp_tools`, then `TOOLS = [*mcp_tools("github")]`. The file is part of agent-dock; install nothing. With `runs_in: desktop`, `mcp_tools("screen")` are the tools of its screen. LangChain models see the pictures in their answers.
 - **The same work for each item:** return `[Send("node", {...}) for one in items]` from the function of a conditional edge.

@@ -66,6 +66,10 @@ type request struct {
 	Text string          `json:"text"`
 
 	Pictures []Picture `json:"pictures"`
+	Shows    struct {
+		State []string `json:"state"`
+		Tools []string `json:"tools"`
+	} `json:"shows"`
 }
 
 type fields map[string]any
@@ -74,6 +78,7 @@ var (
 	output  = os.Stdout
 	writing sync.Mutex
 	tools   []Tool
+	shows   = map[string]bool{} // what agent.yaml lets a page see: "state plan", "tool find"
 )
 
 func send(message fields) {
@@ -105,6 +110,8 @@ type Run struct {
 	cost   float64
 	calls  map[string]chan request
 	number int
+	shown  fields
+	used   int
 	answer chan string // set while a question waits
 }
 
@@ -159,6 +166,41 @@ func (r *Run) Step(name string, got ...any) {
 		step["got"] = shown(got[0])
 	}
 	r.send("step", step)
+}
+
+// Show shows a value on a web page that talks over AG-UI, when agent.yaml has the name in `state` under `shows`.
+func (r *Run) Show(name string, value any) {
+	if !shows["state "+name] {
+		return
+	}
+	r.mutex.Lock()
+	defer r.mutex.Unlock()
+	values := fields{name: value}
+	for one, before := range r.shown {
+		if one != name {
+			values[one] = before
+		}
+	}
+	r.shown = values
+	r.send("state", fields{"values": values})
+}
+
+// Used says that the program used a tool of its own. A page sees it when agent.yaml has the name in `tools` under `shows`.
+func (r *Run) Used(name string, arguments map[string]any, answer any) {
+	if !shows["tool "+name] {
+		return
+	}
+	if arguments == nil {
+		arguments = map[string]any{}
+	}
+	result := shown(answer)
+	if result == nil {
+		result = ""
+	}
+	r.mutex.Lock()
+	defer r.mutex.Unlock()
+	r.used++
+	r.send("used", fields{"id": "used-" + strconv.Itoa(r.used), "name": name, "arguments": arguments, "result": result})
 }
 
 // Say sends the next piece of the reply. What the function returns comes after it.
@@ -315,6 +357,12 @@ func Serve(answer func(message string, run *Run) (string, error)) {
 		switch next.Op {
 		case "load":
 			tools = next.Tools
+			for _, name := range next.Shows.State {
+				shows["state "+name] = true
+			}
+			for _, name := range next.Shows.Tools {
+				shows["tool "+name] = true
+			}
 			if next.Protocol != protocol {
 				send(fields{"type": "loaded", "ok": false, "protocol": protocol, "problem": "dock.go is of another version than agent-dock. Make a new agent and copy its dock.go"})
 				continue

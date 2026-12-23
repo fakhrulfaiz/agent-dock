@@ -25,6 +25,7 @@ import dock_tools
 
 PROTOCOL = 1  # of docs/design/contract.md; the service has the same number
 CANCEL_GRACE = 5.0
+MAX_SEEN = 200_000  # characters of one value that a page may see
 MAX_SHOWN = 20_000  # characters of what went in or out of a step; the service has the same number
 HOME_FOLDER = os.getcwd()  # the agent's folder; its code may change the working directory
 
@@ -100,6 +101,7 @@ async def serve(inbox: asyncio.Queue, send) -> None:
                 if command.get("protocol") != PROTOCOL:
                     raise RuntimeError("agent-dock was updated while it ran. Restart it")
                 dock_tools.offered[:] = command.get("tools") or []
+                dock_tools.shows.update(command.get("shows") or {})
                 module = importlib.import_module(command["adapter"])
                 adapter = module.Adapter()
                 info = await adapter.load(command)
@@ -144,6 +146,11 @@ async def run(adapter, command: dict, send) -> None:
             kept = {name: event[name] for name in ("got", "gave") if command.get("record") and event.get(name) is not None}
             event = {name: value for name, value in event.items() if name not in ("got", "gave")}
             event |= {name: hide(plain(value), command)[:MAX_SHOWN + 1] for name, value in kept.items()}
+        if event["type"] == "state" and (event := chosen(event["values"], command)) is None:
+            return
+        if event["type"] == "used":
+            event = {**event, **({"arguments": seen(event["arguments"], command)} if "arguments" in event else {}),
+                     **({"result": hide(plain(event["result"]), command)[:MAX_SEEN]} if "result" in event else {})}
         send({"run": run_id, **event})
 
     try:
@@ -178,6 +185,23 @@ def describe(error: BaseException, command: dict) -> str:
             return f"{name} needs {key}"
     lines = str(error).strip().splitlines()
     return hide(lines[0] if lines else type(error).__name__, command)[:500]
+
+
+def seen(value, command: dict):
+    """A value as JSON, without the values of the agent's variables."""
+    try:
+        return json.loads(hide(json.dumps(value, ensure_ascii=False, default=simple), command))
+    except Exception:  # see plain
+        return None
+
+
+def chosen(values: dict, command: dict) -> dict | None:
+    """The fields of the state that agent.yaml names under `shows`, for a page. None when nothing of them is there."""
+    found = {name: seen(values[name], command) for name in dock_tools.shows["state"] if name in values}
+    for name in [name for name, value in found.items() if len(json.dumps(value)) > MAX_SEEN]:
+        print(f"{name} is too large to be shown on a page", flush=True)
+        del found[name]
+    return {"type": "state", "values": found} if found else None
 
 
 def plain(value) -> str:

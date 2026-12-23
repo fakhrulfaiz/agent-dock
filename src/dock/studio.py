@@ -506,7 +506,21 @@ class Studio:
                 change["saved"] = files.write(agent.directory, change["path"], change["after"], change["version"])["version"]
             return {"note": said, "changes": changes}
 
-        return await (self.change(work) if shown is None else self.rewrite(agent, ON_PAGE, work))
+        if shown is not None:
+            return await self.rewrite(agent, ON_PAGE, work)
+        found = await self.change(work)
+        return {**found, "note": " ".join(filter(None, (found["note"], self.left_behind(agent, (await self.host(agent)).ledger, action, at))))}
+
+    @staticmethod
+    def left_behind(agent: Agent, ledger, action: str, at: str) -> str:
+        """Says how many conversations wait for an answer in what is about to go."""
+        if agent.kind.waits or action not in ("remove", "remove_field", "change_field"):
+            return ""
+        count = sum(any(path == at or path.startswith(f"{at}:") for path in paths) if action == "remove" else True for paths in ledger.places_waiting())
+        if not count:
+            return ""
+        one, where = count == 1, " in this node" if action == "remove" else ""
+        return f"{count} conversation{'' if one else 's'} wait{'s' if one else ''} for an answer{where}, and may not go on after this change. Answer {'it' if one else 'them'} first."
 
     async def bring(self, request: Request, body: dict) -> dict:
         """A new agent from a folder on this computer. Its files are copied, so the folder itself stays as it is."""

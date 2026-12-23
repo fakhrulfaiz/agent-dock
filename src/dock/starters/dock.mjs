@@ -18,6 +18,8 @@
 //                            where data is base64
 //   await run.askAgent("writer", "A poem")       asks another agent, listed under `agents` in agent.yaml; returns its reply.
 //                            For one with `takes`, give an object instead of a text
+//   run.show("plan", value)  shows a value on a web page that talks over AG-UI, when agent.yaml has "plan" in `state` under `shows`
+//   run.used("find", args, answer)               says that the program used a tool of its own; shown when "find" is in `tools` there
 //   run.tools                those tools: [{ name, server, description, schema }]
 //   run.usage(input, output, cached)             adds tokens
 //   run.spent(amount, "USD")                     adds what a call has cost
@@ -32,6 +34,7 @@ const send = (message) => process.stdout.write(JSON.stringify(message) + "\n")
 globalThis.console = new Console(process.stderr, process.stderr) // the standard output is for messages
 
 let tools = []
+let shows = {} // what agent.yaml lets a page see
 let returns = false // whether agent.yaml says what comes out
 let current = null // the one message this process works on
 const calls = new Map()
@@ -45,6 +48,8 @@ class Run {
   #tokens = null
   #cost = null
   #answer = null
+  #shown = {}
+  #used = 0
 
   constructor(request) {
     this.#id = request.run
@@ -74,6 +79,18 @@ class Run {
 
   gave(value) {
     this.#gave = value
+  }
+
+  show(name, value) {
+    this.#shown = { ...this.#shown, [name]: value ?? null }
+    const values = Object.fromEntries(Object.entries(this.#shown).filter(([one]) => shows.state?.includes(one)))
+    if (name in values) this.#send("state", { values })
+  }
+
+  used(name, args, answer) {
+    if (!shows.tools?.includes(name)) return
+    this.#used += 1
+    this.#send("used", { id: `used-${this.#used}`, name, arguments: args ?? {}, result: shown(answer) ?? "" })
   }
 
   say(text) {
@@ -175,6 +192,7 @@ export function serve(answer) {
     if (request.op === "load") {
       tools = request.tools ?? []
       returns = Boolean(request.returns)
+      shows = request.shows ?? {}
       const same = request.protocol === PROTOCOL
       send({
         type: "loaded",

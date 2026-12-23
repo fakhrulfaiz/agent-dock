@@ -41,7 +41,9 @@ who the person is and let them use only their own conversations. The sample has 
   it are given to the agent as text.
 - The `id` of a message works like the [`id`](use-from-your-app.md#try-again-safely) of plain JSON: the same one never runs twice.
 - `forwardedProps.model` chooses one of the agent's `models`.
-- `tools`, `context` and `state` of the page are not used.
+- `context` is what your page says about itself, such as the open order. It goes to the agent at the end of the message, in words. Not for an agent that
+  [`takes`](agent-yaml.md#json-in-and-out) an object.
+- `tools` says which [tools the page has](#tools-that-your-page-carries-out). `state` is not used.
 
 The answer is a stream of events:
 
@@ -51,6 +53,8 @@ The answer is a stream of events:
 | `STEP_STARTED`, `STEP_FINISHED` | A step, with its name |
 | `TEXT_MESSAGE_START`, `TEXT_MESSAGE_CONTENT`, `TEXT_MESSAGE_END` | The reply, in pieces |
 | `MESSAGES_SNAPSHOT` | All messages, with the final reply. It replaces the pieces |
+| `STATE_SNAPSHOT` | The fields of the state that you [let the page see](#let-the-page-see-more) |
+| `TOOL_CALL_START`, `TOOL_CALL_ARGS`, `TOOL_CALL_END`, `TOOL_CALL_RESULT` | A tool that you let the page see, or that the page has to carry out |
 | `RUN_FINISHED` | The end. `outcome.type` is `success`, `interrupt` (a question) or `cancelled`. `result` has the object of an agent that `returns` one |
 | `RUN_ERROR` | It went wrong, with one sentence |
 
@@ -65,6 +69,89 @@ a new run:
 
 `"status": "cancelled"` closes the question without an answer.
 
+## Let the page see more
+
+A page gets the names of steps, but not what is in them. To show a plan, a list of results or what a tool found, name it in `agent.yaml`:
+
+```yaml
+shows:
+  state: [plan, results]
+  tools: [search, github_list_issues]
+```
+
+The page then gets a `STATE_SNAPSHOT` each time one of these fields changes, and `TOOL_CALL_…` events for these tools, with what each was given and what it answered. Everything
+else stays with the agent. So name only what every visitor of the page may read.
+
+| Kind | `state` | `tools` |
+|---|---|---|
+| LangGraph | Fields of the graph's state | Its tools |
+| Google ADK | Values of the session, such as those of `output_key` | Its tools |
+| Python function | `context.show("plan", ["read", "write"])` | `context.used("search", {"query": "tea"}, "3 pages")` |
+| JavaScript, Go | `run.show("plan", […])`, `run.Show` | `run.used("search", { query: "tea" }, "3 pages")`, `run.Used` |
+| CrewAI, Pydantic AI | None | Their tools |
+
+For every kind, coding agents too, `tools` also takes the tools of [MCP servers](mcp-servers.md) and [other agents](other-agents.md), by the name they have for the agent, such as
+`github_list_issues` or `ask_writer`.
+
+## Tools that your page carries out
+
+An agent can use something that only your page can do: show a place on a map, open an order, fill in a form. Say so in `agent.yaml`:
+
+```yaml
+page_tools:
+  show_map:
+    about: Shows a place on the map of the page
+    takes: {place: text}
+```
+
+`about` tells the model when to use it. `takes` has its fields, as [in an agent](agent-yaml.md#json-in-and-out). The agent gets it in the same way as the
+[tools of MCP servers](mcp-servers.md#how-each-kind-of-agent-uses-them). In LangGraph that is `mcp_tools("page")`, and in a function `context.use("show_map", place="Penang")`.
+
+1. The page sends the tools it has in `tools`. Only the `name` counts.
+2. When the agent uses one, the run ends. `outcome.pendingToolCallIds` has its id, and the `TOOL_CALL_…` events before it say what to do.
+3. The page does it, and sends a new run with one message more: `{"id": "m2", "role": "tool", "toolCallId": "the id", "content": "The map shows Penang"}`. With `"error": "…"` the
+   agent hears that it failed.
+4. The agent goes on from there.
+
+An agent that is used without such a page, for example in a terminal, hears that the tool does not work there. When the person writes something new instead, the agent gives the tool up.
+A page that was closed in the middle finds the tool as `page_tool` in the [result](use-from-your-app.md#long-work) of the conversation.
+
+The sample page has one tool, `show_note` with `takes: {text: text}`. Add it to an agent and ask for a note.
+
+## With CopilotKit
+
+[CopilotKit](https://docs.copilotkit.ai) has a finished chat for React that speaks AG-UI. It has a part on your server, which keeps the token:
+
+```js
+import { createServer } from "node:http"
+import { CopilotRuntime } from "@copilotkit/runtime/v2"
+import { createCopilotNodeListener } from "@copilotkit/runtime/v2/node"
+import { HttpAgent } from "@ag-ui/client"
+
+const guide = new HttpAgent({
+  url: "http://127.0.0.1:8790/agents/my-agent/ag-ui",
+  headers: { Authorization: `Bearer ${process.env.DOCK_APP_TOKEN}` },
+})
+const runtime = new CopilotRuntime({ agents: { guide } })
+createServer(createCopilotNodeListener({ runtime, basePath: "/api/copilotkit" })).listen(4000)
+```
+
+And a part on the page:
+
+```jsx
+import { CopilotKit, CopilotChat, useAgent, useAgentContext, useFrontendTool, useInterrupt } from "@copilotkit/react-core/v2"
+
+function Page() {
+  const { agent } = useAgent({ agentId: "guide" }) // agent.state has the fields under `shows`
+  useAgentContext({ description: "The open city", value: "Penang" })
+  useFrontendTool({ name: "show_map", parameters: z.object({ place: z.string() }), handler: async ({ place }) => showMap(place) })
+  useInterrupt({ agentId: "guide", render: ({ interrupt, resolve }) => <button onClick={() => resolve("yes")}>{interrupt.message}</button> })
+  return <CopilotChat agentId="guide" />
+}
+```
+
+Tried with version 1.93.1. It counts its use unless `COPILOTKIT_TELEMETRY_DISABLED=true` is set where its server runs.
+
 ## When the page is closed
 
 The agent goes on. When the page is back, ask for the [result](use-from-your-app.md#long-work) of the conversation. A question that is open has its `question_id` there, which is
@@ -72,5 +159,5 @@ the `interruptId` of the answer. Closing the connection does not stop the agent:
 
 ## What the page can see
 
-The reply, the names of steps, questions, problems and the number of tokens. Not what steps did, the state of a graph, prompts or keys. The question of a
+The reply, the names of steps, questions, problems and the number of tokens. Fields of the state and details of tools only when [`shows`](#let-the-page-see-more) names them. Never prompts or keys. The question of a
 [tool that asks first](mcp-servers.md#when-it-asks) shows what the tool is about to do, as the person has to decide about that.

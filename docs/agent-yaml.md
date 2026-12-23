@@ -24,6 +24,8 @@ env: [DEEPSEEK_API_KEY]
 | `output` | found by itself | The field shown as the reply. LangGraph only |
 | `takes`, `returns` | text | The fields of the message and of the reply, for apps that send and want JSON. [See below](#json-in-and-out). Not for a coding agent |
 | `record` | `false` | `true` keeps [what goes in and out of each step](#what-goes-in-and-out-of-steps) with the runs. Not for a coding agent |
+| `shows` | none | Fields of the state and tools that [a web page may see](web-page.md#let-the-page-see-more) |
+| `page_tools` | none | Tools that [a web page carries out](web-page.md#tools-that-your-page-carries-out) for the agent |
 | `model` | none | The model used when the caller does not choose one |
 | `models` | none | The models a caller may choose. A [coding agent](coding-agents.md#models) without it offers all its program has |
 | `env` | none | Environment variables the agent may see. `NAME=OTHER` gives it the [key](keys.md#different-keys-for-different-agents) `OTHER` as `NAME` |

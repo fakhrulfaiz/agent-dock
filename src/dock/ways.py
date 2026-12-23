@@ -1,7 +1,7 @@
 """Ways in for apps, beside A2A: a plain JSON call and AG-UI 1.0. See docs/use-from-your-app.md and docs/design/ways.md.
 
 Both send the message through the same handler as A2A, so waiting, stopping and repeated messages work alike. A `Talk` reads its events to the end, also when
-the app that asked is gone. What leaves here is named one by one: the reply, the names of steps, questions, tokens. Never what steps did, the state of a graph or prompts.
+the app that asked is gone. What leaves here is named one by one: the reply, the names of steps, questions, tokens, and what `shows` in agent.yaml names. Never what steps did or prompts.
 """
 
 from __future__ import annotations
@@ -23,7 +23,7 @@ from starlette.requests import Request
 from starlette.responses import JSONResponse
 from starlette.routing import Route
 
-from dock import forms
+from dock import forms, pages
 from dock.agents import Agent
 from dock.executor import BUSY, MAX_ID
 
@@ -99,6 +99,10 @@ class Talk:
                 await self.add({"type": "step", "id": step["id"], "name": step.get("name", ""), "state": "running"})
             elif (name := self.open.pop(step["id"], None)) is not None:
                 await self.add({"type": "step", "id": step["id"], "name": name, "state": step["state"]})
+        if "state" in metadata:
+            await self.add({"type": "state", "values": whole(metadata["state"])})
+        if tool := metadata.get("tool"):
+            await self.add({"type": "tool", **whole(tool)})
         if state in ENDS and isinstance(event, TaskStatusUpdateEvent):
             await self.add({"type": "end", "state": ENDS[state], "text": text, "ask": metadata.get("ask"), "usage": metadata.get("usage")})
 
@@ -259,6 +263,8 @@ class Ways:
         elif state == "input_required":
             ask = end.get("ask") or {}
             found |= {"question": ask.get("text") or end["text"], "choices": [choice["name"] for choice in ask.get("choices") or []]}
+            if ask.get("page"):
+                found["page_tool"] = whole(ask["page"])
         elif state in ("failed", "busy"):
             found["problem"] = end["text"] or BUSY
         if end.get("usage"):
@@ -320,10 +326,28 @@ class Ways:
             raise Wrong("messages and resume must be lists, and forwardedProps an object", 400)
         model = self.text(extra.get("model"), "forwardedProps.model")
         self.own(request, entry, thread, begin=True)
+        has = {pages.OFFERS: {"tools": [tool["name"] for tool in body.get("tools") or [] if isinstance(tool, dict) and isinstance(tool.get("name"), str)], "failed": False}}
+        problem, talk, history = None, None, None
+        done = next((m for m in reversed(messages) if m.get("role") == "tool" and m.get("toolCallId") == self.wanted(entry, thread)), None)
+        if done is None and messages and not resume and messages[-1].get("role") == "tool":  # the same once more, or too late
+            done = messages[-1]
+        if done is not None:
+            sent = f"answer-{done.get('toolCallId')}"[:MAX_ID]
+            if done.get("toolCallId") == self.wanted(entry, thread) or entry.ledger.run_of(thread, sent) or (agent.id, thread, sent) in self.talks:
+                has[pages.OFFERS]["failed"] = bool(done.get("error"))
+                talk = self.talk(agent, entry, thread, sent, words(done.get("content")) or str(done.get("error") or "Done"), model, inside=has)
+            else:
+                problem = "The agent does not wait for this tool any more"
+            if done is not messages[-1] and talk:  # and the person has written more since
+                await talk.end()
+                talk = None
+        elif self.wanted(entry, thread) and not resume:  # the page went on without doing it
+            await self.stopped(entry, thread)
         known = entry.ledger.context(thread)
         open_id = entry.ledger.question_of(thread)
-        problem, talk, history = None, None, None
-        if resume:
+        if talk or problem:
+            pass
+        elif resume:
             [answer, *more] = resume
             identity = answer.get("interruptId") if isinstance(answer, dict) else None
             sent = f"answer-{identity}"
@@ -334,7 +358,7 @@ class Ways:
             elif (text := answered(answer.get("payload"))) is None:
                 problem = "The answer must be a text"
             else:
-                talk = self.talk(agent, entry, thread, sent, text, model)
+                talk = self.talk(agent, entry, thread, sent, text, model, inside=has)
         else:
             new = next((m for m in reversed(messages) if m.get("role") == "user"), None)
             text = words(new.get("content")) if new else ""
@@ -347,9 +371,16 @@ class Ways:
             else:
                 if known is None and (before := [m for m in messages if m is not new and m.get("role") in ("user", "assistant") and words(m.get("content"))]):
                     history = "\n".join(f"{'Person' if m['role'] == 'user' else 'Agent'}: {words(m['content'])}" for m in before)
-                talk = self.talk(agent, entry, thread, identity, text, model, history)
+                talk = self.talk(agent, entry, thread, identity, text if agent.takes else text + pages.about(body.get("context")), model, history, inside=has)
         events = written(agent, entry, talk, problem, thread, run_id, messages)
         return EventSourceResponse(({"data": json.dumps(event, ensure_ascii=False)} async for event in events), sep="\n", ping=15, headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"})
+
+    @staticmethod
+    def wanted(entry, thread: str) -> str | None:
+        """The id of the tool that this page has to carry out now."""
+        if not entry.ledger.question_of(thread):
+            return None
+        return ((entry.ledger.runs_in(thread)[-1]["ask"] or {}).get("page") or {}).get("id")
 
     def routes(self) -> list[Route]:
         one = "/agents/{agent_id}"
@@ -359,6 +390,15 @@ class Ways:
             Route(f"{one}/stop", self.route(self.stop), methods=["POST"]),
             Route(f"{one}/conversations/{{conversation}}/result", self.route(self.result), methods=["GET"]),
         ]
+
+
+def whole(value):
+    """The values of a message of A2A, which has only one kind of number."""
+    if isinstance(value, dict):
+        return {key: whole(one) for key, one in value.items()}
+    if isinstance(value, list):
+        return [whole(one) for one in value]
+    return int(value) if isinstance(value, float) and value.is_integer() else value
 
 
 def words(content) -> str:
@@ -381,6 +421,7 @@ def answered(payload) -> str | None:
 async def written(agent: Agent, entry, talk: Talk | None, problem: str | None, thread: str, run_id: str, messages: list[dict]) -> AsyncIterator[dict]:
     """The events of AG-UI 1.0 for one run."""
     reply, said, writing, steps = str(uuid.uuid4()), "", False, {}
+    calls: dict[str, list[dict]] = {}  # the messages that uses of tools add to the conversation
 
     def event(kind: str, **more) -> dict:
         return {"type": kind, "timestamp": int(datetime.now(UTC).timestamp() * 1000), **more}
@@ -392,6 +433,12 @@ async def written(agent: Agent, entry, talk: Talk | None, problem: str | None, t
     if talk is None:  # the question was closed without an answer
         yield event("RUN_FINISHED", threadId=thread, runId=run_id, outcome={"type": "cancelled"})
         return
+    def begun(call: dict) -> list[dict]:
+        given = json.dumps(call.get("arguments") or {}, ensure_ascii=False)
+        calls[call["id"]] = [{"id": call["id"], "role": "assistant", "toolCalls": [{"id": call["id"], "type": "function", "function": {"name": call["name"], "arguments": given}}]}]
+        return [event("TOOL_CALL_START", toolCallId=call["id"], toolCallName=call["name"]), event("TOOL_CALL_ARGS", toolCallId=call["id"], delta=given),
+                event("TOOL_CALL_END", toolCallId=call["id"])]
+
     async for one in talk.read():
         if one["type"] == "step":  # a name may be open only once, and several nodes can share one
             name = one["name"] or "Step"
@@ -401,6 +448,20 @@ async def written(agent: Agent, entry, talk: Talk | None, problem: str | None, t
                 yield event("STEP_STARTED", stepName=name)
             elif one["state"] != "running" and before == 1:
                 yield event("STEP_FINISHED", stepName=name)
+        elif one["type"] == "state":
+            yield event("STATE_SNAPSHOT", snapshot=one["values"])
+        elif one["type"] == "tool":
+            if one["id"] not in calls and "name" in one:
+                if writing:  # what comes after it is a message of its own
+                    writing = False
+                    yield event("TEXT_MESSAGE_END", messageId=reply)
+                    reply = str(uuid.uuid4())
+                for more in begun(one):
+                    yield more
+            if "result" in one and len(calls.get(one["id"], ())) == 1:
+                answer = {"id": str(uuid.uuid4()), "role": "tool", "toolCallId": one["id"], "content": one["result"]}
+                calls[one["id"]].append(answer)
+                yield event("TOOL_CALL_RESULT", messageId=answer["id"], toolCallId=one["id"], content=one["result"], role="tool")
         elif one["type"] == "text" and (one["append"] or not said):
             if not one["text"]:
                 continue
@@ -414,7 +475,7 @@ async def written(agent: Agent, entry, talk: Talk | None, problem: str | None, t
             if writing:
                 writing = False
                 yield event("TEXT_MESSAGE_END", messageId=reply)
-            yield event("MESSAGES_SNAPSHOT", messages=[*messages, {"id": reply, "role": "assistant", "content": said}])
+            yield event("MESSAGES_SNAPSHOT", messages=[*messages, *(m for made in calls.values() for m in made), {"id": reply, "role": "assistant", "content": said}])
     if writing:
         yield event("TEXT_MESSAGE_END", messageId=reply)
     for name, count in steps.items():
@@ -427,7 +488,11 @@ async def written(agent: Agent, entry, talk: Talk | None, problem: str | None, t
         yield event("RUN_ERROR", message=found["problem"], **usage)
         return
     more = {}
-    if one["state"] == "input_required":
+    if one["state"] == "input_required" and "page_tool" in found:
+        for made in begun(found["page_tool"]):
+            yield made
+        outcome = {"type": "success", "pendingToolCallIds": [found["page_tool"]["id"]]}
+    elif one["state"] == "input_required":
         choices = found["choices"]
         interrupt = {"id": entry.ledger.question_of(thread) or "", "reason": "input_required", "message": found["question"],
                      "responseSchema": {"type": "string", **({"enum": choices} if choices else {})}}

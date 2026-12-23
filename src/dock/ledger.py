@@ -210,6 +210,11 @@ class Ledger:
                                "FROM contexts WHERE waiting_task IS NOT NULL")
         return [r["waiting_task"] for r in rows if not held or (json.loads(r["ask"] or "null") or {}).get("tool")]
 
+    def places_waiting(self) -> list[list[str]]:
+        """For each open question that is saved and holds no process: the steps that wait for its answer, by their place in the picture."""
+        rows = self.db.execute("SELECT steps, ask FROM runs JOIN contexts ON contexts.waiting_task=runs.task WHERE runs.status='input_required'")
+        return [[step["path"] for step in json.loads(row["steps"] or "[]") if step["state"] == "waiting"] for row in rows if not (json.loads(row["ask"] or "null") or {}).get("tool")]
+
     def fail_unfinished(self) -> list[str]:
         """Runs a previous service process left behind. Returns their task ids."""
         tasks = [r["task"] for r in self.db.execute("SELECT task FROM runs WHERE status='running'")]

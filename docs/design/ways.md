@@ -4,7 +4,7 @@ How apps talk to agents without knowing what is behind them. For people who use 
 
 ## Rules
 
-- What leaves is named one by one (`Talk.take` in `ways.py`): the reply, names of steps, questions, problems, tokens. A new field of our own events goes to no app until
+- What leaves is named one by one (`Talk.take` in `ways.py`): the reply, names of steps, questions, problems, tokens, and what `shows` names. A new field of our own events goes to no app until
   somebody adds it there. A2A is different: it has carried `metadata` from the start, and the Agentry plugin reads it.
 - Plain JSON and AG-UI send their message through the handler of A2A, inside the process. So waiting, stopping, limits and repeated messages have one implementation.
 - A run belongs to the service, not to the connection. A `Talk` reads it to the end. Whoever sends the same message again joins it, or gets the saved result.
@@ -34,5 +34,13 @@ signature: the app fetches the result with its token.
 
 ## AG-UI
 
-Written from our own events for version 1.0, without the connectors of the frameworks. Those would send the state and the arguments of tools to the page, and there is none for
-coding agents and programs. Checked with the official client (`@ag-ui/client`).
+Written from our own events for version 1.0, without the connectors of the frameworks. Those would send the whole state and the arguments of all tools to the page, and there is none for
+coding agents and programs. Checked with the official client (`@ag-ui/client`) and with CopilotKit.
+
+- `shows` (`pages.py`) is a list of names, so a new field of the state stays inside until somebody names it. The adapter sends only these, and the service looks at the names again. They
+  travel in the `metadata` of A2A (`state`, `tool`), so the order of all events stays right. Whoever may talk to the agent over A2A sees them too: they were named to be seen.
+- A tool of the page stands on the path of MCP tools (`Work.asks`), as a question that no person answers. So it works for all kinds, holds only its run, and ends with the same time limit.
+  Pages do several tools one after the other. AG-UI also lets a page do them at once, which would save a request and need a second state for half-answered runs.
+- Tools have to be in `agent.yaml`, although AG-UI sends them with each message: a graph is built before the first page is there, and what a page may tell a model is for the owner of the
+  agent to decide. A tool that the page has and `agent.yaml` has not is ignored.
+- `context` is added to the message in words. It is what the person could have written, so it gives a page no power it did not have.

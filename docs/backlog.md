@@ -47,11 +47,14 @@ Things that work for one and not yet for the others. A line goes away when it wo
 | **Objects in and out (`takes`, `returns`)** | LangGraph, CrewAI, functions and programs get the fields. Google ADK and Pydantic AI get JSON as text | Their own ways for it (`output_schema`, `output_type`), so that the model has to keep to it. Coding agents: a task with fields. A form for them in **Settings**, and fields instead of JSON in the chat | S each |
 | **Objects in and out, tried** | LangGraph, CrewAI, a function, JavaScript and Go | Google ADK and Pydantic AI with a real model | S |
 | **What goes in and out of steps** | All frameworks. Functions and programs say it themselves | A tool of an MCP server that a function or a program uses is no step yet. A nested graph that is called inside a node. The keys of programs in other languages are not taken out. Deleting it after some days by itself | S each |
-| **What a web page gets over AG-UI** | Reply, steps, questions, tokens | Chosen fields of the state and details of tools (`shows` in `agent.yaml`). Tools and context of the page, which are ignored today. Files. What a coding agent did | M |
+| **What a web page gets over AG-UI** | Reply, steps, questions, tokens, chosen fields of the state, chosen tools | Fields that the page itself changes (`state` in its request, which is ignored). CrewAI and Pydantic AI have no fields to show. What a coding agent did, apart from tools of MCP servers | S each |
+| **`shows` and `page_tools`** | `agent.yaml` | Fields for them in **Settings** | S |
+| **Tools of a web page** | All kinds, one after the other | Several at once in one request. An agent that is asked by another one cannot use the page of the first | S each |
 | **Asking other agents** | All kinds, and the helpers for JavaScript and Go | The node on the picture only offers agents that take a text. The chat does not show the steps of the agent that was asked, only its run does. Agents at an address (A2A) | S each |
 | **Asking other agents, tried** | All frameworks, a function, JavaScript and a stand-in for coding agents, with stand-ins for models | A real model that decides when to ask. Go was only compiled and tried by hand | S |
+| **A warning before old conversations break** | Changes on the picture | Changes in **Code**, by **Ask** and by another program | S |
 | **Unsaved typing on the page** | Files, settings, tests, MCP servers, other agents | The form for a new MCP server while it is filled in | S |
-| **AG-UI, tried** | The official client and the sample page | CopilotKit and other ready-made chats | S |
+| **AG-UI, tried** | The official client, the sample page and CopilotKit | Other ready-made chats, such as assistant-ui | S |
 | **Ways in for apps, on Windows** | Linux | `dock app` and the sample page in PowerShell, on a real computer | S |
 | **Tried on a real Windows computer** | None | Sign in (the program opens the browser itself there), **Choose…** with several drives, the width of the chat, installing a coding agent. Part of **Windows, on a real computer** | S |
 
@@ -110,7 +113,6 @@ It is there for every kind of agent, see [sandbox.md](sandbox.md). What is left:
 | **Budgets in money** | M | [Limits](limits.md) count tokens per day. A price per model and a limit per month, with a warning at 80% |
 | **Run records** | M | Message, steps, questions and answers, result, time and cost of each run |
 | **Traces for other tools** | S | OpenTelemetry, off by default, to an address the person sets. Without what people wrote, unless that is turned on too |
-| **A warning before old conversations break** | S | Removing a node or a field of the state of a LangGraph graph can break conversations that stopped there. Say so before saving, with their number |
 | **Take a graph elsewhere** | S | Write the files that Aegra or LangGraph's own server need, so nobody is tied to agent-dock |
 
 ### Running it for more people

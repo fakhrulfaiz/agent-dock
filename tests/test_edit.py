@@ -5,7 +5,7 @@ import shutil
 import sys
 from pathlib import Path
 
-from helpers import EXAMPLES, link, reply_of, write_agent
+from helpers import EXAMPLES, link, reply_of, state_of, write_agent
 
 GRAPH = """
 from typing import TypedDict
@@ -74,6 +74,28 @@ class ChatFake(BaseChatModel):
         answer = AIMessage(last.content) if last.type == "tool" else AIMessage("", tool_calls=[{"name": "shop_look", "args": {"word": "tea"}, "id": "1"}])
         return ChatResult(generations=[ChatGeneration(message=answer)])
 """
+ASKS = """
+from typing import TypedDict
+from langgraph.graph import END, START, StateGraph
+from langgraph.types import interrupt
+
+class State(TypedDict):
+    text: str
+    note: str
+
+def first(state):
+    return {}
+
+def ask(state):
+    return {"text": interrupt("Which one?")}
+
+builder = StateGraph(State)
+builder.add_node("first", first)
+builder.add_node("ask", ask)
+builder.add_edge(START, "first")
+builder.add_edge("first", "ask")
+builder.add_edge("ask", END)
+"""
 CALLS = """
 from langchain_fake import ChatFake
 from langgraph.graph import END, START, MessagesState, StateGraph
@@ -115,6 +137,20 @@ class Bench:
 def copy(agents, name):
     shutil.copytree(EXAMPLES / name, agents / name, ignore=shutil.ignore_patterns(".venv", "__pycache__"))
     link(agents / name / ".venv", EXAMPLES / name / ".venv")
+
+
+def test_a_change_that_leaves_conversations_behind_says_so(server, tmp_path):
+    write_agent(tmp_path / "agents", "one", ASKS, "input: text\noutput: text\n")
+    dock = server({"DOCK_EDIT": "1"})
+    bench, words = Bench(dock, "one"), "2 conversations wait for an answer in this node, and may not go on after this change. Answer them first."
+    for conversation in "ab":
+        assert state_of(dock.send("one", conversation, "hi")) == "INPUT_REQUIRED"
+    assert words in bench.ask("remove", "ask").json()["note"]
+    assert "2 conversations wait for an answer, and" in bench.ask("remove_field", "state:note").json()["note"]
+    assert "wait" not in bench.ask("remove", "first").json()["note"] and "wait" not in bench.ask("add", name="more", what="function", after="first").json()["note"]
+    for conversation in "ab":
+        assert reply_of(dock.send("one", conversation, "this")) == "this"
+    assert "wait" not in bench.ask("remove", "ask").json()["note"]
 
 
 def test_nodes_and_lines_of_a_graph(server, tmp_path):

@@ -111,7 +111,7 @@ def recognise(read) -> tuple[dict, dict[str, str]] | None:
 
 
 KIND = Kind(
-    name="Other language", icon="code", adapter="", file="agent.yaml", check=check, command=command, build=build, logo=logo, places=PLACES, sources=SOURCES, waits=True,
+    name="Other language", icon="code", state=True, adapter="", file="agent.yaml", check=check, command=command, build=build, logo=logo, places=PLACES, sources=SOURCES, waits=True,
     settings=(Setting("command", "Command that starts it", "node agent.mjs"), Setting("build", "Command that builds it", "Empty when there is nothing to build")),
     asks_note="Your program asks with run.askAgent(\"writer\", \"…\") in JavaScript, and run.AskAgent in Go.",
     tools_note="Your program uses them with run.use(\"github_search\", { query: \"…\" }) in JavaScript, and run.Use in Go. run.tools lists them.",

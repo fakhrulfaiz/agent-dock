@@ -26,6 +26,7 @@ class Context:
         self.tools: list[dict] = dock_tools.offered  # of its MCP servers: `name`, `server`, `description` and `schema`
         self._emit = emit
         self._steps, self._gave = 0, None
+        self._shown, self._used = {}, 0
 
     def step(self, name: str, got=None) -> None:
         """Says what the function does now. The step before it is done. `got`, what goes into it, is kept only with `record: true` in agent.yaml."""
@@ -53,6 +54,17 @@ class Context:
     def ask_agent(self, agent: str, message) -> str:
         """Asks another agent that is listed under `agents` in agent.yaml, and returns its reply. `message` is a text, or an object for an agent that takes one."""
         return dock_tools.ask_agent_and_wait(agent, message)
+
+    def show(self, name: str, value) -> None:
+        """Shows a value on a web page that talks over AG-UI, when agent.yaml has the name in `state` under `shows`. The same name again replaces it."""
+        self._shown = {**self._shown, name: value}
+        self._emit({"type": "state", "values": self._shown})
+
+    def used(self, name: str, arguments: dict, result) -> None:
+        """Says that the function used a tool of its own. A page sees it when agent.yaml has the name in `tools` under `shows`."""
+        if dock_tools.shown(name):
+            self._used += 1
+            self._emit({"type": "used", "id": f"used-{self._used}", "name": name, "arguments": arguments, "result": result})
 
     def _end(self, state: str) -> None:
         if self._steps:

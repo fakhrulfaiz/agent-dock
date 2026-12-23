@@ -57,6 +57,16 @@ Other agents of the person, for any framework. Each becomes a tool `ask_<id>`, a
 agents: [writer]        # or writer: {ask: true, about: Writes letters} to ask the person first, and to say when it is right
 ```
 
+For a web page of the person that talks to the agent over AG-UI, for any framework. Without this it sees the reply, questions and the names of steps only:
+
+```yaml
+shows:
+  state: [plan]         # fields of the state (LangGraph, ADK), or what a function shows with context.show("plan", …)
+  tools: [search]       # what these tools get and answer. Only what every visitor may read
+page_tools:             # the page carries these out; the agent uses them like tools of an MCP server called page
+  show_map: {about: Shows a place on the map of the page, takes: {place: text}}
+```
+
 ## Rules
 
 - Imports start at the agent's folder: `from tools import search` finds tools.py beside agent.yaml.
