@@ -22,6 +22,7 @@ Open work is in `docs/backlog.md`; finished items are removed from it. Where it 
 - `connections.py` passes an agent's requests on to its model, with the real key, and counts the tokens. Never save or log what is in them. See `docs/design/model-connections.md`.
 - `limits.py` has how long an agent may work and how many tokens it may use in a day. See `docs/limits.md`.
 - `Dockerfile`, `compose.yaml` and `docs/docker.md` belong together; `tests/test_docker.py` tries them, only with `DOCK_TEST_IMAGE`.
+- `packing.py` makes an image of agents (`dock build`) and writes one for other servers (`dock export`), `traces.py` sends finished runs to `DOCK_TRACES_URL`, without words unless asked.
 - `versions.py` keeps the code of agents after each change, `trials.py` tries an agent or a change in a copy, `cases.py` reads `tests.yaml`. See `docs/design/repair.md`.
 - `pages.py` reads what a web page may see and do (`shows`, `page_tools`); `ways.py` has the ways in for apps beside A2A (plain JSON, AG-UI), `apps.py` their tokens, `forms.py` what an agent `takes` and `returns`. See `docs/design/ways.md`. A new route is closed to app tokens until `apps.may` allows it.
 - `sandbox.py` runs agents in a sandbox of Agentry Sandbox (another repository); `worker/_dock_there.py` is our helper inside it. See `docs/design/sandbox.md`.
@@ -60,7 +61,7 @@ cd plugin && pnpm install --ignore-workspace && pnpm typecheck && pnpm test   # 
 - Dependencies are pinned to exact versions. The service must not depend on `crewai`.
 - The person sees one plain sentence for a problem. The trace goes to the log.
 - Every route in `studio.py` that writes goes through its editing check (`DOCK_EDIT`, JSON, Origin).
-- Nothing may send a user's data anywhere except where the agent's own code sends it, the provider of its `connection`, or the provider of a key when a person presses **Check**. Keep CrewAI's
+- Nothing may send a user's data anywhere except where the agent's own code sends it, the provider of its `connection`, the provider of a key when a person presses **Check**, or the address in `DOCK_TRACES_URL`. Keep CrewAI's
   telemetry, tracing and `.env` loading off (`QUIET` in `kinds/crewai.py`).
 - `README.md` and `docs/` are for people who use agent-dock: plain English, no history, no design notes.
   Designs go in `docs/design/`. Update the docs with each change in behaviour, and run the examples you touch.

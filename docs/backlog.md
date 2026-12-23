@@ -12,7 +12,6 @@ The order of the core, and what each part means, is in [design/core.md](design/c
 | **Windows, on a real computer** | M | Install, run, Stop, crash and edit work there, and nothing keeps running after the service closes. The code is written |
 | **Add-on for the Agentry desktop app** | L | A switch in the app downloads, starts, watches and stops agent-dock |
 | **A finished image to download** | S | `docker compose up` fetches it from a registry instead of building it. It needs a decision where, and a release for each version |
-| **Pack agents into an image** | M | `dock build` makes an image with chosen agents and their packages, for Docker, Cloud Run and others |
 
 ## Not the same everywhere yet
 
@@ -32,7 +31,10 @@ Things that work for one and not yet for the others. A line goes away when it wo
 | **Connect other apps** | Claude Code, Codex, OpenCode, Gemini CLI, Agentry | Pi has no MCP of its own. The copied lines are for bash; PowerShell needs `$env:DOCK_TOKEN` | S |
 | **Connect other apps, tried** | Codex and Gemini CLI take the line and save it | Use agent-dock from a signed-in Codex and Gemini CLI | S |
 | **A limit of tokens for each day** | Checked at each request with a connection; otherwise after each message | Python functions, and programs that do not tell their tokens, only with a connection. A failed message without a connection is not counted | S |
-| **In the container** | All frameworks, Python functions | Coding agents, Ask, Node and Go: an image with them. Agents that run in a sandbox: the address of Agentry Sandbox from inside. | S each |
+| **In the container** | All frameworks, Python functions, JavaScript. OpenCode is installed and loads | Go: an image with it. A coding agent that does real work there; Codex, Claude, Gemini CLI and Pi. Agents that run in a sandbox: the address of Agentry Sandbox from inside | S each |
+| **`dock build`, tried** | LangGraph, JavaScript and OpenCode in Docker on Linux, without network | Cloud Run and other services. From Windows, where scripts lose the mark that they can be started | S each |
+| **`dock export`** | LangGraph, tried with LangGraph's own server and Aegra | ADK (Agent Engine) and CrewAI (its own platform) | S each |
+| **Traces, tried** | Jaeger | Langfuse, Phoenix, Grafana. Each request to a model as a step of its own | S |
 | **A message from a timer, tried** | `dock send` on Linux and in the container | Windows Task Scheduler on a real computer | S |
 | **Repair, tests and versions** | All frameworks, Python functions, programs | Coding agents have no code to repair, but a test for one (a task in a copy of a folder) would be useful. Agents in a sandbox: written, a try was not run there. Files that are not text are not in a version | M |
 | **Repair, tried** | A stand-in for the coding agent, with a Python function | A real coding agent and a real model | S |
@@ -44,9 +46,9 @@ Things that work for one and not yet for the others. A line goes away when it wo
 | **Using a screen with Cua Driver, tried** | Linux: the desktop of a sandbox | A real screen, macOS and Windows. A model that uses it | S |
 | **Pictures from tools** | All kinds, and the helpers for JavaScript and Go | Pi has no MCP, so it gets no tools at all. A LangGraph graph that calls a model without LangChain. CrewAI with `planning`, and with models it does not know can see. Mistral, which takes no message of a person right after a tool. Pictures of tools in the chat and under Runs | S each |
 | **Pictures and the screen, tried** | A real desktop with OpenCode and a model that sees. What LangChain, CrewAI, Pydantic AI and Google ADK send, with a stand-in for the provider | Claude, Codex and Gemini CLI, also that they do not ask about our tools as well. The frameworks with a real model. Windows | S |
-| **Objects in and out (`takes`, `returns`)** | LangGraph, CrewAI, functions and programs get the fields. Google ADK and Pydantic AI get JSON as text | Their own ways for it (`output_schema`, `output_type`), so that the model has to keep to it. Coding agents: a task with fields. A form for them in **Settings**, and fields instead of JSON in the chat | S each |
+| **Objects in and out (`takes`, `returns`)** | LangGraph, CrewAI, functions and programs get the fields. Google ADK and Pydantic AI get JSON as text | Their own ways for it (`output_schema`, `output_type`), so that the model has to keep to it. Coding agents: a task with fields. | S each |
 | **Objects in and out, tried** | LangGraph, CrewAI, a function, JavaScript and Go | Google ADK and Pydantic AI with a real model | S |
-| **What goes in and out of steps** | All frameworks. Functions and programs say it themselves | A tool of an MCP server that a function or a program uses is no step yet. A nested graph that is called inside a node. The keys of programs in other languages are not taken out. Deleting it after some days by itself | S each |
+| **What goes in and out of steps** | All frameworks. Functions and programs say it themselves | A tool of an MCP server that a function or a program uses is no step yet. A nested graph that is called inside a node. The keys of programs in other languages are not taken out. | S each |
 | **What a web page gets over AG-UI** | Reply, steps, questions, tokens, chosen fields of the state, chosen tools | Fields that the page itself changes (`state` in its request, which is ignored). CrewAI and Pydantic AI have no fields to show. What a coding agent did, apart from tools of MCP servers | S each |
 | **`shows` and `page_tools`** | `agent.yaml` | Fields for them in **Settings** | S |
 | **Tools of a web page** | All kinds, one after the other | Several at once in one request. An agent that is asked by another one cannot use the page of the first | S each |
@@ -112,8 +114,6 @@ It is there for every kind of agent, see [sandbox.md](sandbox.md). What is left:
 | **Continue from an earlier step** | M | LangGraph keeps the state after each step, so a run can branch from one |
 | **Budgets in money** | M | [Limits](limits.md) count tokens per day. A price per model and a limit per month, with a warning at 80% |
 | **Run records** | M | Message, steps, questions and answers, result, time and cost of each run |
-| **Traces for other tools** | S | OpenTelemetry, off by default, to an address the person sets. Without what people wrote, unless that is turned on too |
-| **Take a graph elsewhere** | S | Write the files that Aegra or LangGraph's own server need, so nobody is tied to agent-dock |
 
 ### Running it for more people
 

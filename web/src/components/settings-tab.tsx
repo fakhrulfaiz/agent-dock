@@ -4,6 +4,7 @@ import { Card, Field, Problem, Quiet } from "@/components/form"
 import { AgentKeys } from "@/components/keys"
 import { ModelPicker } from "@/components/model-picker"
 import { FolderField, Path } from "@/components/folder-field"
+import { FieldTable } from "@/components/object-form"
 import { Naming } from "@/components/naming"
 import { OtherAgents } from "@/components/mates"
 import { ToolServers } from "@/components/tool-servers"
@@ -13,6 +14,7 @@ import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select"
 import { filePath, get, messageOf, of, send } from "@/lib/api"
 import { dock, type Form } from "@/lib/dock"
 import { idFrom, inFolder } from "@/lib/new-agent"
+import { rowsOf, yamlOf, type Row } from "@/lib/objects"
 import { go, linkTo } from "@/lib/route"
 import type { Agent, Inside, Limits } from "@/lib/types"
 import { useWatched } from "@/lib/watched"
@@ -23,6 +25,7 @@ const written = (e: Inside["env"][number]) =>
   e.key === e.name ? e.name : `${e.name}=${e.key}`
 const LISTS = ["models", "env"]
 const LIMITS = ["minutes", "tokens"]
+const OBJECTS = ["takes", "returns"] as const
 const listOf = (text: string) =>
   text
     .split(",")
@@ -99,6 +102,8 @@ function Settings(loaded: Loaded) {
     minutes: String(inside.limits.minutes ?? ""),
     tokens: String(inside.limits.tokens ?? ""),
     record: inside.record ? "yes" : "",
+    takes: JSON.stringify(rowsOf(inside.takes.fields)),
+    returns: JSON.stringify(rowsOf(inside.returns.fields)),
     ...Object.fromEntries(
       extra.map(({ name }) => [
         name,
@@ -160,10 +165,19 @@ function Settings(loaded: Loaded) {
       className="grid gap-4"
       onSubmit={async (e) => {
         e.preventDefault()
+        const wanted: Record<string, unknown> = {}
+        try {
+          for (const name of OBJECTS)
+            if (changed.includes(name))
+              wanted[name] = yamlOf(JSON.parse(values[name]) as Row[])
+        } catch (error) {
+          setProblem(messageOf(error))
+          return
+        }
         setSaving(true)
-        const wanted: Record<string, unknown> = Object.fromEntries(
+        const rest: Record<string, unknown> = Object.fromEntries(
           changed
-            .filter((k) => !LIMITS.includes(k))
+            .filter((k) => !LIMITS.includes(k) && !(k in wanted))
             .map((k) => [
               k,
               LISTS.includes(k)
@@ -173,6 +187,7 @@ function Settings(loaded: Loaded) {
                   : values[k],
             ])
         )
+        Object.assign(wanted, rest)
         if (changed.some((k) => LIMITS.includes(k)))
           wanted.limits = Object.fromEntries(
             LIMITS.filter((k) => values[k].trim()).map((k) => [
@@ -349,6 +364,41 @@ function Settings(loaded: Loaded) {
         </Group>
       )}
       {kind.code && (
+        <Group title="What goes in and out">
+          {OBJECTS.map((name) => {
+            const takes = name === "takes"
+            const label = takes ? "Fields of a message" : "Fields of the reply"
+            return inside[name].short ? (
+              <FieldTable
+                key={name}
+                label={label}
+                empty={takes ? "It takes text." : "It returns text."}
+                rows={JSON.parse(values[name]) as Row[]}
+                disabled={!canEdit}
+                onChange={(rows) => set(name, JSON.stringify(rows))}
+              />
+            ) : (
+              <div key={name} className="grid content-start gap-1.5">
+                <p className="text-xs font-medium text-muted-foreground">
+                  {label}
+                </p>
+                <p className="text-sm">
+                  {inside[name].fields.map((f) => f.name).join(", ")}. This is a
+                  JSON Schema in{" "}
+                  <a
+                    className="underline underline-offset-3"
+                    href={linkTo(agent.id, "code", "agent.yaml")}
+                  >
+                    agent.yaml
+                  </a>
+                  . Change it there.
+                </p>
+              </div>
+            )
+          })}
+        </Group>
+      )}
+      {kind.code && (
         <Group title="Runs">
           <Field
             label="What goes in and out of each step"
@@ -368,7 +418,7 @@ function Settings(loaded: Loaded) {
               >
                 <NativeSelectOption value="">Not kept</NativeSelectOption>
                 <NativeSelectOption value="yes">
-                  Kept with the latest 200 runs
+                  Kept for some days
                 </NativeSelectOption>
               </NativeSelect>
             )}

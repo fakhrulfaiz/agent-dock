@@ -51,11 +51,12 @@ from dock.sandbox import service as sandboxes
 from dock.executor import DockExecutor, DockHandler
 from dock.helper import Helper
 from dock.kinds import KINDS, for_page
-from dock.ledger import CUT_OFF, Ledger
+from dock.ledger import CUT_OFF, Ledger, forget_old
 from dock.process import Pool
 from dock.servers import Servers
 from dock.studio import Studio
 from dock.team import Team
+from dock.traces import Traces
 from dock.ways import Ways
 
 log = logging.getLogger("dock")
@@ -169,12 +170,19 @@ def page_file(path: Path) -> Response:
     })
 
 
+async def forget_forever(settings: Settings) -> None:
+    """Deletes what went in and out of steps when it is old, also of agents that nobody uses any more."""
+    while True:
+        await asyncio.to_thread(forget_old, settings.state_dir, time.time() - settings.record_days * 86400)
+        await asyncio.sleep(6 * 3600)
+
+
 class Hosted:
     """The A2A handler of one agent, with its stores."""
 
-    def __init__(self, settings: Settings, pool: Pool, agent: Agent, on_error: Callable[[str, dict], None], load: Callable = load_agent) -> None:
+    def __init__(self, settings: Settings, pool: Pool, agent: Agent, on_error: Callable[[str, dict], None], load: Callable = load_agent, traces: Traces | None = None) -> None:
         state = settings.state_dir
-        self.ledger = Ledger(state / f"{agent.id}.dock.sqlite3")
+        self.ledger = Ledger(state / f"{agent.id}.dock.sqlite3", traces.of(agent.id, lambda: (load(settings.agents_dir, agent.id) or agent).name) if traces else None)
         self.engine = create_async_engine(URL.create("sqlite+aiosqlite", database=str(state / f"{agent.id}.tasks.sqlite3")))
         self.store = DatabaseTaskStore(self.engine)
         note = (lambda agent: versions.note(state, agent)) if load is load_agent else (lambda agent: None)  # a copy has no versions of its own
@@ -221,6 +229,7 @@ def create_app(settings: Settings, token: str):
     servers = Servers(settings.idle_seconds, lambda agent_id: load_agent(settings.agents_dir, agent_id))
     pool = Pool(settings.state_dir, settings.idle_seconds, settings.crew_processes, servers)
     hosted: dict[str, Hosted] = {}
+    traces = Traces.from_env()
     creating = asyncio.Lock()
     recent_errors: deque[dict] = deque(maxlen=MAX_ERRORS)
 
@@ -233,7 +242,7 @@ def create_app(settings: Settings, token: str):
     async def host(agent: Agent) -> Hosted:
         async with creating:
             if agent.id not in hosted:
-                entry = Hosted(settings, pool, agent, on_error)
+                entry = Hosted(settings, pool, agent, on_error, traces=traces)
                 await entry.prepare()
                 hosted[agent.id] = entry
             return hosted[agent.id]
@@ -278,7 +287,7 @@ def create_app(settings: Settings, token: str):
             rows.append({
                 "id": agent.id, "name": agent.name, "description": agent.description,
                 "framework": agent.framework, "icon": agent.icon, "state": state, "problem": problem,
-                "model": agent.model, "models": agent.models, "version": agent.fingerprint(), "takes": forms.names(agent.takes),
+                "model": agent.model, "models": agent.models, "version": agent.fingerprint(), "takes": forms.names(agent.takes), "returns": forms.names(agent.returns), "fields": forms.fields(agent.takes),
                 "account": KINDS[agent.framework].own_account(agent) if agent.framework in KINDS else None,
             })
         return JSONResponse({"agents": rows, "edit": settings.edit, "agents_dir": str(settings.agents_dir.resolve()), "updated": page_time() != started_with, **for_page()})
@@ -310,6 +319,10 @@ def create_app(settings: Settings, token: str):
     @contextlib.asynccontextmanager
     async def lifespan(app):
         reapers = [asyncio.create_task(one.reap_forever()) for one in (pool, helper.pool, servers)]
+        if settings.record_days:
+            reapers.append(asyncio.create_task(forget_forever(settings)))
+        if traces:
+            reapers.append(asyncio.create_task(traces.send_forever()))
         try:
             async with connection.run(app):
                 yield

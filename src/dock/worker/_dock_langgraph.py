@@ -239,7 +239,10 @@ class Adapter:
             self.input = ""
         else:
             self.input = choose_input(inputs, config.get("input"))
-        self.returns = returns if returns and not config.get("output") and all(name in outputs for name in returns) else []
+        missing = [name for name in returns if name not in outputs]
+        if missing and len(missing) < len(returns) and not config.get("output"):
+            raise Problem(f"returns in agent.yaml names '{missing[0]}', but the graph's output has no such field")
+        self.returns = returns if returns and not config.get("output") and not missing else []
         self.output = "" if self.returns else choose_output(outputs, config.get("output"))
         self.shows = dock_tools.shows["state"]
         if missing := [name for name in self.shows if name not in builder.channels]:

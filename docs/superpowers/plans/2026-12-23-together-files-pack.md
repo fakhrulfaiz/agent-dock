@@ -34,14 +34,14 @@ Commit after each numbered part, when its tests pass. Do not push. AGENTS.md hol
 - [x] Small: a warning before a change of a graph breaks conversations that wait in it
 
 ## 3. Forms for objects
-- [ ] Settings: fields of `takes` and `returns`. Chat, **Try** and tests: fields instead of JSON
-- [ ] Small: what was recorded goes away by itself after some days
+- [x] Settings: fields of `takes` and `returns`. Chat, **Try** and tests: fields instead of JSON
+- [x] Small: what was recorded goes away by itself after some days
 
 ## 4. Packing
-- [ ] `dock build`, tried with Docker; `PORT` of Cloud Run; docs
-- [ ] Small: an image with Node and the coding agents
-- [ ] Small: files for Aegra and LangGraph's own server
-- [ ] Small: OpenTelemetry, off by default
+- [x] `dock build`, tried with Docker; `PORT` of Cloud Run; docs
+- [x] Small: an image with Node and the coding agents
+- [x] Small: files for Aegra and LangGraph's own server
+- [x] Small: OpenTelemetry, off by default
 
 ## 5. Files
 - [ ] To the agent: message, limits, storage, contract, all kinds

@@ -107,3 +107,31 @@ def test_an_agent_without_takes_refuses_data(server, tmp_path):
     params = dock.params("c", "")
     params["message"]["parts"] = [{"data": {"a": 1}}]
     assert said(dock.http.post("/agents/sample/a2a", json=dock.body("SendMessage", params)).json()["result"]["task"]) == "This agent takes text only"
+
+
+def test_a_form_knows_its_fields():
+    fields = lambda value: forms.fields(forms.read(value, "takes"))  # noqa: E731
+    found = fields({"amount": "number", "currency": ["USD", "EUR"], "note": "optional text", "ok": "yes or no"})
+    assert [(f["name"], f["kind"], f["optional"], f["choices"]) for f in found] == [
+        ("amount", "number", False, []), ("currency", "choice", False, ["USD", "EUR"]), ("note", "text", True, []), ("ok", "yes or no", False, [])]
+    own = {"type": "object", "properties": {"a": {"type": "string", "description": "What it is"}, "b": {"anyOf": [{"type": "string"}, {"type": "null"}]}}}
+    assert [(f["name"], f["kind"], f["optional"], f["note"]) for f in fields(own)] == [("a", "text", True, "What it is"), ("b", "json", True, "")]
+    short = lambda value: forms.is_short(forms.read(value, "takes"))  # noqa: E731
+    assert short({"amount": "number", "currency": ["USD"], "note": "optional text"}) and not short(own) and not short({"level": [1, 2]}) and forms.is_short(None)
+
+
+def test_fields_are_set_on_the_page(server, tmp_path):
+    folder = write("python", tmp_path / "agents")
+    dock = server({"DOCK_EDIT": "1"})
+    version = lambda: dock.http.get("/agents/sample/files/agent.yaml").json()["version"]  # noqa: E731
+    save = lambda **values: dock.http.put("/agents/sample/settings", json={"version": version(), "values": values})  # noqa: E731
+    wrong = save(takes={"amount": "money"})
+    assert wrong.status_code == 400 and "amount of takes" in wrong.json()["error"]
+    assert save(takes={"amount": "whole number", "kind": ["yes", "no"]}, returns={}).status_code == 200
+    text = (folder / "agent.yaml").read_text(encoding="utf-8")
+    assert "returns" not in text and "whole number" in text
+    inside = dock.http.get("/agents/sample/inside").json()
+    assert [(f["name"], f["kind"], f["choices"]) for f in inside["takes"]["fields"]] == [("amount", "whole number", []), ("kind", "choice", ["yes", "no"])]
+    assert inside["takes"]["short"] and inside["returns"] == {"fields": [], "short": True}
+    [agent] = dock.http.get("/agents").json()["agents"]
+    assert agent["takes"] == ["amount", "kind"] and agent["fields"] == inside["takes"]["fields"] and agent["returns"] == []

@@ -33,7 +33,8 @@ class Compose(Server):
     def __init__(self, root: Path, name: str) -> None:
         super().__init__(root)
         self.name, self.port = name, 18790 + int(name[-2:], 16)
-        (root / "compose.yaml").write_text((ROOT / "compose.yaml").read_text().replace("image: agent-dock", f"image: {os.environ['DOCK_TEST_IMAGE']}").replace("build: .", ""))
+        lines = [line for line in (ROOT / "compose.yaml").read_text().splitlines() if not line.strip().startswith("build:")]
+        (root / "compose.yaml").write_text("\n".join(lines).replace("image: agent-dock", f"image: {os.environ['DOCK_TEST_IMAGE']}"))
         self.settings(DOCK_TOKEN=TOKEN)
 
     def settings(self, **values) -> None:
@@ -118,3 +119,23 @@ def test_an_update_a_backup_and_a_sudden_stop(make, tmp_path):
     other.up()
     assert other.context("sample", "c") == {"known": True, "waiting": False} and "OTHER_KEY" in kept(other)
     assert reply_of(other.send("sample", "c", "two")).split()[-1] == "2"  # it knows the conversation
+
+
+def test_agents_packed_into_an_image_run_without_a_network(tmp_path):
+    folder, tag = tmp_path / "agents/sample", f"dock-try-{uuid.uuid4().hex[:8]}"
+    folder.mkdir(parents=True)
+    (folder / "agent.yaml").write_text("framework: python\nentry: agent:run\n")
+    (folder / "agent.py").write_text(CODE)
+    (folder / "pyproject.toml").write_text(PROJECT)
+    (folder / ".env").write_text("SECRET=1")
+    env = os.environ | {"DOCK_AGENTS_DIR": str(tmp_path / "agents"), "DOCK_TOKEN": TOKEN}
+    try:
+        built = subprocess.run(["uv", "run", "dock", "build", "sample", "--tag", tag, "--base", os.environ["DOCK_TEST_IMAGE"]], cwd=ROOT, env=env, capture_output=True, text=True, timeout=300)
+        assert built.returncode == 0 and "sample/.env" in built.stdout, built.stdout + built.stderr
+        subprocess.run(["docker", "run", "-d", "--name", tag, "--network", "none", "--read-only", "--tmpfs", "/tmp", "-e", "DOCK_TOKEN", "-e", "PORT=8080", tag], env=env, check=True, capture_output=True)
+        said = lambda *words: subprocess.run(["docker", "exec", tag, *words], capture_output=True, text=True, timeout=60)
+        wait_until(lambda: said("dock", "send", "sample", "hello").stdout.startswith("hello 1000 /opt/dock/packages/sample-"), 40)
+        assert said("ls", "-A", "/agents/sample").stdout.split().count(".env") == 0
+    finally:
+        subprocess.run(["docker", "rm", "-fv", tag], capture_output=True)
+        subprocess.run(["docker", "rmi", "-f", tag], capture_output=True)

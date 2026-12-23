@@ -2,7 +2,7 @@
 services:
   dock:
     image: agent-dock
-    build: .
+    build: {context: ., target: "${DOCK_WITH:-plain}"} # node: with Node, for coding agents and JavaScript
     restart: unless-stopped
     # On this computer only. To reach it from elsewhere, put a web server with HTTPS in front, or use a tunnel.
     ports: ["127.0.0.1:${DOCK_PORT:-8790}:8790"]

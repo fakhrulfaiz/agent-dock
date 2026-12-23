@@ -3,6 +3,7 @@ import { useRef } from "react"
 
 import { Reply } from "@/components/markdown"
 import { ModelPicker } from "@/components/model-picker"
+import { ObjectForm, ObjectText } from "@/components/object-form"
 import { Block, Changes, Plan, Steps } from "@/components/steps"
 import { Bubble, BubbleContent } from "@/components/ui/bubble"
 import { Button } from "@/components/ui/button"
@@ -29,6 +30,7 @@ import {
   TraceLine,
   TraceTitle,
 } from "@/components/ui/trace"
+import { lineOf } from "@/lib/objects"
 import type { Chat, Turn } from "@/lib/chat"
 import { dock } from "@/lib/dock"
 import { duration, money, tokens, useNow } from "@/lib/format"
@@ -64,7 +66,12 @@ export function ChatView(props: { agent: Agent; onHide?: () => void }) {
   const { models, usual } = offerOf(agent)
   const chosen = models.some((m) => m.id === chat.model) ? chat.model! : usual
   const model = models.length > 1 ? chosen : null
-  const send = () => void chat.send(undefined, model)
+  // An answer to a question is a text, also for an agent that takes an object.
+  const form = agent.fields.length > 0 && chat.last?.state !== "input_required"
+  const send = () => {
+    if (form && !chat.draft.trim()) chat.write("{}")
+    void chat.send(undefined, model)
+  }
   const run = dock.runs.find((r) => r.task === chat.task)
   const pace = run && dock.paceOf(run)
   const blocker = dock.questions.find(
@@ -76,7 +83,7 @@ export function ChatView(props: { agent: Agent; onHide?: () => void }) {
       : pace !== "queued"
         ? ""
         : blocker
-          ? `Queued: “${blocker.message}” waits for an answer`
+          ? `Queued: “${lineOf(blocker.message)}” waits for an answer`
           : "Queued: the agent works on another message"
   return (
     <section aria-label="Chat" className="flex h-full min-h-0 flex-col">
@@ -138,7 +145,7 @@ export function ChatView(props: { agent: Agent; onHide?: () => void }) {
                     <MessageContent>
                       <Bubble>
                         <BubbleContent className="whitespace-pre-wrap">
-                          {turn.said}
+                          <ObjectText text={turn.said}>{turn.said}</ObjectText>
                         </BubbleContent>
                       </Bubble>
                     </MessageContent>
@@ -186,17 +193,24 @@ export function ChatView(props: { agent: Agent; onHide?: () => void }) {
           </p>
         )}
         <InputGroup className="rounded-xl bg-board shadow-xs dark:bg-board">
+          {form && (
+            <div className="max-h-[45vh] w-full overflow-y-auto p-3">
+              <ObjectForm
+                key={chat.context}
+                fields={agent.fields}
+                value={chat.draft}
+                onChange={(text) => chat.write(text)}
+              />
+            </div>
+          )}
           <InputGroupTextarea
             ref={box}
+            hidden={form}
             id="message"
             rows={2}
             aria-label="Message"
-            placeholder={
-              agent.takes.length
-                ? `JSON such as {"${agent.takes[0]}": …}, with ${agent.takes.join(", ")}`
-                : `Message ${agent.name}`
-            }
-            className="max-h-48"
+            placeholder={`Message ${agent.name}`}
+            className={cn("max-h-48", form && "hidden")}
             value={chat.draft}
             onChange={(e) => chat.write(e.target.value)}
             onKeyDown={(e) => {
@@ -233,7 +247,7 @@ export function ChatView(props: { agent: Agent; onHide?: () => void }) {
                 size="icon-sm"
                 className="ml-auto aria-disabled:opacity-50"
                 aria-label="Send"
-                aria-disabled={!chat.draft.trim() || chat.loading}
+                aria-disabled={(!form && !chat.draft.trim()) || chat.loading}
                 title="Send"
               >
                 <ArrowUpIcon />
@@ -271,7 +285,11 @@ export function Answer(props: {
           </Marker>
         )}
         {turn.plan && turn.plan.length > 0 && <Plan entries={turn.plan} />}
-        {turn.answer && <Reply text={turn.answer} />}
+        {turn.answer && (
+          <ObjectText text={agent.returns.length ? turn.answer : ""}>
+            <Reply text={turn.answer} />
+          </ObjectText>
+        )}
         {turn.question && turn.ask && turn.asked === "closed" ? (
           <TraceCollapsible>
             <TraceCollapsibleTrigger>

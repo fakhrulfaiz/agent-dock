@@ -44,6 +44,14 @@ export type Ask = {
 }
 export type Where = { file: string; line: number }
 
+export type FormField = {
+  name: string
+  kind: string // text, number, whole number, yes or no, list, object, choice or json
+  optional: boolean
+  choices: unknown[]
+  note: string
+}
+
 export type Model = { id: string; name: string }
 export type Agent = {
   id: string
@@ -55,6 +63,8 @@ export type Agent = {
   model: string | null
   models: string[]
   takes: string[] // the fields of the JSON it takes; none when it takes text
+  fields: FormField[] // the same, for a form
+  returns: string[] // the fields of the JSON it returns
   version: string
   account: { program: string; account: string; signed_in: boolean } | null // of the person, when it uses one
 }
@@ -153,7 +163,11 @@ export type Inside = {
   packages: string[] | null
   limits: Limits
   record: boolean
+  takes: FormFields
+  returns: FormFields
 }
+/** `short`: the page can change them. Else they are a JSON Schema in agent.yaml. */
+type FormFields = { fields: FormField[]; short: boolean }
 /** `null`: nothing is said, so the usual one holds. 0: no limit. */
 type Most = { minutes: number | null; tokens: number | null }
 export type Limits = Most & {

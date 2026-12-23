@@ -3,9 +3,13 @@
 from __future__ import annotations
 
 import json
+import logging
 import sqlite3
 import time
+from collections.abc import Callable
 from pathlib import Path
+
+log = logging.getLogger("dock")
 
 HISTORY = 200  # runs of an agent shown with their message and steps
 MAX_MESSAGE = 100_000  # characters kept of it, to send it again
@@ -43,8 +47,35 @@ def keep_copy(db: sqlite3.Connection, path: Path) -> None:
         copy.close()
 
 
+def forget_steps(db: sqlite3.Connection, before: float | None = None) -> int:
+    """Deletes what went in and out of steps, of all runs or of those that began earlier, and says in how many runs there was something."""
+    changed = []
+    for run, steps in db.execute("SELECT id, steps FROM runs WHERE steps LIKE '%\"g%' AND started < ?", (before or time.time() + 1,)):
+        steps = json.loads(steps)
+        if any("got" in step or "gave" in step for step in steps):
+            changed.append((json.dumps([{k: v for k, v in step.items() if k not in ("got", "gave")} for step in steps]), run))
+    if changed:
+        with db:
+            db.execute("BEGIN")
+            db.executemany("UPDATE runs SET steps=? WHERE id=?", changed)
+        db.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+    return len(changed)
+
+
+def forget_old(state_dir: Path, before: float) -> None:
+    for path in state_dir.glob("*.dock.sqlite3"):
+        db = sqlite3.connect(path, isolation_level=None)
+        try:
+            forget_steps(db, before)
+        except sqlite3.Error as problem:  # of an older version, or in use just now: next time
+            log.info("%s was not looked through: %s", path.name, problem)
+        finally:
+            db.close()
+
+
 class Ledger:
-    def __init__(self, path: Path) -> None:
+    def __init__(self, path: Path, ended: Callable[[dict], None] | None = None) -> None:
+        self.ended = ended  # is told about each run that has ended
         older = path.exists()
         self.db = sqlite3.connect(path, isolation_level=None)
         self.db.row_factory = sqlite3.Row
@@ -145,17 +176,7 @@ class Ledger:
         return [opened(row) for row in reversed(rows)]
 
     def forget_recorded(self) -> int:
-        """Deletes what went in and out of steps, and says in how many runs there was something."""
-        changed = []
-        for row in self.db.execute("SELECT id, steps FROM runs WHERE steps IS NOT NULL"):
-            steps = json.loads(row["steps"])
-            if any("got" in step or "gave" in step for step in steps):
-                changed.append((json.dumps([{k: v for k, v in step.items() if k not in ("got", "gave")} for step in steps]), row["id"]))
-        with self.db:
-            self.db.execute("BEGIN")
-            self.db.executemany("UPDATE runs SET steps=? WHERE id=?", changed)
-        self.db.execute("PRAGMA wal_checkpoint(TRUNCATE)")
-        return len(changed)
+        return forget_steps(self.db)
 
     def remember(self, context_id: str, role: str, content: str) -> None:
         """Adds to the conversation of an agent that saves none itself. Kept whole, unlike `runs`."""
@@ -193,6 +214,8 @@ class Ledger:
                     "WHERE id=(SELECT context FROM runs WHERE id=?)",
                     (output, run_id, run_id),
                 )
+        if self.ended and (run := self.details(run_id)):
+            self.ended(run)
 
     def stop_waiting(self, task_id: str) -> None:
         self.db.execute("UPDATE contexts SET waiting_task=NULL, question=NULL WHERE waiting_task=?", (task_id,))

@@ -7,7 +7,7 @@ agent-dock is set up with environment variables. Only `DOCK_TOKEN` is required, 
 |---|---|---|
 | `DOCK_TOKEN` | none | The password for the page and your apps. At least 32 characters |
 | `DOCK_HOST` | `127.0.0.1` | The network address to listen on. The default accepts this computer only |
-| `DOCK_PORT` | `8790` | The port |
+| `DOCK_PORT` | `8790` | The port. Without it, `PORT` counts, which some hosts set |
 | `DOCK_AGENTS_DIR` | `./agents` | The folder with your agents |
 | `DOCK_STATE_DIR` | `./state` | Where conversations are saved |
 | `DOCK_PACKAGES_DIR` | in each agent's folder | Where the packages of agents go. For a [container](docker.md), which cannot use those of another system |
@@ -16,6 +16,9 @@ agent-dock is set up with environment variables. Only `DOCK_TOKEN` is required, 
 | `DOCK_CREW_PROCESSES` | `4` | How many messages one CrewAI agent, Python function or program works on at once. More messages wait. Each takes memory |
 | `DOCK_RUN_MINUTES` | no limit | How long an agent without a [limit](limits.md) of its own may work on one message |
 | `DOCK_DAY_TOKENS` | no limit | How many tokens an agent without a limit of its own may use in one day |
+| `DOCK_RECORD_DAYS` | `14` | How many days [what goes in and out of steps](agent-yaml.md#what-goes-in-and-out-of-steps) is kept, for agents that keep it. `0` keeps it as long as the run |
+| `DOCK_TRACES_URL`, `DOCK_TRACES_HEADERS`, `DOCK_TRACES_TEXT` | none | Where [traces](traces.md) go, for another tool |
+| `DOCK_PROGRAMS_DIR` | in the state folder | Where coding agents go that agent-dock installs |
 | `DOCK_DEEPSEEK_URL`, `DOCK_OPENAI_URL`, `DOCK_GEMINI_URL` | the provider's own | Where a [connection](keys.md#keep-a-key-away-from-the-agent) sends requests, and where **Check** asks about a key |
 | `DOCK_SANDBOX_URL` | `http://127.0.0.1:3090` | Where Agentry Sandbox is, for agents that [run in a sandbox](sandbox.md) |
 | `DOCK_SANDBOX_OWNER` | none | Whose sandboxes they are, when that service is shared with Agentry and asks for an owner |

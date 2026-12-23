@@ -1,0 +1,185 @@
+"""Puts chosen agents into a Docker image: `dock build`. See docs/docker.md."""
+
+from __future__ import annotations
+
+import os
+import shutil
+import stat
+import subprocess
+import tempfile
+from dataclasses import dataclass, field
+from pathlib import Path
+
+from dock import files, sandbox
+from dock.agents import Agent, list_agents, load_agent
+from dock.config import Settings, words
+from dock.files import FileProblem
+from dock.kinds import KINDS
+
+ROOT = Path(__file__).resolve().parents[2]  # with our own Dockerfile, when this is not an installed package
+NODE = {"node", "npm", "npx"}
+LARGEST, MOST = 200 * 1024 * 1024, 5000  # an agent may bring data that is too large to open on the page
+ORDINARY = {".venv", ".git", ".gitignore", ".dock-build", ".build", ".DS_Store", ".ruff_cache", ".pytest_cache", ".mypy_cache", *files.SKIPPED}
+# The packages are not under /data: a volume there would hide them. What is downloaded on the way does not stay in the image.
+DOCKERFILE = """FROM {base}
+ENV DOCK_PACKAGES_DIR=/opt/dock/packages DOCK_PROGRAMS_DIR=/opt/dock/programs UV_PYTHON_INSTALL_DIR=/opt/dock/python
+USER root
+RUN mkdir -p /opt/dock && chown dock:dock /opt/dock
+USER dock
+COPY --chown=dock:dock agents /agents
+RUN --mount=type=cache,id=agent-dock-build,target=/tmp/made,uid=1000,gid=1000 HOME=/tmp/made UV_CACHE_DIR=/tmp/made/uv DOCK_STATE_DIR=/tmp/state dock prepare {programs}
+"""
+
+
+@dataclass
+class Packed:
+    ids: list[str] = field(default_factory=list)
+    base: str = "plain"  # the part of our Dockerfile they need
+    programs: list[str] = field(default_factory=list)
+    left_out: list[str] = field(default_factory=list)
+
+
+def collect(agents_dir: Path, wanted: list[str], target: Path) -> Packed:
+    """Copies the agents, and those they ask, into a folder. Never keys or packages made for this computer."""
+    packed, todo = Packed(), list(dict.fromkeys(wanted))
+    while todo:
+        agent = load_agent(agents_dir, agent_id := todo.pop(0))
+        if agent is None:
+            raise FileProblem(f"There is no agent {agent_id} in {agents_dir}")
+        fits(agent)
+        packed.ids.append(agent.id)
+        todo += [mate.id for mate in agent.agents if mate.id not in packed.ids and mate.id not in todo and (agents_dir / mate.id).is_dir()]
+        if program := agent.kind.bundled(agent):
+            packed.programs = sorted({*packed.programs, program})
+        if program or needs_node(agent):
+            packed.base = "node"
+        copy(agent, target / agent.id)
+        packed.left_out += [f"{agent.id}/{path}" for path in left_out(agent.directory)]
+    return packed
+
+
+def fits(agent: Agent) -> None:
+    if agent.runs_in:
+        raise FileProblem(f"{agent.name} runs in {sandbox.PLACES[agent.runs_in][0].lower()}, which does not work from an image. Remove runs_in from its agent.yaml first")
+    if any(setting.folder and getattr(agent, setting.name) for setting in agent.kind.settings):
+        raise FileProblem(f"{agent.name} works in a folder of this computer, which is not in the image. Remove folder from its agent.yaml first")
+    if agent.problem:
+        raise FileProblem(f"{agent.name}: {agent.problem}")
+
+
+def needs_node(agent: Agent) -> bool:
+    commands = [words(step)[0] for step in (*(agent.build or "").split("&&"), agent.command or "") if words(step)]
+    return bool(NODE.intersection((*commands, *(server.command[0] for server in agent.mcp if server.command))))
+
+
+def copy(agent: Agent, target: Path) -> None:
+    found = files.listing(agent.directory, LARGEST, MOST)
+    if len(found) >= MOST:
+        raise FileProblem(f"{agent.name} has {MOST} files or more in its folder. Move what it does not need elsewhere")
+    paths = [one["path"] for one in found]
+    if (agent.directory / "uv.lock").is_file() and not (agent.directory / "uv.lock").is_symlink():
+        paths.append("uv.lock")
+    for path in paths:
+        (target / path).parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(agent.directory / path, target / path, follow_symlinks=False)
+        if os.stat(agent.directory / path).st_mode & stat.S_IXUSR:  # a script it starts
+            (target / path).chmod(0o755)
+
+
+def left_out(root: Path) -> list[str]:
+    """What a person may expect in the image, but is not there."""
+    copied, found = {one["path"] for one in files.listing(root, LARGEST, MOST)} | {"uv.lock"}, []
+    for here, folders, names in os.walk(root):
+        relative = Path(here).relative_to(root)
+        for name in list(folders):
+            path = os.path.join(here, name)
+            if name in ORDINARY or files.made_by_tool(path):
+                folders.remove(name)
+            elif not files.allowed(name) or os.path.islink(path) or files.leads_out(path):
+                folders.remove(name)
+                found.append((relative / name).as_posix())
+        found += [path for name in names if name not in ORDINARY and (path := (relative / name).as_posix()) not in copied]
+    return sorted(found)
+
+
+def export(agents_dir: Path, agent_id: str, target: Path) -> list[str]:
+    """Writes an agent into a folder for another server, and says what will not work there."""
+    agent = load_agent(agents_dir, agent_id)
+    if agent is None:
+        raise FileProblem(f"There is no agent {agent_id} in {agents_dir}")
+    if agent.kind.elsewhere is None:
+        others = " and ".join(kind.name for kind in KINDS.values() if kind.elsewhere)
+        raise FileProblem(f"Only {others} agents can be written for another server")
+    if agent.problem:
+        raise FileProblem(f"{agent.name}: {agent.problem}")
+    if target.exists() and any(target.iterdir()):
+        raise FileProblem(f"The folder {target} is not empty. Choose another one")
+    copy(agent, target)
+    for name, text in agent.kind.elsewhere(agent).items():
+        (target / name).write_text(text, encoding="utf-8")
+    (target / ".env").write_text("".join(f"{name}=\n" for name in sorted(agent.env)), encoding="utf-8")
+    ours = [one["path"] for one in files.listing(target) if one["path"].endswith(".py") and "dock_tools" in (target / one["path"]).read_text(encoding="utf-8", errors="replace")]
+    return [
+        *(f"{path} uses dock_tools, which is part of agent-dock. Take that out, or put something else in its place" for path in ours),
+        *(["Its connection is not there: the other server needs the key itself, in .env"] if agent.connection else []),
+        *(["takes and returns are not checked there"] if agent.takes or agent.returns else []),
+    ]
+
+
+def docker(*options: str) -> None:
+    try:
+        done = subprocess.run(["docker", "build", *options], env=os.environ | {"DOCKER_BUILDKIT": "1"}, check=False)
+    except FileNotFoundError:
+        raise FileProblem("Docker is not installed. See https://docs.docker.com/engine/install/") from None
+    if done.returncode:
+        raise FileProblem("Docker could not make the image. What went wrong is above")
+
+
+def build(settings: Settings, wanted: list[str], tag: str, base: str | None, platform: str | None) -> int:
+    place = ("--platform", platform) if platform else ()
+    with tempfile.TemporaryDirectory() as scratch:
+        root = Path(scratch)
+        packed = collect(settings.agents_dir, wanted, root / "agents")
+        if packed.left_out:
+            print("Not in the image, as they may hold keys, are links, or are too large:", *(f"  {path}" for path in packed.left_out[:20]), sep="\n", flush=True)
+            if len(packed.left_out) > 20:
+                print(f"  and {len(packed.left_out) - 20} more", flush=True)
+        if base is None:
+            if not (ROOT / "Dockerfile").is_file():
+                raise FileProblem("This agent-dock has no Dockerfile to begin with. Name an image with --base")
+            base = "agent-dock" if packed.base == "plain" else f"agent-dock:{packed.base}"
+            docker(*place, "--target", packed.base, "-t", base, str(ROOT))
+        (root / "Dockerfile").write_text(DOCKERFILE.format(base=base, programs=" ".join(packed.programs)), encoding="utf-8")
+        docker(*place, "-t", tag, str(root))
+    keys = sorted({variable for agent_id in packed.ids for variable in wants(load_agent(settings.agents_dir, agent_id))})
+    print(f"\n{tag} is ready, with {', '.join(packed.ids)}. Start it with:\n\n  docker run -d -p 127.0.0.1:8790:8790 -v {volume(tag)}:/data -e DOCK_TOKEN"
+          f"{''.join(f' -e {name}' for name in keys)} {tag}\n\nDOCK_TOKEN{' and the keys are' if keys else ' is'} taken from your terminal. Nothing secret is in the image.")
+    return 0
+
+
+def volume(tag: str) -> str:
+    return tag.split("/")[-1].split(":")[0]
+
+
+def wants(agent: Agent) -> set[str]:
+    """The names of the keys it needs."""
+    found = {agent.key_for(name) for name in agent.env} | {name for server in agent.mcp for name in server.variables}
+    return found | ({agent.connection.variable} if agent.connection else set())
+
+
+async def prepare(settings: Settings, programs: list[str]) -> None:
+    """Inside the image: installs everything now, so that nothing is downloaded when it runs."""
+    from dock import programs as installing
+    from dock.process import AgentError, build as build_agent, interpreter
+
+    settings.prepare_state()
+    for program in programs:
+        await installing.install(program)
+    for agent in list_agents(settings.agents_dir):
+        print(f"Installing the packages of {agent.name}", flush=True)
+        if agent.problem:
+            raise SystemExit(f"{agent.name}: {agent.problem}")
+        try:
+            await (build_agent(agent) if agent.kind.build else interpreter(agent))
+        except AgentError as error:
+            raise SystemExit(f"{agent.name}: {error}") from None

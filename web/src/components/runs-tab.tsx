@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from "react"
 
 import { Quiet } from "@/components/form"
 import { Reply } from "@/components/markdown"
+import { ObjectText } from "@/components/object-form"
 import { useRunActions } from "@/components/run-actions"
 import { State } from "@/components/state"
 import { ChangedFiles, Steps, Tries } from "@/components/steps"
@@ -20,6 +21,7 @@ import { get, messageOf, of } from "@/lib/api"
 import { dock } from "@/lib/dock"
 import { clock, duration, money, tokens as tokensOf } from "@/lib/format"
 import { go, linkTo } from "@/lib/route"
+import { lineOf } from "@/lib/objects"
 import type { Agent, PastRun, Step, WholeRun } from "@/lib/types"
 import { cn } from "@/lib/utils"
 import { useWatched } from "@/lib/watched"
@@ -158,7 +160,7 @@ export function RunsTab({ agent, chosen }: { agent: Agent; chosen: string }) {
                   <TableCell className="w-full max-w-0 min-w-40">
                     <a
                       href={linkTo(id, "runs", r.id)}
-                      title={r.message}
+                      title={lineOf(r.message)}
                       className={cn(
                         "flex min-h-6 items-center gap-1.5 hover:underline",
                         follows && whole && "pl-4"
@@ -172,7 +174,7 @@ export function RunsTab({ agent, chosen }: { agent: Agent; chosen: string }) {
                         />
                       )}
                       <span className="truncate">
-                        {r.message.trim() || "(empty)"}
+                        {lineOf(r.message).trim() || "(empty)"}
                       </span>
                       {r.caller && (
                         <span className="shrink-0 text-xs text-muted-foreground">
@@ -364,9 +366,11 @@ function Run(props: {
             </p>
           )}
           <Part title="Message">
-            <p className="text-sm wrap-break-word whitespace-pre-wrap">
-              {found.message}
-            </p>
+            <ObjectText text={found.message}>
+              <p className="text-sm wrap-break-word whitespace-pre-wrap">
+                {found.message}
+              </p>
+            </ObjectText>
           </Part>
           {steps.length > 0 && (
             <Part title="Steps">
@@ -396,7 +400,9 @@ function Run(props: {
                 title={found.status === "input_required" ? "Question" : "Reply"}
               >
                 <div className="text-sm">
-                  <Reply text={found.output} />
+                  <ObjectText text={agent.returns.length ? found.output : ""}>
+                    <Reply text={found.output} />
+                  </ObjectText>
                 </div>
               </Part>
             )}

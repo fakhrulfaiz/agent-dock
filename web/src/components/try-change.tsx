@@ -12,6 +12,7 @@ import {
 } from "@/components/trial"
 import { Button } from "@/components/ui/button"
 import { get, of } from "@/lib/api"
+import { lineOf } from "@/lib/objects"
 import type { Agent, Case, Trial, WholeRun } from "@/lib/types"
 
 export function TryChange(props: {
@@ -64,7 +65,7 @@ export function TryChange(props: {
               <Button
                 variant="outline"
                 size="sm"
-                title={before.message}
+                title={lineOf(before.message)}
                 onClick={() => again({ run: before.id })}
               >
                 Try the same message

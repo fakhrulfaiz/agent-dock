@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import json
+
 from dock import starters
 from dock.edit.langgraph import TOOL, Editor
 from dock.kinds.kind import Kind, Starter
@@ -72,7 +74,17 @@ def blank(agent_id: str, data: dict) -> dict[str, str]:
     }
 
 
+def elsewhere(agent) -> dict[str, str]:
+    """For LangGraph's own server, and for Aegra, which reads the same file."""
+    module, _, name = agent.entry.partition(":")
+    path = module.replace(".", "/")
+    path = f"{path}/__init__.py" if (agent.directory / path).is_dir() else f"{path}.py"
+    about = {"python_version": "3.12", "dependencies": ["."], "graphs": {agent.id: f"./{path}:{name}"}, "env": ".env"}
+    return {"langgraph.json": json.dumps(about, indent=2) + "\n"}
+
+
 KIND = Kind(
+    elsewhere=elsewhere,
     asks_note="On the picture, choose Add node, then Another agent. For a model that decides by itself, in code: [*mcp_tools(\"agents\")], from dock_tools.",
     tools_note="To let a model use them, choose Add node, then Tools for a model. In code: [*mcp_tools(\"github\")], from dock_tools.",
     packages=tuple(PACKAGES), made_by=("langgraph", ("StateGraph",)),

@@ -4,6 +4,7 @@ import { ChangedFiles, Plan, Steps } from "@/components/steps"
 import { wholeTurns } from "@/lib/chat"
 import { dock } from "@/lib/dock"
 import { linkTo } from "@/lib/route"
+import { lineOf } from "@/lib/objects"
 import type { Agent, PlanEntry, Step } from "@/lib/types"
 import { useWatched } from "@/lib/watched"
 
@@ -28,7 +29,7 @@ export function WorkView({ agent }: { agent: Agent }) {
     ),
     ...others.map((r) => ({
       id: r.task,
-      said: `${r.message || "(empty)"} (from another client)`,
+      said: `${lineOf(r.message) || "(empty)"} (from another client)`,
       state: dock.paceOf(r),
       steps: r.steps,
     })),
@@ -52,7 +53,7 @@ export function WorkView({ agent }: { agent: Agent }) {
         <section key={t.id} className="from-below grid gap-2">
           <div className="flex items-baseline gap-3">
             <h3 className="min-w-0 text-sm font-semibold wrap-break-word">
-              {t.said}
+              {lineOf(t.said)}
             </h3>
             <State state={t.state} />
             {t.steps.some((s) => s.state === "refused") && (

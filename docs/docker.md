@@ -3,6 +3,8 @@
 This runs agent-dock on a server, so that your agents are there when your own computer is off. You need Linux with
 [Docker](https://docs.docker.com/engine/install/) and its Compose plugin. The server can have an Intel, AMD or ARM processor.
 
+To put chosen agents into one image instead, for a service that runs containers, see [Agents in an image](pack-agents.md).
+
 ## Start
 
 ```sh
@@ -128,8 +130,9 @@ docker compose up -d
 
 ## What is different in the container
 
-- [Coding agents](coding-agents.md), [Ask](admin-page.md) and Node are not in it. Agents in [other languages](any-language.md) need their own tools: make an
-  image that starts with `FROM agent-dock` and adds them.
+- Node is not in it, as most agents do not need it. For [coding agents](coding-agents.md), [Ask](admin-page.md) and agents in JavaScript, add `DOCK_WITH=node` to `.env` and run
+  `docker compose up -d --build`. The page can then install a coding agent. Give it an API key in `.env`, as there is no browser to sign in with.
+- Agents in [other languages](any-language.md) need their own tools: make an image that starts with `FROM agent-dock` and adds them.
 - [Sandboxes](sandbox.md) do not work from it yet.
 - The packages of agents are in the volume, not in the agents folder.
 - Agents are kept away from the rest of the server, but not from each other. The container has no limit for memory: add `mem_limit: 4g` to `compose.yaml` if other

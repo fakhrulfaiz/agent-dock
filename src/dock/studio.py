@@ -18,7 +18,7 @@ from starlette.requests import Request
 from starlette.responses import JSONResponse
 from starlette.routing import Route
 
-from dock import cases, files, folders, keys, kinds, limits, makers, making, programs, signing, starters, system, team, versions
+from dock import cases, files, folders, forms, keys, kinds, limits, makers, making, programs, signing, starters, system, team, versions
 from dock.agents import Agent, list_agents, load_agent
 from dock.apps import Apps
 from dock.bring import bring, found_folder
@@ -37,7 +37,7 @@ MAX_BODY = 4 * 1024 * 1024
 ON_PAGE = "Changed on the page"
 RECENT = 50  # runs of all agents together
 SETTINGS = {"name": str, "description": str, "model": str, "models": list, "env": list, "input": str, "output": str,
-            "program": str, "folder": str, "account": str, "asks": str, "command": str, "build": str, "connection": str, "runs_in": str, "limits": dict, "record": bool}
+            "program": str, "folder": str, "account": str, "asks": str, "command": str, "build": str, "connection": str, "runs_in": str, "limits": dict, "record": bool, "takes": dict, "returns": dict}
 HIDDEN = shutil.ignore_patterns(".*", "__pycache__", "node_modules")
 
 
@@ -151,6 +151,7 @@ class Studio:
             "entry": agent.entry, "input_setting": agent.input, "output_setting": agent.output, "packages": packages,
             "env": [{"name": name, "key": agent.key_for(name), "set": bool(keys.value(agent.key_for(name)))} for name in agent.env],
             "connection": {"id": agent.connection.id, "variable": agent.connection.variable, "key": agent.connection.key} if agent.connection else None, "record": agent.record,
+            **{name: {"fields": forms.fields(schema), "short": forms.is_short(schema)} for name, schema in (("takes", agent.takes), ("returns", agent.returns))},
             "missing": [name for name in agent.variables if not keys.value(name)], "runs_in": agent.runs_in,
             "limits": {**agent.limits.for_page(), "usual": limits.usual().for_page(), "used": limits.book.used(agent.id), "checked": None},
         }
@@ -221,9 +222,9 @@ class Studio:
             kind = SETTINGS.get(name)
             if kind is None or not isinstance(value, kind) or (kind is list and not all(isinstance(v, str) for v in value)):
                 raise FileProblem(f"{name} cannot be set to this")
-            if name == "limits":
+            if name in ("limits", "takes", "returns"):
                 try:
-                    limits.read(value)
+                    limits.read(value) if name == "limits" else forms.read(value or None, name)
                 except ValueError as problem:
                     raise FileProblem(str(problem)) from None
             text = starters.with_setting(text, name, value)

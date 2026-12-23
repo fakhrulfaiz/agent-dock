@@ -16,6 +16,7 @@ import { cancelTask, get, messageOf } from "@/lib/api"
 import { dock } from "@/lib/dock"
 import { clock, duration, tokens, useNow } from "@/lib/format"
 import { go, linkTo } from "@/lib/route"
+import { lineOf } from "@/lib/objects"
 import type { RecentRun, Where } from "@/lib/types"
 import { useWatched } from "@/lib/watched"
 
@@ -110,9 +111,9 @@ export function Activity() {
                       </TableCell>
                       <TableCell
                         className="max-w-40 truncate"
-                        title={q.message}
+                        title={lineOf(q.message)}
                       >
-                        {q.message}
+                        {lineOf(q.message)}
                       </TableCell>
                       <TableCell className="w-full min-w-40 wrap-anywhere whitespace-normal">
                         {q.question.split("\n\n")[0].replaceAll("\n", " ")}
@@ -173,9 +174,9 @@ export function Activity() {
                     </TableCell>
                     <TableCell
                       className="w-full max-w-0 min-w-40 truncate"
-                      title={r.message}
+                      title={lineOf(r.message)}
                     >
-                      {r.message}
+                      {lineOf(r.message)}
                     </TableCell>
                     <TableCell>
                       <State state={dock.paceOf(r)} />
@@ -243,11 +244,11 @@ export function Activity() {
                     <TableCell className="w-full max-w-0 min-w-48">
                       <a
                         href={linkTo(r.agent, "runs", r.id)}
-                        title={r.message}
+                        title={lineOf(r.message)}
                         className="block truncate hover:underline"
                         onClick={(e) => e.stopPropagation()}
                       >
-                        {r.message.trim() || "(empty)"}
+                        {lineOf(r.message).trim() || "(empty)"}
                       </a>
                       {r.status === "failed" && r.output && (
                         <span

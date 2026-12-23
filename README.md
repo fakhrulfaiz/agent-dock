@@ -141,6 +141,8 @@ Read [what that allows](docs/security.md#editing-on-the-page) first.
 | [A chat on your web page](docs/web-page.md) | AG-UI, with a sample page |
 | [Connect to Agentry](docs/connect-to-agentry.md) | Use your agents in Agentry |
 | [On a server with Docker](docs/docker.md) | Start, update, backup, and a message each morning |
+| [Agents in an image](docs/pack-agents.md) | `dock build`, for a service that runs containers, and taking a graph elsewhere |
+| [Traces](docs/traces.md) | Runs in Jaeger, Grafana, Langfuse and others, off until you want it |
 | [Settings](docs/settings.md) | Every environment variable |
 | [Repair and test an agent](docs/tests.md) | From a failed run to a change that works, and going back |
 | [Limits](docs/limits.md) | How long an agent may work, and how many tokens it may use in a day |

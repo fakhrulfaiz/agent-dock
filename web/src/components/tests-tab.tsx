@@ -3,6 +3,7 @@ import { PlayIcon, PlusIcon, Trash2Icon } from "lucide-react"
 import { useEffect, useState } from "react"
 
 import { Field, Problem, Quiet } from "@/components/form"
+import { ObjectForm } from "@/components/object-form"
 import { REAL, StopTrial, TestResults, useTrial } from "@/components/trial"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -134,26 +135,40 @@ export function TestsTab({ agent }: { agent: Agent }) {
               className="grid gap-3 rounded-xl border bg-board p-4 sm:grid-cols-2"
             >
               <legend className="sr-only">Test {i + 1}</legend>
-              <Field
-                label="Message"
-                className="sm:col-span-2"
-                note={
-                  t.before
-                    ? "With what was said before it in its conversation"
-                    : ""
-                }
-              >
-                {(at) => (
-                  <Textarea
-                    id={at}
-                    required
-                    rows={2}
-                    className="max-h-40 min-h-0 bg-card"
+              {agent.fields.length > 0 && !t.before ? (
+                <div
+                  role="group"
+                  aria-label="Message"
+                  className="rounded-lg border p-3 sm:col-span-2"
+                >
+                  <ObjectForm
+                    fields={agent.fields}
                     value={t.message}
-                    onChange={(e) => change(i, { message: e.target.value })}
+                    onChange={(message) => change(i, { message })}
                   />
-                )}
-              </Field>
+                </div>
+              ) : (
+                <Field
+                  label="Message"
+                  className="sm:col-span-2"
+                  note={
+                    t.before
+                      ? "With what was said before it in its conversation"
+                      : ""
+                  }
+                >
+                  {(at) => (
+                    <Textarea
+                      id={at}
+                      required
+                      rows={2}
+                      className="max-h-40 min-h-0 bg-card"
+                      value={t.message}
+                      onChange={(e) => change(i, { message: e.target.value })}
+                    />
+                  )}
+                </Field>
+              )}
               <Field
                 label="The reply must have"
                 note="Words, with commas in between. Empty: it only must not fail"

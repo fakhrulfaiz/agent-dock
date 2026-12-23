@@ -58,6 +58,29 @@ def names(schema: dict | None) -> list[str]:
     return list(schema["properties"]) if schema else []
 
 
+def fields(schema: dict | None) -> list[dict]:
+    """The fields for a form: `kind` is one of WORDS, `choice`, or `json` for anything else."""
+    needed = (schema or {}).get("required") or []
+    return [field(name, about if isinstance(about, dict) else {}, name not in needed) for name, about in ((schema or {}).get("properties") or {}).items()]
+
+
+def field(name: str, about: dict, optional: bool) -> dict:
+    choices = about.get("enum") if isinstance(about.get("enum"), list) else []
+    kind = "choice" if choices else next((word for word, plain in WORDS.items() if plain["type"] == about.get("type")), "json")
+    note = about.get("description")
+    return {"name": name, "kind": kind, "optional": optional, "choices": choices, "note": note if isinstance(note, str) else ""}
+
+
+def is_short(schema: dict | None) -> bool:
+    """Whether the short form says all of it, so that the page can change it."""
+    if schema is None:
+        return True
+    if any(f["kind"] == "json" or not all(isinstance(one, str) for one in f["choices"]) for f in fields(schema)):
+        return False
+    value = {f["name"]: f["choices"] or ("optional " if f["optional"] else "") + f["kind"] for f in fields(schema)}
+    return bool(value) and read(value, "") == schema
+
+
 def wrong(schema: dict, value) -> str | None:
     """What does not fit, in one sentence."""
     error = jsonschema.exceptions.best_match(jsonschema.Draft202012Validator(schema).iter_errors(value))

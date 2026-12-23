@@ -82,6 +82,7 @@ class Work:
         self.below: dict[str, Below] = {}  # other agents it asked, by the id of the call
         self.team: Team | None = None
         self.context = ""  # its conversation
+        self.trace = run_id  # the run of a person or an app that all this belongs to
         self.shows: tuple[str, ...] = ()  # tools whose details a page may see
         self.ending: set[asyncio.Task] = set()
 
@@ -439,6 +440,7 @@ class DockExecutor(AgentExecutor):
         work.shows = agent.shows.tools
         if not work.chain:
             work.chain, work.team, work.context = (*run.chain, identity(agent)), worker.servers and worker.servers.team, run.context_id
+            work.trace = (run.caller or {}).get("trace") or work.id
         until = time.monotonic() + most.minutes * 60 if most.minutes else None
 
         while True:
@@ -599,7 +601,7 @@ class DockExecutor(AgentExecutor):
                 self._answer(worker, work, event, False, str(problem))
                 return
         below = work.below.setdefault(key, Below(tool.original, f"asked-{uuid.uuid4()}"))
-        caller = {"agent": self.agent_id, "name": worker.agent.name, "context": work.context, "run": work.id}
+        caller = {"agent": self.agent_id, "name": worker.agent.name, "context": work.context, "run": work.id, "trace": work.trace}
         end = await work.team.ask(below, said, work.chain, caller)
         if end["state"] == "input_required":
             work.asks.append({**event, "question": end["question"], "choices": end["choices"], "of": other.name})

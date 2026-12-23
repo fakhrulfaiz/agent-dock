@@ -185,7 +185,7 @@ def leads_out(folder: str) -> bool:
         return True
 
 
-def listing(root: Path) -> list[dict]:
+def listing(root: Path, largest: int = MAX_SIZE, most: int = MAX_FILES) -> list[dict]:
     """The files that may be opened, sorted, agent.yaml first."""
     found = []
     for here, folders, names in os.walk(root):
@@ -195,8 +195,8 @@ def listing(root: Path) -> list[dict]:
             if allowed(f) and len(relative.parts) < MAX_DEPTH - 1 and not made_by_tool(os.path.join(here, f)) and not leads_out(os.path.join(here, f)))
         for name in names:
             about = os.lstat(os.path.join(here, name))
-            if allowed(name) and name != "uv.lock" and stat.S_ISREG(about.st_mode) and about.st_size <= MAX_SIZE:
+            if allowed(name) and name != "uv.lock" and stat.S_ISREG(about.st_mode) and about.st_size <= largest:
                 found.append({"path": (relative / name).as_posix(), "size": about.st_size})
-        if len(found) >= MAX_FILES:
+        if len(found) >= most:
             break
-    return sorted(found, key=lambda f: ("/" in f["path"], f["path"] != "agent.yaml", f["path"]))[:MAX_FILES]
+    return sorted(found, key=lambda f: ("/" in f["path"], f["path"] != "agent.yaml", f["path"]))[:most]

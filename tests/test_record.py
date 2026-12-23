@@ -1,6 +1,7 @@
 """record in agent.yaml: what went in and out of steps is kept, only then, and can be deleted."""
 
 import json
+import sqlite3
 
 import pytest
 
@@ -38,6 +39,24 @@ def test_steps_are_kept_only_when_asked_and_reach_no_app(kind, server, tmp_path,
 
     assert dock.http.request("DELETE", "/agents/sample/recorded", json={}).json() == {"runs": 1}
     assert not {"got", "gave"} & set(steps(0)[0]) and steps(0)[0]["name"] == "Work"
+
+
+def test_what_was_kept_goes_after_some_days(server, tmp_path):
+    settings = write_sample("python", tmp_path / "agents") / "agent.yaml"
+    settings.write_text(settings.read_text(encoding="utf-8") + "\nrecord: true\n", encoding="utf-8")
+    dock = server({"DOCK_RECORD_DAYS": "7"})
+    dock.send("sample", "c", "old")
+    dock.send("sample", "c", "new")
+    dock.stop()
+    [file] = tmp_path.glob("**/sample.dock.sqlite3")
+    with sqlite3.connect(file) as db:
+        db.execute("UPDATE runs SET started = started - 8 * 86400 WHERE message = 'old'")
+    db.close()
+    dock.start()
+    runs = {r["message"]: r["id"] for r in dock.http.get("/agents/sample/runs").json()["runs"]}
+    step = lambda message: dock.http.get(f"/agents/sample/runs/{runs[message]}").json()["steps"][0]  # noqa: E731
+    wait_until(lambda: "got" not in step("old"))
+    assert step("old")["name"] == "Work" and "got" in step("new")
 
 
 def test_a_coding_agent_has_nothing_to_record(server, tmp_path):

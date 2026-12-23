@@ -1,4 +1,4 @@
-"""dock serve | send | check | test | run | new | bring | skills | docs"""
+"""dock serve | send | check | test | run | new | bring | build | export | skills | docs"""
 
 from __future__ import annotations
 
@@ -17,7 +17,7 @@ from urllib.parse import quote
 from dock import forms
 from dock.agents import Agent, load_agent
 from dock.cases import Case
-from dock.config import Settings
+from dock.config import Settings, port
 from dock.connections import through
 from dock.process import AgentError, Worker
 from dock.servers import Servers
@@ -177,7 +177,7 @@ def send(agent_id: str, message: str, conversation: str | None) -> int:
     """A message to an agent of a service that runs, as a timer sends it. The run shows on the page like any other."""
     import httpx
 
-    address = (os.environ.get("DOCK_URL") or f"http://127.0.0.1:{os.environ.get('DOCK_PORT', '8790')}").rstrip("/")
+    address = (os.environ.get("DOCK_URL") or f"http://127.0.0.1:{port()}").rstrip("/")
 
     def fail(text: str) -> int:
         print(text, file=sys.stderr)
@@ -280,6 +280,12 @@ def bring_in(settings: Settings, options) -> None:
     print(f"Next: uv run dock check {agent_id}")
 
 
+def build(settings: Settings, options) -> int:
+    from dock import packing
+
+    return packing.build(settings, options.agents, options.tag, options.base, options.platform)
+
+
 def docs(options) -> None:
     from dock import knowledge
 
@@ -345,6 +351,15 @@ def command() -> None:
     bringing.add_argument("folder")
     bringing.add_argument("id")
     bringing.add_argument("--name")
+    packing = commands.add_parser("build", help="make a Docker image with chosen agents and their packages in it")
+    packing.add_argument("agents", nargs="+", metavar="agent")
+    packing.add_argument("--tag", required=True, help="the name of the image, such as my-agents")
+    packing.add_argument("--base", help="an image of your own to begin with; it must start FROM agent-dock")
+    packing.add_argument("--platform", help="for a server with another processor, such as linux/amd64")
+    exporting = commands.add_parser("export", help="write a LangGraph agent into a folder, for LangGraph's own server or Aegra")
+    exporting.add_argument("id")
+    exporting.add_argument("folder")
+    commands.add_parser("prepare", help="used by dock build inside the image: installs what the agents need").add_argument("programs", nargs="*")
     commands.add_parser("skills", help="copy the skills for coding agents into a folder, such as ~/.claude/skills").add_argument("folder")
     reading = commands.add_parser("docs", help="search the official documentation of a framework, or read one page")
     reading.add_argument("framework", metavar="source", help="a framework, or a name from DOCK_DOCS; any library with --context7")
@@ -369,6 +384,20 @@ def command() -> None:
         keys.open(settings.state_dir, os.environ["DOCK_TOKEN"])
     if options.command == "app":
         raise SystemExit(app(settings, options))
+    if options.command == "build":
+        raise SystemExit(build(settings, options))
+    if options.command == "export":
+        from dock import packing
+
+        target = Path(options.folder).expanduser().resolve()
+        for note in packing.export(settings.agents_dir, options.id, target):
+            print(f"Note: {note}")
+        print(f"{target}\nNext: put the keys into {target / '.env'}")
+        return
+    if options.command == "prepare":
+        from dock import packing
+
+        return asyncio.run(packing.prepare(settings, options.programs))
     if options.command == "new":
         return new(settings, options)
     if options.command == "bring":

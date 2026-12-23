@@ -7,6 +7,7 @@ import { State } from "@/components/state"
 import { Button } from "@/components/ui/button"
 import { get, messageOf, of, send } from "@/lib/api"
 import { duration, tokens } from "@/lib/format"
+import { lineOf } from "@/lib/objects"
 import type { Trial, TrialResult, WholeRun } from "@/lib/types"
 
 /** The latest try of an agent. It is asked for again while it goes on. */
@@ -160,7 +161,7 @@ export function TestResults({ trial }: { trial: Trial }) {
                         : "failed"
                 }
               />
-              <span className="min-w-0 truncate">{r.message}</span>
+              <span className="min-w-0 truncate">{lineOf(r.message)}</span>
             </span>
             {r.why && r.state !== "cancelled" && (
               <span className="text-xs wrap-anywhere text-destructive">

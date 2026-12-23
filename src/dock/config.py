@@ -39,6 +39,11 @@ def number(name: str, default: str, kind: type = int):
         raise SystemExit(f"{name} must be a number, not '{value}'") from None
 
 
+def port() -> int:
+    """Hosts such as Cloud Run choose it, and say so in PORT."""
+    return number("DOCK_PORT", os.environ.get("PORT") or "8790")
+
+
 def state_dir() -> Path:
     return Path(os.environ.get("DOCK_STATE_DIR", "state")).resolve()
 
@@ -52,6 +57,7 @@ class Settings:
     idle_seconds: float
     crew_processes: int = 4
     answer_seconds: float = 1800  # how long a question may hold a process
+    record_days: float = 14  # how long what went in and out of steps is kept; 0 is as long as the run
     tell_hosts: tuple[str, ...] = ()  # that may be told when a message is done
     edit: bool = False  # the page may write agents, which is running code as this user
 
@@ -65,10 +71,11 @@ class Settings:
             agents_dir=Path(os.environ.get("DOCK_AGENTS_DIR", "agents")).resolve(),
             state_dir=state_dir(),
             host=os.environ.get("DOCK_HOST", "127.0.0.1"),
-            port=number("DOCK_PORT", "8790"),
+            port=port(),
             idle_seconds=number("DOCK_IDLE_MINUTES", "15", float) * 60,
             crew_processes=crew_processes,
             answer_seconds=number("DOCK_ANSWER_MINUTES", "30", float) * 60,
+            record_days=number("DOCK_RECORD_DAYS", "14", float),
             tell_hosts=tuple(host.strip().lower() for host in os.environ.get("DOCK_TELL_HOSTS", "").split(",") if host.strip()),
             edit=os.environ.get("DOCK_EDIT") == "1",
         )

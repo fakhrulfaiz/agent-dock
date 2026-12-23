@@ -30,6 +30,8 @@ and the number of tokens, if the agent reports it. A [coding agent](coding-agent
 conversation is. Replies can use Markdown. Pictures in them are not loaded. When an agent asks a question, your next message is
 the answer. If the agent offers several models, choose one under the message box.
 
+An agent that [takes an object](agent-yaml.md#json-in-and-out) has a field for each part of it in place of the message box. **Write JSON** shows the text that is sent.
+
 **Stop** ends the work. **+** starts a new conversation. A reload keeps the conversation until you close the tab. Work goes
 on meanwhile.
 
