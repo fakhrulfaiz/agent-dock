@@ -15,6 +15,7 @@ On the page, open an agent, then **Settings**, **MCP servers**, **Add server**:
 
 - **At an address**: the address, and the name of the environment variable with the token, if it needs one.
 - **A program on this computer**: the command that starts it. It runs as you, so only use programs you trust.
+- **Firecrawl**: for searching and reading the web, see [below](#search-and-read-the-web).
 
 agent-dock connects and shows the tools. Each starts as **Off**. Choose **Ask first** or **Allow**, then **Save**.
 
@@ -70,6 +71,24 @@ TOOLS = [my_tool, *mcp_tools("github")]     # mcp_tools() without a name: of all
 ```
 
 `dock_tools` is part of agent-dock and is there when the agent runs in it. It is not a package to install.
+
+## Search and read the web
+
+[Firecrawl](https://www.firecrawl.dev) searches the web and turns pages and documents into text that a model can read. It works for every kind of agent.
+
+Choose **Firecrawl** in **Add server**, connect, and set the tools you want to **Allow**. In `agent.yaml`:
+
+```yaml
+mcp:
+  firecrawl:
+    url: https://mcp.firecrawl.dev/v2/mcp
+    tools: [firecrawl_search, firecrawl_scrape]
+```
+
+- **Without a key** it is free, with a daily limit, and has three tools: search, read a page, and read a document.
+- **With a key** there are more tools and higher limits. Add it under **Keys and accounts**, **Add key**, **Firecrawl**, and write `token: FIRECRAWL_API_KEY`.
+  Then connect again and choose the new tools. They use the credits of your account, so keep the large ones on **Ask first**.
+- The searches and addresses of your agent go to Firecrawl. It opens the pages from its own computers, so it cannot reach pages in your network.
 
 ## Use the screen of this computer
 

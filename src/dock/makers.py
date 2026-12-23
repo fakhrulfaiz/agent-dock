@@ -19,7 +19,7 @@ class Maker:
     name: str
     variable: str  # the usual name of its key
     page: str  # where a person gets one
-    models: str  # the path of its list of models, which costs nothing
+    models: str  # the path of its list of models, or of something else that needs the key and costs nothing
     address: str = ""  # empty: that of its connection
     header: str = "Authorization"
     more: tuple[tuple[str, str], ...] = ()
@@ -32,6 +32,7 @@ MAKERS = {
     "anthropic": Maker("Anthropic", "ANTHROPIC_API_KEY", "https://platform.claude.com/settings/keys", "/v1/models", "https://api.anthropic.com", "x-api-key",
                        (("anthropic-version", "2023-06-01"),)),
     "gemini": Maker("Gemini", "GOOGLE_API_KEY", "https://aistudio.google.com/apikey", "/v1beta/models", header="x-goog-api-key", others=("GEMINI_API_KEY",)),
+    "firecrawl": Maker("Firecrawl", "FIRECRAWL_API_KEY", "https://www.firecrawl.dev/app/api-keys", "/v2/team/credit-usage", "https://api.firecrawl.dev"),
 }
 
 

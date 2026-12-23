@@ -39,7 +39,7 @@ Things that work for one and not yet for the others. A line goes away when it wo
 | **Repair, tests and versions** | All frameworks, Python functions, programs | Coding agents have no code to repair, but a test for one (a task in a copy of a folder) would be useful. Agents in a sandbox: written, a try was not run there. Files that are not text are not in a version | M |
 | **Repair, tried** | A stand-in for the coding agent, with a Python function | A real coding agent and a real model | S |
 | **Sign in to Gemini CLI** | An API key | Google ended personal sign-ins for it on 18 June 2026; Antigravity CLI takes its place. Say so in the form, and look at Antigravity | S |
-| **Check a key** | DeepSeek, OpenAI, Anthropic, Gemini, with a stand-in for DeepSeek | With real providers. Tokens of MCP servers and keys of other services have no **Check** | S |
+| **Check a key** | DeepSeek, OpenAI, Anthropic, Gemini, Firecrawl, with a stand-in for DeepSeek | With real keys. Tokens of other MCP servers and keys of other services have no **Check** | S |
 | **State on the page** | LangGraph | CrewAI, Google ADK and Pydantic AI have no list of fields like it. ADK shares values with `output_key`, which could be shown. The state of a graph inside the graph. Seeing it with editing off | S each |
 | **Runs in a sandbox, on the page** | **Settings** of every agent | The forms for a new agent and for one from a folder | S |
 | **Runs in a sandbox, tried** | All frameworks, Python functions and a program with a stand-in for the model. The five coding agents install and start; Claude and OpenCode show their models | A finished sign-in inside a sandbox (Claude, Codex, Gemini CLI, Pi). Go. agent-dock on Windows. A service on another computer. MCP tools from a sandbox | S |
