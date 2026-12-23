@@ -137,6 +137,13 @@ class Project:
         if name and name not in listed:
             self.write("agent.yaml", starters.with_setting(text, "env", [*listed, name]))
 
+    def mate(self, agent_id: str) -> None:
+        """Lets the agent ask another one."""
+        text = self.read("agent.yaml") or ""
+        listed = (yaml.safe_load(text) or {}).get("agents") or []
+        if agent_id not in listed:
+            self.write("agent.yaml", starters.with_setting(text, "agents", {**listed, agent_id: {}} if isinstance(listed, dict) else [*listed, agent_id]))
+
     def tools(self, source: Source, names: Iterable[str], decorator: str) -> None:
         """Makes the ready tools usable in `source`: writes them to tools.py where they are missing, and imports them."""
         names = list(names)

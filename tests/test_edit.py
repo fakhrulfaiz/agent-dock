@@ -396,3 +396,21 @@ def test_a_model_gets_the_tools_of_an_mcp_server(server, tmp_path):
     assert 'HELPERS = [*mcp_tools("shop")]' in (directory / "graph.py").read_text()
     bench.do("change", "helpers", tools=["calculator"], servers=[])
     assert "HELPERS = [calculator]" in (directory / "graph.py").read_text()
+
+
+def test_a_node_that_asks_another_agent(server, tmp_path):
+    agents = tmp_path / "agents"
+    folder = write_agent(agents, "one", GRAPH, "input: text\noutput: text\n")
+    for name, extra in (("poet", ""), ("back", "agents: [one]\n"), ("sum", "takes: {a: number}\n")):
+        (agents / name).mkdir()
+        (agents / name / "agent.yaml").write_text(f"name: {name.title()}\nframework: python\nentry: agent:run\n{extra}", encoding="utf-8")
+        (agents / name / "agent.py").write_text("def run(message, context):\n    return f'a poem about {message}'\n", encoding="utf-8")
+    dock = server({"DOCK_EDIT": "1"})
+    bench = Bench(dock, "one")
+    [add] = [a for a in dock.http.get(bench.url).json()["board"] if a["id"] == "add"]
+    [choice] = [f for f in add["fields"] if f["name"] == "agent"]
+    assert choice["choices"] == [["poet", "Poet"]]  # not one that waits for this agent, and not one that takes an object
+    changes = bench.do("between", "shout → end", name="rhyme", what="agent", agent="poet", reads="text", writes="text")
+    assert {c["path"] for c in changes} == {"agent.yaml", "graph.py"}
+    assert "agents: [poet]" in (folder / "agent.yaml").read_text(encoding="utf-8")
+    assert reply_of(dock.send("one", "c", "hi")) == "a poem about HI!"

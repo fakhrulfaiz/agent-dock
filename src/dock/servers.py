@@ -95,7 +95,7 @@ class Tool:
     asks: bool
 
     def for_agent(self) -> dict:
-        return {"name": self.name, "server": self.server.name, "description": self.description, "schema": self.schema}
+        return {"name": self.name, "server": self.server.name, "tool": self.original, "description": self.description, "schema": self.schema}
 
 
 def read(value) -> list[Server]:
@@ -350,8 +350,9 @@ class Connection:
 class Servers:
     """The connections of all agents. One is opened when it is needed, and closed when nobody used it for a while."""
 
-    def __init__(self, idle_seconds: float) -> None:
-        self.idle_seconds = idle_seconds
+    def __init__(self, idle_seconds: float, load: Callable = lambda agent_id: None) -> None:
+        self.idle_seconds, self.load = idle_seconds, load
+        self.team = None  # asks other agents, see dock.team; only inside the service
         self.open: dict[tuple, Connection] = {}
 
     def connection(self, folder: Path, server: Server) -> Connection:

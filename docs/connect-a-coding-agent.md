@@ -46,16 +46,18 @@ To let these programs change agents, start the service with `DOCK_EDIT=1`. Witho
 | Tools | What for |
 |---|---|
 | `list_agents`, `look_at_agent`, `list_files`, `read_file`, `recent_problems` | Looking |
+| `list_versions`, `compare_version` | Earlier [versions](tests.md#versions) of an agent's code |
 | `check_agent` | Loads an agent and says why it does not work |
 | `send_message`, `get_reply`, `stop` | Talking. A reply that takes over 50 seconds is fetched with `get_reply` |
 | `how_agents_are_made` | The skills below, as text |
 | `list_docs`, `search_docs`, `read_docs`, `ask_context7` | [Documentation](#documentation) |
 | `create_agent`, `bring_folder` | A new agent, or one from code that is already there |
 | `write_file`, `delete_file` | Files of an agent |
+| `go_back` | Makes an agent as it was in an earlier version |
 | `keep_test`, `run_tests`, `test_results` | Messages kept as [tests](tests.md#tests), and how they went |
 | `what_can_change`, `change_picture` | Nodes, routers, the state, members, tasks and tools, as [on the page](admin-page.md#change-the-picture) |
 
-The last three rows need `DOCK_EDIT=1`. Deleting a whole agent is only possible on the page.
+The last five rows need `DOCK_EDIT=1`. Deleting a whole agent is only possible on the page.
 
 ## Skills
 

@@ -30,7 +30,7 @@ def for_page() -> dict:
         "places": [{"id": key, "name": name} for key, (name, _) in PLACES.items()],
         "connections": [{"id": key, "name": p.name, "variable": p.variable} for key, p in CONNECTIONS.items()],
         "kinds": {
-            key: {"name": k.name, "file": k.file, "input_label": k.input_label, "output": k.output, "code": k.code, "icon": k.icon, "picture": k.picture, "edits": k.editor is not None, "connects": k.connects, "tools_note": k.tools_note,
+            key: {"name": k.name, "file": k.file, "input_label": k.input_label, "output": k.output, "code": k.code, "icon": k.icon, "picture": k.picture, "edits": k.editor is not None, "connects": k.connects, "tools_note": k.tools_note, "asks_note": k.asks_note,
                   "settings": [{"name": s.name, "label": s.label, "hint": s.hint, "choices": s.choices, "folder": s.folder} for s in k.settings]} for key, k in KINDS.items()
         },
         "starters": [

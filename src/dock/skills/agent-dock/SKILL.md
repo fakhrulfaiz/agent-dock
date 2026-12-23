@@ -51,6 +51,12 @@ mcp:
 
 The agent knows them as `github_search_issues`. They come by themselves, except in LangGraph and in a Python function.
 
+Other agents of the person, for any framework. Each becomes a tool `ask_<id>`, and gets each message in a new conversation:
+
+```yaml
+agents: [writer]        # or writer: {ask: true, about: Writes letters} to ask the person first, and to say when it is right
+```
+
 ## Rules
 
 - Imports start at the agent's folder: `from tools import search` finds tools.py beside agent.yaml.

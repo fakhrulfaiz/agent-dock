@@ -92,6 +92,7 @@ class Dock extends Watched {
   pinned = new Map<string, Pinned>()
   drafts = new Map<string, Draft>() // files changed here, by "agent path"
   forms = new Map<string, Form>() // settings changed here, by agent
+  typing = new Map<string, unknown>() // other things typed and not saved, by agent and part
   boards = new Map<string, Board>()
   chatOpen = kept.get("chat") !== "shut"
   newAgent: NewAgent | null = null // the form, over a look at another part
@@ -350,6 +351,12 @@ class Dock extends Watched {
     this.changed()
   }
 
+  keepTyping(key: string, value: unknown) {
+    if (value === null) this.typing.delete(key)
+    else this.typing.set(key, value)
+    this.changed()
+  }
+
   fill(form: NewAgent | null) {
     this.newAgent = form
     this.changed()
@@ -363,6 +370,7 @@ class Dock extends Watched {
   get anyUnsaved() {
     return (
       this.forms.size > 0 ||
+      this.typing.size > 0 ||
       [...this.drafts.values()].some((d) => d.text !== d.saved)
     )
   }
@@ -371,6 +379,8 @@ class Dock extends Watched {
   forget(id: string) {
     for (const key of this.drafts.keys())
       if (key.startsWith(`${id} `)) this.drafts.delete(key)
+    for (const key of this.typing.keys())
+      if (key.startsWith(`${id} `)) this.typing.delete(key)
     remembered.set(id, null)
     remembered.set(`${id}/ask`, null)
     this.chats.delete(`${id}/ask`)
@@ -408,6 +418,7 @@ class Dock extends Watched {
     if (!keep) {
       this.drafts.clear()
       this.forms.clear()
+      this.typing.clear()
       this.boards.clear()
       this.newAgent = null
       remembered.clear()

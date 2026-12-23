@@ -12,6 +12,7 @@ import { dock } from "@/lib/dock"
 import { linkTo } from "@/lib/route"
 import { words } from "@/lib/tests"
 import type { Agent, Case } from "@/lib/types"
+import { useWatched } from "@/lib/watched"
 
 type Kept = { tests: Case[]; version: string | null; problem: string | null }
 /** As typed: the words with commas in between. */
@@ -31,7 +32,11 @@ const caseOf = (t: Typed): Case => ({
 export function TestsTab({ agent }: { agent: Agent }) {
   const { id } = agent
   const [kept, setKept] = useState<Kept | null>(null)
-  const [typed, setTyped] = useState<Typed[] | null>(null) // while a person changes them
+  useWatched(dock)
+  // While a person changes them. Kept when another tab is opened.
+  const typed = (dock.typing.get(`${id} tests`) as Typed[] | undefined) ?? null
+  const setTyped = (next: Typed[] | null) =>
+    dock.keepTyping(`${id} tests`, next)
   const [problem, setProblem] = useState("")
   const { trial, problem: stuck, start, stop } = useTrial(id)
   useEffect(() => {

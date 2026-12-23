@@ -16,10 +16,13 @@ from urllib.parse import quote
 
 from dock import forms
 from dock.agents import Agent, load_agent
+from dock.cases import Case
 from dock.config import Settings
 from dock.connections import through
 from dock.process import AgentError, Worker
 from dock.servers import Servers
+from dock.team import TEAM
+from dock.trials import Result, ask_agent, attempt_all
 
 
 def find(settings: Settings, agent_id: str) -> Agent:
@@ -67,7 +70,7 @@ async def run(settings: Settings, agent: Agent, message: str, model: str | None)
         print(f"{agent.name} needs {missing}", file=sys.stderr)
         return 1
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as scratch:
-        servers = Servers(settings.idle_seconds)
+        servers = Servers(settings.idle_seconds, lambda agent_id: load_agent(settings.agents_dir, agent_id))
         worker = Worker(agent, servers)
 
         async def tool(run_id: str, event: dict) -> None:
@@ -82,6 +85,9 @@ async def run(settings: Settings, agent: Agent, message: str, model: str | None)
                 if str(yes).strip().lower() not in ("y", "yes"):
                     worker.answer(run_id, event["id"], False, "The person did not allow this. Do not try it again in another way")
                     return
+            if wanted.server is TEAM:
+                worker.answer(run_id, event["id"], *await ask_agent(agent, wanted.original, event["arguments"], Result(Case(message)), Path(scratch), servers))
+                return
             worker.answer(run_id, event["id"], *await servers.call(agent.directory, wanted, event["arguments"]))
 
         try:
@@ -206,14 +212,13 @@ def send(agent_id: str, message: str, conversation: str | None) -> int:
 async def test(settings: Settings, agent: Agent) -> int:
     """Its kept tests, each as a message of its own."""
     from dock import cases, limits
-    from dock.trials import Result, attempt_all
 
     found, _ = cases.read(agent.directory)
     if not found:
         raise SystemExit(f"{agent.name} has no tests yet. They are in {cases.FILE} in its folder")
     settings.prepare_state()
     limits.book.open(settings.state_dir)
-    servers, results = Servers(settings.idle_seconds), [Result(one) for one in found]
+    servers, results = Servers(settings.idle_seconds, lambda agent_id: load_agent(settings.agents_dir, agent_id)), [Result(one) for one in found]
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as scratch:
         try:
             for result in results:

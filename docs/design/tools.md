@@ -23,6 +23,18 @@ stop and continue by themselves, and nothing of a run is done twice.
 - A process says `uncall` when it no longer waits, for example when a coding agent's own time is up. Then a late yes does nothing.
 - What a run said and cost before the question is taken off what it reports at the end, so nothing counts twice.
 
+## Other agents
+
+`agents` in `agent.yaml` (`team.py`) puts other agents on the same path: a `Tool` whose server is `TEAM`, called `ask_<id>`. So no adapter knows about it, and an agent in any
+language can do it. `Team.ask` sends the message through `Ways.talk`, like that of an app, so waiting, limits and stopping are those of every message.
+
+- A question of the agent that was asked goes into `work.asks`, with its text. The person's answer is a new message to that agent and not the `result`.
+- `Work.below` has the conversations a run has started. Everything that ends the run ends them first, and waits for it.
+- Who waits for whom travels in the state of the call (`CHAIN`), which no client can set. A circle in `agent.yaml` is refused when a process starts, since two agents
+  with a process for each run could otherwise take all processes from each other and wait for ever.
+- Each call is a new conversation. One conversation for all calls would make calls side by side impossible ("busy"), and would mix up what they are about.
+- In a try, `trials.ask_agent` tries the other agent as well, so nothing of it is counted as a run.
+
 ## In the process
 
 `worker/dock_tools.py` has the calls, and `mcp_tools` for code that names its tools itself. The adapters give the tools to the others.

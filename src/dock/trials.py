@@ -24,6 +24,7 @@ from dock.files import FileProblem
 from dock.limits import too_long, used_up
 from dock.process import AgentError, Worker
 from dock.servers import Servers
+from dock.team import DEEPEST, TEAM, message_of
 
 log = logging.getLogger("dock")
 
@@ -40,6 +41,7 @@ class Result:
     where: dict | None = None
     usage: dict | None = None
     seconds: float | None = None
+    chain: tuple[str, ...] = ()  # the agents that wait for it
     held: list[str] = field(default_factory=list)  # tools that would have asked first
     run: Run = field(default_factory=lambda: Run("", str(uuid.uuid4())))
 
@@ -110,7 +112,7 @@ async def attempt(agent: Agent, result: Result, place: Path, servers: Servers | 
                 if event["type"] in ("step", "node"):
                     run.note(event)
                 elif event["type"] == "call":
-                    await use(worker, run.id, event, result, servers)
+                    await use(worker, run.id, event, result, place, servers)
         result.usage = event.get("usage") or worker.counted()
         if worker.access is None:
             agent.budget.count(event.get("usage"))
@@ -135,15 +137,35 @@ async def attempt(agent: Agent, result: Result, place: Path, servers: Servers | 
         await (worker.stop() if result.state == "completed" else worker.kill())
 
 
-async def use(worker: Worker, run_id: str, event: dict, result: Result, servers: Servers | None) -> None:
+async def use(worker: Worker, run_id: str, event: dict, result: Result, place: Path, servers: Servers | None) -> None:
     tool = worker.tools.get(event.get("name"))
     if tool is None or not isinstance(event.get("arguments"), dict):
         worker.answer(run_id, event["id"], False, "There is no such tool" if tool is None else "The arguments must be an object")
     elif tool.asks:
         result.held.append(tool.original)
         worker.answer(run_id, event["id"], False, HELD)
+    elif tool.server is TEAM:
+        worker.answer(run_id, event["id"], *await ask_agent(worker.agent, tool.original, event["arguments"], result, place, servers))
     else:
         worker.answer(run_id, event["id"], *await servers.call(worker.agent.directory, tool, event["arguments"]))
+
+
+async def ask_agent(agent: Agent, other_id: str, arguments: dict, result: Result, place: Path, servers: Servers) -> tuple[bool, str]:
+    """Another agent, tried in the same way: in a copy, and not as a run of its own."""
+    other = servers.load(other_id)
+    if other is None:
+        return False, f"There is no agent {other_id} any more"
+    if len(result.chain) >= DEEPEST:
+        return False, f"{other.name} was not asked: {DEEPEST} agents wait for each other already"
+    try:
+        found = Result(Case(message_of(other, arguments)), chain=(*result.chain, agent.id))
+    except ValueError as problem:
+        return False, str(problem)
+    await attempt_all(other, [found], place / "asked", servers)
+    result.held += found.held
+    if found.state == "input_required":
+        return False, f"{other.name} asked a question, and nobody answers in a try: {found.output}"
+    return found.state == "completed", found.output if found.state == "completed" else f"{other.name} could not answer: {found.output}"
 
 
 async def attempt_all(agent: Agent, results: list[Result], root: Path, servers: Servers | None, changes: list[dict] = (), packages: Path | None = None, model: str | None = None) -> None:

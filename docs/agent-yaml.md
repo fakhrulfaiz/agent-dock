@@ -31,6 +31,7 @@ env: [DEEPSEEK_API_KEY]
 | `limits` | none | [Limits](limits.md): `{minutes: 10, tokens: 200000}` for one message and one day |
 | `runs_in` | this computer | `sandbox` or `desktop`: the agent runs in a [sandbox](sandbox.md) and cannot reach your files |
 | `mcp` | none | [MCP servers](mcp-servers.md) whose tools the agent may use |
+| `agents` | none | [Other agents](other-agents.md) it may ask |
 | `command` | none | Only for a [program in any language](any-language.md#agentyaml), and required there: what starts it |
 | `build` | none | The same: what builds it, when its code changes |
 | `program` | none | Coding agent only, and required there: `opencode`, `codex`, `claude`, `gemini` or `pi` |

@@ -10,7 +10,7 @@ from pathlib import Path
 
 import yaml
 
-from dock import connections, forms, keys, limits, sandbox
+from dock import connections, forms, keys, limits, sandbox, team
 from dock.config import allowed_variable
 from dock.files import leads_out, made_by_tool
 from dock.kinds import DEFAULT, KINDS, Kind
@@ -44,6 +44,7 @@ class Agent:
     command: str | None = None
     build: str | None = None
     mcp: list[Server] = field(default_factory=list)  # servers with tools for it
+    agents: list[team.Mate] = field(default_factory=list)  # other agents it may ask
     runs_in: str | None = None  # one of dock.sandbox.PLACES; None is this computer
     there: str | None = None  # the folder of agent-dock in its sandbox, once that is ready; never from agent.yaml
     limits: limits.Limits = limits.Limits()
@@ -149,6 +150,9 @@ def load_agent(agents_dir: Path, agent_id: str) -> Agent | None:
         if agent.runs_in and agent.runs_in not in sandbox.PLACES:
             raise ValueError(f"runs_in in agent.yaml must be {' or '.join(sandbox.PLACES)}, or left out for this computer")
         agent.mcp = read_servers(data.get("mcp"))
+        agent.agents = team.read(data.get("agents"), agent_id)
+        if agent.agents and any(server.name == team.TEAM.name for server in agent.mcp):
+            raise ValueError("An MCP server cannot be called agents beside other agents. Give it another name")
         agent.limits = limits.read(data.get("limits"))
         agent.takes, agent.returns = forms.read(data.get("takes"), "takes"), forms.read(data.get("returns"), "returns")
         if (agent.takes or agent.returns) and not agent.kind.code:

@@ -55,6 +55,7 @@ from dock.ledger import CUT_OFF, Ledger
 from dock.process import Pool
 from dock.servers import Servers
 from dock.studio import Studio
+from dock.team import Team
 from dock.ways import Ways
 
 log = logging.getLogger("dock")
@@ -217,7 +218,7 @@ def create_app(settings: Settings, token: str):
     claimed = settings.claim_state()
     keys.keys.open(settings.state_dir, token)
     limits.book.open(settings.state_dir)
-    servers = Servers(settings.idle_seconds)
+    servers = Servers(settings.idle_seconds, lambda agent_id: load_agent(settings.agents_dir, agent_id))
     pool = Pool(settings.state_dir, settings.idle_seconds, settings.crew_processes, servers)
     hosted: dict[str, Hosted] = {}
     creating = asyncio.Lock()
@@ -245,6 +246,7 @@ def create_app(settings: Settings, token: str):
     studio = Studio(settings, pool, hosted, host, helper, servers)
     connection = Connection(settings)
     ways = Ways(agent_of, host, settings.tell_hosts)
+    servers.team = Team(servers.load, host, ways)
 
     async def page(request):
         return page_file(PAGE_PATHS[request.url.path])
@@ -252,7 +254,7 @@ def create_app(settings: Settings, token: str):
     async def runs(request):
         rows = [
             {"agent": agent_id, "task": run.task_id, "context": run.context_id, "state": run.state,
-             "step": run.step, "started": run.started, "message": run.message[:200],
+             "step": run.step, "caller": run.caller, "started": run.started, "message": run.message[:200],
              "steps": [{k: v for k, v in step.items() if k != "work"} for step in run.steps.values()]}
             for agent_id, entry in hosted.items() for run in entry.executor.runs.values()
         ]

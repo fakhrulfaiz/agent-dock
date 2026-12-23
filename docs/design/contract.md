@@ -11,7 +11,7 @@ Unknown fields are ignored. When its input closes, the process ends itself and e
 
 | `op` | Fields | Answer |
 |---|---|---|
-| `load` | `protocol`, `framework`, `name`, `agent_dir`, `entry`, `input`, `output`, `model`, `env` (names only), `checkpoint` (a file for its saved state), `options` (what only this kind needs), `takes` and `returns` (the names of the fields, for an agent that has them), `tools` (of MCP servers: a list of `name`, `server`, `description` and `schema`), `adapter` (for the Python worker only) | `loaded` |
+| `load` | `protocol`, `framework`, `name`, `agent_dir`, `entry`, `input`, `output`, `model`, `env` (names only), `checkpoint` (a file for its saved state), `options` (what only this kind needs), `takes` and `returns` (the names of the fields, for an agent that has them), `tools` (of MCP servers: a list of `name`, `server`, `tool` (its name there), `description` and `schema`. With `server: agents` it asks another agent, and `tool` is the id of that agent), `adapter` (for the Python worker only) | `loaded` |
 | `describe` | none. Only sent to a kind with `picture` or `offers` | `described` |
 | `run` | `run`, `context` (the conversation), `messages` (a list of `id` and `text`), `model`, `resume`, `history`, `earlier`, `data`, `record` | the events of the run |
 | `result` | `run`, `id` (of a `call`), `ok`, `text`: what the tool answered, or why it was not used. `pictures`, only when there are some: a list of `id`, `type` (`image/png`, `image/jpeg`, `image/gif` or `image/webp`) and `data` in base64. The text has `[picture <id>]` in the place of each | none |

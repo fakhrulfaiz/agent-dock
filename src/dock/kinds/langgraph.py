@@ -73,6 +73,7 @@ def blank(agent_id: str, data: dict) -> dict[str, str]:
 
 
 KIND = Kind(
+    asks_note="On the picture, choose Add node, then Another agent. For a model that decides by itself, in code: [*mcp_tools(\"agents\")], from dock_tools.",
     tools_note="To let a model use them, choose Add node, then Tools for a model. In code: [*mcp_tools(\"github\")], from dock_tools.",
     packages=tuple(PACKAGES), made_by=("langgraph", ("StateGraph",)),
     docs="https://docs.langchain.com/_llms/agent-runtime/build/python.txt",

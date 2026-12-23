@@ -25,6 +25,7 @@ import { serve } from "./dock.mjs"
 
 serve(async (message, run) => {
   run.step("Search")                                              // shown as a step
+  const poem = await run.askAgent("writer", message) // another agent, listed under agents in agent.yaml; run.AskAgent in Go
   const found = await run.use("github_search", { query: message }) // a tool of an MCP server in agent.yaml
   const answer = await run.ask("Send it?", ["Yes", "No"])          // waits for the person
   run.say("piece of the reply")                                    // streams

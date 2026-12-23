@@ -77,6 +77,12 @@ def test_an_agent_is_built_and_used_from_outside(server, tmp_path):
     assert mcp.call("get_reply", agent="talk", conversation=done["conversation"])["reply"] == "heard hello"
     assert mcp.call("send_message", wrong=True, agent="nobody", text="x") .endswith("no such agent")
 
+    [now, *_, first] = mcp.call("list_versions", agent="talk")
+    assert now["number"] > first["number"] and '+' in next(iter(mcp.call("compare_version", agent="talk", number=first["number"])["changes"].values()))
+    assert mcp.call("go_back", agent="talk", number=first["number"])["version"] == now["number"] + 1
+    assert mcp.call("send_message", agent="talk", text="hello")["reply"] == "got hello"
+    mcp.call("go_back", agent="talk", number=now["number"])
+
     assert "no tests" in mcp.call("run_tests", wrong=True, agent="talk")
     mcp.call("keep_test", agent="talk", message="tea", has=["heard tea"])
     mcp.call("keep_test", agent="talk", message="milk", lacks=["milk"])

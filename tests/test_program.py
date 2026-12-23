@@ -27,6 +27,7 @@ serve(async (message, run) => {
     return `sent: ${answer}`
   }
   if (message === "tool") return await run.use("shop_order", { what: "tea", count: 2 })
+  if (message === "mate") return await run.askAgent("mate", "tea")
   run.usage(10, 5)
   run.spent(0.25, "USD")
   return `${run.model}`
@@ -62,6 +63,9 @@ func main() {
 		if message == "tool" {
 			return run.Use("shop_order", map[string]any{"what": "tea", "count": 2})
 		}
+		if message == "mate" {
+			return run.AskAgent("mate", "tea")
+		}
 		run.Usage(10, 5, 0)
 		run.Spent(0.25, "USD")
 		return run.Model, nil
@@ -91,7 +95,11 @@ def write(agents: Path, language: str, code: str | None = None, extra: str = "")
 def test_a_helper_file_can_do_everything(server, tmp_path, language):
     shop = json.dumps([sys.executable, str(Path(__file__).with_name("mcp_server.py")), "stdio"])
     write(tmp_path / "agents", language, LANGUAGES[language][2],
-          f"model: small\nenv: [SHOP_KEY]\nmcp:\n  shop: {{command: {shop}, env: [SHOP_KEY], ask: [order]}}\n")
+          f"model: small\nenv: [SHOP_KEY]\nmcp:\n  shop: {{command: {shop}, env: [SHOP_KEY], ask: [order]}}\nagents: [mate]\n")
+    mate = tmp_path / "agents/mate"
+    mate.mkdir()
+    (mate / "agent.yaml").write_text("framework: python\nentry: agent:run\n", encoding="utf-8")
+    (mate / "agent.py").write_text("def run(message, context):\n    return f'the mate had {message}'\n", encoding="utf-8")
     dock = server({"SHOP_KEY": SECRET})
 
     events = list(dock.stream("sample", "c", "hi"))
@@ -105,6 +113,7 @@ def test_a_helper_file_can_do_everything(server, tmp_path, language):
     assert [c["name"] for c in asked["metadata"]["ask"]["choices"]] == ["Yes", "No"]
     assert reply_of(dock.send("sample", "c", "Yes")) == "sent: Yes"
 
+    assert reply_of(dock.send("sample", "c", "mate")) == "Hello the mate had tea"
     assert state_of(dock.send("sample", "c", "tool")) == "INPUT_REQUIRED"
     assert reply_of(dock.send("sample", "c", "yes")).startswith("ordered 2 tea")
 

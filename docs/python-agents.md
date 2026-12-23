@@ -76,6 +76,7 @@ above works without a change.
 | `context.data` | With [`takes`](agent-yaml.md#json-in-and-out) in `agent.yaml`: the message as a `dict`. With `returns`, return a `dict` |
 | `context.model` | The model the caller chose, or `model` from `agent.yaml` |
 | `context.use("name", …)` | Uses a tool of an [MCP server](mcp-servers.md) and returns its answer. `context.tools` lists them |
+| `context.ask_agent("writer", "…")` | Asks [another agent](other-agents.md) and returns its reply |
 | `context.look("name", …)` | The same, but returns the answer and a list of its pictures: `type`, such as `image/png`, and `data` in base64 |
 | `context.conversation_id` | The same for all messages of one conversation |
 

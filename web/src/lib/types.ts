@@ -169,6 +169,7 @@ export type Kind = {
   icon?: string
   edits?: boolean // on its picture
   connects?: boolean // its model can be asked through agent-dock
+  asks_note?: string // how its code asks other agents
   tools_note?: string // how its code gets the tools of MCP servers
   input_label?: string
   output?: boolean
@@ -263,6 +264,13 @@ export type PastRun = {
   model: string | null
   usage: Usage | null
   spent: Spent | null
+  caller: Caller | null // another agent sent the message
+}
+export type Caller = {
+  agent: string
+  name: string
+  context: string
+  run: string
 }
 export type RecentRun = PastRun & { agent: string }
 /** A run with all that is kept of it. */

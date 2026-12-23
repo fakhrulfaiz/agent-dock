@@ -16,6 +16,8 @@
 //   await run.use("github_search", { query })    uses a tool of an MCP server; returns its answer as text
 //   await run.look("screen_screenshot")          the same with the pictures in the answer: { text, pictures: [{ type, data }] },
 //                            where data is base64
+//   await run.askAgent("writer", "A poem")       asks another agent, listed under `agents` in agent.yaml; returns its reply.
+//                            For one with `takes`, give an object instead of a text
 //   run.tools                those tools: [{ name, server, description, schema }]
 //   run.usage(input, output, cached)             adds tokens
 //   run.spent(amount, "USD")                     adds what a call has cost
@@ -106,6 +108,12 @@ class Run {
 
   async use(name, args = {}) {
     return (await this.look(name, args)).text
+  }
+
+  askAgent(agent, message) {
+    const tool = tools.find((one) => one.server === "agents" && one.tool === agent)
+    if (!tool) return Promise.reject(new Error(`There is no agent ${agent} that this one may ask. Add it to agents in agent.yaml`))
+    return this.use(tool.name, typeof message === "string" ? { message } : message)
   }
 
   look(name, args = {}) {

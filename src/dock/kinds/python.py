@@ -22,6 +22,7 @@ def blank(agent_id: str, data: dict) -> dict[str, str]:
 
 
 KIND = Kind(
+    asks_note="Your function asks with context.ask_agent(\"writer\", \"…\").",
     tools_note="Your function uses them with context.use(\"github_search\", query=\"…\"). context.tools lists them.",
     name="Python", icon="python", adapter="_dock_python", file="agent.py", check=check,
     starters=(Starter("python", "Python function", blank, blank=True, about="One function that gets the message and returns the reply. It opens in Code."),),

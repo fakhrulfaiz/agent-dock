@@ -121,6 +121,10 @@ After a stop, the next message starts the graph from the beginning, with the sav
 
 `from dock_tools import mcp_tools`, then `TOOLS = [*mcp_tools("github")]`. See [MCP servers](mcp-servers.md#how-each-kind-of-agent-uses-them).
 
+## Asking another agent
+
+A node can ask another agent, of any kind: `await ask_agent("writer", state["topic"])`, from `dock_tools`. See [Agents that ask other agents](other-agents.md).
+
 ## Limits
 
 - Text only. No files or images in or out.

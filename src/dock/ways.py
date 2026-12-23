@@ -159,8 +159,8 @@ class Ways:
         if not entry.ledger.belongs(conversation, request.scope.get("app_id"), begin):
             raise Wrong("There is no such conversation" if not begin else "This conversation belongs to somebody else. Use another id", 404 if not begin else 403)
 
-    def talk(self, agent: Agent, entry, conversation: str, message: str, text: str, model: str | None, history: str | None = None) -> Talk:
-        """Sends a message, or joins it when it is on its way already."""
+    def talk(self, agent: Agent, entry, conversation: str, message: str, text: str, model: str | None, history: str | None = None, inside: dict | None = None) -> Talk:
+        """Sends a message, or joins it when it is on its way already. `inside` is for the executor, and never comes from a client."""
         key = (agent.id, conversation, message)
         if (talk := self.talks.get(key)) is not None:
             return talk
@@ -170,7 +170,7 @@ class Ways:
 
         async def work() -> None:
             try:
-                async for event in entry.handler.on_message_send_stream(SendMessageRequest(message=sent), ServerCallContext()):
+                async for event in entry.handler.on_message_send_stream(SendMessageRequest(message=sent), ServerCallContext(state=dict(inside or {}))):
                     await talk.take(event)
             except Exception as error:
                 log.exception("A message to %s failed", agent.id)

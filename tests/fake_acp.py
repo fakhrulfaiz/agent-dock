@@ -93,7 +93,7 @@ def prompt(number, session, text):
         say(session, os.environ.get("CLAUDE_CONFIG_DIR", "the usual one"))
     elif text.startswith("remember"):
         say(session, (SESSIONS / session).read_text().replace("\n", "|"))
-    elif text.startswith("ask"):
+    elif text.startswith("ask") and not text.startswith("ask_"):
         say(session, "Let me see.")
         first = ask(session, 1, "rm -r build")
         if text == "ask twice":
@@ -114,7 +114,7 @@ def prompt(number, session, text):
     elif text.startswith("delete"):
         Path(text.split()[1]).unlink()
         say(session, "deleted")
-    elif text.startswith("shop_"):
+    elif text.startswith(("shop_", "ask_")):
         say(session, use_tool(*text.split(" ", 1)))
     elif text == "spend odd":
         for cost in ("much", {"amount": -1, "currency": "USD"}, {"amount": float("nan"), "currency": "USD"}):

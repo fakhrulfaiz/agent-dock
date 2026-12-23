@@ -36,7 +36,6 @@ Things that work for one and not yet for the others. A line goes away when it wo
 | **A message from a timer, tried** | `dock send` on Linux and in the container | Windows Task Scheduler on a real computer | S |
 | **Repair, tests and versions** | All frameworks, Python functions, programs | Coding agents have no code to repair, but a test for one (a task in a copy of a folder) would be useful. Agents in a sandbox: written, a try was not run there. Files that are not text are not in a version | M |
 | **Repair, tried** | A stand-in for the coding agent, with a Python function | A real coding agent and a real model | S |
-| **Seeing versions and going back from a coding agent (MCP)** | The page | `connect.py` | S |
 | **Sign in to Gemini CLI** | An API key | Google ended personal sign-ins for it on 18 June 2026; Antigravity CLI takes its place. Say so in the form, and look at Antigravity | S |
 | **Check a key** | DeepSeek, OpenAI, Anthropic, Gemini, with a stand-in for DeepSeek | With real providers. Tokens of MCP servers and keys of other services have no **Check** | S |
 | **State on the page** | LangGraph | CrewAI, Google ADK and Pydantic AI have no list of fields like it. ADK shares values with `output_key`, which could be shown. The state of a graph inside the graph. Seeing it with editing off | S each |
@@ -49,9 +48,11 @@ Things that work for one and not yet for the others. A line goes away when it wo
 | **Objects in and out, tried** | LangGraph, CrewAI, a function, JavaScript and Go | Google ADK and Pydantic AI with a real model | S |
 | **What goes in and out of steps** | All frameworks. Functions and programs say it themselves | A tool of an MCP server that a function or a program uses is no step yet. A nested graph that is called inside a node. The keys of programs in other languages are not taken out. Deleting it after some days by itself | S each |
 | **What a web page gets over AG-UI** | Reply, steps, questions, tokens | Chosen fields of the state and details of tools (`shows` in `agent.yaml`). Tools and context of the page, which are ignored today. Files. What a coding agent did | M |
+| **Asking other agents** | All kinds, and the helpers for JavaScript and Go | The node on the picture only offers agents that take a text. The chat does not show the steps of the agent that was asked, only its run does. Agents at an address (A2A) | S each |
+| **Asking other agents, tried** | All frameworks, a function, JavaScript and a stand-in for coding agents, with stand-ins for models | A real model that decides when to ask. Go was only compiled and tried by hand | S |
+| **Unsaved typing on the page** | Files, settings, tests, MCP servers, other agents | The form for a new MCP server while it is filled in | S |
 | **AG-UI, tried** | The official client and the sample page | CopilotKit and other ready-made chats | S |
 | **Ways in for apps, on Windows** | Linux | `dock app` and the sample page in PowerShell, on a real computer | S |
-| **Unsaved typing on the page** | Files | A test that is being written is lost when another tab is opened | S |
 | **Tried on a real Windows computer** | None | Sign in (the program opens the browser itself there), **Choose…** with several drives, the width of the chat, installing a coding agent. Part of **Windows, on a real computer** | S |
 
 ## Next
@@ -81,7 +82,6 @@ It is there for every kind of agent, see [sandbox.md](sandbox.md). What is left:
 |---|---|---|
 | **Sign in to MCP servers** | M | For servers that want a sign-in through the browser instead of a token |
 | **Agentry's tools and apps** | L | An agent opts in to chosen tools. Agentry keeps the sign-ins and asks for approval as usual |
-| **Agents that call each other** | M | One agent uses another as a tool, or as a node of a graph: choose the agent, the field to send and the field for its reply. With a limit on depth and on loops |
 | **Amazon Bedrock with a key** | S | As a connection. Its address differs for each region, and **Check** needs another request than for the others |
 | **More for model connections** | S each | A list of the provider's models, short names such as `fast`, another model when one fails. The base is there, see [model-connections.md](design/model-connections.md) |
 

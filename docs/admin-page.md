@@ -99,6 +99,8 @@ The fields of [`agent.yaml`](agent-yaml.md) and the packages.
 
 **Keys** shows which keys the agent needs, and sets them without a restart. See [Keys](keys.md).
 
+**Other agents** lets the agent ask other agents for help. See [Agents that ask other agents](other-agents.md).
+
 **MCP servers** gives the agent tools of other programs, and says for each whether it asks you first. See [MCP servers](mcp-servers.md).
 
 ## Activity

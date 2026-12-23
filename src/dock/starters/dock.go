@@ -32,6 +32,7 @@ type Said struct {
 type Tool struct {
 	Name        string          `json:"name"`
 	Server      string          `json:"server"`
+	Tool        string          `json:"tool"`
 	Description string          `json:"description"`
 	Schema      json.RawMessage `json:"schema"`
 }
@@ -229,6 +230,21 @@ func (r *Run) Look(name string, arguments map[string]any) (string, []Picture, er
 		return "", nil, errors.New(found.Text)
 	}
 	return found.Text, found.Pictures, nil
+}
+
+// AskAgent asks another agent that is listed under `agents` in agent.yaml, and returns its reply.
+// The message is a string, or a map for an agent that `takes` an object.
+func (r *Run) AskAgent(agent string, message any) (string, error) {
+	arguments, ok := message.(map[string]any)
+	if !ok {
+		arguments = map[string]any{"message": fmt.Sprint(message)}
+	}
+	for _, one := range r.Tools {
+		if one.Server == "agents" && one.Tool == agent {
+			return r.Use(one.Name, arguments)
+		}
+	}
+	return "", fmt.Errorf("there is no agent %s that this one may ask. Add it to agents in agent.yaml", agent)
 }
 
 func (r *Run) result(found request) {

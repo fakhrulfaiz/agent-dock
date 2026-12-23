@@ -25,6 +25,7 @@ Open work is in `docs/backlog.md`; finished items are removed from it. Where it 
 - `versions.py` keeps the code of agents after each change, `trials.py` tries an agent or a change in a copy, `cases.py` reads `tests.yaml`. See `docs/design/repair.md`.
 - `ways.py` has the ways in for apps beside A2A (plain JSON, AG-UI), `apps.py` their tokens, `forms.py` what an agent `takes` and `returns`. See `docs/design/ways.md`. A new route is closed to app tokens until `apps.may` allows it.
 - `sandbox.py` runs agents in a sandbox of Agentry Sandbox (another repository); `worker/_dock_there.py` is our helper inside it. See `docs/design/sandbox.md`.
+- `team.py` lets agents ask other agents, on the same path as tools of MCP servers.
 - `servers.py` connects to the MCP servers of agents; `Work` in `executor.py` is a run that waits for a yes. See `docs/design/tools.md`.
 - `helper.py` lets a coding agent change a copy of an agent, `connect.py` is the MCP server, `knowledge.py` reads our skills (`src/dock/skills/`) and the
   official documentation, `bring.py` makes an agent from a folder. See `docs/design/helping.md`. A change in how agents are made goes into the skills too.

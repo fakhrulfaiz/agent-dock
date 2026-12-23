@@ -50,6 +50,10 @@ class Context:
         answer = self.use(tool, **arguments)
         return answer, dock_tools.pictures_in(answer)
 
+    def ask_agent(self, agent: str, message) -> str:
+        """Asks another agent that is listed under `agents` in agent.yaml, and returns its reply. `message` is a text, or an object for an agent that takes one."""
+        return dock_tools.ask_agent_and_wait(agent, message)
+
     def _end(self, state: str) -> None:
         if self._steps:
             self._emit({"type": "node", "id": f"step-{self._steps}", "state": state, "gave": self._gave})

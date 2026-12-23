@@ -15,7 +15,7 @@ import time
 from dataclasses import replace
 from pathlib import Path, PurePosixPath
 
-from dock import forms, keys, system
+from dock import forms, keys, system, team
 from dock.agents import Agent, remember_load
 from dock.config import allowed_variable, base_env
 from dock.connections import Access, through
@@ -226,10 +226,12 @@ class Worker:
             command = self.agent.kind.command(self.agent)
         else:
             command = [await interpreter(self.agent), str(WORKER)]
-        if self.servers is not None and self.agent.servers:
+        if self.servers is not None and (self.agent.servers or self.agent.agents):
             try:
+                mates, missing = await asyncio.to_thread(team.tools_for, self.agent, self.servers.load)
                 wanted = [replace(s, there=self.there.sandbox) if s is OWN_SCREEN else s for s in self.agent.servers]
                 self.tools, self.gone = await self.servers.tools_for(self.agent.directory, wanted)
+                self.tools, self.gone = self.tools | mates, self.gone + missing
             except ServerProblem as problem:
                 if extra_env is None:
                     raise AgentError(str(problem)) from problem

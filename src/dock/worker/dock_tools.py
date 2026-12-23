@@ -37,6 +37,12 @@ KEPT = 100_000_000  # characters of pictures this process keeps
 _pictures: collections.OrderedDict[str, dict] = collections.OrderedDict()  # id -> `type`, such as image/png, and `data` in base64
 
 
+class Answer(str):
+    """What a tool answered. `ok` is False when it failed or was not allowed."""
+
+    ok = True
+
+
 class Stopped(Exception):
     """The run was stopped while it waited for a tool."""
 
@@ -55,7 +61,9 @@ def take(result: dict) -> None:
         while len(_pictures) > 1 and sum(len(p["data"]) for p in _pictures.values()) > KEPT:
             _pictures.popitem(last=False)
     if future is not None and not future.done():
-        future.set_result(result["text"] if result["ok"] else f"Error: {result['text']}")
+        answer = Answer(result["text"] if result["ok"] else f"Error: {result['text']}")
+        answer.ok = result["ok"]
+        future.set_result(answer)
 
 
 def end(run: str) -> None:
@@ -108,6 +116,35 @@ def of(*servers: str) -> list[dict]:
     if missing := set(servers) - {tool["server"] for tool in offered}:
         print(f"agent.yaml allows no tool of the MCP server {', '.join(sorted(missing))}", flush=True)
     return [tool for tool in offered if not servers or tool["server"] in servers]
+
+
+# ---------- other agents ----------
+
+
+def asking(agent: str, message) -> tuple[str, dict]:
+    """The tool that asks another agent, and what it gets."""
+    name = next((tool["name"] for tool in offered if tool["server"] == "agents" and tool.get("tool") == agent), None)
+    if name is None:
+        raise RuntimeError(f"There is no agent {agent} that this one may ask. Add it to agents in agent.yaml")
+    return name, message if isinstance(message, dict) else {"message": str(message)}
+
+
+def answer_from(answer: Answer) -> str:
+    if not answer.ok:
+        raise RuntimeError(answer.removeprefix("Error: "))
+    return str(answer)
+
+
+async def ask_agent(agent: str, message) -> str:
+    """Asks another agent that is listed under `agents` in agent.yaml, and returns its reply. `message` is a text, or an object for an agent that takes one.
+
+    It sees nothing of this conversation, so the message has to say all it needs. Raises when it could not answer."""
+    return answer_from(await use(*asking(agent, message)))
+
+
+def ask_agent_and_wait(agent: str, message) -> str:
+    """The same for code that is not async."""
+    return answer_from(use_and_wait(*asking(agent, message)))
 
 
 # ---------- pictures ----------

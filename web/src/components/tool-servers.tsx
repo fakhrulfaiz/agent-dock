@@ -7,6 +7,7 @@ import { Input } from "@/components/ui/input"
 import { get, messageOf, of, send } from "@/lib/api"
 import { dock } from "@/lib/dock"
 import type { Agent } from "@/lib/types"
+import { useWatched } from "@/lib/watched"
 
 type Offer = { name: string; description: string; reads: boolean }
 type Offered = { problem: string | null; offers: Offer[] }
@@ -35,6 +36,9 @@ const settingsOf = ({ url, token, command, env, tools, ask }: Server) => ({
   ask,
 })
 
+const written = (list: Server[]) =>
+  JSON.stringify(list.map((s) => [s.name, settingsOf(s)]))
+
 /** The MCP servers of an agent, and what it may do with each of their tools. */
 export function ToolServers({ agent }: { agent: Agent }) {
   const [saved, setSaved] = useState<{
@@ -42,13 +46,20 @@ export function ToolServers({ agent }: { agent: Agent }) {
     screen: boolean
     servers: Server[]
   } | null>(null)
-  const [servers, setServers] = useState<Server[]>([])
+  useWatched(dock)
+  const key = `${agent.id} mcp`
+  // What was changed and not saved is kept when another tab is opened.
+  const servers =
+    (dock.typing.get(key) as Server[] | undefined) ?? saved?.servers ?? []
+  const setServers = (next: Server[]) =>
+    dock.keepTyping(
+      key,
+      saved && written(next) === written(saved.servers) ? null : next
+    )
   const [adding, setAdding] = useState(false)
   const [busy, setBusy] = useState(false)
   const [problem, setProblem] = useState("")
   const [round, setRound] = useState(0)
-  const written = (list: Server[]) =>
-    JSON.stringify(list.map((s) => [s.name, settingsOf(s)]))
   const changed = saved !== null && written(servers) !== written(saved.servers)
 
   useEffect(() => {
@@ -59,7 +70,6 @@ export function ToolServers({ agent }: { agent: Agent }) {
       (found) => {
         if (!current) return
         setSaved(found)
-        setServers(found.servers)
         setProblem("")
       },
       (error) => current && setProblem(messageOf(error))
@@ -79,6 +89,7 @@ export function ToolServers({ agent }: { agent: Agent }) {
         ),
       })
       setProblem("")
+      dock.keepTyping(key, null)
       setRound(round + 1)
       await dock.refresh()
     } catch (error) {

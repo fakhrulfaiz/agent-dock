@@ -174,6 +174,11 @@ export function RunsTab({ agent, chosen }: { agent: Agent; chosen: string }) {
                       <span className="truncate">
                         {r.message.trim() || "(empty)"}
                       </span>
+                      {r.caller && (
+                        <span className="shrink-0 text-xs text-muted-foreground">
+                          from {r.caller.name}
+                        </span>
+                      )}
                     </a>
                   </TableCell>
                   <TableCell>
@@ -284,6 +289,14 @@ function Run(props: {
             href={linkTo(agent.id, "versions", String(found.version))}
           >
             Version {found.version}
+          </a>
+        )}
+        {found?.caller && (
+          <a
+            className="text-xs text-muted-foreground underline-offset-3 hover:underline"
+            href={linkTo(found.caller.agent, "runs", found.caller.run)}
+          >
+            Asked by {found.caller.name}
           </a>
         )}
         <span className="flex-1" />

@@ -22,6 +22,7 @@ BUILDS = {"add_node", "add_edge", "add_conditional_edges", "add_sequence", "set_
 TOOL = "from langchain_core.tools import tool"
 TOOL_NODE = {"what": "tools"}
 MODEL = {"what": "model"}
+AGENT = {"what": "agent"}
 WRITE, FOUND = {"what": "function"}, {"what": "found"}
 
 
@@ -207,6 +208,8 @@ class Editor:
         kinds = [("function", "A function you write"), *([("found", "A function you have")] if there else [])]
         if state and (state["messages"] or state["texts"]):
             kinds.append(("model", "A model with a prompt"))
+            if mates := self.mates():
+                kinds.append(("agent", "Another agent"))
         models = [(n, n) for n in self.nodes if self.can_have_tools(n)] if state and state["messages"] else []
         if models and places:
             kinds.append(("tools", "Tools for a model"))
@@ -224,6 +227,12 @@ class Editor:
                            Field("writes", "Writes", "choice", texts[-1][0], "The field its answer goes in", choices=texts, when=MODEL)]
             if self.llm() is None:
                 fields += model_fields(MODEL)
+        if ("agent", "Another agent") in kinds:
+            fields.append(Field("agent", "Agent", "choice", mates[0][0], "It sees only what this node sends, and has its own model, tools and limits", choices=mates, when=AGENT))
+            if not state["messages"]:
+                texts = [(n, n) for n in state["texts"]]
+                fields += [Field("reads", "Sends", "choice", texts[0][0], "The field of the state it gets", choices=texts, when=AGENT),
+                           Field("writes", "Writes", "choice", texts[-1][0], "The field its reply goes in", choices=texts, when=AGENT)]
         if models and places:
             servers = servers_field(self.agent.servers, when=TOOL_NODE)
             fields += [tools_field(required=not servers, when=TOOL_NODE), *servers, Field("after", "Used by", "choice", models[-1][0], choices=models, when=TOOL_NODE)]
@@ -234,6 +243,14 @@ class Editor:
                 if what != "tools":
                     fields.append(Field("after", "Comes after", "choice", before, choices=places, when={"what": what}))
         return fields
+
+    def mates(self) -> list[tuple[str, str]]:
+        """Other agents a node can ask: those that take a text, and would not wait for this one."""
+        from dock.agents import list_agents, load_agent  # they know the kinds, which know this editor
+        from dock.team import reaches
+
+        folder, me = self.agent.directory.parent, self.agent.id
+        return [(one.id, one.name) for one in list_agents(folder) if one.id != me and not one.problem and not one.takes and not reaches(one.id, me, lambda key: load_agent(folder, key))]
 
     def taken(self) -> set[str]:
         """Functions that already do something in this graph."""
@@ -686,6 +703,17 @@ class Editor:
             code = ""
             if path != source.path:
                 source.need(path.removesuffix(".py").replace("/", "."), runs)
+        elif values["what"] == "agent":
+            self.project.mate(values["agent"])
+            source.need("dock_tools", "ask_agent")
+            asked = lambda text: f"await ask_agent({literal(values['agent'])}, {text})"
+            if state["messages"]:
+                source.need("langchain_core.messages", "AIMessage")
+                last = 'state.messages[-1].text' if state["style"] == "attribute" else 'state["messages"][-1].text'
+                body = f'    return {{"messages": [AIMessage({asked(last)})]}}\n'
+            else:
+                body = f'    return {{"{values["writes"]}": {asked(self.reading(state, values["reads"]))}}}\n'
+            code = f"async def {name}({typed}):\n{body}"
         else:
             prompt, field = self.constant(f"{name.upper()}_PROMPT"), (lambda f: f"state.{f}" if state["style"] == "attribute" else f'state["{f}"]')
             source.need("langchain_core.runnables", "RunnableConfig")
@@ -696,15 +724,21 @@ class Editor:
                 body = f"    return {answer % (prompt, ask)}\n"
             else:
                 source.need("langchain_core.messages", "HumanMessage")
-                read, line = field(values["reads"]), state["fields"][values["reads"]][0]
-                if may_miss(line.annotation):  # nobody may have filled it in yet
-                    read = f"{read if state['style'] == 'attribute' else f'state.get({literal(values["reads"])})'} or \"\""
+                read = self.reading(state, values["reads"])
                 body = (f"    answer = await llm.ainvoke([SystemMessage({prompt}), HumanMessage({read})])\n"
                         f"    return {{\"{values['writes']}\": answer.text}}\n")
             code = f"{prompt} = {literal(values['prompt'])}\n\n\nasync def {name}({typed}, config: RunnableConfig):\n    llm = {llm}\n{body}"
         if code:
             source.put_before(self.made, code)
         source.add_after(self.last(self.nodes.values()), f"{self.builder}.add_node({literal(name)}, {runs})\n")
+
+    @staticmethod
+    def reading(state: dict, field: str) -> str:
+        """A field of the state that is text, as source."""
+        attribute = state["style"] == "attribute"
+        if may_miss(state["fields"][field][0].annotation):  # nobody may have filled it in yet
+            return f'{f"state.{field}" if attribute else f"state.get({literal(field)})"} or ""'
+        return f"state.{field}" if attribute else f'state["{field}"]'
 
     def new_llm(self, values: dict) -> str:
         model = Model(values)

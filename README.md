@@ -131,6 +131,7 @@ Read [what that allows](docs/security.md#editing-on-the-page) first.
 | [Agents in any language](docs/any-language.md) | JavaScript, Go, Rust, Java and others |
 | [Coding agents](docs/coding-agents.md) | OpenCode, Codex, Claude, Gemini CLI and Pi in a folder of yours |
 | [Connect a coding agent](docs/connect-a-coding-agent.md) | Claude Code, OpenCode or Agentry builds your agents: MCP, skills, commands |
+| [Agents that ask other agents](docs/other-agents.md) | One agent uses another as a tool or as a node of its graph |
 | [MCP servers](docs/mcp-servers.md) | Tools of other programs for your agents, and which ask you first |
 | [Run in a sandbox](docs/sandbox.md) | An agent that cannot reach your files, on this computer or another one |
 | [Keys](docs/keys.md) | Set them on the page or in the terminal, and how they are kept |

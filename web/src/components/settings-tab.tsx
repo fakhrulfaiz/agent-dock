@@ -5,6 +5,7 @@ import { AgentKeys } from "@/components/keys"
 import { ModelPicker } from "@/components/model-picker"
 import { FolderField, Path } from "@/components/folder-field"
 import { Naming } from "@/components/naming"
+import { OtherAgents } from "@/components/mates"
 import { ToolServers } from "@/components/tool-servers"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -67,6 +68,7 @@ export function SettingsTab({ agent }: { agent: Agent }) {
           connection={loaded.inside.connection}
         />
         <ToolServers key={`${agent.id} mcp`} agent={agent} />
+        <OtherAgents key={`${agent.id} mates`} agent={agent} />
         <Facts agent={loaded.agent} inside={loaded.inside} />
         {dock.canEdit && (
           <>

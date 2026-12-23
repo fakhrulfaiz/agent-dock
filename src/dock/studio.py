@@ -18,7 +18,7 @@ from starlette.requests import Request
 from starlette.responses import JSONResponse
 from starlette.routing import Route
 
-from dock import cases, files, folders, keys, kinds, limits, makers, making, programs, signing, starters, system, versions
+from dock import cases, files, folders, keys, kinds, limits, makers, making, programs, signing, starters, system, team, versions
 from dock.agents import Agent, list_agents, load_agent
 from dock.apps import Apps
 from dock.bring import bring, found_folder
@@ -450,6 +450,30 @@ class Studio:
         text = starters.with_setting(await self.text(agent, "agent.yaml"), "mcp", found)
         return await self.rewrite(agent, ON_PAGE, files.write, agent.directory, "agent.yaml", text, version)
 
+    # ---------- other agents ----------
+
+    async def mates(self, request: Request, agent: Agent) -> dict:
+        """The other agents it may ask, and those it could."""
+        load = lambda agent_id: load_agent(self.settings.agents_dir, agent_id)  # noqa: E731
+        found = await asyncio.to_thread(files.read, agent.directory, "agent.yaml")
+        everyone = await asyncio.to_thread(list_agents, self.settings.agents_dir)
+        return {
+            "version": found["version"], "agents": {m.id: {"ask": m.ask, "about": m.about} for m in agent.agents},
+            "others": [{"id": one.id, "name": one.name, "icon": one.icon, "framework": one.framework, "description": one.description, "circle": team.reaches(one.id, agent.id, load)} for one in everyone if one.id != agent.id],
+        }
+
+    async def save_mates(self, request: Request, body: dict) -> dict:
+        agent, version = self.agent_of(request), body.get("version")
+        if not isinstance(version, str) or not isinstance(body.get("agents"), dict):
+            raise FileProblem("Send version and agents")
+        try:
+            wanted = team.read(body["agents"], agent.id)
+        except ValueError as problem:
+            raise FileProblem(str(problem)) from None
+        value = {m.id: {**({"ask": True} if m.ask else {}), **({"about": m.about} if m.about else {})} for m in wanted}
+        text = starters.with_setting(await self.text(agent, "agent.yaml"), "agents", value if any(value.values()) else list(value))
+        return await self.rewrite(agent, ON_PAGE, files.write, agent.directory, "agent.yaml", text, version)
+
     async def edits(self, request: Request, agent: Agent) -> dict:
         """What can be added, changed and removed on the picture."""
         return await asyncio.to_thread(lambda: self.editor(agent)[0].offers().for_page())
@@ -634,6 +658,8 @@ class Studio:
             Route(f"{one}/settings", self.writes(self.save_settings), methods=["PUT"]),
             Route(f"{one}/mcp", self.reads(self.tool_servers), methods=["GET"]),
             Route(f"{one}/mcp", self.writes(self.save_servers), methods=["PUT"]),
+            Route(f"{one}/mates", self.reads(self.mates), methods=["GET"]),
+            Route(f"{one}/mates", self.writes(self.save_mates), methods=["PUT"]),
             Route(f"{one}/mcp/try", self.writes(self.try_server), methods=["POST"]),
             Route(f"{one}/inside", self.reads(self.look)),
             Route(f"{one}/edits", self.reads(self.edits), methods=["GET"]),
