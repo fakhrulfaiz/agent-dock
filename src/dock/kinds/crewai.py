@@ -96,7 +96,6 @@ def blank(agent_id: str, data: dict) -> dict[str, str]:
 
 
 KIND = Kind(
-    sees=("image/*",),
     packages=tuple(PACKAGES), made_by=("crewai", ("Crew",)),
     docs="https://docs.crewai.com/_llms/en/edge/documentation.txt",
     name="CrewAI", picture=True, editor=Editor, icon="crewai", adapter="_dock_crewai", file="crew.py", environment=environment,

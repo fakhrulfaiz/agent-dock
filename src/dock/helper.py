@@ -147,6 +147,7 @@ class Helper:
                 self.settings.prepare_state()
                 maker = kinds.helper_kind(agent.id, self.place(agent))
                 entry = self.make(self.settings, self.pool, maker, self.on_error, self.load)
+                entry.executor.path = f"{agent.id}/ask"
                 await entry.prepare()
                 self.hosted[agent.id] = entry
             return self.hosted[agent.id]

@@ -168,3 +168,16 @@ def test_check_and_run(tmp_path):
     assert none[0] == 1 and "no {placeholder}" in none[1]
     assert human[0] == 1 and "human_input=True" in human[1]
     assert ran == (0, "Writer on tea with fixed\n")
+
+
+def test_files_the_way_each_provider_takes_them():
+    from dock.worker.dock_tools import for_provider as parts_for
+
+    shown = [("[picture 1]", {"type": "image/png", "data": "cGlj"}), ("[picture 2]", {"type": "application/pdf", "data": "cGRm"})]
+    kinds = lambda parts: [next(k for k in ("image_url", "file", "source", "inlineData", "image", "document", "text") if k in p) for p in parts]  # noqa: E731
+    assert kinds(parts_for("openai", shown)) == ["text", "image_url", "text", "file"]
+    assert parts_for("openai", shown)[3]["file"]["file_data"] == "data:application/pdf;base64,cGRm"
+    assert kinds(parts_for("anthropic", shown)) == ["text", "image_url", "text", "source"]  # CrewAI turns the picture itself
+    assert kinds(parts_for("gemini", shown)) == ["text", "inlineData", "text", "inlineData"]
+    bedrock = parts_for("bedrock", shown)
+    assert kinds(bedrock) == ["text", "image", "text", "document"] and bedrock[3]["document"]["source"]["bytes"] == b"pdf" and "type" not in bedrock[0]

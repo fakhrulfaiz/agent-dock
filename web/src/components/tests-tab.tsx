@@ -1,5 +1,11 @@
 // Messages kept as tests of an agent, and what the replies must have.
-import { PlayIcon, PlusIcon, Trash2Icon } from "lucide-react"
+import {
+  FileTextIcon,
+  PlayIcon,
+  PlusIcon,
+  Trash2Icon,
+  XIcon,
+} from "lucide-react"
 import { useEffect, useState } from "react"
 
 import { Field, Problem, Quiet } from "@/components/form"
@@ -17,7 +23,7 @@ import { useWatched } from "@/lib/watched"
 
 type Kept = { tests: Case[]; version: string | null; problem: string | null }
 /** As typed: the words with commas in between. */
-type Typed = { message: string; has: string; lacks: string; before?: string }
+type Typed = Omit<Case, "has" | "lacks"> & { has: string; lacks: string }
 
 const typedOf = (c: Case): Typed => ({
   ...c,
@@ -29,6 +35,44 @@ const caseOf = (t: Typed): Case => ({
   has: words(t.has),
   lacks: words(t.lacks),
 })
+
+/** The files that go with a message. They are kept in the agent's folder. */
+function TestFiles(props: {
+  paths: string[]
+  onChange?: (paths: string[]) => void
+}) {
+  const { paths, onChange } = props
+  return (
+    <ul
+      aria-label="Files of the message"
+      className="flex min-w-0 flex-wrap gap-2 sm:col-span-2"
+    >
+      {paths.map((path, at) => (
+        <li
+          key={path}
+          className="flex max-w-full min-w-0 items-center gap-2 rounded-lg border bg-background p-1.5 text-xs"
+        >
+          <FileTextIcon className="size-4 shrink-0 text-muted-foreground" />
+          <span className="min-w-0 truncate" title={path}>
+            {path.split("/").at(-1)}
+          </span>
+          {onChange && (
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon-xs"
+              aria-label={`Remove ${path} from the test`}
+              title="Remove from the test"
+              onClick={() => onChange(paths.toSpliced(at, 1))}
+            >
+              <XIcon />
+            </Button>
+          )}
+        </li>
+      ))}
+    </ul>
+  )
+}
 
 export function TestsTab({ agent }: { agent: Agent }) {
   const { id } = agent
@@ -94,7 +138,7 @@ export function TestsTab({ agent }: { agent: Agent }) {
             aria-label="Results"
             className="rounded-xl border bg-board p-4"
           >
-            <TestResults trial={trial} />
+            <TestResults agent={id} trial={trial} />
           </section>
         )}
         <form
@@ -125,7 +169,7 @@ export function TestsTab({ agent }: { agent: Agent }) {
               >
                 Runs
               </a>{" "}
-              and press Keep as test.
+              and press Keep as test. That keeps the files of its message too.
             </p>
           )}
           {shown.map((t, i) => (
@@ -168,6 +212,14 @@ export function TestsTab({ agent }: { agent: Agent }) {
                     />
                   )}
                 </Field>
+              )}
+              {t.files && t.files.length > 0 && (
+                <TestFiles
+                  paths={t.files}
+                  onChange={
+                    canEdit ? (files) => change(i, { files }) : undefined
+                  }
+                />
               )}
               <Field
                 label="The reply must have"

@@ -3,7 +3,7 @@
 People can send files to an agent, and an agent can give files back.
 
 On the page, press the paper clip beside the message, drop files on the chat, or paste a screenshot. Pictures an agent gives are shown in the chat. Every other file has a
-button that saves it.
+button that saves it. **Ask** has the same paper clip: send the coding agent a screenshot of what is wrong, or a file the agent should be able to read.
 
 Try it with [`agents/chart-maker`](../agents/chart-maker). It needs no key: it reads a CSV file with a name and a number in each line, and gives back a picture.
 
@@ -20,8 +20,7 @@ The picture is then `chart.png` in the folder you are in.
 |---|---|---|---|
 | Python function, JavaScript, Go and other programs | yes | yes | yes |
 | Coding agents | yes | yes. They see pictures when the program can, and can open the file otherwise | yes, as a file they can open |
-| LangGraph, Google ADK, Pydantic AI | yes, as part of the message | when you turn them on | no |
-| CrewAI | yes, as part of the message | pictures, when you turn them on | no |
+| LangGraph, CrewAI, Google ADK, Pydantic AI | yes, as part of the message | when you turn them on | no |
 | An agent that [`takes`](agent-yaml.md#json-in-and-out) an object | only what `accepts` names | only what `accepts` names | only what `accepts` names |
 
 Pictures and PDF files need a model that can see them, and agent-dock cannot tell which can. So turn them on yourself, in **Settings** under **Files**, or in `agent.yaml`:
@@ -41,7 +40,7 @@ take is refused before the agent starts, with a sentence that says what it takes
 | JavaScript | `run.files` | `await run.file("chart.png")` |
 | Go | `run.Files` | `run.File("chart.png")` |
 | LangGraph, CrewAI, Google ADK, Pydantic AI | `files()` from `dock_tools`. The model has them already | `give_file("chart.png")` from `dock_tools` |
-| Coding agents | They get the path of each | Pictures in their reply. Files they change are under **Work** |
+| Coding agents | They get the path of each | They have a tool for it, so just ask: "give me the report as a file". Not Pi. Files they change are under **Work** |
 | Other languages | [`files` in a message](any-language.md#the-messages) | [A `file` message](any-language.md#the-messages) |
 
 Each file has a `name`, a `type` such as `text/csv`, its `size` in bytes, and a `path` for reading it:
@@ -77,6 +76,8 @@ async def report(state: State):
 
 An agent can pass files on to [another agent](other-agents.md): `ask_agent("reader", "What is in it?", files=["bill.pdf"])`. These are names of files that came with the message or that
 it gave. What the other agent gives goes to the person too.
+
+Files also work in [tests](tests.md#tests) and when you try a change.
 
 ## Limits
 

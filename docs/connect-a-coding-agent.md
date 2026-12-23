@@ -48,7 +48,7 @@ To let these programs change agents, start the service with `DOCK_EDIT=1`. Witho
 | `list_agents`, `look_at_agent`, `list_files`, `read_file`, `recent_problems` | Looking |
 | `list_versions`, `compare_version` | Earlier [versions](tests.md#versions) of an agent's code |
 | `check_agent` | Loads an agent and says why it does not work |
-| `send_message`, `get_reply`, `stop` | Talking. A reply that takes over 50 seconds is fetched with `get_reply` |
+| `send_message`, `get_reply`, `stop` | Talking. A reply that takes over 50 seconds is fetched with `get_reply`. Files the agent gave are named with their address, which needs the token |
 | `how_agents_are_made` | The skills below, as text |
 | `list_docs`, `search_docs`, `read_docs`, `ask_context7` | [Documentation](#documentation) |
 | `create_agent`, `bring_folder` | A new agent, or one from code that is already there |

@@ -279,3 +279,17 @@ def test_a_coding_agent_that_asks_only_before_commands(server, tmp_path):
         assert dock.http.post("/agents", json={**form, "id": name, "edits": edits}).status_code == 200
     assert '"mode": "default"' in reply_of(dock.send("careful", "c", "started"))
     assert '"mode": "autoEdit"' in reply_of(dock.send("quick", "c", "started"))
+
+
+def test_it_gives_files_of_its_folder(coding):
+    start, directory, _ = coding
+    dock = start()
+    (directory / "work").mkdir(exist_ok=True)
+    (directory / "work/report.xlsx").write_bytes(b"PK a table")
+    (directory / "work/.env").write_text("KEY=1", encoding="utf-8")
+    task = dock.send("repo", "c", 'give_file {"path": "report.xlsx", "name": "March.xlsx"}')
+    file, text = task["artifacts"]
+    assert text["parts"][0]["text"] == "The person has March.xlsx now"
+    assert file["parts"][0]["filename"] == "March.xlsx" and dock.http.get(file["parts"][0]["url"]).content == b"PK a table"
+    assert "can hold secrets" in reply_of(dock.send("repo", "c", 'give_file {"path": ".env"}'))
+    assert "path must be" in reply_of(dock.send("repo", "c", 'give_file {}'))

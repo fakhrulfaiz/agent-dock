@@ -22,7 +22,7 @@ from a2a.utils.errors import TaskNotCancelableError, TaskNotFoundError
 from google.protobuf.json_format import MessageToDict
 from sse_starlette.sse import EventSourceResponse
 from starlette.requests import Request
-from starlette.responses import FileResponse, JSONResponse
+from starlette.responses import JSONResponse
 from starlette.routing import Route
 
 from dock import attachments, forms, pages
@@ -349,9 +349,7 @@ class Ways:
             found = entry.ledger.file(run, request.path_params["file"])
         if found is None or not found[1].is_file():
             raise Wrong("There is no such file any more", 404)
-        return FileResponse(found[1], filename=found[0]["name"], media_type=found[0]["type"], content_disposition_type="attachment", headers={
-            "X-Content-Type-Options": "nosniff", "Cache-Control": "no-store", "Content-Security-Policy": "default-src 'none'; sandbox",
-        })
+        return attachments.download(found[0]["name"], found[0]["type"], found[1])
 
     # ---------- telling an app ----------
 

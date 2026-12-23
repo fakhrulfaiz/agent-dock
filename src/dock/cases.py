@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from dataclasses import replace as replace_in
 from pathlib import Path
 
 import yaml
 
-from dock import files
+from dock import attachments, files
+from dock.agents import TEST_FILES as FOLDER
 from dock.agents import TESTS as FILE
 from dock.files import FileProblem
 
@@ -20,9 +22,10 @@ class Case:
     has: tuple[str, ...] = ()  # the reply must have these words
     lacks: tuple[str, ...] = ()  # and none of these
     before: str = ""  # what was said earlier in its conversation
+    files: tuple[str, ...] = ()  # that go with it: paths in the agent's folder
 
     def written(self) -> dict:
-        return {"message": self.message, **({"has": list(self.has)} if self.has else {}), **({"lacks": list(self.lacks)} if self.lacks else {}),
+        return {"message": self.message, **({"files": list(self.files)} if self.files else {}), **({"has": list(self.has)} if self.has else {}), **({"lacks": list(self.lacks)} if self.lacks else {}),
                 **({"before": self.before} if self.before else {})}
 
     def wrong(self, state: str, output: str) -> str | None:
@@ -38,8 +41,8 @@ class Case:
 
 
 def case(value) -> Case:
-    if not isinstance(value, dict) or not isinstance(value.get("message"), str) or not value["message"].strip() or set(value) - {"message", "has", "lacks", "before"}:
-        raise FileProblem("a test has a message, and may have has, lacks and before")
+    if not isinstance(value, dict) or not isinstance(value.get("message"), str) or not value["message"].strip() or set(value) - {"message", "has", "lacks", "before", "files"}:
+        raise FileProblem("a test has a message, and may have files, has, lacks and before")
     words = {}
     for name in ("has", "lacks"):
         given = value.get(name) or []
@@ -49,7 +52,52 @@ def case(value) -> Case:
         words[name] = tuple(str(w).strip() for w in given)
     if not isinstance(value.get("before") or "", str):
         raise FileProblem("before of a test is text")
-    return Case(value["message"], words["has"], words["lacks"], value.get("before") or "")
+    paths = value.get("files") or []
+    if not isinstance(paths, list) or len(paths) > attachments.MOST or not all(isinstance(path, str) for path in paths):
+        raise FileProblem(f"files of a test is a list of at most {attachments.MOST} paths in the agent's folder")
+    for path in paths:
+        files.parts_of(path)
+    return Case(value["message"], words["has"], words["lacks"], value.get("before") or "", tuple(paths))
+
+
+def opened(directory: Path, one: Case, largest: int) -> list[dict]:
+    """Its files, as they are sent. Raises attachments.Refused."""
+    found = []
+    for path in one.files:
+        *folders, name = files.parts_of(path)
+        try:
+            with files.folder(directory, folders) as place, place.open(name) as opened:
+                found.append(attachments.made(name, "", opened.read(largest + 1)))
+        except FileProblem as problem:
+            raise attachments.Refused(f"There is no file {path}" if problem.status == 404 else f"{path} cannot be opened") from problem
+    return found
+
+
+def keep_files(directory: Path, sent: list[dict]) -> tuple[str, ...]:
+    """Copies the files of a message beside the tests. One that is there already is used again."""
+    paths = []
+    for file in sent:
+        name = file["name"]
+        try:
+            files.parts_of(f"{FOLDER}/{name}")
+        except FileProblem:  # such as .env, which nobody could open here
+            name = f"file{attachments.ending(name, file['type'])}"
+        stem, dot, ending = name.rpartition(".")
+        with files.folder(directory, [FOLDER], create=True) as place:
+            for number in range(1, 1000):
+                tried = name if number == 1 else f"{stem}-{number}.{ending}" if dot else f"{name}-{number}"
+                try:
+                    with place.create(tried, 0o600) as opened:
+                        opened.write(file["data"])
+                    break
+                except FileExistsError:
+                    with place.open(tried) as opened:
+                        if opened.read(len(file["data"]) + 1) == file["data"]:
+                            break
+            else:
+                raise FileProblem(f"There are too many files with the name {name} in {FOLDER}")
+        paths.append(f"{FOLDER}/{tried}")
+    return tuple(paths)
 
 
 def read(directory: Path) -> tuple[list[Case], str | None]:
@@ -75,11 +123,13 @@ def dumped(cases: list[Case]) -> str:
     return yaml.safe_dump([one.written() for one in cases], allow_unicode=True, sort_keys=False, width=10_000_000) if cases else ""
 
 
-def add(directory: Path, one: Case) -> None:
-    """At the end, so what a person wrote in the file stays as it is."""
+def add(directory: Path, one: Case, sent: list[dict] = ()) -> None:
+    """At the end, so what a person wrote in the file stays as it is. `sent`: the files of its message."""
     cases, version = read(directory)
     if len(cases) >= MOST:
         raise FileProblem(f"More than {MOST} tests is too many")
+    if sent:
+        one = replace_in(one, files=keep_files(directory, sent))
     if one in cases:
         raise FileProblem("There is already such a test")
     text = files.read(directory, FILE)["text"] if version else ""

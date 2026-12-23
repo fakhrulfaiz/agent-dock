@@ -40,7 +40,7 @@ builder.add_edge("Work", END)
 SEE = {
     "langgraph": lambda agents: write_agent(agents, "sample", LANGGRAPH),
     "crewai": lambda agents: write_crew(agents, "sample", CREWAI.replace("from act import act\n", "").replace(
-        "        act(text)\n", "").replace("    def call(", "    def supports_multimodal(self):\n        return True\n\n    def call(").replace("got {text}", "saw [{str(messages).count('data:image/png')}, 0]")),
+        "        act(text)\n", "").replace("    def call(", "    def supports_multimodal(self):\n        return True\n\n    def call(").replace("got {text}", "saw [{str(messages).count('data:image/png')}, {str(messages).count('data:application/pdf')}]")),
     "adk": lambda agents: write_with(agents, "sample", ADK.replace("from act import act, asyncio\n", "").replace("        await act(text, asyncio.sleep)\n", "").replace(
         "text = request.contents[-1].parts[-1].text", "kinds = [p.inline_data.mime_type for c in request.contents for p in c.parts if p.inline_data]").replace(
         "got {text}", "saw {[kinds.count(k) for k in ('image/png', 'application/pdf')]}"), "language-desk", "adk"),
@@ -64,13 +64,12 @@ def test_pictures_reach_the_model_also_after_a_restart(server, request, tmp_path
     refused = dock.send("sample", "c", "look", files={"a.png": PNG})
     assert state_of(refused) == "FAILED" and "cannot take a.png" in said(refused)
     accept(directory, "image/*", "application/pdf")
-    pdf = 0 if kind == "crewai" else 1
-    assert reply_of(dock.send("sample", "c", "look", files={"a.png": PNG, "b.pdf": PDF})) == f"saw [1, {pdf}]"
+    assert reply_of(dock.send("sample", "c", "look", files={"a.png": PNG, "b.pdf": PDF})) == "saw [1, 1]"
     saved = [p for p in (tmp_path / "state").rglob("*") if p.is_file() and p.parent.parent.name != "sample.files"]
     assert not [p for p in saved if PNG in p.read_bytes() or base64.b64encode(PNG) in p.read_bytes()]  # neither tasks nor conversations hold it
     if kind != "crewai":  # it keeps no conversation
         dock.stop()
-        assert reply_of(server().send("sample", "c", "and now?")) == f"saw [1, {pdf}]"
+        assert reply_of(server().send("sample", "c", "and now?")) == "saw [1, 1]"
 
 
 GIVES = """
@@ -230,13 +229,61 @@ def test_files_in_a_terminal_and_in_a_try(server, giver, tmp_path):
         assert done.returncode == 0 and name in done.stderr, done.stderr
         assert (tmp_path / "in" / name).read_bytes() == b"<script>"
     assert "can hold secrets" in terminal("run", "sample", "give .env").stderr
+    other = giver.parent / "other"
+    other.mkdir()
+    (other / "agent.yaml").write_text("framework: python\nentry: agent:run\n", encoding="utf-8")
+    (other / "agent.py").write_text(GIVES, encoding="utf-8")
+    with open(giver / "agent.yaml", "a", encoding="utf-8") as f:
+        f.write("agents: [other]\n")
+    assert terminal("run", "sample", "asks what", "--file", "a.csv").stdout.strip() == "a.csv text/csv 3"
+    done = terminal("run", "sample", "asks temp")
+    assert "also gets these files: page.html" in done.stdout and (tmp_path / "in" / "page-3.html").read_bytes() == b"<script>"
     assert "There is no file b.csv" in terminal("run", "sample", "hi", "--file", "b.csv").stderr
 
     dock = server({"DOCK_EDIT": "1"})
     env |= {"DOCK_URL": dock.url, "DOCK_TOKEN": TOKEN}
     assert terminal("send", "sample", "hi", "--file", "a.csv").stdout.strip() == "a.csv text/csv 3"
     assert "/attachments/" in terminal("send", "sample", "temp").stderr
-    assert dock.http.post("/agents/sample/tests", json={"message": "give agent.py", "has": ["given"], "lacks": None}).status_code < 300
-    assert dock.http.post("/agents/sample/trial", json={"tests": True}).status_code == 200
-    job = wait_until(lambda: (job := dock.http.get("/agents/sample/trial").json()["trial"]) and not job["running"] and job, 30)
-    assert job["results"][0]["passed"], job
+
+
+def tried(dock, **what) -> list[dict]:
+    assert dock.http.post("/agents/sample/trial", json=what).status_code == 200
+    return wait_until(lambda: (job := dock.http.get("/agents/sample/trial").json()["trial"]) and not job["running"] and job, 30)["results"]
+
+
+def test_files_in_tests_and_tries(server, giver, tmp_path):
+    other = tmp_path / "agents/other"
+    other.mkdir()
+    (other / "agent.yaml").write_text("framework: python\nentry: agent:run\n", encoding="utf-8")
+    (other / "agent.py").write_text(GIVES, encoding="utf-8")
+    with open(giver / "agent.yaml", "a", encoding="utf-8") as f:
+        f.write("agents: [other]\n")
+    dock = server({"DOCK_EDIT": "1"})
+    dock.send("sample", "c", "look", files={"a.csv": b"1,2", ".env": b"x"})
+    run = dock.http.get("/agents/sample/runs").json()["runs"][0]["id"]
+    [again] = tried(dock, run=run)
+    assert again["output"] == "a.csv text/csv 3 .env text/plain 1"
+
+    # Kept with their files, which are no part of the agent's code.
+    kept = dock.http.post("/agents/sample/tests", json={"run": run, "has": ["a.csv"]}).json()["tests"]
+    assert kept[0]["files"] == ["test-files/a.csv", "test-files/file"] and (giver / "test-files/a.csv").read_bytes() == b"1,2"
+    dock.send("sample", "c", "look twice", files={"a.csv": b"1,2,3", "code.py": b"x = 1"})
+    run = dock.http.get("/agents/sample/runs").json()["runs"][0]["id"]
+    kept = dock.http.post("/agents/sample/tests", json={"run": run}).json()["tests"]
+    assert kept[1]["files"] == ["test-files/a-2.csv", "test-files/code.py"]
+    assert len(dock.http.get("/agents/sample/versions").json()["versions"]) == 1
+    for message, has in (("give agent.py", ["given"]), ("temp", []), ("asks temp", ["page.html"])):
+        assert dock.http.post("/agents/sample/tests", json={"message": message, "has": has}).status_code == 200
+    assert dock.http.post("/agents/sample/tests", json={"message": "asks what", "files": ["test-files/a.csv"], "has": ["a.csv text/csv 3"]}).status_code == 200
+    assert dock.http.post("/agents/sample/tests", json={"message": "x", "files": ["../other/agent.py"]}).status_code == 403
+    assert dock.http.post("/agents/sample/tests", json={"message": "x", "files": ["nothing.txt"]}).status_code == 200
+    *good, missing = tried(dock, tests=True)
+    assert all(one["passed"] for one in good), good
+    assert "There is no file nothing.txt" in missing["why"]
+
+    # What it gave can be seen as long as this is the latest try.
+    for one, (name, content) in zip(good[2:5], (("agent.py", GIVES.encode()), ("page.html", b"<script>"), ("page.html", b"<script>"))):
+        [file] = one["given"]
+        answer = dock.http.get(f"/agents/sample/trial/attachments/{file['run']}/{file['id']}")
+        assert (file["name"], answer.content.replace(b"\r\n", b"\n")) == (name, content) and answer.headers["content-disposition"].startswith("attachment")
+    assert dock.http.get(f"/agents/sample/trial/attachments/{file['run']}/x").status_code == 404

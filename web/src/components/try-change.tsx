@@ -84,9 +84,9 @@ export function TryChange(props: {
         )}
       </div>
       <Problem>{problem}</Problem>
-      {shown?.tests && <TestResults trial={shown} />}
+      {shown?.tests && <TestResults agent={id} trial={shown} />}
       {shown && !shown.tests && before && (
-        <Compare before={before} after={shown.results[0]} />
+        <Compare agent={id} before={before} after={shown.results[0]} />
       )}
       {shown && !going && (
         <div className="flex flex-wrap gap-2">

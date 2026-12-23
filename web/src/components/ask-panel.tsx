@@ -2,6 +2,7 @@
 import {
   ArrowLeftIcon,
   ArrowUpIcon,
+  PaperclipIcon,
   RotateCcwIcon,
   SquareIcon,
   Undo2Icon,
@@ -9,7 +10,9 @@ import {
 } from "lucide-react"
 import { useCallback, useEffect, useRef, useState } from "react"
 
-import { Answer } from "@/components/chat-view"
+import { useAttaching } from "@/components/attaching"
+import { Attached } from "@/components/attachments"
+import { Answer, Sent } from "@/components/chat-view"
 import { Check, Problem } from "@/components/form"
 import { Diff } from "@/components/steps"
 import { TryChange } from "@/components/try-change"
@@ -23,6 +26,7 @@ import { changeOf } from "@/lib/diff"
 import { dock } from "@/lib/dock"
 import { takeBack, type Edited, type FileChange } from "@/lib/edits"
 import type { Agent, Where } from "@/lib/types"
+import { cn } from "@/lib/utils"
 import { useWatched } from "@/lib/watched"
 
 type Choices = {
@@ -31,6 +35,8 @@ type Choices = {
   own_setup: boolean
   run: string | null // the run that the last repair was about
 }
+/** It opens files itself, so it takes every kind. */
+const EVERY = { any: true, text: true, types: [] }
 type Found = { changes: FileChange[]; clash: string | null }
 type Checked = { ok: boolean; problem?: string; where?: Where | null }
 
@@ -86,6 +92,15 @@ export function AskPanel({ agent }: { agent: Agent }) {
   }, [size])
 
   const program = who?.choices.find((c) => c.id === who.choice)
+  // An answer to a question goes to the program, which waits for a text.
+  const takes = !!program && chat.last?.state !== "input_required"
+  const adding = useAttaching({
+    chat,
+    to: { name: program?.name ?? "", files: EVERY },
+    takes,
+    box,
+  })
+  const empty = !chat.draft.trim() && !(takes && chat.files.length)
   const { changes, clash } = found
   const many = changes.length === 1 ? "1 file" : `${changes.length} files`
   const unsaved = changes
@@ -106,6 +121,7 @@ export function AskPanel({ agent }: { agent: Agent }) {
   const request = () => {
     setSaved(null)
     setProblem("")
+    adding.forget()
     void chat.send()
   }
   const startOver = () =>
@@ -283,11 +299,14 @@ export function AskPanel({ agent }: { agent: Agent }) {
               <div key={turn.id} className="grid gap-4">
                 <Message align="end">
                   <MessageContent>
-                    <Bubble>
-                      <BubbleContent className="whitespace-pre-wrap">
-                        {turn.said}
-                      </BubbleContent>
-                    </Bubble>
+                    <Sent chat={chat} turn={turn} />
+                    {turn.said && (
+                      <Bubble>
+                        <BubbleContent className="whitespace-pre-wrap">
+                          {turn.said}
+                        </BubbleContent>
+                      </Bubble>
+                    )}
                   </MessageContent>
                 </Message>
                 <Answer
@@ -333,19 +352,29 @@ export function AskPanel({ agent }: { agent: Agent }) {
                 </Button>
               </div>
             )}
-            <Problem>{problem || chat.problem}</Problem>
+            <Problem>{problem || chat.problem || adding.wrong}</Problem>
             {program?.needs && (
               <p className="text-sm text-warn">
                 {program.name} needs {program.needs}
               </p>
             )}
             <form
-              className="grid gap-2"
+              className={cn(
+                "grid gap-2 rounded-lg",
+                adding.over && "ring-3 ring-ring/50"
+              )}
+              {...adding.target}
               onSubmit={(e) => {
                 e.preventDefault()
                 request()
               }}
             >
+              {adding.picker}
+              {takes && (
+                <div className="-mx-3 -mt-3">
+                  <Attached files={chat.files} onRemove={adding.remove} />
+                </div>
+              )}
               <Textarea
                 ref={box}
                 rows={3}
@@ -362,7 +391,7 @@ export function AskPanel({ agent }: { agent: Agent }) {
                   )
                     return
                   e.preventDefault()
-                  if (chat.draft.trim() && program) request()
+                  if (!empty && program) request()
                 }}
               />
               {program && (
@@ -385,6 +414,18 @@ export function AskPanel({ agent }: { agent: Agent }) {
                 </Check>
               )}
               <div className="flex items-center gap-2">
+                {takes && (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon"
+                    aria-label="Add files"
+                    title="Add files"
+                    onClick={adding.choose}
+                  >
+                    <PaperclipIcon />
+                  </Button>
+                )}
                 {who && who.choices.length > 0 && (
                   <NativeSelect
                     aria-label="Coding agent"
@@ -423,7 +464,7 @@ export function AskPanel({ agent }: { agent: Agent }) {
                   <Button
                     type="submit"
                     className="ml-auto"
-                    disabled={!chat.draft.trim() || !program || chat.loading}
+                    disabled={empty || !program || chat.loading}
                   >
                     <ArrowUpIcon /> Ask
                   </Button>

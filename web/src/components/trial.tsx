@@ -2,13 +2,14 @@
 import { SquareIcon } from "lucide-react"
 import { useCallback, useEffect, useState } from "react"
 
+import { Files } from "@/components/attachments"
 import { Reply } from "@/components/markdown"
 import { State } from "@/components/state"
 import { Button } from "@/components/ui/button"
 import { get, messageOf, of, send } from "@/lib/api"
 import { duration, tokens } from "@/lib/format"
 import { lineOf } from "@/lib/objects"
-import type { Trial, TrialResult, WholeRun } from "@/lib/types"
+import type { RunFile, Trial, TrialResult, WholeRun } from "@/lib/types"
 
 /** The latest try of an agent. It is asked for again while it goes on. */
 export function useTrial(id: string) {
@@ -62,6 +63,8 @@ function Outcome(props: {
   state: string
   output: string
   about: string[]
+  at: string // where its files are
+  files: RunFile[]
 }) {
   const { state, output } = props
   return (
@@ -80,6 +83,7 @@ function Outcome(props: {
           {state === "failed" ? output : <Reply text={output} />}
         </div>
       )}
+      <Files agent={props.at} files={props.files} />
       <p className="text-xs text-muted-foreground tabular-nums">
         {props.about.filter(Boolean).join(", ")}
       </p>
@@ -88,13 +92,21 @@ function Outcome(props: {
 }
 
 /** The same message before and after a change, side by side where there is room. */
-export function Compare(props: { before: WholeRun; after: TrialResult }) {
-  const { before, after } = props
+export function Compare(props: {
+  agent: string
+  before: WholeRun
+  after: TrialResult
+}) {
+  const { agent, before, after } = props
   return (
     <div className="@container">
       <div className="grid grid-cols-[minmax(0,1fr)] gap-2 @md:grid-cols-2">
         <Outcome
           title="Before"
+          at={agent}
+          files={before.files
+            .filter((f) => f.by === "agent")
+            .map((f) => ({ ...f, run: before.id }))}
           state={before.status}
           output={before.output ?? ""}
           about={[
@@ -106,6 +118,8 @@ export function Compare(props: { before: WholeRun; after: TrialResult }) {
         />
         <Outcome
           title="With the change"
+          at={`${agent}/trial`}
+          files={after.given}
           state={after.state === "waiting" ? "starting" : after.state}
           output={after.output}
           about={aboutOf(after)}
@@ -129,7 +143,8 @@ const Held = ({ result }: { result: TrialResult }) =>
   )
 
 /** How the tests went, the ones that did not pass with the reason. */
-export function TestResults({ trial }: { trial: Trial }) {
+export function TestResults(props: { agent: string; trial: Trial }) {
+  const { agent, trial } = props
   const { results, running } = trial
   const passed = results.filter((r) => r.passed).length
   return (
@@ -168,6 +183,7 @@ export function TestResults({ trial }: { trial: Trial }) {
                 {r.why}
               </span>
             )}
+            <Files agent={`${agent}/trial`} files={r.given} />
             <Held result={r} />
           </li>
         ))}

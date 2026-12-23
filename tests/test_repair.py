@@ -121,4 +121,4 @@ def test_messages_are_kept_as_tests(dock, tmp_path):
     assert dock.http.put("/agents/sample/tests", json={"tests": found["tests"], "version": found["version"]}).status_code == 200
     assert command().returncode == 0
     file.write_text("- massage: hi\n", encoding="utf-8")
-    assert dock.http.get("/agents/sample/tests").json()["problem"] == "tests.yaml: a test has a message, and may have has, lacks and before"
+    assert dock.http.get("/agents/sample/tests").json()["problem"] == "tests.yaml: a test has a message, and may have files, has, lacks and before"

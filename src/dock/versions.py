@@ -13,7 +13,7 @@ from contextlib import closing
 from pathlib import Path
 
 from dock import files
-from dock.agents import TESTS, Agent
+from dock.agents import TEST_FILES, TESTS, Agent
 from dock.files import FileProblem
 from dock.kinds import KINDS
 
@@ -43,7 +43,7 @@ def code_of(agent: Agent) -> dict[str, str]:
     names = [f["path"] for f in files.listing(agent.directory)] if agent.kind.code else ["agent.yaml"]
     found = {}
     for path in names:
-        if path == "agent.yaml" or path.endswith(agent.kind.sources) and path != TESTS:
+        if path == "agent.yaml" or path.endswith(agent.kind.sources) and path != TESTS and not path.startswith(f"{TEST_FILES}/"):
             try:
                 found[path] = files.read(agent.directory, path)["text"]
             except FileProblem:  # not text, or gone by now

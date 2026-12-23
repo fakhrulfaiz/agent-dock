@@ -188,15 +188,15 @@ def files() -> list[dict]:
     return [{key: file[key] for key in ("name", "type", "size", "path")} for file in _files.get(this_run() or "", [])]
 
 
-def giving(path, name: str | None) -> tuple[str, concurrent.futures.Future]:
-    if (run := this_run()) is None:
+def giving(path, name: str | None, run: str | None = None) -> tuple[str, concurrent.futures.Future]:
+    if (run := run or this_run()) is None:
         raise RuntimeError("A file can only be given while the agent answers a message")
     return ask_service({"type": "file", "path": os.path.abspath(path), **({"name": str(name)} if name else {})}, run)
 
 
-async def give_file(path, name: str | None = None) -> str:
+async def give_file(path, name: str | None = None, run: str | None = None) -> str:
     """Gives the person a file from the agent's folder or the temporary folder. It is copied at once, so it may be deleted then. Raises when that is not possible."""
-    return answer_from(await answered(*giving(path, name)))
+    return answer_from(await answered(*giving(path, name, run)))
 
 
 def give_file_and_wait(path, name: str | None = None) -> str:
@@ -253,7 +253,7 @@ def sees(model: str | None) -> bool | None:
     return None
 
 
-def to_show(texts: list[str | None], pdf: bool = True) -> dict[int, list[tuple[str, dict]]]:
+def to_show(texts: list[str | None]) -> dict[int, list[tuple[str, dict]]]:
     """Which pictures a model gets, and after which message. `texts` has the answer of a tool, or what a person sent, for each message, or None.
 
     They come after all answers that belong together, as providers want no other message between those."""
@@ -268,7 +268,7 @@ def to_show(texts: list[str | None], pdf: bool = True) -> dict[int, list[tuple[s
     found: dict[int, list] = {}
     left = SHOWN
     for at, key in reversed(places):
-        if left and (one := picture(key)) and (pdf or one["type"] != "application/pdf"):
+        if left and (one := picture(key)):
             left -= 1
             found.setdefault(at, []).insert(0, (f"[picture {key}]", one))
     return found
@@ -279,6 +279,25 @@ def as_urls(shown: list[tuple[str, dict]]) -> list[dict]:
     return [part for name, picture in shown for part in ({"type": "text", "text": name}, {
         "type": "file", "source_type": "base64", "mime_type": picture["type"], "data": picture["data"], "filename": "file.pdf",
     } if picture["type"] == "application/pdf" else {"type": "image_url", "image_url": {"url": f"data:{picture['type']};base64,{picture['data']}"}})]
+
+
+def for_provider(provider: str, shown: list[tuple[str, dict]]) -> list[dict]:
+    """The same for libraries that pass a message on as it is: each provider has its own way to write a picture and a PDF."""
+    parts = []
+    for name, one in shown:
+        pdf, kind, data = one["type"] == "application/pdf", one["type"], one["data"]
+        if provider in ("gemini", "google"):
+            parts += [{"text": name}, {"inlineData": {"mimeType": kind, "data": data}}]
+        elif provider == "bedrock":
+            source = {"bytes": base64.b64decode(data)}
+            parts += [{"text": name}, {"document": {"format": "pdf", "name": "file", "source": source}} if pdf else {"image": {"format": kind.partition("/")[2], "source": source}}]
+        elif not pdf:  # also for Anthropic, where CrewAI writes it anew
+            parts += as_urls([(name, one)])
+        elif provider == "anthropic":
+            parts += [{"type": "text", "text": name}, {"type": "document", "source": {"type": "base64", "media_type": kind, "data": data}}]
+        else:
+            parts += [{"type": "text", "text": name}, {"type": "file", "file": {"filename": "file.pdf", "file_data": f"data:{kind};base64,{data}"}}]
+    return parts
 
 
 def show_to_langchain() -> None:

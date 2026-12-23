@@ -14,8 +14,10 @@ import stat
 import tempfile
 from fnmatch import fnmatchcase
 from pathlib import Path, PurePosixPath
+from urllib.parse import quote
 
 from a2a.types import Message
+from starlette.responses import FileResponse, Response
 
 from dock.files import FileProblem, allowed, folder
 
@@ -169,6 +171,16 @@ def for_process(entry: dict, path: str, data: bytes) -> dict:
     """The same for an agent's process. `text`: it can be put into a message."""
     return {**{name: entry[name] for name in ("id", "name", "type", "size")}, "path": path,
             "text": entry["type"] not in KNOWN and len(data) <= IN_MESSAGE and is_text(data)}
+
+
+def download(name: str, kind: str, content: Path | bytes) -> Response:
+    """For saving, and never to be opened as a page of this service."""
+    if isinstance(content, Path):
+        answer = FileResponse(content, filename=name, media_type=kind, content_disposition_type="attachment")
+    else:
+        answer = Response(content, media_type=kind, headers={"Content-Disposition": f"attachment; filename*=utf-8''{quote(name, safe='')}"})
+    answer.headers.update({"X-Content-Type-Options": "nosniff", "Cache-Control": "no-store", "Content-Security-Policy": "default-src 'none'; sandbox"})
+    return answer
 
 
 def address(base: str, agent: str, run: str, entry: dict) -> str:

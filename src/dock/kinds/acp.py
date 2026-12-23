@@ -43,6 +43,7 @@ class Program:
     # Where its sign-in is, for people with several accounts: the variable that names the folder, the usual folder, and the file it has once signed in.
     place: tuple[str, str, str] | None = None
     then: str = ""  # what to do after `login` has started
+    mcp: bool = True  # it uses the MCP servers it is told about
     login_with: tuple[str, ...] = ()  # the same as `login`, by a part of `packages`, for people without the program itself
 
     @property
@@ -79,7 +80,7 @@ PROGRAMS = {
     "gemini": Program("Gemini CLI", ("gemini", "--acp"), (("gemini", "npm install -g @google/gemini-cli"),), "gemini", "default", editing_mode="autoEdit", trusting=("--skip-trust",), trim=trimming.gemini,
                       packages=("@google/gemini-cli@0.74.1",), key="GEMINI_API_KEY", key_page="https://aistudio.google.com/apikey"),
     "pi": Program("Pi", ("pi-acp",), (("pi", PI), ("pi-acp", "npm install -g pi-acp")), "pi", None,
-                  packages=("@earendil-works/pi-coding-agent@1.11.0", "pi-acp@0.0.36"), then="and type /login"),
+                  packages=("@earendil-works/pi-coding-agent@1.11.0", "pi-acp@0.0.36"), mcp=False, then="and type /login"),
 }
 
 
@@ -244,7 +245,7 @@ def options(agent) -> dict:
         env, args, meta = trimming.together(env, less.env), (*args, *less.args), less.meta
     return {
         "name": program.name, "sign_in": how_to_sign_in(agent.program, agent.account), "folder": str(folder), "warnings": warnings,
-        "mode": program.editing_mode or program.mode if edits else program.mode, "env": env, "rules": agent.rules, "meta": meta, "edits": edits,
+        "mode": program.editing_mode or program.mode if edits else program.mode, "env": env, "rules": agent.rules, "meta": meta, "edits": edits, "gives": program.mcp,
         "command": [found(program.command[0], agent.program), *args],
     }
 
@@ -263,7 +264,7 @@ def options_there(agent) -> dict:
     return {
         "name": program.name, "sign_in": f"{by_key}open its sandbox on the page of the sandbox service, and run {programs}{login} in the terminal there{f' {program.then}' if program.then else ''}",
         "folder": folder, "warnings": [f"{program.name} works in {folder} of its sandbox" + ("" if program.asks else " and does not ask before it acts")],
-        "mode": program.editing_mode or program.mode if edits else program.mode, "env": program.editing or program.env if edits else program.env, "rules": agent.rules, "meta": None, "edits": edits,
+        "mode": program.editing_mode or program.mode if edits else program.mode, "env": program.editing or program.env if edits else program.env, "rules": agent.rules, "meta": None, "edits": edits, "gives": program.mcp,
         "command": [programs + program.command[0], *program.command[1:], *program.trusting],
     }
 

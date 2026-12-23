@@ -107,14 +107,17 @@ async def run(settings: Settings, agent: Agent, message: str, model: str | None,
         servers = Servers(settings.idle_seconds, lambda agent_id: load_agent(settings.agents_dir, agent_id))
         worker = Worker(agent, servers)
 
+        given: list[dict] = []  # by the agent, for the message it works on
+
+        def keep(file: dict) -> None:
+            given.append(file)
+            print(f"[{saved(file)}]", file=sys.stderr)
+
         async def tool(run_id: str, event: dict) -> None:
             """Uses a tool of an MCP server, after a yes when it needs one. Without a terminal nobody can say yes."""
             wanted = worker.tools.get(event["name"])
             if wanted is None:
                 worker.answer(run_id, event["id"], False, "There is no such tool")
-                return
-            if event.get("files"):
-                worker.answer(run_id, event["id"], False, "Files are not passed on to another agent in dock run")
                 return
             if wanted.asks:
                 shown = json.dumps(event["arguments"], ensure_ascii=False, indent=2)
@@ -123,7 +126,10 @@ async def run(settings: Settings, agent: Agent, message: str, model: str | None,
                     worker.answer(run_id, event["id"], False, "The person did not allow this. Do not try it again in another way")
                     return
             if wanted.server is TEAM:
-                worker.answer(run_id, event["id"], *await ask_agent(agent, wanted.original, event["arguments"], Result(Case(message)), Path(scratch), servers))
+                asked = Result(Case(message), sent=files, given=[*given])
+                worker.answer(run_id, event["id"], *await ask_agent(agent, wanted.original, event, asked, Path(scratch), servers))
+                for file in asked.given[len(given):]:
+                    keep(file)
                 return
             worker.answer(run_id, event["id"], *await servers.call(agent.directory, wanted, event["arguments"]))
 
@@ -135,7 +141,7 @@ async def run(settings: Settings, agent: Agent, message: str, model: str | None,
             except ValueError as problem:
                 print(problem, file=sys.stderr)
                 return 1
-            sent, given = [], 0
+            sent = []
             for entry, file in zip(await asyncio.to_thread(attachments.save, worker.files / "cli", files, "person"), files):
                 sent.append(attachments.for_process(entry, await worker.place(worker.files / "cli" / entry["stored"]), file["data"]))
             while True:
@@ -150,9 +156,8 @@ async def run(settings: Settings, agent: Agent, message: str, model: str | None,
                         print(f"[{event['node']}]", file=sys.stderr)
                     elif event["type"] == "call":
                         await tool(run_id, event)
-                    elif event["type"] == "file" and (file := await worker.take(run_id, event, given)):
-                        given += 1
-                        print(f"[{saved(file)}]", file=sys.stderr)
+                    elif event["type"] == "file" and (file := await worker.take(run_id, event, len(given))):
+                        keep(file)
                     elif event["type"] == "token":
                         shown += event["text"]
                         print(event["text"], end="", flush=True)

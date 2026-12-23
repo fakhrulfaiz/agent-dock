@@ -23,7 +23,7 @@ def build(model: str | None) -> Crew:
 - With `takes` in agent.yaml, each field fills the placeholder with its name. With `returns`, the last task must write JSON: say so in its `expected_output`.
 - Give a task the results of earlier ones with `context=[research]`.
 - Tools: `from crewai.tools import tool`, a decorated function with a docstring, in `tools=[...]` of the member.
-- Text files of the person are part of the message; pictures only with `accepts: [image/*]` in agent.yaml. A tool gives a file with `give_file_and_wait(path)` from `dock_tools`, and `files()` there lists what came.
+- Text files of the person are part of the message; pictures and PDF only with `accepts` in agent.yaml. A tool gives a file with `give_file_and_wait(path)` from `dock_tools`, and `files()` there lists what came.
 - Every message is a new run. The crew does not see what was said before.
 - `human_input=True` is refused, because it waits for a terminal.
 - `memory=True` mixes all conversations and sends the text to OpenAI. Do not turn it on without asking the person.

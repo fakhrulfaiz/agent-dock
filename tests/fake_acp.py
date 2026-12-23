@@ -114,7 +114,7 @@ def prompt(number, session, text):
     elif text.startswith("delete"):
         Path(text.split()[1]).unlink()
         say(session, "deleted")
-    elif text.startswith(("shop_", "ask_", "show_")):
+    elif text.startswith(("shop_", "ask_", "show_", "give_file ")):
         say(session, use_tool(*text.split(" ", 1)))
     elif text == "spend odd":
         for cost in ("much", {"amount": -1, "currency": "USD"}, {"amount": float("nan"), "currency": "USD"}):

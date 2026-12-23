@@ -51,6 +51,17 @@ class Client:
         return kept["result"] if set(kept) == {"result"} else kept
 
 
+def test_the_files_of_a_reply_are_named(server, tmp_path):
+    from samples import write_python
+
+    folder = write_python(tmp_path / "agents")
+    (folder / "agent.py").write_text("def run(message, context):\n    context.file('agent.py', 'code.py')\n    return 'here'\n", encoding="utf-8")
+    dock = server()
+    done = Client(dock).call("send_message", agent="sample", text="go")
+    [file] = done["files"]
+    assert file["name"] == "code.py" and dock.http.get(file["url"]).content.startswith(b"def run")
+
+
 def test_an_agent_is_built_and_used_from_outside(server, tmp_path):
     dock = server({"DOCK_EDIT": "1"})
     write_agent(tmp_path / "agents", "talk", TALK)

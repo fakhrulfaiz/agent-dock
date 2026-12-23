@@ -24,6 +24,17 @@ How files go to an agent and back. The guide for people is [Files and pictures](
 
 The agent card has the same as `defaultInputModes`, and `GET /agents` as `files`.
 
+## PDF and pictures for CrewAI
+
+CrewAI passes a message on as it is, and each provider writes a PDF in its own way. `for_provider` in `dock_tools.py` knows those of OpenAI, Anthropic, Gemini and Bedrock.
+All others get the way of OpenAI.
+
+## In tests and tries
+
+- A test names its files by their path in the agent's folder. Those of a run are copied to `test-files/`, which is no part of the agent's code: no new version, no restart.
+- What the agent gives is kept in memory with the latest try, at most 50 MB together, and gone with the next one.
+- Files between agents work as in the service (`files_of` in `team.py`).
+
 ## Pictures in saved conversations
 
 LangGraph saves the whole state after each step. A picture in it would be saved again and again. So the message holds `[picture <id>]`, as it does for pictures of tools, and
@@ -36,11 +47,13 @@ CrewAI writes its messages into a database of its own after a request, so there 
 
 - The event `file` has a path. The service reads the file at once, so that the agent can delete it. With an `id` the agent waits for the answer, and can handle a refusal.
 - Everything that runs an agent has to answer that event: the service, `dock run`, and a try.
+- A coding agent gets the tool `give_file` from the small MCP server it starts anyway for tools of `agent.yaml` (`_dock_mcp_bridge.py`). The call ends in the same event, so the same
+  rules decide what may be given. Nobody is asked about it. Pi does not use MCP servers, so it has none (`Program.mcp`).
 - The file must be in the agent's folder, the folder of a coding agent, or the temporary folder. Folders are opened one from the other without following links, as for the code
   on the page, and names of secrets are refused.
 - Each is an A2A artifact of its own with a `url` part. Clients that show only the latest artifact would lose the reply, so the whole reply is sent once more after them. The plugin
   for Agentry skips artifacts with files.
-- The address is `/agents/<id>/attachments/<run>/<file>`. It must not be below `/files/`, which is the code of the agent: a token of an app opens the first and never the second.
+- The address is `/agents/<id>/attachments/<run>/<file>`, with `/ask` or `/trial` after the id for those of the coding agent and of a try. An app cannot open those two. It must not be below `/files/`, which is the code of the agent: a token of an app opens the first and never the second.
 
 ## Safety
 

@@ -37,7 +37,7 @@ from dock.ledger import Ledger
 from dock.limits import too_long, used_up
 from dock.pages import OFFERS, PAGE
 from dock.process import AgentError, Pool, Worker
-from dock.team import CALLER, CHAIN, TEAM, Below, Team, identity, message_of
+from dock.team import CALLER, CHAIN, TEAM, Below, Team, files_of, identity, message_of, with_given
 
 log = logging.getLogger("dock")
 
@@ -273,6 +273,7 @@ class DockExecutor(AgentExecutor):
                  load: Callable = load_agent, note: Callable[[Agent], int | None] = lambda agent: None) -> None:
         self.agent_id, self.settings, self.pool, self.ledger = agent_id, settings, pool, ledger
         self.on_error, self.fail_task, self.load, self.note = on_error, fail_task, load, note
+        self.path = agent_id  # where its files are fetched, below /agents/
         self.files = ledger.files  # the folder with those of its runs
         self.runs: dict[str, Run] = {}  # task id -> run, those waiting for an earlier one to stop included
         self.busy: dict[str, Run] = {}  # context id -> its one run
@@ -593,7 +594,7 @@ class DockExecutor(AgentExecutor):
         run.files.append(entry)
         work.files.append({**entry, "path": self.files / run.id / entry["stored"]})
         self.ledger.keep_files(run.id, run.files)
-        await reply.file(entry, attachments.address(run.base, self.agent_id, run.id, entry), run.id)
+        await reply.file(entry, attachments.address(run.base, self.path, run.id, entry), run.id)
         if "id" in event:
             worker.answer(work.id, event["id"], True, entry["name"])
         return None
@@ -661,11 +662,11 @@ class DockExecutor(AgentExecutor):
             except ValueError as problem:
                 self._answer(worker, work, event, False, str(problem))
                 return
-        names = event.get("files") or (event["arguments"].get("files") if not other.takes else None) or []
-        if not isinstance(names, list) or (unknown := [name for name in names if all(file["name"] != name for file in work.files)]):
-            self._answer(worker, work, event, False, f"There is no file {unknown[0]} in this conversation" if isinstance(names, list) else "files must be a list of names")
+        try:
+            files = files_of(other, event, work.files) if key not in work.below else []
+        except ValueError as problem:
+            self._answer(worker, work, event, False, str(problem))
             return
-        files = [next(file for file in reversed(work.files) if file["name"] == name) for name in names] if key not in work.below else []
         below = work.below.setdefault(key, Below(tool.original, f"asked-{uuid.uuid4()}"))
         caller = {"agent": self.agent_id, "name": worker.agent.name, "context": work.context, "run": work.id, "trace": work.trace}
         end = await work.team.ask(below, said, work.chain, caller, files)
@@ -679,7 +680,7 @@ class DockExecutor(AgentExecutor):
             for file in given:
                 work.events.put_nowait({"type": "passed", "id": f"passed-{key}", "file": file})
             output = output if isinstance(output, str) else json.dumps(output, ensure_ascii=False)
-            self._answer(worker, work, event, True, "\n\n".join([output, *([f"The person also gets these files: {', '.join(file['name'] for file in given)}"] if given and not other.returns else [])]))
+            self._answer(worker, work, event, True, with_given(other, output, given))
         else:
             self._answer(worker, work, event, False, f"{other.name} could not answer: {end.get('problem') or 'it was stopped'}")
 
@@ -755,7 +756,7 @@ class DockExecutor(AgentExecutor):
         if earlier["status"] == "completed":
             for entry in json.loads(earlier["files"] or "[]"):
                 if entry["by"] == "agent":
-                    await reply.file(entry, attachments.address(run.base, self.agent_id, earlier["id"], entry), earlier["id"])
+                    await reply.file(entry, attachments.address(run.base, self.path, earlier["id"], entry), earlier["id"])
             if earlier["output"]:
                 await reply.text(earlier["output"], append=False, last=True)
             await reply.status(TaskState.TASK_STATE_COMPLETED)

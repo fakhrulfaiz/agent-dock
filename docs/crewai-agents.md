@@ -59,11 +59,14 @@ Each running crew has a process of its own, so stopping one is immediate and lea
 alone. One agent runs up to 4 crews at a time; more messages wait for their turn. Change that
 with [`DOCK_CREW_PROCESSES`](settings.md).
 
+## Files
+
+Text files become part of the message. Pictures and PDF files go to the model when you turn them on. `give_file_and_wait` from `dock_tools` gives a file to the person. See [Files and pictures](files.md).
+
 ## What is not supported
 
 - **Conversations.** Every message is a new run. The crew does not see earlier messages.
 - **Questions.** A task with `human_input=True` is refused, because it waits for a terminal.
-- **PDF files.** Text files and pictures work, and a tool can give files back. See [Files and pictures](files.md).
 
 ## What is switched off
 

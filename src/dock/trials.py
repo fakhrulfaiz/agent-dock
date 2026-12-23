@@ -16,21 +16,23 @@ from collections.abc import Callable
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 
-from dock import files, forms, system
+from dock import attachments, cases, files, forms, system
 from dock.agents import Agent, load_agent
 from dock.attachments import Refused
 from dock.cases import Case
+from dock.config import file_bytes
 from dock.executor import Run
 from dock.files import FileProblem
 from dock.limits import too_long, used_up
 from dock.process import AgentError, Worker
 from dock.servers import Servers
-from dock.team import DEEPEST, TEAM, message_of
+from dock.team import DEEPEST, TEAM, files_of, message_of, with_given
 
 log = logging.getLogger("dock")
 
 MINUTES = 10  # for one message, when the agent has no limit
 HELD = "This tool was not used, because this is only a try. Go on as if you could not use it"
+SHOWN = 50 * 1024 * 1024  # bytes of files that the tries of one job keep, so that a person can look at them
 SKIPPED = shutil.ignore_patterns(".*", "__pycache__", "node_modules")
 
 
@@ -44,6 +46,8 @@ class Result:
     seconds: float | None = None
     chain: tuple[str, ...] = ()  # the agents that wait for it
     held: list[str] = field(default_factory=list)  # tools that would have asked first
+    sent: list[dict] | None = None  # the files of its message, each with its `data`. None: those the case names
+    given: list[dict] = field(default_factory=list)  # that the agent gave, or another one it asked
     run: Run = field(default_factory=lambda: Run("", str(uuid.uuid4())))
 
     def end(self, state: str, output: str, where: dict | None = None) -> None:
@@ -52,7 +56,8 @@ class Result:
     def for_page(self) -> dict:
         over = self.state not in ("waiting", "running")
         why = self.case.wrong(self.state, self.output) if over else None
-        return {**{"has": [], "lacks": []}, **self.case.written(), "state": self.state, "output": self.output, "where": self.where, "usage": self.usage, "seconds": self.seconds,
+        given = [{"run": self.run.id, **{name: file[name] for name in ("id", "name", "type")}, "size": len(file["data"]), "by": "agent"} for file in self.given]
+        return {**{"has": [], "lacks": []}, **self.case.written(), "given": given, "state": self.state, "output": self.output, "where": self.where, "usage": self.usage, "seconds": self.seconds,
                 "held": self.held, "steps": list(self.run.steps.values()), "passed": why is None if over else None, "why": why}
 
 
@@ -98,25 +103,31 @@ async def attempt(agent: Agent, result: Result, place: Path, servers: Servers | 
         data = forms.taken(agent, case.message)
     except ValueError as problem:
         raise AgentError(str(problem)) from None
+    if result.sent is None:
+        result.sent = await asyncio.to_thread(cases.opened, agent.directory, case, file_bytes())
+    attachments.total(result.sent, file_bytes())
+    attachments.check(agent, result.sent)
     worker = Worker(agent, servers)
     try:
         await worker.start(place / "checkpoints.sqlite3")
+        sent = []
+        for entry, file in zip(await asyncio.to_thread(attachments.save, worker.files / run.id, result.sent, "person"), result.sent):
+            sent.append(attachments.for_process(entry, await worker.place(worker.files / run.id / entry["stored"]), file["data"]))
         kept_here = "history" in worker.info["abilities"]
         earlier = [{"role": "user", "content": f"Earlier in this conversation:\n{case.before}"}] if case.before else []
         events = worker.run(
-            run.id, context=run.context_id, messages=[{"id": run.id, "text": case.message}], model=model or agent.model, resume=False,
+            run.id, context=run.context_id, messages=[{"id": run.id, "text": case.message, **({"files": sent} if sent else {})}], model=model or agent.model, resume=False,
             history=case.before or None, **data, **({"earlier": earlier} if kept_here else {}),
         )
-        began, given = time.time(), 0
+        began = time.time()
         async with asyncio.timeout(minutes * 60):
             while (event := await events.get())["type"] not in ("done", "interrupt", "error"):
                 if event["type"] in ("step", "node"):
                     run.note(event)
                 elif event["type"] == "call":
                     await use(worker, run.id, event, result, place, servers)
-                elif event["type"] == "file":  # nobody gets it, but the agent waits to hear whether it could give it
-                    given += 1
-                    await worker.take(run.id, event, given - 1)
+                elif event["type"] == "file" and (file := await worker.take(run.id, event, len(result.given))):
+                    give(result, [file])
         result.usage = event.get("usage") or worker.counted()
         if worker.access is None:
             agent.budget.count(event.get("usage"))
@@ -143,22 +154,25 @@ async def attempt(agent: Agent, result: Result, place: Path, servers: Servers | 
         await (worker.stop() if result.state == "completed" else worker.kill())
 
 
+def give(result: Result, given: list[dict]) -> None:
+    """The person gets files, as many as with a real reply."""
+    result.given += [{"id": secrets.token_hex(6), **file} for file in given[:max(0, attachments.MOST - len(result.given))]]
+
+
 async def use(worker: Worker, run_id: str, event: dict, result: Result, place: Path, servers: Servers | None) -> None:
     tool = worker.tools.get(event.get("name"))
     if tool is None or not isinstance(event.get("arguments"), dict):
         worker.answer(run_id, event["id"], False, "There is no such tool" if tool is None else "The arguments must be an object")
-    elif event.get("files"):
-        worker.answer(run_id, event["id"], False, "Files are not passed on while an agent is only tried")
     elif tool.asks:
         result.held.append(tool.original)
         worker.answer(run_id, event["id"], False, HELD)
     elif tool.server is TEAM:
-        worker.answer(run_id, event["id"], *await ask_agent(worker.agent, tool.original, event["arguments"], result, place, servers))
+        worker.answer(run_id, event["id"], *await ask_agent(worker.agent, tool.original, event, result, place, servers))
     else:
         worker.answer(run_id, event["id"], *await servers.call(worker.agent.directory, tool, event["arguments"]))
 
 
-async def ask_agent(agent: Agent, other_id: str, arguments: dict, result: Result, place: Path, servers: Servers) -> tuple[bool, str]:
+async def ask_agent(agent: Agent, other_id: str, event: dict, result: Result, place: Path, servers: Servers) -> tuple[bool, str]:
     """Another agent, tried in the same way: in a copy, and not as a run of its own."""
     other = servers.load(other_id)
     if other is None:
@@ -166,14 +180,18 @@ async def ask_agent(agent: Agent, other_id: str, arguments: dict, result: Result
     if len(result.chain) >= DEEPEST:
         return False, f"{other.name} was not asked: {DEEPEST} agents wait for each other already"
     try:
-        found = Result(Case(message_of(other, arguments)), chain=(*result.chain, agent.id))
+        sent = files_of(other, event, [*(result.sent or []), *result.given])
+        found = Result(Case(message_of(other, event["arguments"])), chain=(*result.chain, agent.id), sent=sent)
     except ValueError as problem:
         return False, str(problem)
     await attempt_all(other, [found], place / "asked", servers)
     result.held += found.held
     if found.state == "input_required":
         return False, f"{other.name} asked a question, and nobody answers in a try: {found.output}"
-    return found.state == "completed", found.output if found.state == "completed" else f"{other.name} could not answer: {found.output}"
+    if found.state != "completed":
+        return False, f"{other.name} could not answer: {found.output}"
+    give(result, [{key: file[key] for key in ("name", "type", "data")} for file in found.given])
+    return True, with_given(other, found.output, found.given)
 
 
 async def attempt_all(agent: Agent, results: list[Result], root: Path, servers: Servers | None, changes: list[dict] = (), packages: Path | None = None, model: str | None = None) -> None:
@@ -187,6 +205,8 @@ async def attempt_all(agent: Agent, results: list[Result], root: Path, servers: 
             await attempt(as_tried(agent, folder, changes, packages or agent.directory), result, place, servers, model)
         except AgentError as problem:
             result.end("failed", str(problem), problem.where)
+        except Refused as problem:
+            result.end("failed", str(problem))
         except asyncio.CancelledError:
             for one in results:
                 if one.state in ("waiting", "running"):
@@ -196,6 +216,9 @@ async def attempt_all(agent: Agent, results: list[Result], root: Path, servers: 
             log.exception("A try of %s failed", agent.id)
             result.end("failed", (str(error).splitlines() or [type(error).__name__])[0])
         finally:
+            result.sent = None
+            if sum(len(file["data"]) for one in results for file in one.given) > SHOWN:
+                result.given = []
             if servers is not None:
                 await servers.leave(folder)
             await asyncio.to_thread(system.retry, shutil.rmtree, place, True)
@@ -210,6 +233,9 @@ class Job:
     run: str | None
     started: float = field(default_factory=time.time)
     task: asyncio.Task | None = None
+
+    def file(self, run_id: str, file_id: str) -> dict | None:
+        return next((file for one in self.results if one.run.id == run_id for file in one.given if file["id"] == file_id), None)
 
     @property
     def running(self) -> bool:
@@ -227,10 +253,10 @@ class Trials:
         self.root, self.servers = root / "try", servers
         self.jobs: dict[str, Job] = {}
 
-    def start(self, agent: Agent, cases: list[Case], changes: list[dict] | None, packages: Path, tests: bool, version: int | None, run: str | None = None, model: str | None = None) -> Job:
+    def start(self, agent: Agent, found: list[Case], changes: list[dict] | None, packages: Path, tests: bool, version: int | None, run: str | None = None, model: str | None = None, sent: list[dict] | None = None) -> Job:
         if (job := self.jobs.get(agent.id)) and job.running:
             raise FileProblem("A try of this agent is still running. Stop it first", 409)
-        job = self.jobs[agent.id] = Job([Result(one) for one in cases], changes is not None, tests, version, run)
+        job = self.jobs[agent.id] = Job([Result(one, sent=sent) for one in found], changes is not None, tests, version, run)
         job.task = asyncio.create_task(attempt_all(agent, job.results, self.root, self.servers, changes or [], packages, model))
         return job
 

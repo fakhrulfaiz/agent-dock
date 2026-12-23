@@ -15,10 +15,10 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 from starlette.requests import Request
-from starlette.responses import JSONResponse
+from starlette.responses import JSONResponse, Response
 from starlette.routing import Route
 
-from dock import cases, files, folders, forms, keys, kinds, limits, makers, making, programs, signing, starters, system, team, versions
+from dock import attachments, cases, files, folders, forms, keys, kinds, limits, makers, making, programs, signing, starters, system, team, versions
 from dock.agents import Agent, list_agents, load_agent
 from dock.apps import Apps
 from dock.bring import bring, found_folder
@@ -30,6 +30,7 @@ from dock.process import Inspector, Pool, forget_packages
 from dock.servers import OWN_SCREEN, Server, ServerProblem, Servers
 from dock.servers import read as read_servers
 from dock.trials import Trials, earlier, report
+from dock.ways import Wrong, read_body
 
 log = logging.getLogger("dock")
 
@@ -84,6 +85,17 @@ class Studio:
                 return JSONResponse(await handler(request, await self.body(request)))
             except FileProblem as problem:
                 return JSONResponse({"error": str(problem), **problem.more}, problem.status)
+
+        return route
+
+    def downloads(self, handler):
+        """A file, by its run and its id."""
+        async def route(request: Request):
+            try:
+                found = await handler(request, self.agent_of(request), request.path_params["run"], request.path_params["file"])
+            except FileProblem as problem:
+                return JSONResponse({"error": str(problem)}, problem.status)
+            return found or JSONResponse({"error": "There is no such file any more"}, 404)
 
         return route
 
@@ -268,6 +280,17 @@ class Studio:
             raise FileProblem("There is no such run", 404)
         return found, earlier(ledger.runs_in(found["context"]), found["id"])
 
+    async def files_of(self, agent: Agent, run: dict) -> list[dict]:
+        """The files that came with the message of a run."""
+        ledger, found = (await self.host(agent)).ledger, []
+        for one in run["files"]:
+            if one["by"] == "person":
+                known = ledger.file(run["id"], one["id"])
+                if known is None or not known[1].is_file():
+                    raise FileProblem(f"The file {one['name']} of this message is gone", 404)
+                found.append({"name": one["name"], "type": one["type"], "data": await asyncio.to_thread(known[1].read_bytes)})
+        return found
+
     async def repair(self, request: Request, body: dict) -> dict:
         """What the coding agent has to know of a run. Nothing is sent: a person reads it first, and may change it."""
         agent, wrong = self.agent_of(request), body.get("wrong")
@@ -283,7 +306,7 @@ class Studio:
 
     async def start_trial(self, request: Request, body: dict) -> dict:
         """Tries the message of a run, or all kept tests, with the agent as it is or with the change that is not saved yet."""
-        agent, changed, run, before, model = self.agent_of(request), body.get("changed") is True, None, "", None
+        agent, changed, run, before, model, sent = self.agent_of(request), body.get("changed") is True, None, "", None, None
         self.helper.must_have_code(agent)
         if body.get("tests") is True:
             found, _ = await asyncio.to_thread(cases.read, agent.directory)
@@ -291,12 +314,16 @@ class Studio:
                 raise FileProblem("This agent has no tests yet")
         else:
             run, before = await self.run_of(agent, body.get("run"))
-            found, model = [cases.Case(run["message"], before=before)], run["model"]
+            found, model, sent = [cases.Case(run["message"], before=before)], run["model"], await self.files_of(agent, run)
         changes = (await self.change(self.helper.changes, agent))["changes"] if changed else None
         if changes == []:
             raise FileProblem("Nothing is changed yet")
         version = await self.change(versions.note, self.settings.state_dir, agent)
-        return {"trial": self.trials.start(agent, found, changes, self.helper.copy_of(agent), run is None, version, run and run["id"], model).for_page()}
+        return {"trial": self.trials.start(agent, found, changes, self.helper.copy_of(agent), run is None, version, run and run["id"], model, sent).for_page()}
+
+    async def trial_file(self, request: Request, agent: Agent, run: str, file: str) -> Response | None:
+        found = (job := self.trials.jobs.get(agent.id)) and job.file(run, file)
+        return attachments.download(found["name"], found["type"], found["data"]) if found else None
 
     async def stop_trial(self, request: Request, body: dict) -> dict:
         await self.trials.stop(self.agent_of(request).id)
@@ -311,12 +338,13 @@ class Studio:
 
     async def keep_test(self, request: Request, body: dict) -> dict:
         """Keeps the message of a run, or another one, as a test."""
-        agent, before = self.agent_of(request), body.get("before")
+        agent, before, sent = self.agent_of(request), body.get("before"), []
         self.helper.must_have_code(agent)
         if (message := body.get("message")) is None:
             run, before = await self.run_of(agent, body.get("run"))
-            message = run["message"]
-        await self.change(cases.add, agent.directory, cases.case({"message": message, "has": body.get("has"), "lacks": body.get("lacks"), "before": before}))
+            message, sent = run["message"], await self.files_of(agent, run)
+        one = cases.case({"message": message, "has": body.get("has"), "lacks": body.get("lacks"), "before": before, "files": None if sent else body.get("files")})
+        await self.change(cases.add, agent.directory, one, sent)
         return await self.tests(request, agent)
 
     async def save_tests(self, request: Request, body: dict) -> dict:
@@ -546,10 +574,15 @@ class Studio:
         """A message to the coding agent, as to any agent. It changes files, although only copies."""
         try:
             self.may_write(request)
+            await read_body(request, attachments.body_limit(self.settings.file_bytes))
             entry = await self.helper.host(self.agent_of(request))
-        except FileProblem as problem:
+        except (FileProblem, Wrong) as problem:
             return JSONResponse({"error": str(problem)}, problem.status)
         return await entry.dispatcher.handle_requests(request)
+
+    async def ask_file(self, request: Request, agent: Agent, run: str, file: str) -> Response | None:
+        found = (await self.helper.host(agent)).ledger.file(run, file)
+        return attachments.download(found[0]["name"], found[0]["type"], found[1]) if found and found[1].is_file() else None
 
     async def ask_context(self, request: Request, agent: Agent) -> dict:
         row = (await self.helper.host(agent)).ledger.context(request.path_params["context_id"])
@@ -665,6 +698,8 @@ class Studio:
             Route(f"{one}/ask/a2a", self.ask_message, methods=["POST"]),
             Route(f"{one}/ask/contexts/{{context_id:path}}", self.reads(self.ask_context)),
             Route(f"{one}/ask/conversations/{{context_id:path}}", self.reads(self.ask_conversation)),
+            Route(f"{one}/ask/attachments/{{run}}/{{file}}", self.downloads(self.ask_file)),
+            Route(f"{one}/trial/attachments/{{run}}/{{file}}", self.downloads(self.trial_file)),
             Route(f"{one}/ask/changes", self.reads(self.ask_changes)),
             Route(f"{one}/ask/check", self.writes(self.ask_check), methods=["POST"]),
             Route(f"{one}/ask/save", self.writes(self.ask_save), methods=["POST"]),

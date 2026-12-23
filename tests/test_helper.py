@@ -1,6 +1,7 @@
 """A coding agent changes a copy of an agent, and an agent is made from a folder. The program is a stand-in (fake_acp.py)."""
 
 import json
+from pathlib import Path
 
 import pytest
 
@@ -63,6 +64,24 @@ def test_a_change_of_a_person_is_not_lost(helped):
     assert refused.status_code == 409 and (folder / "notes.md").read_text() == "mine" and not (folder / "other.md").exists()
     assert dock.http.request("DELETE", "/agents/talk/ask", json={}).status_code == 200
     assert dock.http.get("/agents/talk/ask/changes").json()["changes"] == []
+
+
+def test_files_to_it_and_back(helped):
+    dock, _, _ = helped
+
+    def ask(text, **files):
+        answer = dock.http.post("/agents/talk/ask/a2a", json=dock.body("SendMessage", dock.params("c", text, files=files))).json()
+        return answer["result"]["task"]
+
+    large = b"x" * 6_000_000  # more than other requests may have
+    said = reply_of(ask("read this", **{"notes.txt": b"short", "big.log": large}))
+    assert "Attached file big.log: " in said and "short" in said and Path(said.split("big.log: ")[1].split("\n")[0]).read_bytes() == large
+    given = ask('give_file {"path": "notes.md", "name": "Notes.md"}')
+    file, text = given["artifacts"]
+    assert "The person has Notes.md now" in text["parts"][0]["text"]
+    assert "/agents/talk/ask/attachments/" in file["parts"][0]["url"] and dock.http.get(file["parts"][0]["url"]).content == b"one\n"
+    app = dock.http.post("/apps", json={"name": "one", "agents": ["talk"]}).json()["token"]
+    assert dock.http.get(file["parts"][0]["url"], headers={"Authorization": f"Bearer {app}"}).status_code == 403
 
 
 def test_it_still_asks_before_a_command(helped):

@@ -28,7 +28,11 @@ export const takesFiles = ({ files }: Agent) =>
   !!files && (files.any || files.text || files.types.length > 0)
 
 /** Why these cannot be sent, as far as that can be told here. The service looks closer. */
-export function wrongWith(agent: Agent, files: File[], largest: number) {
+export function wrongWith(
+  agent: Pick<Agent, "name" | "files">,
+  files: File[],
+  largest: number
+) {
   const { files: offer, name } = agent
   if (!offer) return ""
   if (files.length > MOST) return `A message can have at most ${MOST} files`

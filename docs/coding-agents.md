@@ -149,5 +149,5 @@ is nearly full, start a new one. A conversation from before agent-dock knew cost
 
 ## What is not supported
 
-- **Giving files back**, other than pictures in the reply. What the agent writes is in its folder.
+- **Giving files back** with Pi, which does not use the tools of agent-dock. What it writes is in its folder.
 - **Updating** the programs, or signing in on the page to OpenCode, Gemini CLI and Pi. Gemini CLI also takes an API key there.

@@ -19,6 +19,7 @@ from dock.servers import read as read_servers
 
 ID_PATTERN = re.compile(r"[a-z0-9][a-z0-9-]{0,62}")
 TESTS = "tests.yaml"  # messages to try it with, see dock.cases; no part of its code
+TEST_FILES = "test-files"  # the folder with files of those messages; no part of it either
 SKIPPED = {"__pycache__", "node_modules"}  # and those with a dot in front, and what a tool marks as its own
 
 
@@ -115,7 +116,7 @@ class Agent:
                 return "0:0"
         code = self.kind.sources if self.framework in KINDS else (".yaml",)
         for root, directories, files in os.walk(self.directory):
-            directories[:] = [d for d in directories if d not in SKIPPED and d[0] != "." and not made_by_tool(os.path.join(root, d)) and not leads_out(os.path.join(root, d))]
+            directories[:] = [d for d in directories if (d != TEST_FILES or root != str(self.directory)) and d not in SKIPPED and d[0] != "." and not made_by_tool(os.path.join(root, d)) and not leads_out(os.path.join(root, d))]
             for name in files:
                 if not name.endswith(code) or name == TESTS and root == str(self.directory):
                     continue

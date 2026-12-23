@@ -42,6 +42,16 @@ They are in `tests.yaml` in the agent's folder, so they can go into git with it:
 
 `before` is what was said earlier in the conversation. Leave it out for a first message.
 
+[Files](files.md) of a message are kept with it. **Keep as test** copies them to the folder `test-files` of the agent and names them in the test:
+
+```yaml
+- message: What is on this bill?
+  files: [test-files/bill.pdf]
+  has: ["42"]
+```
+
+You can put files there yourself too. Look at what is in them before the folder goes into git. Files the agent gives are shown with the result, until the next try. Only the words of the reply are checked, not these files.
+
 In a terminal, for example before you put a new version on a server:
 
 ```sh
@@ -58,6 +68,6 @@ agent-dock keeps the last 100 versions of an agent's code. A new one is made whe
 Each run says which version it used.
 
 **Versions** lists them. Open one to see what going back would change, and press **Go back to version**. That makes a new version, so you can
-go forward again. Packages in `pyproject.toml` and `agent.yaml` go back too. Tests, keys and conversations stay as they are.
+go forward again. Packages in `pyproject.toml` and `agent.yaml` go back too. Tests with their files, keys and conversations stay as they are.
 
 Files that are not text, and files with keys, are not in a version. Versions do not replace git: they are on this computer only, in the state folder.

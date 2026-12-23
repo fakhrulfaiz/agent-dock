@@ -20,7 +20,7 @@ How a failed run becomes a change that is proven. For people who use it: [tests.
 
 ## Tests (`cases.py`)
 
-`tests.yaml` belongs to the agent's folder but is no code: changing it makes no new version and restarts nothing. Adding one appends to the file, so comments stay.
+`tests.yaml` and the folder `test-files` belong to the agent's folder but are no code: changing them makes no new version and restarts nothing. Adding one appends to the file, so comments stay.
 Words are compared, no model judges a reply. That would cost money and could be wrong in its own way.
 
 ## Versions (`versions.py`)

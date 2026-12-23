@@ -148,7 +148,7 @@ export class Chat extends Watched {
   loading = false
   problem = "" // why an earlier conversation could not be opened
   context = newId()
-  private readonly agent: string
+  readonly agent: string // its id, with /ask for its coding agent
   private readonly refresh: () => void
 
   constructor(agent: string, refresh: () => void) {
@@ -251,9 +251,10 @@ export class Chat extends Watched {
   }
 
   /** Answers a question by the name of a choice, so any other client can do the same. */
-  async answer(index: number) {
+  async answer(index: number, model = this.model) {
     const turn = this.last
     if (!turn?.ask || turn.asked !== "open") return
+    this.model = model
     const { choices } = turn.ask
     const same = new Set(choices.map((c) => c.name)).size < choices.length
     turn.asked = "sending"

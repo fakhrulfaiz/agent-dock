@@ -217,8 +217,8 @@ def show(context) -> None:
             if text is not None:
                 message["content"] = dock_tools.unseen(text)
         return
-    for at, shown in sorted(dock_tools.to_show(texts, pdf=False).items(), reverse=True):
-        messages.insert(at + 1, {"role": "user", "content": dock_tools.as_urls(shown)})
+    for at, shown in sorted(dock_tools.to_show(texts).items(), reverse=True):
+        messages.insert(at + 1, {"role": "user", "content": dock_tools.for_provider(str(getattr(context.llm, "provider", "") or "").lower(), shown)})
 
 
 def give(crew: Crew, tools: list) -> None:

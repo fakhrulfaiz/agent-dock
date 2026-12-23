@@ -153,11 +153,18 @@ def reported(update: dict) -> tuple[dict | None, dict | None]:
     return total, {"used": used, "size": size} if type(used) is int and type(size) is int and used >= 0 and size > 0 else None
 
 
+# A tool of our own beside those of agent.yaml, as a reply of these programs is only text and pictures.
+GIVE = {"name": "give_file", "schema": {"type": "object", "required": ["path"], "properties": {
+    "path": {"type": "string", "description": "The file, in the folder you work in or in the temporary folder"},
+    "name": {"type": "string", "description": "What the person sees as its name. Without it, the name of the file"},
+}}, "description": "Gives the person a file they can save, such as a report or a picture. Use it when they ask for a file, and not for each file you change."}
+
+
 def ours(asked: dict, tool: dict) -> bool:
     """Whether a program asks about a tool that agent-dock gives it. Those are not asked about twice: agent-dock does it where agent.yaml says so.
 
     Only what the program itself says counts, never a title, as a command could be named like a tool."""
-    names = {about["name"] for about in dock_tools.offered}
+    names = {GIVE["name"], *(about["name"] for about in dock_tools.offered)}
     meta = {**(tool.get("_meta") or {}), **((asked.get("toolCall") or {}).get("_meta") or {})}
     if mcp := (meta.get("gemini-cli") or {}).get("mcp"):
         return mcp.get("server_name") == "agent-dock" and mcp.get("tool_name") in names
@@ -170,7 +177,10 @@ def ours(asked: dict, tool: dict) -> bool:
 class Bridge:
     """Where the MCP server that a coding agent starts (_dock_mcp_bridge.py) brings its calls, over a port of this computer."""
 
-    def __init__(self) -> None:
+    def __init__(self, folder: str, gives: bool) -> None:
+        self.folder, self.offered = folder, [*dock_tools.offered]
+        if gives and all(about["name"] != GIVE["name"] for about in self.offered):
+            self.offered.append(GIVE)
         self.secrets: dict[str, str] = {}  # secret -> conversation
         self.runs: dict[str, str] = {}  # conversation -> its run now
         self.server: asyncio.Server | None = None
@@ -186,8 +196,19 @@ class Bridge:
                  "env": [{"name": "DOCK_BRIDGE", "value": f"{port}:{secret}"}]}]
 
     async def open(self) -> None:
-        if dock_tools.offered:
+        if self.offered:
             self.server = await asyncio.start_server(self.serve, "127.0.0.1", 0, limit=LIMIT)
+
+    async def use(self, name: str, arguments: dict, run: str) -> str:
+        if name != GIVE["name"] or GIVE not in self.offered:
+            return await dock_tools.use(name, arguments, run)
+        path, shown = arguments.get("path"), arguments.get("name")
+        if not isinstance(path, str) or not path or not isinstance(shown, str | None):
+            return "Error: path must be the path of a file, and name a text"
+        try:
+            return f"The person has {await dock_tools.give_file(os.path.join(self.folder, path), shown, run)} now"
+        except RuntimeError as problem:
+            return f"Error: {problem}"
 
     async def serve(self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
         calls: dict[object, asyncio.Task] = {}
@@ -199,7 +220,7 @@ class Bridge:
             try:
                 while context not in self.runs:  # a person is being asked about something else of the same conversation
                     await asyncio.sleep(0.05)
-                text = await dock_tools.use(str(asked["name"]), asked["arguments"], self.runs[context])
+                text = await self.use(str(asked["name"]), asked["arguments"], self.runs[context])
             except dock_tools.Stopped:
                 text = "Error: The person stopped this"
             send({"id": asked["id"], "text": text, "pictures": dock_tools.pictures_in(text)})
@@ -208,7 +229,7 @@ class Bridge:
             context = self.secrets.get(json.loads(await reader.readline()).get("secret"))
             if context is None:
                 return
-            send({"tools": dock_tools.offered})
+            send({"tools": self.offered})
             while line := await reader.readline():
                 asked = json.loads(line)
                 if "cancel" in asked:
@@ -239,7 +260,7 @@ class Adapter:
         self.turns: dict[str, Turn] = {}  # by session
         self.open: dict[str, dict] = {}  # sessions this program has loaded, with their `configOptions` and `modes`
         self.ready = False
-        self.bridge = Bridge()
+        self.bridge = Bridge(self.folder, options.get("gives", False))
         await self.bridge.open()
         try:
             self.process = await asyncio.create_subprocess_exec(

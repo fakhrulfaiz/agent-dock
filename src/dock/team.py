@@ -109,6 +109,22 @@ def message_of(other, arguments: dict) -> str:
     return text
 
 
+def files_of(other, event: dict, known: list[dict]) -> list[dict]:
+    """The files that go with a message to another agent: the latest of each name. Raises ValueError with one sentence."""
+    names = event.get("files") or (event["arguments"].get("files") if not other.takes else None) or []
+    if not isinstance(names, list):
+        raise ValueError("files must be a list of names")
+    latest = {file["name"]: file for file in known}
+    if unknown := [name for name in names if not isinstance(name, str) or name not in latest]:
+        raise ValueError(f"There is no file {unknown[0]} in this conversation")
+    return [latest[name] for name in names]
+
+
+def with_given(other, output: str, given: list[dict]) -> str:
+    """The reply of another agent, and what the person gets of it. One that returns an object keeps to that."""
+    return output if not given or other.returns else f"{output}\n\nThe person also gets these files: {', '.join(file['name'] for file in given)}".lstrip()
+
+
 @dataclass
 class Below:
     """What one call has started: a conversation with another agent."""

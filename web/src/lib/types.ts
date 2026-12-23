@@ -247,6 +247,7 @@ export type Case = {
   has: string[]
   lacks: string[]
   before?: string
+  files?: string[] // paths in the agent's folder
 }
 export type TrialResult = Case & {
   state: string
@@ -255,6 +256,7 @@ export type TrialResult = Case & {
   usage: Usage | null
   seconds: number | null
   held: string[] // tools that ask first, so they were left out
+  given: RunFile[]
   steps: Step[]
   passed: boolean | null // null: not over yet
   why: string | null // why it did not pass
