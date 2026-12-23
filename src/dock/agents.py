@@ -43,6 +43,8 @@ class Agent:
     folder: str | None = None
     account: str | None = None
     asks: str | None = None
+    url: str | None = None  # where it runs, when that is somewhere else
+    token: str | None = None  # the name of the variable with its token there
     command: str | None = None
     build: str | None = None
     mcp: list[Server] = field(default_factory=list)  # servers with tools for it
@@ -149,7 +151,7 @@ def load_agent(agents_dir: Path, agent_id: str) -> Agent | None:
         data = yaml.safe_load((directory / "agent.yaml").read_text(encoding="utf-8"))
         if not isinstance(data, dict):
             raise ValueError("agent.yaml must be a list of settings")
-        for key in ("name", "description", "framework", "entry", "input", "output", "model", "program", "folder", "account", "asks", "command", "build", "runs_in"):
+        for key in ("name", "description", "framework", "entry", "input", "output", "model", "program", "folder", "account", "asks", "command", "build", "runs_in", "url", "token"):
             if data.get(key) is not None:
                 if not isinstance(data[key], str):
                     raise ValueError(f"{key} in agent.yaml must be text")
@@ -173,19 +175,21 @@ def load_agent(agents_dir: Path, agent_id: str) -> Agent | None:
         agent.limits = limits.read(data.get("limits"))
         agent.takes, agent.returns = forms.read(data.get("takes"), "takes"), forms.read(data.get("returns"), "returns")
         if (agent.takes or agent.returns) and not agent.kind.code:
-            raise ValueError("A coding agent takes and returns text. Remove takes and returns")
+            raise ValueError(f"{agent.kind.name}: this kind of agent takes and returns text. Remove takes and returns")
         agent.accepts = attachments.read(data.get("accepts"))
         if not isinstance(data.get("record"), bool | None):
             raise ValueError("record in agent.yaml must be true or false")
         agent.record = bool(data.get("record"))
         if agent.record and not agent.kind.code:
-            raise ValueError("What a coding agent does is already kept with its steps. Remove record")
+            raise ValueError("What this kind of agent tells of its steps is always kept. Remove record")
         agent.shows, agent.page_tools = pages.read(data.get("shows")), pages.read_tools(data.get("page_tools"))
         if agent.shows.state and not agent.kind.state:
             raise ValueError(f"{agent.kind.name} has no state with fields to show. Remove state under shows in agent.yaml")
         if data.get("connection") is not None and not agent.kind.connects:  # before it asks to install or sign in
-            raise ValueError("A coding agent cannot have a connection. It uses its own sign-in, or a key in env")
+            raise ValueError("This kind of agent cannot have a connection. It uses its own sign-in, or a key in env")
         agent.kind.check(agent)
+        if agent.token and not any(one.split("=", 1)[0] == agent.token for one in agent.env):
+            agent.env = [*agent.env, agent.token]
         for one in agent.env:
             if not all(map(allowed_variable, one.split("=", 1))):
                 raise ValueError(f"'{one}' cannot be listed in env")

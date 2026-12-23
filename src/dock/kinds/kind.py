@@ -64,6 +64,7 @@ class Kind:
     files: str = "message"  # how it gets files: text as part of the message and pictures shown to its model, or "path"
     sees: tuple[str, ...] = ("image/*", "application/pdf")  # what its model can be shown of a message, when `accepts` in agent.yaml has it
     connects: bool = True  # its model can be asked through agent-dock, see dock.connections
+    here: bool = True  # it runs where we say, with a model and tools of ours; False when it is somewhere else
     settings: tuple[Setting, ...] = ()
     input_label: str | None = None  # what `input` in agent.yaml names; None when it is not used
     output: bool = False  # whether `output` in agent.yaml is used

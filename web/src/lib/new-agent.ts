@@ -125,7 +125,17 @@ export function emptyAgent(starters: Starter[]): NewAgent {
 }
 
 /** The request that makes the agent: only what its kind needs. */
-export function requestOf(form: NewAgent, starter?: Starter) {
+export const tokenOf = (form: NewAgent) =>
+  `${form.id
+    .toUpperCase()
+    .replaceAll("-", "_")
+    .replace(/^(?=\d)/, "A_")}_TOKEN`
+
+export function requestOf(
+  form: NewAgent,
+  starter?: Starter,
+  token = false // it has one, which was saved as a key
+) {
   const { kind, id, name, description } = form
   if (kind === FOLDER)
     return form.from === "git"
@@ -149,6 +159,8 @@ export function requestOf(form: NewAgent, starter?: Starter) {
       key_name: keyName,
     }
   }
+  if (starter?.form === "address")
+    return { ...about, url: address, token: token ? tokenOf(form) : "" }
   if (starter?.form !== "crew") return about
   return {
     ...about,

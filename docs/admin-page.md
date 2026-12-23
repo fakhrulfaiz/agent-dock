@@ -149,7 +149,8 @@ Choose what it is made with. LangGraph, CrewAI, Google ADK and Pydantic AI can s
 - **Coding agent**: a [program](coding-agents.md) such as OpenCode, and the folder it works in.
 - [**Python**](python-agents.md): one small function that opens in Code.
 - [**JavaScript** and **Go**](any-language.md): the same in another language, with a helper file.
-- **Code I have**: [a folder with code](#code-you-already-have) that is already there.
+- [**Somewhere else**](agents-elsewhere.md): an agent that already runs on another computer. You need its address.
+- **Code I have**: [a folder with code](#code-you-already-have) that is already there, or a Git address.
 
 **Key variable** is the name of an environment variable, not the key itself. Set the key
 afterwards under **Settings**. With **OpenAI-compatible** you can use any service with the same API, also a model on

@@ -57,7 +57,8 @@ Things that work for one and not yet for the others. A line goes away when it wo
 | **Files with real programs and models, tried** | Pictures: the four frameworks, also after a restart, and OpenCode, with the real `deepseek-flash`. PDF: the formats of OpenAI, Anthropic, Gemini and Bedrock, only compared with their descriptions | PDF with a real model. Pictures with Anthropic, OpenAI and Gemini. Claude, Codex, Gemini CLI and Pi with a file, and giving one | S |
 | **What a web page gets over AG-UI** | Reply, steps, questions, tokens, chosen fields of the state, chosen tools | Fields that the page itself changes (`state` in its request, which is ignored). CrewAI and Pydantic AI have no fields to show. What a coding agent did, apart from tools of MCP servers | S each |
 | **Tools of a web page** | All kinds, one after the other | Several at once in one request. An agent that is asked by another one cannot use the page of the first | S each |
-| **Asking other agents** | All kinds, and the helpers for JavaScript and Go | The node on the picture only offers agents that take a text. The chat does not show the steps of the agent that was asked, only its run does. Agents at an address (A2A) | S each |
+| **Asking other agents** | All kinds, and the helpers for JavaScript and Go | The node on the picture only offers agents that take a text. The chat does not show the steps of the agent that was asked, only its run does | S each |
+| **Agents somewhere else (A2A)** | Text, files, questions, Stop, steps, tokens and cost, both versions of A2A | Objects in and out (`takes`, `returns`) as real data. Choosing its model from here. Tools of a web page. gRPC. Sign-in with OAuth. Signed descriptions are not checked. The plugin for Agentry sees it as any other agent, not tried | S each |
 | **Asking other agents, tried** | The four frameworks and OpenCode with a real model that decides when to ask, also with a file. A function and JavaScript | Claude, Codex and Gemini CLI. Go was only compiled and tried by hand | S |
 | **Unsaved typing on the page** | Files, settings, tests, MCP servers, other agents | The form for a new MCP server while it is filled in | S |
 | **AG-UI, tried** | The official client, the sample page and CopilotKit | Other ready-made chats, such as assistant-ui | S |
@@ -71,7 +72,6 @@ Things that work for one and not yet for the others. A line goes away when it wo
 | Item | Size | Notes |
 |---|---|---|
 | **Helper files for more languages** | S each | Rust, Java and C#. They can speak the messages already, see [any-language.md](any-language.md) |
-| **An agent at an address (A2A)** | M | It runs elsewhere, so there is no code, graph or package list to show |
 | **More coding agents** | S each | Antigravity, GitHub Copilot, Grok, Kimi, Devin, Cursor, Qwen Code, Goose. Each only after a try that it asks before it acts |
 | **OpenAI Agents SDK** | M | Handoffs show as steps |
 

@@ -128,6 +128,7 @@ anything else on the server.
 - When you or a connected program look something up, agent-dock reads pages of the framework's official documentation. The site sees the
   address of the page, not your words. With `DOCK_CONTEXT7=1`, Context7 receives the questions that are asked with it.
 - Finished runs go to [another tool for traces](traces.md) only when `DOCK_TRACES_URL` is set, and what people wrote only with `DOCK_TRACES_TEXT=1`.
+- An agent that [runs somewhere else](agents-elsewhere.md) gets your messages and files at its address. Its token goes to no other address.
 - **A Git address** under **New** is opened when you press **Look at it**, by the Git of this computer with the sign-in it has there. Nothing in it is run before you press
   **Create**. After that the code runs as you, like any other agent.
 - **Check** beside a key sends that key to its own provider, to ask whether it is accepted. This happens only when you press it.

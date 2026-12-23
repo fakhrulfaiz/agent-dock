@@ -11,6 +11,7 @@ import { useEffect, useState } from "react"
 
 import { Card, Check, Field, Problem } from "@/components/form"
 import { BrandIcon, BrandIcons } from "@/components/brand-icon"
+import { Elsewhere } from "@/components/elsewhere"
 import { FolderField, Path } from "@/components/folder-field"
 import { Naming } from "@/components/naming"
 import { SignInTo } from "@/components/account"
@@ -29,6 +30,7 @@ import {
   newJob,
   newMember,
   requestOf,
+  tokenOf,
   TOOLS,
   type NewAgent,
 } from "@/lib/new-agent"
@@ -78,10 +80,13 @@ export function NewAgentForm() {
               await send("PUT", `/keys/${form.keyName || program.key}`, {
                 value: secret,
               })
+            const token = starter?.form === "address" && !!secret.trim()
+            if (token)
+              await send("PUT", `/keys/${tokenOf(form)}`, { value: secret })
             const { id } = await send<{ id: string }>(
               "POST",
               form.kind === FOLDER ? "/bring" : "/agents",
-              requestOf(form, starter)
+              requestOf(form, starter, token)
             )
             await dock.refresh()
             go(linkTo(id, starter?.blank ? "code" : undefined))
@@ -108,6 +113,7 @@ export function NewAgentForm() {
           }}
           onChange={(next) => {
             setProblem("")
+            setSecret("")
             // Another kind may not have this provider.
             const same = next.providers.some((p) => p.id === form.provider)
             const first = next.providers[0]
@@ -215,6 +221,16 @@ export function NewAgentForm() {
               }}
               program={program || undefined}
               onInstalled={setPrograms}
+              secret={secret}
+              onSecret={setSecret}
+            />
+          </Card>
+        )}
+        {starter?.form === "address" && (
+          <Card title="Where it runs">
+            <Elsewhere
+              form={form}
+              set={set}
               secret={secret}
               onSecret={setSecret}
             />

@@ -136,7 +136,7 @@ def test_what_agent_yaml_says_about_it(function, tmp_path):
         file.write_text(text.replace("connection: deepseek\n", more), encoding="utf-8")
         assert listed()["problem"] == problem
     file.write_text("name: Sample\nframework: acp\nprogram: opencode\nconnection: deepseek\n", encoding="utf-8")
-    assert listed()["problem"] == "A coding agent cannot have a connection. It uses its own sign-in, or a key in env"
+    assert listed()["problem"] == "This kind of agent cannot have a connection. It uses its own sign-in, or a key in env"
 
 
 @pytest.mark.parametrize("example, connection", [("chat", "deepseek"), ("research-crew", "deepseek"), ("reminders", "deepseek"), ("language-desk", "gemini")])

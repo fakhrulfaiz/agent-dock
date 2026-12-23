@@ -79,8 +79,12 @@ export function SettingsTab({ agent }: { agent: Agent }) {
           env={loaded.inside.env}
           connection={loaded.inside.connection}
         />
-        <ToolServers key={`${agent.id} mcp`} agent={agent} />
-        <OtherAgents key={`${agent.id} mates`} agent={agent} />
+        {dock.kindOf(agent).here !== false && (
+          <>
+            <ToolServers key={`${agent.id} mcp`} agent={agent} />
+            <OtherAgents key={`${agent.id} mates`} agent={agent} />
+          </>
+        )}
         <Facts agent={loaded.agent} inside={loaded.inside} />
         {dock.canEdit && (
           <>
@@ -253,31 +257,33 @@ function Settings(loaded: Loaded) {
       <Group title="About">
         {text("name", "Name", { placeholder: agent.id, plain: true })}
         {text("description", "Description", { plain: true })}
-        <Field
-          label="Runs in"
-          note={
-            values.runs_in
-              ? "It cannot reach your files. It needs Agentry Sandbox and its key"
-              : "It can do whatever you can"
-          }
-        >
-          {(id) => (
-            <NativeSelect
-              id={id}
-              className="w-full"
-              value={values.runs_in}
-              disabled={!canEdit}
-              onChange={(e) => set("runs_in", e.target.value)}
-            >
-              <NativeSelectOption value="">This computer</NativeSelectOption>
-              {dock.places.map((p) => (
-                <NativeSelectOption key={p.id} value={p.id}>
-                  {p.name}
-                </NativeSelectOption>
-              ))}
-            </NativeSelect>
-          )}
-        </Field>
+        {kind.here !== false && (
+          <Field
+            label="Runs in"
+            note={
+              values.runs_in
+                ? "It cannot reach your files. It needs Agentry Sandbox and its key"
+                : "It can do whatever you can"
+            }
+          >
+            {(id) => (
+              <NativeSelect
+                id={id}
+                className="w-full"
+                value={values.runs_in}
+                disabled={!canEdit}
+                onChange={(e) => set("runs_in", e.target.value)}
+              >
+                <NativeSelectOption value="">This computer</NativeSelectOption>
+                {dock.places.map((p) => (
+                  <NativeSelectOption key={p.id} value={p.id}>
+                    {p.name}
+                  </NativeSelectOption>
+                ))}
+              </NativeSelect>
+            )}
+          </Field>
+        )}
         {values.runs_in && (
           <Field
             label="It can reach"
@@ -358,59 +364,61 @@ function Settings(loaded: Loaded) {
           )}
         </Group>
       )}
-      <Group title="Model and keys">
-        {program ? (
-          <Field label="Default model">
-            {() => (
-              <ModelPicker
-                variant="outline"
-                models={program}
-                value={values.model}
-                empty="What the program chooses"
-                disabled={!canEdit}
-                onChange={(id) => set("model", id)}
-              />
-            )}
-          </Field>
-        ) : (
-          text("model", "Default model")
-        )}
-        {text("models", "Models to choose from", {
-          note: program
-            ? "Empty: all that the program has"
-            : "With commas in between",
-        })}
-        {text("env", "Key variables", {
-          note: "Names of environment variables, not the keys",
-        })}
-        {kind.connects && (
-          <Field
-            label="Connection"
-            note={
-              connected
-                ? "agent-dock keeps the key, passes on what the agent asks its model, and counts the tokens"
-                : "The agent gets its keys and asks its model itself"
-            }
-          >
-            {(id) => (
-              <NativeSelect
-                id={id}
-                className="w-full"
-                value={connected}
-                disabled={!canEdit}
-                onChange={(e) => connect(e.target.value)}
-              >
-                <NativeSelectOption value="">None</NativeSelectOption>
-                {dock.connections.map((p) => (
-                  <NativeSelectOption key={p.id} value={p.id}>
-                    {p.name}
-                  </NativeSelectOption>
-                ))}
-              </NativeSelect>
-            )}
-          </Field>
-        )}
-      </Group>
+      {kind.here !== false && (
+        <Group title="Model and keys">
+          {program ? (
+            <Field label="Default model">
+              {() => (
+                <ModelPicker
+                  variant="outline"
+                  models={program}
+                  value={values.model}
+                  empty="What the program chooses"
+                  disabled={!canEdit}
+                  onChange={(id) => set("model", id)}
+                />
+              )}
+            </Field>
+          ) : (
+            text("model", "Default model")
+          )}
+          {text("models", "Models to choose from", {
+            note: program
+              ? "Empty: all that the program has"
+              : "With commas in between",
+          })}
+          {text("env", "Key variables", {
+            note: "Names of environment variables, not the keys",
+          })}
+          {kind.connects && (
+            <Field
+              label="Connection"
+              note={
+                connected
+                  ? "agent-dock keeps the key, passes on what the agent asks its model, and counts the tokens"
+                  : "The agent gets its keys and asks its model itself"
+              }
+            >
+              {(id) => (
+                <NativeSelect
+                  id={id}
+                  className="w-full"
+                  value={connected}
+                  disabled={!canEdit}
+                  onChange={(e) => connect(e.target.value)}
+                >
+                  <NativeSelectOption value="">None</NativeSelectOption>
+                  {dock.connections.map((p) => (
+                    <NativeSelectOption key={p.id} value={p.id}>
+                      {p.name}
+                    </NativeSelectOption>
+                  ))}
+                </NativeSelect>
+              )}
+            </Field>
+          )}
+        </Group>
+      )}
       <Group title="Limits">
         <Most
           name="minutes"
@@ -481,23 +489,25 @@ function Settings(loaded: Loaded) {
           })}
         </Group>
       )}
-      <Group title="On a web page">
-        {kind.state &&
-          text("shows_state", "Values that the page sees", {
-            placeholder: "plan, sources",
-            note: "Names of fields, with commas in between. The page always gets the reply and the steps",
+      {kind.here !== false && (
+        <Group title="On a web page">
+          {kind.state &&
+            text("shows_state", "Values that the page sees", {
+              placeholder: "plan, sources",
+              note: "Names of fields, with commas in between. The page always gets the reply and the steps",
+            })}
+          {text("shows_tools", "Tools that the page sees", {
+            placeholder: "search",
+            note: "What they are given and what they answer. Without a name here, neither leaves the agent",
           })}
-        {text("shows_tools", "Tools that the page sees", {
-          placeholder: "search",
-          note: "What they are given and what they answer. Without a name here, neither leaves the agent",
-        })}
-        <PageTools
-          agent={agent.id}
-          tools={JSON.parse(values.page_tools) as PageTool[]}
-          disabled={!canEdit}
-          onChange={(tools) => set("page_tools", JSON.stringify(tools))}
-        />
-      </Group>
+          <PageTools
+            agent={agent.id}
+            tools={JSON.parse(values.page_tools) as PageTool[]}
+            disabled={!canEdit}
+            onChange={(tools) => set("page_tools", JSON.stringify(tools))}
+          />
+        </Group>
+      )}
       {kind.sees && kind.sees.length > 0 && (
         <Group title="Files">
           <fieldset className="grid gap-2 text-sm sm:col-span-2">

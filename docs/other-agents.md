@@ -1,7 +1,7 @@
 # Agents that ask other agents
 
 An agent can use another agent the way it uses a tool. The two can be of different kinds: a LangGraph graph can ask a crew, and a Python function can ask
-Claude Code. Each keeps its own model, keys, tools and [limits](limits.md).
+Claude Code. Each keeps its own model, keys, tools and [limits](limits.md). The other one can also run [on another computer](agents-elsewhere.md).
 
 ## Turn it on
 

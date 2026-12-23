@@ -131,6 +131,7 @@ Read [what that allows](docs/security.md#editing-on-the-page) first.
 | [Python functions](docs/python-agents.md) | An agent without a framework: history, steps, streaming |
 | [Agents in any language](docs/any-language.md) | JavaScript, Go, Rust, Java and others |
 | [Coding agents](docs/coding-agents.md) | OpenCode, Codex, Claude, Gemini CLI and Pi in a folder of yours |
+| [Agents somewhere else](docs/agents-elsewhere.md) | An agent on another computer, by its address (A2A) |
 | [Connect a coding agent](docs/connect-a-coding-agent.md) | Claude Code, OpenCode or Agentry builds your agents: MCP, skills, commands |
 | [Agents that ask other agents](docs/other-agents.md) | One agent uses another as a tool or as a node of its graph |
 | [Files and pictures](docs/files.md) | What each kind of agent takes, and how to give a file back |

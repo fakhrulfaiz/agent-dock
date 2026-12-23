@@ -12,7 +12,7 @@ An agent is a folder with code and two files. For a language other than Python, 
 ```yaml
 name: Expense helper
 description: Says whether an expense is allowed
-framework: langgraph        # langgraph, crewai, adk, pydantic-ai, python or program
+framework: langgraph        # langgraph, crewai, adk, pydantic-ai, python or program. Also a2a, for an agent that runs on another computer: only name, description, url and token (the name of a key)
 entry: graph:builder        # module:object, here `builder` in graph.py; app.main:run is `run` in app/main.py
 model: deepseek-flash        # optional
 models: [deepseek-flash, deepseek-v4-pro]  # optional: what a caller may choose

@@ -91,6 +91,13 @@ It has a minute to answer `load`. The helper files are in `src/dock/starters/`: 
 
 A kind with neither `keeps` nor `history` starts afresh with every message, as crews do.
 
+## Agents that run somewhere else
+
+The kind `a2a` has an adapter that is a client of A2A, with the library the service has anyway. So everything the service does with an agent works for it too: runs, limits,
+Stop, files, and other agents that ask it. It is `shared`, as it only waits. It keeps which conversation it is there, and which task waits for an answer. The library
+speaks 1.0 and 0.3. When a server ends its stream early, or never had one, the adapter asks for the task until it is over.
+The token is sent only when all addresses in the card have the origin of the address a person wrote. Otherwise a card could send it anywhere.
+
 ## In the service
 
 `src/dock/kinds/` has one entry per kind, which is all the service knows about it before a process runs: its name, its adapter,

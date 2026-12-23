@@ -40,7 +40,7 @@ MAX_BODY = 4 * 1024 * 1024
 ON_PAGE = "Changed on the page"
 RECENT = 50  # runs of all agents together
 SETTINGS = {"name": str, "description": str, "model": str, "models": list, "env": list, "input": str, "output": str,
-            "program": str, "folder": str, "account": str, "asks": str, "command": str, "build": str, "connection": str, "runs_in": str, "network": str | list, "shows": dict, "page_tools": dict, "limits": dict, "record": bool, "accepts": list, "takes": dict, "returns": dict}
+            "program": str, "folder": str, "account": str, "asks": str, "command": str, "build": str, "url": str, "token": str, "connection": str, "runs_in": str, "network": str | list, "shows": dict, "page_tools": dict, "limits": dict, "record": bool, "accepts": list, "takes": dict, "returns": dict}
 CHECKS = {"limits": limits.read, "takes": lambda value: forms.read(value, "takes"), "returns": lambda value: forms.read(value, "returns"),
           "network": sandbox.read_network, "shows": pages.read, "page_tools": pages.read_tools}
 HIDDEN = shutil.ignore_patterns(".*", "__pycache__", "node_modules")
@@ -611,6 +611,10 @@ class Studio:
         place = found_folder(starters.text_field(body, "path", "Folder", one_line=True), self.settings)
         return await self.change(making.put_in_place, self.settings.agents_dir, agent_id, lambda folder: bring(place, folder, agent_id, name))
 
+    async def look_elsewhere(self, request: Request, body: dict) -> dict:
+        """What an agent at an address says about itself."""
+        return await kinds.a2a.look(body.get("url"), body.get("secret"))
+
     async def look_at_repository(self, request: Request, body: dict) -> dict:
         """Gets the code of a Git address and says what it would become. Nothing of it is installed or run."""
         return await self.repositories.look(body.get("address"), body.get("looked"), body.get("folder"))
@@ -760,6 +764,7 @@ class Studio:
             Route("/programs/{program}/install", self.writes(self.install_program), methods=["POST"]),
             Route("/programs/{program}/sign-in", self.writes(self.sign_in), methods=["POST"]),
             Route("/programs/{program}/sign-in/cancel", self.writes(self.cancel_sign_in), methods=["POST"]),
+            Route("/elsewhere/look", self.writes(self.look_elsewhere), methods=["POST"]),
             Route("/bring", self.writes(self.bring), methods=["POST"]),
             Route("/bring/look", self.writes(self.look_at_repository), methods=["POST"]),
             Route("/bring/{looked}/file", self.file_of_repository, methods=["GET"]),

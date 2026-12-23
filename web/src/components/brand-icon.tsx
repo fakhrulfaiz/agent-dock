@@ -1,5 +1,10 @@
 // The logos of the frameworks and programs, only to say which one an agent uses. Where they come from: public/logos.md
-import { BoxIcon, BracesIcon, SquareTerminalIcon } from "lucide-react"
+import {
+  BoxIcon,
+  BracesIcon,
+  GlobeIcon,
+  SquareTerminalIcon,
+} from "lucide-react"
 import { useId } from "react"
 
 import { cn } from "@/lib/utils"
@@ -243,7 +248,9 @@ export function BrandIcon(props: { name: string; className?: string }) {
   const className = cn("size-4 shrink-0", props.className)
   if (!logo) {
     const Icon =
-      { terminal: SquareTerminalIcon, code: BracesIcon }[props.name] ?? BoxIcon
+      { terminal: SquareTerminalIcon, code: BracesIcon, a2a: GlobeIcon }[
+        props.name
+      ] ?? BoxIcon
     return <Icon aria-hidden className={className} />
   }
   return (

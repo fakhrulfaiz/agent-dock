@@ -200,6 +200,7 @@ export type Kind = {
   edits?: boolean // on its picture
   sees?: string[] // types of files that its model can be shown
   state?: boolean // it has values with names that a web page can be shown
+  here?: boolean // it can have a place, a model and tools of ours; false when it runs somewhere else
   connects?: boolean // its model can be asked through agent-dock
   asks_note?: string // how its code asks other agents
   tools_note?: string // how its code gets the tools of MCP servers
@@ -247,7 +248,7 @@ export type Starter = {
   about: string
   icon: string
   group: string // the framework
-  form: "prompt" | "crew" | "coding" | ""
+  form: "prompt" | "crew" | "coding" | "address" | ""
   providers: { id: string; name: string; model: string; key: string }[]
   choices: { id: string; name: string; asks: boolean }[]
 }

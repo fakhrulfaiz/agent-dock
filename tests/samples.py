@@ -13,6 +13,8 @@ from pathlib import Path
 
 from helpers import write_agent, write_crew, write_with
 
+HERE = "http://127.0.0.1:1"  # until the port of the service is known
+
 ACT = """
 import asyncio, os, sys, time
 
@@ -174,6 +176,21 @@ def write_acp(agents: Path) -> Path:
     return write_coding(agents, "sample")
 
 
+def write_a2a(agents: Path) -> Path:
+    """The agent itself is beside it in the same service, which stands for another one. `tests/test_contract.py` writes the address."""
+    write_python(agents).rename(agents / "there")
+    directory = agents / "sample"
+    directory.mkdir()
+    (directory / "agent.yaml").write_text(f"framework: a2a\nurl: {HERE}/agents/there\ntoken: THERE_TOKEN\n", encoding="utf-8")
+    return directory
+
+
+def works_in(directory: Path) -> Path:
+    """Where the code of the sample is."""
+    there = directory.with_name("there")
+    return there if there.is_dir() else directory
+
+
 def write_coding(agents: Path, agent_id: str, extra: str = "", program: str = "opencode") -> Path:
     directory = agents / agent_id
     directory.mkdir(parents=True)
@@ -194,10 +211,10 @@ def fake_programs(folder: Path, *names: str, script: str = "fake_acp.py") -> dic
     return {"PATH": f"{folder}{os.pathsep}{os.environ['PATH']}"}
 
 
-WRITE = {"acp": write_acp, "langgraph": write_langgraph, "crewai": write_crewai, "adk": write_adk, "pydantic-ai": write_pydantic_ai, "python": write_python, "program": write_program}
+WRITE = {"a2a": write_a2a, "acp": write_acp, "langgraph": write_langgraph, "crewai": write_crewai, "adk": write_adk, "pydantic-ai": write_pydantic_ai, "python": write_python, "program": write_program}
 
 
 def write_sample(kind: str, agents: Path) -> Path:
     directory = WRITE[kind](agents)
-    (directory / "act.py").write_text(textwrap.dedent(ACT), encoding="utf-8")
+    (works_in(directory) / "act.py").write_text(textwrap.dedent(ACT), encoding="utf-8")
     return directory

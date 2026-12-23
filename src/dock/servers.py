@@ -107,6 +107,23 @@ def read(value) -> list[Server]:
     return [one(name, about) for name, about in value.items()]
 
 
+def check_address(what: str, url: str, token: str) -> None:
+    """`token` is the name of a variable. Raises ValueError with one sentence."""
+    try:
+        place = urlsplit(url)
+        host = place.hostname
+    except ValueError:
+        host = None
+    if not host or place.scheme not in ("http", "https"):
+        raise ValueError(f"The url of {what} must start with http:// or https://")
+    if place.username or place.password:
+        raise ValueError(f"The url of {what} must not hold a password. Name its variable in token")
+    if token and place.scheme == "http" and host not in HERE:
+        raise ValueError(f"A token for {what} is only sent to an https:// address")
+    if token and not allowed_variable(token):
+        raise ValueError(f"{what[0].upper()}{what[1:]} needs the name of a variable in token, such as WRITER_TOKEN, not the token itself")
+
+
 def one(name, about) -> Server:
     if not isinstance(name, str) or not NAME.fullmatch(name):
         raise ValueError("The name of an MCP server has only small letters, numbers, - and _")
@@ -125,17 +142,7 @@ def one(name, about) -> Server:
     if bool(url) == bool(command):
         raise ValueError(f"mcp server {name} needs a url or a command, and not both")
     if url:
-        try:
-            place = urlsplit(url)
-            host = place.hostname
-        except ValueError:
-            host = None
-        if not host or place.scheme not in ("http", "https"):
-            raise ValueError(f"The url of mcp server {name} must start with http:// or https://")
-        if place.username or place.password:
-            raise ValueError(f"The url of mcp server {name} must not hold a password. Name its variable in token")
-        if token and place.scheme == "http" and host not in HERE:
-            raise ValueError(f"A token for mcp server {name} is only sent to an https:// address")
+        check_address(f"mcp server {name}", url, token)
         if lists["env"]:
             raise ValueError(f"env of mcp server {name} is only for a command. Use token")
     elif token:

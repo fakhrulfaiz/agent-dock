@@ -1,13 +1,14 @@
 """What every kind of agent must do, whatever it is made with. The agents are in samples.py."""
 
+import re
 import time
 from concurrent.futures import ThreadPoolExecutor
 
 import pytest
 
 from dock.kinds import KINDS
-from helpers import reply_of, said, state_of, wait_until
-from samples import WRITE, fake_programs, write_sample
+from helpers import TOKEN, reply_of, said, state_of, wait_until
+from samples import WRITE, fake_programs, works_in, write_sample
 
 ABILITIES = {"stream", "steps", "ask", "models", "keeps", "history", "waits", "offers", "shared", "picture", "usage"}
 
@@ -18,10 +19,17 @@ def sample(request, server, tmp_path):
     if fixture := {"crewai": "crew_environment", "adk": "adk_environment", "pydantic-ai": "pydantic_ai_environment"}.get(request.param):
         request.getfixturevalue(fixture)
     directory = write_sample(request.param, tmp_path / "agents")
-    lines = directory / "lines"
+    lines = works_in(directory) / "lines"
     if request.param == "acp":
         make, programs = server, fake_programs(tmp_path / "bin", "opencode")
         server = lambda: make(programs)
+    if request.param == "a2a":
+        make = server
+
+        def server():
+            dock, about = make({"THERE_TOKEN": TOKEN}), directory / "agent.yaml"
+            about.write_text(re.sub(r"http://[\d.:]+", dock.url, about.read_text(encoding="utf-8")), encoding="utf-8")
+            return dock
     return request.param, server, directory, lambda: lines.read_text().splitlines() if lines.exists() else []
 
 
