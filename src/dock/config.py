@@ -63,6 +63,8 @@ class Settings:
     crew_processes: int = 4
     answer_seconds: float = 1800  # how long a question may hold a process
     record_days: float = 14  # how long what went in and out of steps is kept; 0 is as long as the run
+    keep_days: float = 0  # conversations not used for this long are deleted; 0 keeps them
+    trash_days: float = 0  # how long the trash and the copies from before updates are kept; 0 is for ever
     file_bytes: int = 10 * 1024 * 1024  # the largest file; a message may have twice as much
     tell_hosts: tuple[str, ...] = ()  # that may be told when a message is done
     edit: bool = False  # the page may write agents, which is running code as this user
@@ -82,6 +84,8 @@ class Settings:
             crew_processes=crew_processes,
             answer_seconds=number("DOCK_ANSWER_MINUTES", "30", float) * 60,
             record_days=number("DOCK_RECORD_DAYS", "14", float),
+            keep_days=number("DOCK_KEEP_DAYS", "0", float),
+            trash_days=number("DOCK_TRASH_DAYS", "0", float),
             file_bytes=file_bytes(),
             tell_hosts=tuple(host.strip().lower() for host in os.environ.get("DOCK_TELL_HOSTS", "").split(",") if host.strip()),
             edit=os.environ.get("DOCK_EDIT") == "1",

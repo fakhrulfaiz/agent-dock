@@ -42,7 +42,7 @@ from starlette.requests import Request
 from starlette.responses import JSONResponse, Response
 from starlette.routing import Route
 
-from dock import attachments, forms, keys, limits, versions
+from dock import attachments, forms, keys, limits, old, versions
 from dock.agents import Agent, list_agents, load_agent, status_of
 from dock.apps import PREFIX, Apps, may
 from dock.config import Settings
@@ -185,10 +185,17 @@ def page_file(path: Path) -> Response:
     })
 
 
-async def forget_forever(settings: Settings) -> None:
-    """Deletes what went in and out of steps when it is old, also of agents that nobody uses any more."""
+async def forget_forever(settings: Settings, places: list[tuple[Path, dict]]) -> None:
+    """Deletes what went in and out of steps when it is old, also of agents that nobody uses any more.
+    And what dock.old does. `places`: the state folders, each with its agents that are in use."""
     while True:
-        await asyncio.to_thread(forget_old, settings.state_dir, time.time() - settings.record_days * 86400)
+        if settings.record_days:
+            await asyncio.to_thread(forget_old, settings.state_dir, time.time() - settings.record_days * 86400)
+        if settings.keep_days > 0:
+            for state_dir, hosted in places:
+                await old.forget_unused(state_dir, hosted, time.time() - settings.keep_days * 86400)
+        if settings.trash_days > 0:
+            await asyncio.to_thread(old.empty_old, settings.state_dir, time.time() - settings.trash_days * 86400)
         await asyncio.sleep(6 * 3600)
 
 
@@ -342,8 +349,9 @@ def create_app(settings: Settings, token: str):
     @contextlib.asynccontextmanager
     async def lifespan(app):
         reapers = [asyncio.create_task(one.reap_forever()) for one in (pool, helper.pool, servers)]
-        if settings.record_days:
-            reapers.append(asyncio.create_task(forget_forever(settings)))
+        if settings.record_days or settings.keep_days > 0 or settings.trash_days > 0:
+            places = [(settings.state_dir, hosted), (helper.settings.state_dir, helper.hosted)]
+            reapers.append(asyncio.create_task(forget_forever(settings, places)))
         if traces:
             reapers.append(asyncio.create_task(traces.send_forever()))
         reapers.append(asyncio.create_task(tells.forever()))

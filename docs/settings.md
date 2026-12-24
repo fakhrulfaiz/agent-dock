@@ -19,6 +19,8 @@ agent-dock is set up with environment variables. Only `DOCK_TOKEN` is required, 
 | `DOCK_MONTH_MONEY` | no limit | How many US dollars an agent without a limit of its own may use in one month |
 | `DOCK_PRICES` | none | What models cost, such as `deepseek-flash=0.3/0.5/0.03`. See [Prices](limits.md#prices) |
 | `DOCK_RECORD_DAYS` | `14` | How many days [what goes in and out of steps](agent-yaml.md#what-goes-in-and-out-of-steps) is kept, for agents that keep it. `0` keeps it as long as the run |
+| `DOCK_KEEP_DAYS` | `0` | Conversations not used for this many days are [deleted](#old-conversations-and-the-trash). `0` keeps them |
+| `DOCK_TRASH_DAYS` | `0` | What has been in the trash for this many days is [deleted](#old-conversations-and-the-trash). `0` keeps it |
 | `DOCK_FILE_MB` | `10` | The largest [file](files.md#limits) of a message, in MB. All files of a message together can have twice that |
 | `DOCK_TRACES_URL`, `DOCK_TRACES_HEADERS`, `DOCK_TRACES_TEXT` | none | Where [traces](traces.md) go, for another tool |
 | `DOCK_PROGRAMS_DIR` | in the state folder | Where coding agents go that agent-dock installs |
@@ -45,6 +47,21 @@ uv run dock serve
 ```
 
 In PowerShell a variable holds until you close the window. `Remove-Item Env:DOCK_AGENTS_DIR` removes it.
+
+## Old conversations and the trash
+
+Nothing is deleted unless you set one of these two. agent-dock looks when it starts and then every 6 hours.
+What is deleted cannot be brought back, except from a [backup](backup.md).
+
+With `DOCK_KEEP_DAYS`, a conversation goes when its last message is older than that: its messages and
+replies, its runs and their [files](files.md), and what the agent's framework saved about it. A message
+id from it is no longer known, so sending it again runs it again. A conversation stays while a message in
+it is being worked on or a question waits for your answer, and also when agent-dock cannot tell when it
+was last used. What an agent in a [sandbox](sandbox.md) keeps inside the sandbox stays there, and so does
+what an agent's own code saves elsewhere.
+
+With `DOCK_TRASH_DAYS`, entries of `state/trash` and the copies in `state/before-update` go when the date
+in their name is older than that. Other files in these folders stay.
 
 ## Keys for your agents
 

@@ -45,7 +45,7 @@ What still holds when it is on:
   (`SECRET~1`) and other spellings (`.ENV`, `.env.`) are refused too.
 - Another website open in your browser cannot make changes for you.
 - Values of environment variables are never shown, only whether they are set.
-- A deleted agent or file goes to `trash` in the state folder. Empty it yourself.
+- A deleted agent or file goes to `trash` in the state folder. Empty it yourself, or set [`DOCK_TRASH_DAYS`](settings.md#old-conversations-and-the-trash).
 
 Opening an agent on the page loads its code, just like `dock check` does.
 
