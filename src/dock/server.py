@@ -57,6 +57,7 @@ from dock.ledger import CUT_OFF, Ledger, forget_old
 from dock.prices import prices
 from dock.process import Pool
 from dock.servers import Servers
+from dock.past import SOURCE, came_from
 from dock.studio import Studio
 from dock.team import Team
 from dock.tells import Tells
@@ -110,7 +111,7 @@ class TokenAuth:
         if given.startswith(f"Bearer {PREFIX}".encode()) and (known := self.apps.who(given.decode("latin-1").removeprefix("Bearer "))):
             if not may(known, scope["path"]):
                 return await JSONResponse({"error": "The token of an app cannot do this"}, 403)(scope, receive, send)
-            return await self.app({**scope, "app_id": known["id"], "app_agents": known["agents"]}, receive, send)
+            return await self.app({**scope, "app_id": known["id"], "app_name": known["name"], "app_agents": known["agents"]}, receive, send)
         if not hmac.compare_digest(given, self.expected):
             response = JSONResponse({"error": "unauthorized"}, 401, {"WWW-Authenticate": "Bearer"})
             return await response(scope, receive, send)
@@ -118,11 +119,12 @@ class TokenAuth:
 
 
 class Contexts(DefaultServerCallContextBuilder):
-    """Adds the address under which the client reaches the service, for the addresses of files."""
+    """Adds who asks, and the address under which the client reaches the service, for the addresses of files."""
 
     def build(self, request: Request) -> ServerCallContext:
         context = super().build(request)
         context.state[attachments.BASE] = str(request.base_url).rstrip("/")
+        context.state[SOURCE] = came_from(request, "a2a")
         return context
 
 

@@ -146,7 +146,7 @@ class Addon:
                 forms.parsed(agent.takes, text, "input")
             except ValueError as problem:
                 raise Wrong(str(problem)) from None
-        self.ways.talk(agent, entry, conversation, message, text, None, inside=base(request), files=files)
+        self.ways.talk(agent, entry, conversation, message, text, None, inside=base(request, "workflow"), files=files)
         return await self.told(request, agent, entry, conversation, message, SOON)
 
     def message(self, agent: Agent, entry, conversation: str, asked: str) -> str:

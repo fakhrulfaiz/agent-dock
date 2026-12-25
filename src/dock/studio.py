@@ -18,7 +18,7 @@ from starlette.requests import Request
 from starlette.responses import JSONResponse, Response
 from starlette.routing import Route
 
-from dock import attachments, cases, files, folders, forms, keys, kinds, limits, makers, making, newer, pages, programs, sandbox, signing, starters, system, team, versions
+from dock import attachments, cases, files, folders, forms, keys, kinds, limits, makers, making, newer, pages, past, programs, sandbox, signing, starters, system, team, versions
 from dock.agents import Agent, list_agents, load_agent
 from dock.apps import Apps
 from dock.bring import bring, found_folder
@@ -217,7 +217,25 @@ class Studio:
         return await asyncio.to_thread(files.read, agent.directory, request.path_params["path"])
 
     async def history(self, request: Request, agent: Agent) -> dict:
-        return {"runs": (await self.host(agent)).ledger.history()}
+        """Those that match, newest first, see dock.past. `mark` is that of an earlier answer: when nothing changed since then, none are sent."""
+        return await self.of_past(request, agent, past.listed)
+
+    async def totals(self, request: Request, agent: Agent) -> dict:
+        found = await self.of_past(request, agent, past.totals)
+        if "choices" in found:
+            names = {f"app:{app['id']}": app["name"] for app in self.apps.listed()}  # runs from before the name was kept
+            found["choices"]["from"] = [{**one, "name": one["name"] or names.get(one["id"])} for one in found["choices"]["from"]]
+        return found
+
+    async def of_past(self, request: Request, agent: Agent, look: Callable) -> dict:
+        ledger = (await self.host(agent)).ledger
+        mark = ledger.mark
+        if request.query_params.get("mark") == mark:
+            return {"mark": mark, "same": True}
+        try:
+            return {"mark": mark, **await asyncio.to_thread(look, ledger.path, request.query_params)}
+        except ValueError as problem:
+            raise FileProblem(str(problem)) from None
 
     async def recent(self, request: Request) -> JSONResponse:
         """The latest runs of all agents, newest first."""
@@ -229,7 +247,7 @@ class Studio:
         return JSONResponse({"runs": sorted(found, key=lambda run: run["started"], reverse=True)[:RECENT]})
 
     async def run(self, request: Request, agent: Agent) -> dict:
-        found = (await self.host(agent)).ledger.details(request.path_params["run_id"])
+        found = await asyncio.to_thread(past.one, (await self.host(agent)).ledger.path, request.path_params["run_id"])
         if found is None:
             raise FileProblem("There is no such run", 404)
         return found
@@ -817,6 +835,7 @@ class Studio:
             Route(f"{one}/versions/{{number:int}}/back", self.writes(self.go_back), methods=["POST"]),
             Route(f"{one}/recorded", self.writes(self.forget_recorded), methods=["DELETE"]),
             Route(f"{one}/runs", self.reads(self.history)),
+            Route(f"{one}/runs/totals", self.reads(self.totals)),
             Route(f"{one}/runs/{{run_id}}", self.reads(self.run)),
             Route(f"{one}/conversations/{{context_id:path}}", self.reads(self.conversation)),
             Route(f"{one}/files", self.reads(self.list_files)),

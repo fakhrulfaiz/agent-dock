@@ -55,12 +55,12 @@ class Apps:
         if not token.startswith(PREFIX) or not self.path.exists():
             return None
         with closing(self.opened()) as db:
-            row = db.execute("SELECT id, agents, used FROM apps WHERE hash=?", (hashed(token),)).fetchone()
+            row = db.execute("SELECT id, name, agents, used FROM apps WHERE hash=?", (hashed(token),)).fetchone()
             if row is None:
                 return None
             if time.time() - (row["used"] or 0) > 60:
                 db.execute("UPDATE apps SET used=? WHERE id=?", (time.time(), row["id"]))
-            return {"id": row["id"], "agents": json.loads(row["agents"])}
+            return {"id": row["id"], "name": row["name"], "agents": json.loads(row["agents"])}
 
 
 def hashed(token: str) -> str:

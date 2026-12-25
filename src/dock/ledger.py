@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import logging
+import secrets
 import shutil
 import sqlite3
 import time
@@ -27,11 +28,22 @@ DETAILS = {
     "spent": "TEXT",  # what it cost and how full the conversation is, when the program says so
     "origin": "TEXT",  # the run it goes on from, and the step it began with
 }
+# What stays of every run, for dock.past. Beside `started` and the others, as an older agent-dock empties those of older runs.
+KEPT = {
+    "at": "REAL",  # when it began, or for the oldest when it ended
+    "took": "REAL",  # seconds; 0 when it was refused, nothing when that is not known
+    "tokens_in": "INTEGER", "tokens_out": "INTEGER", "tokens_cached": "INTEGER", "cost": "REAL", "currency": "TEXT",
+    "source": "TEXT",  # who sent the message: page, a2a, json, app:<id>, agent:<id> …, or `again` for the rest of an earlier run
+    "source_name": "TEXT",
+}
+SHORTEST = 0.001  # a run that worked took longer than none
+NUMBERS = """tokens_in=json_extract(usage, '$.input_tokens'), tokens_out=coalesce(json_extract(usage, '$.output_tokens'), 0 * json_extract(usage, '$.input_tokens')),
+ tokens_cached=json_extract(usage, '$.cached_tokens'), cost=json_extract(spent, '$.cost.amount'), currency=json_extract(spent, '$.cost.currency')"""
 
 
-def opened(row: sqlite3.Row) -> dict:
+def opened(row: sqlite3.Row | dict) -> dict:
     """A run as the page gets it."""
-    run = dict(row)
+    run = {name: value for name, value in dict(row).items() if name not in KEPT or name in ("took", "source", "source_name")}
     run["usage"], run["where"] = json.loads(run["usage"] or "null"), json.loads(run.pop("place") or "null")
     run["spent"], run["caller"] = json.loads(run["spent"] or "null"), json.loads(run["caller"] or "null")
     run["origin"] = json.loads(run["origin"] or "null")
@@ -82,6 +94,7 @@ class Ledger:
     def __init__(self, path: Path, ended: Callable[[dict], None] | None = None) -> None:
         self.ended = ended  # is told about each run that has ended
         self.files = path.with_name(f"{path.name.partition('.')[0]}.files")
+        self.path, self.opened_as = path, secrets.token_hex(4)
         older = path.exists()
         self.db = sqlite3.connect(path, isolation_level=None)
         self.db.row_factory = sqlite3.Row
@@ -100,11 +113,37 @@ class Ledger:
             """
         )
         have = {row["name"] for row in self.db.execute("PRAGMA table_info(runs)")}
-        missing = [name for name in DETAILS if name not in have]
+        columns = DETAILS | KEPT
+        missing = [name for name in columns if name not in have]
         if missing and older:
             keep_copy(self.db, path)
         for name in missing:
-            self.db.execute(f"ALTER TABLE runs ADD COLUMN {name} {DETAILS[name]}")
+            self.db.execute(f"ALTER TABLE runs ADD COLUMN {name} {columns[name]}")
+        self.db.executescript(
+            """
+            CREATE INDEX IF NOT EXISTS runs_in ON runs (context, status);
+            CREATE INDEX IF NOT EXISTS runs_whole ON runs (id) WHERE started IS NOT NULL;  -- the latest, with their message and steps
+            CREATE INDEX IF NOT EXISTS runs_kept ON runs (at, status, model, version, source, source_name, context, task,
+              started, ended, took, tokens_in, tokens_out, tokens_cached, cost, currency);  -- all that totals need
+            """
+        )
+        self._keep_numbers()
+
+    def _keep_numbers(self) -> None:
+        """For runs of an agent-dock that did not keep them. Whether the page or A2A sent a message is not known then."""
+        self.db.execute(
+            f"""UPDATE runs SET at=coalesce(started, ended), {NUMBERS},
+            took=CASE WHEN ended=started THEN 0 ELSE max(ended-started, {SHORTEST}) END,
+            source=CASE WHEN origin IS NOT NULL THEN 'again' WHEN caller IS NOT NULL THEN 'agent:' || json_extract(caller, '$.agent')
+              ELSE (SELECT 'app:' || app FROM owners WHERE owners.context=runs.context) END,
+            source_name=CASE WHEN origin IS NULL THEN json_extract(caller, '$.name') END
+            WHERE at IS NULL AND coalesce(started, ended) IS NOT NULL"""
+        )
+
+    @property
+    def mark(self) -> str:
+        """Another one after each change."""
+        return f"{self.opened_as}-{self.db.total_changes}"
 
     def context(self, context_id: str) -> sqlite3.Row | None:
         return self.db.execute("SELECT * FROM contexts WHERE id=?", (context_id,)).fetchone()
@@ -141,19 +180,25 @@ class Ledger:
         return opened(row) if row else None
 
     def accept(self, run_id: str, context_id: str, task_id: str, message_ids: list[str],
-               message: str = "", model: str | None = None, version: int | None = None, caller: dict | None = None, files: list[dict] | None = None, origin: dict | None = None) -> None:
+               message: str = "", model: str | None = None, version: int | None = None, caller: dict | None = None, files: list[dict] | None = None, origin: dict | None = None,
+               source: tuple[str, str | None] | None = None) -> None:
         """Stored before the graph runs, in one step."""
+        now, (sender, name) = time.time(), self._sender(caller, origin, source)
         with self.db:
             self.db.execute("BEGIN")
             self.db.execute("INSERT OR IGNORE INTO contexts (id) VALUES (?)", (context_id,))
             self.db.execute("UPDATE contexts SET waiting_task=NULL, question=NULL WHERE id=?", (context_id,))
             self.db.execute(
-                "INSERT INTO runs (id, context, task, status, started, message, model, version, caller, files, origin) VALUES (?,?,?,'running',?,?,?,?,?,?,?)",
-                (run_id, context_id, task_id, time.time(), message[:MAX_MESSAGE], model, version, json.dumps(caller) if caller else None, json.dumps(files) if files else None, json.dumps(origin) if origin else None),
+                "INSERT INTO runs (id, context, task, status, started, message, model, version, caller, files, origin, at, source, source_name) VALUES (?,?,?,'running',?,?,?,?,?,?,?,?,?,?)",
+                (run_id, context_id, task_id, now, message[:MAX_MESSAGE], model, version, json.dumps(caller) if caller else None, json.dumps(files) if files else None, json.dumps(origin) if origin else None, now, sender, name),
             )
             self.db.executemany(
                 "INSERT INTO messages VALUES (?,?,?)", [(context_id, m, run_id) for m in message_ids]
             )
+
+    @staticmethod
+    def _sender(caller: dict | None, origin: dict | None, source: tuple[str, str | None] | None) -> tuple[str | None, str | None]:
+        return ("again", None) if origin else (f"agent:{caller['agent']}", caller["name"]) if caller else source or (None, None)
 
     def keep_files(self, run_id: str, files: list[dict]) -> None:
         self.db.execute("UPDATE runs SET files=? WHERE id=?", (json.dumps(files), run_id))
@@ -165,13 +210,13 @@ class Ledger:
         return (entry, self.files / run_id / entry["stored"]) if entry else None
 
     def refuse(self, run_id: str, context_id: str, task_id: str, message: str, problem: str,
-               where: dict | None = None) -> None:
+               where: dict | None = None, caller: dict | None = None, source: tuple[str, str | None] | None = None) -> None:
         """A run that failed before the agent saw the message. The message may be sent again."""
-        now = time.time()
+        now, (sender, name) = time.time(), self._sender(caller, None, source)
         self.db.execute(
-            "INSERT INTO runs (id, context, task, status, output, started, ended, message, place) "
-            "VALUES (?,?,?,'failed',?,?,?,?,?)",
-            (run_id, context_id, task_id, problem, now, now, message[:MAX_MESSAGE], json.dumps(where) if where else None),
+            "INSERT INTO runs (id, context, task, status, output, started, ended, message, place, at, took, source, source_name) "
+            "VALUES (?,?,?,'failed',?,?,?,?,?,?,0,?,?)",
+            (run_id, context_id, task_id, problem, now, now, message[:MAX_MESSAGE], json.dumps(where) if where else None, now, sender, name),
         )
 
     def history(self, most: int = HISTORY) -> list[dict]:
@@ -212,17 +257,19 @@ class Ledger:
                steps: list[dict] | None = None, said: tuple[str, str] | None = None,
                where: dict | None = None, ask: dict | None = None, spent: dict | None = None) -> None:
         """`said`: the message and the whole reply, when they belong in the conversation kept here."""
+        now = time.time()
         with self.db:
             self.db.execute("BEGIN")
             self.db.execute(
                 "UPDATE runs SET status=?, output=?, ended=?, usage=?, steps=?, place=?, ask=?, spent=? WHERE id=?",
-                (status, output, time.time(), *(json.dumps(v) if v else None for v in (usage, steps, where, ask, spent)), run_id),
+                (status, output, now, *(json.dumps(v) if v else None for v in (usage, steps, where, ask, spent)), run_id),
             )
+            self.db.execute(f"UPDATE runs SET took=max(ended-started, {SHORTEST}), {NUMBERS} WHERE id=?", (run_id,))
             if said is not None:
                 [context_id] = self.db.execute("SELECT context FROM runs WHERE id=?", (run_id,)).fetchone()
                 self.remember(context_id, "user", said[0])
                 self.remember(context_id, "assistant", said[1])
-            # Older rows stay, so that a repeated message is still known, but not what was said.
+            # Older rows stay, so that a repeated message is still known, and with their numbers, but without the message and the steps.
             old = self.db.execute(
                 "UPDATE runs SET started=NULL, message=NULL, steps=NULL, usage=NULL, place=NULL, ask=NULL, spent=NULL, caller=NULL, files=NULL, origin=NULL WHERE started IS NOT NULL AND id NOT IN "
                 "(SELECT id FROM runs WHERE started IS NOT NULL ORDER BY rowid DESC LIMIT ?) RETURNING id", (HISTORY,),

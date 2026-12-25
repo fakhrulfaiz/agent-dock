@@ -25,6 +25,7 @@ from starlette.requests import Request
 from dock import attachments, knowledge
 from dock.config import Settings
 from dock.files import FileProblem
+from dock.past import WAY
 
 WAIT = 50  # seconds for a reply; many clients give up after a minute
 ABOUT = """agent-dock runs a person's own agents. Call how_agents_are_made before you write or repair one, and look up a framework with search_docs and read_docs.
@@ -80,7 +81,7 @@ class Connection:
         await self.manager.handle_request(scope, receive, send)
 
     async def ask(self, method: str, path: str, body: dict | None = None) -> dict:
-        response = await self.http.request(method, path, json=body, headers={"A2A-Version": "1.0"})
+        response = await self.http.request(method, path, json=body, headers={"A2A-Version": "1.0", WAY: "mcp"})
         try:
             data = response.json()
         except ValueError:

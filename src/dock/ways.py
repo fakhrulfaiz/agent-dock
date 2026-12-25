@@ -27,6 +27,7 @@ from starlette.routing import Route
 from dock import attachments, forms, pages
 from dock.agents import Agent
 from dock.executor import BUSY, MAX_ID
+from dock.past import SOURCE, came_from
 from dock.tells import Tells
 
 log = logging.getLogger("dock")
@@ -381,7 +382,7 @@ class Ways:
             raise Wrong("messages and resume must be lists, and forwardedProps an object", 400)
         model = self.text(extra.get("model"), "forwardedProps.model")
         self.own(request, entry, thread, begin=True)
-        has = {**base(request), pages.OFFERS: {"tools": [tool["name"] for tool in body.get("tools") or [] if isinstance(tool, dict) and isinstance(tool.get("name"), str)], "failed": False}}
+        has = {**base(request, "ag-ui"), pages.OFFERS: {"tools": [tool["name"] for tool in body.get("tools") or [] if isinstance(tool, dict) and isinstance(tool.get("name"), str)], "failed": False}}
         problem, talk, history = None, None, None
         done = next((m for m in reversed(messages) if m.get("role") == "tool" and m.get("toolCallId") == self.wanted(entry, thread)), None)
         if done is None and messages and not resume and messages[-1].get("role") == "tool":  # the same once more, or too late
@@ -464,8 +465,9 @@ class Ways:
         ]
 
 
-def base(request: Request) -> dict:
-    return {attachments.BASE: str(request.base_url).rstrip("/")}
+def base(request: Request, way: str = "json") -> dict:
+    """What the executor has to know about a request."""
+    return {attachments.BASE: str(request.base_url).rstrip("/"), SOURCE: came_from(request, way)}
 
 
 def whole(value):
