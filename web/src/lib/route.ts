@@ -10,8 +10,10 @@ export const linkTo = (id: string, tab?: Tab, rest?: string) =>
     .map((part, i) => (i ? encodeURIComponent(part) : part))
     .join("/")
 
-export const go = (hash: string) => {
-  location.hash = hash
+/** `quiet`: in place of the address before, so that Back does not go through each letter typed. */
+export const go = (hash: string, quiet = false) => {
+  if (quiet) location.replace(hash)
+  else location.hash = hash
 }
 
 const onHash = (change: () => void) => {
@@ -21,7 +23,8 @@ const onHash = (change: () => void) => {
 
 export function useRoute() {
   const hash = useSyncExternalStore(onHash, () => location.hash)
-  const [, page = "", id = "", tab = "", rest = ""] = hash
+  const [path, query = ""] = hash.split("?")
+  const [, page = "", id = "", tab = "", rest = ""] = path
     .split("/")
     .map((part) => {
       try {
@@ -30,5 +33,5 @@ export function useRoute() {
         return part
       }
     })
-  return { page, id, tab, rest }
+  return { page, id, tab, rest, query }
 }

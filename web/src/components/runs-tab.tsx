@@ -1,15 +1,16 @@
 import { CornerDownRightIcon, RotateCcwIcon, XIcon } from "lucide-react"
-import { useEffect, useRef, useState } from "react"
+import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 
 import { Problem, Quiet } from "@/components/form"
 import { Files } from "@/components/attachments"
 import { Reply } from "@/components/markdown"
 import { ObjectText } from "@/components/object-form"
 import { useRunActions } from "@/components/run-actions"
+import { RunFilters } from "@/components/run-filters"
+import { RunTotals } from "@/components/run-totals"
 import { State } from "@/components/state"
 import { ChangedFiles, Steps, Tries } from "@/components/steps"
 import { Button } from "@/components/ui/button"
-import { Input } from "@/components/ui/input"
 import {
   Table,
   TableBody,
@@ -22,73 +23,53 @@ import { get, messageOf, of } from "@/lib/api"
 import { again } from "@/lib/attachments"
 import { dock } from "@/lib/dock"
 import { clock, duration, money, tokens as tokensOf } from "@/lib/format"
-import { go, linkTo } from "@/lib/route"
+import { go, linkTo, useRoute } from "@/lib/route"
+import {
+  askedBy,
+  filtersOf,
+  Past,
+  queryOf,
+  sourceOf,
+  type Filters,
+  type FoundRun,
+  type FoundWhole,
+} from "@/lib/runs"
 import { lineOf } from "@/lib/objects"
-import type { Agent, PastRun, Step, WholeRun } from "@/lib/types"
+import type { Agent, Step } from "@/lib/types"
 import { cn } from "@/lib/utils"
 import { useWatched } from "@/lib/watched"
 
-const SHOWN = {
-  all: "All",
-  failed: "Failed",
-  input_required: "Waiting for you",
-} as const
-
 /** The runs by conversation: the latest conversation first, and in each the first message first. */
-function talks(runs: PastRun[]) {
-  const found = new Map<string, PastRun[]>()
+function talks(runs: FoundRun[]) {
+  const found = new Map<string, FoundRun[]>()
   for (const run of runs)
     found.set(run.context, [run, ...(found.get(run.context) ?? [])])
   return [...found.values()]
 }
 
-/** What became of a run. A question with a later message in its conversation has its answer. */
-const resultOf = (run: PastRun, later: boolean) =>
-  run.status === "input_required" && later ? "answered" : run.status
-
 export function RunsTab({ agent, chosen }: { agent: Agent; chosen: string }) {
   const { tick } = useWatched(dock)
   const { id } = agent
-  const [runs, setRuns] = useState<PastRun[] | null>(null)
-  const [problem, setProblem] = useState("")
-  const [only, setOnly] = useState<keyof typeof SHOWN>("all")
-  const [words, setWords] = useState("")
+  const { query } = useRoute()
+  const [store] = useState(() => new Past(id))
+  const past = useWatched(store)
   const table = useRef<HTMLDivElement>(null)
-  useEffect(() => {
-    let current = true
-    get<{ runs: PastRun[] }>(of(id, "/runs")).then(
-      (found) => {
-        if (!current) return
-        setRuns(found.runs)
-        setProblem("")
-      },
-      (error) => current && setProblem(messageOf(error))
-    )
-    return () => {
-      current = false
-    }
-  }, [id, tick])
-  if (!runs) return <Quiet>{problem || "Loading…"}</Quiet>
-  if (!runs.length)
+  const filters = useMemo(() => filtersOf(query), [query])
+  // The same text until something else is asked, or a day begins.
+  const { asked, days } = askedBy(filters)
+  useEffect(() => store.look({ asked, days }), [store, asked, days, tick])
+  const link = (run?: string) => linkTo(id, "runs", run) + queryOf(filters)
+  const change = useCallback(
+    (to: Filters, quiet?: boolean) =>
+      go(linkTo(id, "runs", chosen || undefined) + queryOf(to), quiet),
+    [id, chosen]
+  )
+  const { runs, sums } = past
+  if (!runs || !sums) return <Quiet>{past.problem || "Loading…"}</Quiet>
+  if (!sums.choices.status.length)
     return <Quiet>No runs yet. Each message to {agent.name} shows here.</Quiet>
 
-  const wanted = words.trim().toLowerCase()
-  const whole = only === "all" && !wanted
   const groups = talks(runs)
-    .map((group) =>
-      group
-        .map((run, i) => ({
-          run,
-          result: resultOf(run, i < group.length - 1),
-          follows: i > 0,
-        }))
-        .filter(
-          ({ run, result }) =>
-            (only === "all" || result === only) &&
-            run.message.toLowerCase().includes(wanted)
-        )
-    )
-    .filter((group) => group.length)
   const tokens = runs.some((r) => r.usage)
   const costs = runs.some((r) => r.spent?.cost)
   const models = runs.some((r) => r.model)
@@ -101,121 +82,129 @@ export function RunsTab({ agent, chosen }: { agent: Agent; chosen: string }) {
     ...(costs ? ["Cost"] : []),
     ...(models ? ["Model"] : []),
   ]
-  const latest = groups[0]?.at(-1)?.run
   return (
     <div
       className="flex h-full min-h-0 flex-col"
       onKeyDown={(e) => {
         if (e.key !== "Escape" || !chosen) return
-        go(linkTo(id, "runs"))
+        go(link())
         table.current
           ?.querySelector<HTMLElement>('[data-state="selected"] a')
           ?.focus()
       }}
     >
-      <div className="flex shrink-0 flex-wrap items-center gap-2 border-b px-3 py-2">
-        <div role="group" aria-label="Result" className="flex gap-1">
-          {Object.entries(SHOWN).map(([key, label]) => (
-            <Button
-              key={key}
-              size="xs"
-              variant={key === only ? "secondary" : "ghost"}
-              aria-pressed={key === only}
-              onClick={() => setOnly(key as keyof typeof SHOWN)}
-            >
-              {label}
-            </Button>
-          ))}
-        </div>
-        <Input
-          aria-label="Search messages"
-          placeholder="Search messages"
-          className="ml-auto h-7 max-w-52 bg-card"
-          value={words}
-          onChange={(e) => setWords(e.target.value)}
-        />
-      </div>
-      <div ref={table} className="min-h-0 flex-1 overflow-auto">
-        <Table>
-          <TableHeader>
-            <TableRow>
-              {heads.map((name) => (
-                <TableHead key={name}>{name}</TableHead>
-              ))}
-            </TableRow>
-          </TableHeader>
-          {groups.map((group) => (
-            <TableBody
-              key={group[0].run.context}
-              className="border-b last:border-b-0 [&_tr]:border-0"
-            >
-              {group.map(({ run: r, result, follows }) => (
-                <TableRow
-                  key={r.id}
-                  data-state={r.id === chosen ? "selected" : undefined}
-                  className="cursor-pointer"
-                  onClick={() => go(linkTo(id, "runs", r.id))}
-                >
-                  <TableCell className="tabular-nums">
-                    {clock(r.started)}
-                  </TableCell>
-                  <TableCell className="w-full max-w-0 min-w-40">
-                    <a
-                      href={linkTo(id, "runs", r.id)}
-                      title={lineOf(r.message)}
-                      className={cn(
-                        "flex min-h-6 items-center gap-1.5 hover:underline",
-                        follows && whole && "pl-4"
-                      )}
-                      onClick={(e) => e.stopPropagation()}
-                    >
-                      {follows && (
-                        <CornerDownRightIcon
-                          aria-label="In the same conversation"
-                          className="size-3.5 shrink-0 text-muted-foreground"
-                        />
-                      )}
-                      <span className="truncate">
-                        {lineOf(r.message).trim() || "(empty)"}
-                      </span>
-                      {r.caller && (
-                        <span className="shrink-0 text-xs text-muted-foreground">
-                          from {r.caller.name}
+      <RunFilters filters={filters} choices={sums.choices} onChange={change} />
+      <div
+        ref={table}
+        aria-busy={past.stale}
+        className={cn(
+          "min-h-0 flex-1 overflow-auto transition-opacity",
+          past.stale && "opacity-60"
+        )}
+      >
+        {past.problem && (
+          <div className="px-3 pt-3">
+            <Problem>{past.problem}</Problem>
+          </div>
+        )}
+        <RunTotals sums={sums} time={filters.time} />
+        {runs.length > 0 && (
+          <Table>
+            <TableHeader>
+              <TableRow>
+                {heads.map((name) => (
+                  <TableHead key={name}>{name}</TableHead>
+                ))}
+              </TableRow>
+            </TableHeader>
+            {groups.map((group) => (
+              <TableBody
+                key={group[0].context}
+                className="border-b last:border-b-0 [&_tr]:border-0"
+              >
+                {group.map((r, i) => (
+                  <TableRow
+                    key={r.id}
+                    data-state={r.id === chosen ? "selected" : undefined}
+                    className="cursor-pointer"
+                    onClick={() => go(link(r.id))}
+                  >
+                    <TableCell className="tabular-nums">
+                      {clock(r.started)}
+                    </TableCell>
+                    <TableCell className="w-full max-w-0 min-w-52">
+                      <a
+                        href={link(r.id)}
+                        title={wordsOf(r)}
+                        className={cn(
+                          "flex min-h-6 items-center gap-1.5 hover:underline",
+                          i > 0 && "pl-4"
+                        )}
+                        onClick={(e) => e.stopPropagation()}
+                      >
+                        {r.follows && (
+                          <CornerDownRightIcon
+                            aria-label="In the same conversation"
+                            className="size-3.5 shrink-0 text-muted-foreground"
+                          />
+                        )}
+                        <span
+                          className={cn(
+                            "truncate",
+                            !r.kept && "text-muted-foreground"
+                          )}
+                        >
+                          {wordsOf(r)}
                         </span>
-                      )}
-                    </a>
-                  </TableCell>
-                  <TableCell>
-                    <State state={result} />
-                  </TableCell>
-                  <TableCell className="tabular-nums">
-                    {r.ended
-                      ? duration(r.ended - r.started)
-                      : r.status === "running"
-                        ? "…"
-                        : "–"}
-                  </TableCell>
-                  {tokens && (
+                        {/^(app|agent):/.test(r.source) && (
+                          <span className="max-w-2/5 shrink-0 truncate text-xs text-muted-foreground">
+                            from {sourceOf(r.source, r.source_name)}
+                          </span>
+                        )}
+                      </a>
+                    </TableCell>
+                    <TableCell>
+                      <State state={r.state} />
+                    </TableCell>
                     <TableCell className="tabular-nums">
-                      {r.usage ? tokensOf(r.usage) : "–"}
+                      {r.took
+                        ? duration(r.took)
+                        : r.status === "running"
+                          ? "…"
+                          : "–"}
                     </TableCell>
-                  )}
-                  {costs && (
-                    <TableCell className="tabular-nums">
-                      {r.spent?.cost ? money(r.spent.cost) : "–"}
-                    </TableCell>
-                  )}
-                  {models && (
-                    <TableCell className="font-mono text-xs">
-                      {r.model ?? "–"}
-                    </TableCell>
-                  )}
-                </TableRow>
-              ))}
-            </TableBody>
-          ))}
-        </Table>
-        {!latest && <Quiet>No run matches</Quiet>}
+                    {tokens && (
+                      <TableCell className="tabular-nums">
+                        {r.usage
+                          ? tokensOf(r.usage).replace(" tokens", "")
+                          : "–"}
+                      </TableCell>
+                    )}
+                    {costs && (
+                      <TableCell className="tabular-nums">
+                        {r.spent?.cost ? money(r.spent.cost) : "–"}
+                      </TableCell>
+                    )}
+                    {models && (
+                      <TableCell className="font-mono text-xs">
+                        {r.model ?? "–"}
+                      </TableCell>
+                    )}
+                  </TableRow>
+                ))}
+              </TableBody>
+            ))}
+          </Table>
+        )}
+        {past.more && <Older past={past} />}
+        {!runs.length && (
+          <div className="flex items-center gap-3 p-4 text-sm text-muted-foreground">
+            No run matches
+            <Button variant="outline" size="sm" onClick={() => change({})}>
+              Clear the filters
+            </Button>
+          </div>
+        )}
       </div>
       {chosen && (
         <Run
@@ -223,13 +212,41 @@ export function RunsTab({ agent, chosen }: { agent: Agent; chosen: string }) {
           agent={agent}
           run={chosen}
           tick={tick}
-          answered={groups.some((g) =>
-            g.some(
-              ({ run, result }) => run.id === chosen && result === "answered"
-            )
-          )}
+          state={runs.find((r) => r.id === chosen)?.state}
+          onClose={() => go(link())}
         />
       )}
+    </div>
+  )
+}
+
+/** The message in one line, or what is left of an older run. */
+function wordsOf(run: FoundRun) {
+  if (run.kept) return lineOf(run.message).trim() || "(empty)"
+  return run.output ? `Reply: ${lineOf(run.output).trim()}` : "(not kept)"
+}
+
+/** Loads more when a person gets near the end of the list. */
+function Older({ past }: { past: Past }) {
+  const button = useRef<HTMLButtonElement>(null)
+  useEffect(() => {
+    const seen = new IntersectionObserver(
+      ([entry]) => entry.isIntersecting && past.older(),
+      { rootMargin: "300px" }
+    )
+    seen.observe(button.current!)
+    return () => seen.disconnect()
+  }, [past, past.runs])
+  return (
+    <div className="flex justify-center p-3">
+      <Button
+        ref={button}
+        variant="ghost"
+        size="sm"
+        onClick={() => past.older()}
+      >
+        Show older
+      </Button>
     </div>
   )
 }
@@ -238,18 +255,19 @@ function Run(props: {
   agent: Agent
   run: string
   tick: number
-  answered: boolean
+  state?: string // as the list has it, which is asked for more often
+  onClose: () => void
 }) {
   const { agent, run } = props
   const { runs } = useWatched(dock)
   const chat = useWatched(dock.chat(agent.id))
-  const [found, setFound] = useState<WholeRun | null>(null)
+  const [found, setFound] = useState<FoundWhole | null>(null)
   const [problem, setProblem] = useState("")
   // Asked again only while it goes on.
   const turn = found && found.status !== "running" ? -1 : props.tick
   useEffect(() => {
     let current = true
-    get<WholeRun>(of(agent.id, `/runs/${encodeURIComponent(run)}`)).then(
+    get<FoundWhole>(of(agent.id, `/runs/${encodeURIComponent(run)}`)).then(
       (one) => current && setFound(one),
       (error) => current && setProblem(messageOf(error))
     )
@@ -257,7 +275,7 @@ function Run(props: {
       current = false
     }
   }, [agent.id, run, turn])
-  const close = () => go(linkTo(agent.id, "runs"))
+  const state = props.state ?? found?.state ?? ""
   // The steps of a run that goes on are only in the list of what runs now.
   const files = (found?.files ?? []).map((f) => ({ ...f, run: found!.id }))
   const steps =
@@ -274,9 +292,10 @@ function Run(props: {
     dock.pin(agent.id, { ...found!, steps }, took, picked)
     go(linkTo(agent.id, "graph"))
   }
+  const waits = state === "input_required"
   const held = chat.busy || chat.loading
   const rewinds = dock.kindOf(agent).again && found?.status !== "running"
-  const actions = useRunActions(agent, found)
+  const actions = useRunActions(agent, found?.kept ? found : null)
   const where =
     found?.where && `${found.where.file}:${Math.round(found.where.line)}`
   return (
@@ -288,7 +307,7 @@ function Run(props: {
         <h3 className="text-sm font-semibold">
           {found ? clock(found.started) : "Run"}
         </h3>
-        {found && <State state={props.answered ? "answered" : found.status} />}
+        {found && <State state={state} />}
         {found?.version && (
           <a
             className="text-xs text-muted-foreground underline-offset-3 hover:underline"
@@ -296,6 +315,11 @@ function Run(props: {
           >
             Version {found.version}
           </a>
+        )}
+        {found?.source.startsWith("app:") && (
+          <span className="text-xs text-muted-foreground">
+            From {sourceOf(found.source, found.source_name)}
+          </span>
         )}
         {found?.caller && (
           <a
@@ -321,7 +345,7 @@ function Run(props: {
               Show on graph
             </Button>
           )}
-          {found && found.context !== chat.context && (
+          {found && (found.kept || waits) && found.context !== chat.context && (
             <Button
               variant="outline"
               size="sm"
@@ -329,12 +353,10 @@ function Run(props: {
               title="Opens its messages in the chat, to go on from there"
               onClick={() => dock.resume(agent.id, found.context)}
             >
-              {found.status === "input_required" && !props.answered
-                ? "Answer"
-                : "Open conversation"}
+              {waits ? "Answer" : "Open conversation"}
             </Button>
           )}
-          {found && found.status !== "running" && (
+          {found?.kept && found.status !== "running" && (
             <Button
               variant="outline"
               size="sm"
@@ -363,7 +385,7 @@ function Run(props: {
           variant="ghost"
           size="icon-sm"
           aria-label="Close run"
-          onClick={close}
+          onClick={props.onClose}
         >
           <XIcon />
         </Button>
@@ -387,11 +409,17 @@ function Run(props: {
             </p>
           )}
           <Part title="Message">
-            <ObjectText text={found.message}>
-              <p className="text-sm wrap-break-word whitespace-pre-wrap">
-                {found.message}
+            {found.kept ? (
+              <ObjectText text={found.message}>
+                <p className="text-sm wrap-break-word whitespace-pre-wrap">
+                  {found.message}
+                </p>
+              </ObjectText>
+            ) : (
+              <p className="text-sm text-muted-foreground">
+                Not kept, as this is an older run
               </p>
-            </ObjectText>
+            )}
             <Files
               agent={agent.id}
               files={files.filter((f) => f.by === "person")}
