@@ -64,6 +64,20 @@ AGENT_DOCK_PAGE_URL=https://dock.example.com
 **4. Restart Agentry's API.** It reads the list of agents at once and looks for new ones every 30
 seconds.
 
+## Steps in workflows
+
+Agentry's workflows can run your agents as steps, without the plugin. In Agentry open **Plugins**, **Add-ons**, **Add an add-on**, and give the
+address of agent-dock and a key:
+
+- A [token for an app](use-from-your-app.md#a-token-for-your-app) opens only the agents you made it for. Each is a step. This is the key to choose for workflows.
+- `DOCK_TOKEN` opens all agents, and gives Agentry's agents the tools that build and repair them.
+
+A step has a field for the message, or one for each thing the agent [takes](agent-yaml.md#json-in-and-out), and one for a file when the agent takes files. It leaves
+by one of two ways: **Answered**, or **Asks something** when the agent wants to know something first. Then **Answer an agent** sends the answer, with the `conversation`
+that the first step gave. Files an agent gives back come with their name and address, which needs the key.
+
+An agent is not in the list when it cannot be loaded, or when something it takes has a name with other characters than letters, digits, `_` and `-`.
+
 ## Names
 
 In Agentry an agent is `dock/<id>`, and goes in `runs_on`. `model` is then one of the models the agent

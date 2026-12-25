@@ -16,6 +16,7 @@ FILE = "apps.sqlite3"
 MAX_NAME = 80
 # What an app may ask for. Never the agent's files, its runs, or the conversations of others.
 OPEN = re.compile(r"/agents/([^/]+)/(?:a2a|invoke|ag-ui|stop|conversations/[^/]+/result|attachments/[^/]+/[^/]+|\.well-known/agent-card\.json)")
+ADDON = re.compile(r"/api/addon(?:/.*)?")  # it looks itself which agents the token is for, see addon.py
 
 
 class Apps:
@@ -68,5 +69,7 @@ def hashed(token: str) -> str:
 
 
 def may(app: dict, path: str) -> bool:
+    if ADDON.fullmatch(path):
+        return True
     found = OPEN.fullmatch(path)
     return found is not None and found[1] in app["agents"]

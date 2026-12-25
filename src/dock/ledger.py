@@ -136,6 +136,10 @@ class Ledger:
             (context_id, message_id),
         ).fetchone()
 
+    def run_for(self, context_id: str, message_id: str) -> dict | None:
+        row = self.run_of(context_id, message_id)
+        return opened(row) if row else None
+
     def accept(self, run_id: str, context_id: str, task_id: str, message_ids: list[str],
                message: str = "", model: str | None = None, version: int | None = None, caller: dict | None = None, files: list[dict] | None = None, origin: dict | None = None) -> None:
         """Stored before the graph runs, in one step."""

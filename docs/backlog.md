@@ -69,6 +69,7 @@ Things that work for one and not yet for the others. A line goes away when it wo
 | **Unsaved typing on the page** | Files, settings, tests, MCP servers, other agents | The form for a new MCP server while it is filled in | S |
 | **AG-UI, tried** | The official client, the sample page and CopilotKit | Other ready-made chats, such as assistant-ui | S |
 | **Ways in for apps, on Windows** | Linux | `dock app` and the sample page in PowerShell, on a real computer | S |
+| **Steps in Agentry's workflows** | Every kind of agent that loads | Choosing the model of a step, more than one file, stopping an agent when the workflow is stopped, choices of a question as a list, questions a web page has to answer. On Windows and with a real model: not tried | S |
 | **Tried on a real Windows computer** | None | Sign in (the program opens the browser itself there), **Choose…** with several drives, the width of the chat, installing a coding agent. Part of **Windows, on a real computer** | S |
 
 ## Next

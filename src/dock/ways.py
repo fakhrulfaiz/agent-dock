@@ -308,21 +308,23 @@ class Ways:
         """What became of the latest message of a conversation, for an app that lost its connection."""
         conversation = request.path_params["conversation"]
         self.own(request, entry, conversation)
-        runs = entry.ledger.runs_in(conversation)
+        return JSONResponse({"conversation": conversation, **self.became(agent, entry, conversation, base(request)[attachments.BASE])})
+
+    def became(self, agent: Agent, entry, conversation: str, address: str, message: str | None = None) -> dict:
+        """Of the latest message, or of the one that is asked for."""
+        runs = entry.ledger.runs_in(conversation) if message is None else [run for run in [entry.ledger.run_for(conversation, message)] if run]
         going = conversation in entry.executor.busy or any(key[:2] == (agent.id, conversation) for key in self.talks)
         if not runs and not going:
             raise Wrong("There is no such conversation", 404)
         run = runs[-1] if runs else None
-        if going or run["status"] == "running":
+        if (going and message is None) or run is None or run["status"] == "running":
             busy = entry.executor.busy.get(conversation)
             steps = [step for step in (busy.steps.values() if busy else ()) if not step.get("parent")]
-            return JSONResponse({"conversation": conversation, "state": "running", "steps": [{"name": s["name"], "state": s["state"]} for s in steps]})
-        address = base(request)[attachments.BASE]
+            return {"state": "running", "steps": [{"name": s["name"], "state": s["state"]} for s in steps]}
         given = [{**file, "url": attachments.address(address, agent.id, run["id"], file)} for file in run["files"] if file["by"] == "agent"]
         end = {"files": given, "state": run["status"], "reply": run["output"] or "", "text": run["output"] or "", "ask": run["ask"], "usage": run["usage"]}
         question = {"question_id": run["id"]} if run["status"] == "input_required" else {}  # the interruptId for AG-UI
-        return JSONResponse({"conversation": conversation, **self.outcome(agent, end), **question,
-                             "steps": [{"name": s["name"], "state": s["state"]} for s in run["steps"] if not s.get("parent")]})
+        return {**self.outcome(agent, end), **question, "steps": [{"name": s["name"], "state": s["state"]} for s in run["steps"] if not s.get("parent")]}
 
     # ---------- files ----------
 

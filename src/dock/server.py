@@ -43,6 +43,7 @@ from starlette.responses import JSONResponse, Response
 from starlette.routing import Route
 
 from dock import attachments, forms, keys, limits, versions
+from dock.addon import Addon
 from dock.agents import Agent, list_agents, load_agent, status_of
 from dock.apps import PREFIX, Apps, may
 from dock.config import Settings
@@ -109,7 +110,7 @@ class TokenAuth:
         if given.startswith(f"Bearer {PREFIX}".encode()) and (known := self.apps.who(given.decode("latin-1").removeprefix("Bearer "))):
             if not may(known, scope["path"]):
                 return await JSONResponse({"error": "The token of an app cannot do this"}, 403)(scope, receive, send)
-            return await self.app({**scope, "app_id": known["id"]}, receive, send)
+            return await self.app({**scope, "app_id": known["id"], "app_agents": known["agents"]}, receive, send)
         if not hmac.compare_digest(given, self.expected):
             response = JSONResponse({"error": "unauthorized"}, 401, {"WWW-Authenticate": "Bearer"})
             return await response(scope, receive, send)
@@ -272,6 +273,7 @@ def create_app(settings: Settings, token: str):
     connection = Connection(settings)
     tells = Tells(settings.state_dir, settings.agents_dir, settings.tell_hosts, host)
     ways = Ways(agent_of, host, tells, settings.file_bytes)
+    addon = Addon(settings, host, ways)
     servers.team = Team(servers.load, host, ways)
 
     async def page(request):
@@ -379,6 +381,7 @@ def create_app(settings: Settings, token: str):
             Route("/agents/{agent_id}/a2a", rpc, methods=["POST"]),
             Route("/agents/{agent_id}/contexts/{context_id:path}", context_info),
             *ways.routes(),
+            *addon.routes(),
             *studio.routes(),
             Route("/mcp", connection),
         ],
