@@ -19,6 +19,7 @@ import httpx
 import psutil
 
 TOKEN = "t" * 40
+SLOW = 3 if os.name == "nt" else 1  # on Windows the first message, which loads a framework, can take over 30 seconds when other tests run beside it
 EXAMPLES = Path(__file__).parents[1] / "agents"
 CREW_PROJECT = EXAMPLES / "research-crew"
 
@@ -97,7 +98,7 @@ class Server:
         while time.monotonic() < deadline:
             if f":{port} (Press".encode() in said():
                 self.http = httpx.Client(
-                    base_url=self.url, timeout=30, headers={"Authorization": f"Bearer {TOKEN}", "A2A-Version": "1.0"}
+                    base_url=self.url, timeout=30 * SLOW, headers={"Authorization": f"Bearer {TOKEN}", "A2A-Version": "1.0"}
                 )
                 return True
             if self.process.poll() is not None:
@@ -189,7 +190,7 @@ def running(pid: int) -> bool:
 
 
 def wait_until(condition, seconds: float = 15):
-    deadline = time.monotonic() + seconds
+    deadline = time.monotonic() + seconds * SLOW
     while time.monotonic() < deadline:
         if value := condition():
             return value
