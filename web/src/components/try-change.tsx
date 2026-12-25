@@ -1,4 +1,5 @@
 // Trying a change of a coding agent before it is saved: the message it is about, and the tests.
+import { ArrowRightLeftIcon } from "lucide-react"
 import { useEffect, useState } from "react"
 
 import { Problem } from "@/components/form"
@@ -13,6 +14,7 @@ import {
 import { Button } from "@/components/ui/button"
 import { get, of } from "@/lib/api"
 import { lineOf } from "@/lib/objects"
+import { go, linkTo } from "@/lib/route"
 import type { Agent, Case, Trial, WholeRun } from "@/lib/types"
 
 export function TryChange(props: {
@@ -78,6 +80,15 @@ export function TryChange(props: {
                 onClick={() => again({ tests: true })}
               >
                 Run {tests === 1 ? "the test" : `all ${tests} tests`}
+              </Button>
+            )}
+            {tests > 0 && (
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => go(linkTo(id, "tests", "change"))}
+              >
+                <ArrowRightLeftIcon /> Compare
               </Button>
             )}
           </>

@@ -1,5 +1,6 @@
 // Messages kept as tests of an agent, and what the replies must have.
 import {
+  ArrowRightLeftIcon,
   FileTextIcon,
   PaperclipIcon,
   PlayIcon,
@@ -11,50 +12,26 @@ import { useEffect, useRef, useState } from "react"
 
 import { Field, Problem, Quiet } from "@/components/form"
 import { ObjectForm } from "@/components/object-form"
+import { MoreChecks } from "@/components/test-checks"
 import { REAL, StopTrial, TestResults, useTrial } from "@/components/trial"
+import { ChooseSides, SideResults } from "@/components/two-sides"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Textarea } from "@/components/ui/textarea"
 import { get, messageOf, of, send } from "@/lib/api"
-import {
-  inBase64,
-  MOST as MOST_FILES,
-  takesFiles,
-  wrongWith,
-} from "@/lib/attachments"
+import { MOST as MOST_FILES, takesFiles, wrongWith } from "@/lib/attachments"
 import { dock } from "@/lib/dock"
-import { linkTo } from "@/lib/route"
-import { words } from "@/lib/tests"
-import type { Agent, Case } from "@/lib/types"
+import { go, linkTo } from "@/lib/route"
+import { askedBy, caseOf, empty, typedOf, type Typed } from "@/lib/tests"
+import type { Agent, Case, Judge } from "@/lib/types"
 import { useWatched } from "@/lib/watched"
 
-type Kept = { tests: Case[]; version: string | null; problem: string | null }
-/** As typed: the words with commas in between, and files that are not in the agent's folder yet. */
-type Typed = Omit<Case, "has" | "lacks" | "files"> & {
-  has: string
-  lacks: string
-  files?: (string | File)[]
+type Kept = {
+  tests: Case[]
+  version: string | null
+  problem: string | null
+  judge: Judge | null
 }
-
-const typedOf = (c: Case): Typed => ({
-  ...c,
-  has: c.has.join(", "),
-  lacks: c.lacks.join(", "),
-})
-const caseOf = async (t: Typed) => ({
-  ...t,
-  has: words(t.has),
-  lacks: words(t.lacks),
-  ...(t.files
-    ? {
-        files: await Promise.all(
-          t.files.map(async (f) =>
-            f instanceof File ? { name: f.name, data: await inBase64(f) } : f
-          )
-        ),
-      }
-    : {}),
-})
 
 /** The files that go with a message. They are kept in the agent's folder. */
 function TestFiles(props: {
@@ -141,7 +118,9 @@ function AddFiles(props: {
   )
 }
 
-export function TestsTab({ agent }: { agent: Agent }) {
+/** `chosen`: what to compare, a version or "change". "compare" leaves that open. */
+export function TestsTab(props: { agent: Agent; chosen: string }) {
+  const { agent, chosen } = props
   const { id } = agent
   const [kept, setKept] = useState<Kept | null>(null)
   useWatched(dock)
@@ -176,6 +155,7 @@ export function TestsTab({ agent }: { agent: Agent }) {
     )
   const { canEdit } = dock
   const shown = typed ?? kept.tests.map(typedOf)
+  const { messages } = askedBy(kept.tests)
   const change = (at: number, some: Partial<Typed>) =>
     setTyped(shown.map((t, i) => (i === at ? { ...t, ...some } : t)))
   return (
@@ -195,11 +175,39 @@ export function TestsTab({ agent }: { agent: Agent }) {
               >
                 <PlayIcon /> Run{" "}
                 {shown.length === 1 ? "the test" : `all ${shown.length} tests`}
+                {messages > shown.length && `, ${messages} messages`}
+              </Button>
+            )}
+            {!chosen && (
+              <Button
+                variant="outline"
+                onClick={() => go(linkTo(id, "tests", "compare"))}
+              >
+                <ArrowRightLeftIcon /> Compare
               </Button>
             )}
           </div>
         )}
+        {canEdit && chosen && shown.length > 0 && !typed && (
+          <ChooseSides
+            key={`${id} ${chosen}`}
+            agent={agent}
+            tests={kept.tests}
+            begin={chosen}
+            busy={!!trial?.running}
+            onStart={(sides) => void start({ tests: true, sides })}
+            onClose={() => go(linkTo(id, "tests"))}
+          />
+        )}
         <Problem>{stuck}</Problem>
+        {trial?.sides && (
+          <section
+            aria-label="Results"
+            className="rounded-xl border bg-board p-4"
+          >
+            <SideResults agent={id} trial={trial} />
+          </section>
+        )}
         {trial?.tests && (
           <section
             aria-label="Results"
@@ -316,6 +324,12 @@ export function TestsTab({ agent }: { agent: Agent }) {
                   />
                 )}
               </Field>
+              <MoreChecks
+                agent={agent}
+                judge={kept.judge}
+                test={t}
+                onChange={(some) => change(i, some)}
+              />
               {canEdit && (
                 <Button
                   title="Remove"
@@ -337,9 +351,7 @@ export function TestsTab({ agent }: { agent: Agent }) {
               <Button
                 type="button"
                 variant="outline"
-                onClick={() =>
-                  setTyped([...shown, { message: "", has: "", lacks: "" }])
-                }
+                onClick={() => setTyped([...shown, empty()])}
               >
                 <PlusIcon /> Add a test
               </Button>

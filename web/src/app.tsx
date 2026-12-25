@@ -577,7 +577,7 @@ function Main(props: {
           {tab === "work" && <WorkView agent={agent} />}
           {tab === "code" && <CodeTab agent={agent} rest={rest} />}
           {tab === "runs" && <RunsTab agent={agent} chosen={rest} />}
-          {tab === "tests" && <TestsTab agent={agent} />}
+          {tab === "tests" && <TestsTab agent={agent} chosen={rest} />}
           {tab === "versions" && <VersionsTab agent={agent} chosen={rest} />}
           {tab === "settings" && <SettingsTab agent={agent} />}
         </div>
