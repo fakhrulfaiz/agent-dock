@@ -2,8 +2,10 @@
 
 ## Agents are your own code
 
-agent-dock runs agents as you, unless you put them in a [sandbox](sandbox.md). Without one, an agent can read your files, use
-the network and run programs, just like any Python script you start yourself.
+agent-dock runs agents as you, unless you give them a [fence](fence.md) or put them in a [sandbox](sandbox.md). Without one, an
+agent can read your files, use the network and run programs, just like any Python script you start yourself. With a fence
+(Linux) it runs on this computer but writes only its own folder, does not see your home folder, and reaches only the sites you
+list or allow. [What it does not protect](fence.md#what-it-does-not-protect).
 
 Only add agents you wrote or have read, and be careful with agents that let a model run commands or
 code: what people write to the agent then decides what runs.
@@ -65,7 +67,8 @@ Opening an agent on the page loads its code, just like `dock check` does.
 agent-dock connects to the [MCP servers](mcp-servers.md) of an agent and keeps the token to itself. The agent can only use the tools you turned on, and
 those under **Ask first** only after your yes. Everyone who has the token of agent-dock can give that yes.
 
-A server given as a command is a program that runs as you, without a sandbox, with the variables you list for it.
+A server given as a command is a program that runs as you, without a sandbox, with the variables you list for it. For a
+[fenced](fence.md) agent it runs inside the fence.
 
 ## Asking a coding agent
 

@@ -56,6 +56,8 @@ chat of the page, or from an agent that was asked by such a run, or from `dock r
 - **Nobody answers:** as for a tool, the run fails after `DOCK_ANSWER_MINUTES`, and the request is refused.
 - **A private home for each agent**, not the person's. Caches and settings persist there and are not shared, so one agent cannot change the
   packages of another.
+- **A site on this computer is listed with its port.** Inside, `localhost` is the agent's own, and programs do not send it to a
+  proxy, so it cannot be asked about.
 - **Coding agents get their sign-in file, not their settings folder.** The folders of Claude Code and Codex hold hooks and MCP servers that run
   outside the fence, and every conversation of the person.
 - **Coding agents may make namespaces inside** (`Kind.nests`), as Codex puts its commands in a sandbox of its own. Others may not
@@ -67,7 +69,8 @@ chat of the page, or from an agent that was asked by such a run, or from `dock r
 
 ## Limits
 
-- What the agent writes stays. Taking the fence off, or running its files yourself, means trusting it.
+- What the agent writes stays. Taking the fence off, or running its files yourself, means trusting it. Files that your tools run
+  (`.envrc`, `.git/hooks`, `.claude`) are kept read-only only when they are there already.
 - A site on the list can be given anything the agent can read. A name is checked, not what is sent; an HTTPS connection is not opened.
 - A `.env` file made or replaced while a process runs is not covered in it. So is `agent.yaml` changed in your own editor while it runs.
 - Kernel flaws are not covered. There is no seccomp filter.

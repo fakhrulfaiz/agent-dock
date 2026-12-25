@@ -118,6 +118,16 @@ Every message needs a reply: `return` or `yield` a string. Turn other values int
 **agent-dock was updated while it ran. Restart it**
 The service still runs the version from before the update. Stop it and start it again.
 
+## Agents with a fence
+
+| What you see | What to do |
+|---|---|
+| `A fence needs bubblewrap, which is not installed` | Install it, then start agent-dock again |
+| `A fence needs namespaces of its own, which this system refuses` | On Ubuntu 24.04 and later an AppArmor setting can refuse them: add a profile for `bwrap`, or ask who looks after the computer. In a container the container has to allow it |
+| `The fence blocked ...` | Add the site in **Settings** if the agent should reach it |
+| A file or program is not found, but it is there | It is outside [what the agent sees](fence.md#files). Put it in the agent's folder |
+| A request fails without a question | The program does not use `HTTPS_PROXY`, or the address is on this computer and its port is not listed |
+
 ## Sending messages
 
 **This conversation is busy with an earlier message**

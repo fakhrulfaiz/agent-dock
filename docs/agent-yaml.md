@@ -34,8 +34,8 @@ env: [DEEPSEEK_API_KEY]
 | `connection` | none | `deepseek`, `openai` or `gemini`: agent-dock [keeps the key and asks the model](keys.md#keep-a-key-away-from-the-agent) for the agent. `deepseek=OTHER` uses the key `OTHER`. Not for a coding agent |
 | `judge` | the agent's `connection` and `model` | Which model [judges replies](tests.md#let-a-model-judge) in tests that ask for it: `{connection: deepseek, model: deepseek-flash}`. Not for a coding agent |
 | `limits` | none | [Limits](limits.md): `{minutes: 10, tokens: 200000, money: 5}` for one message, one day, and one month in US dollars. `at_once` and `waiting` for a busy agent |
-| `runs_in` | this computer | `sandbox` or `desktop`: the agent runs in a [sandbox](sandbox.md) and cannot reach your files |
-| `network` | the internet | Only with `runs_in`: `none`, or a list of the [addresses it can reach](sandbox.md#what-it-can-reach) |
+| `runs_in` | this computer | `fence`: this computer, behind a [fence](fence.md) (Linux). `sandbox` or `desktop`: a [sandbox](sandbox.md). In all three it cannot reach your files |
+| `network` | the internet, or with `fence` nothing listed | Only with `runs_in`: `none`, or a list of the addresses it can reach, in a [sandbox](sandbox.md#what-it-can-reach) or with a [fence](fence.md#sites) |
 | `mcp` | none | [MCP servers](mcp-servers.md) whose tools the agent may use |
 | `agents` | none | [Other agents](other-agents.md) it may ask |
 | `command` | none | Only for a [program in any language](any-language.md#agentyaml), and required there: what starts it |
