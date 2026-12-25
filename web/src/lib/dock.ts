@@ -173,8 +173,8 @@ class Dock extends Watched {
     this.changed()
   }
 
-  /** Opens it with a request about a run. What a person typed there before stays below it. */
-  repair(id: string, request: string) {
+  /** Opens it with a request about a run or some lines. What a person typed there before stays below it. */
+  begin(id: string, request: string) {
     const helper = this.helper(id)
     const typed = helper.draft === this.asking.get(id) ? "" : helper.draft
     helper.write([request, typed].filter((t) => t.trim()).join("\n\n"))

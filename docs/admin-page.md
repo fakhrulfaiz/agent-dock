@@ -77,6 +77,16 @@ The agent's files in their folders. Click a folder to close it, or its **+** to 
 `tools/search.py`, and makes the folder. Without [editing](#editing) you can only read them. Files with keys, databases,
 names that start with a dot, and files over 512 KB are left out.
 
+The editor knows the agent:
+
+- **A step's name above its function.** Click it to see the step on the graph. From the graph, the file name beside a step leads back.
+- **The line that failed** is marked, when the agent does not load, or when a run that you opened from **Runs** failed there.
+- **Ask about this** comes up when you select some lines. It opens [Ask](#ask-a-coding-agent) with those lines, and you write what about them.
+- **Suggestions** while you type: names in the file, and for LangGraph the fields of the state in `state["…"]` and the nodes in `add_edge("…")`.
+- **Show what I changed** (the button with + and −) compares with the saved file.
+
+Ctrl+F searches, Ctrl+Z takes back, Ctrl+S saves. Tab moves the code in. To leave the editor with the keyboard, press Escape and then Tab.
+
 ## Runs
 
 The messages to this agent, from any app, the latest first: when, the result, how long it took, tokens, cost and model.

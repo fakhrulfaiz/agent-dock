@@ -65,7 +65,7 @@ async function repair(agent: Agent, run: WholeRun, wrong?: string) {
     of(agent.id, "/repair"),
     { run: run.id, wrong }
   )
-  dock.repair(agent.id, text)
+  dock.begin(agent.id, text)
 }
 
 function RepairButton({ agent, run }: { agent: Agent; run: WholeRun }) {

@@ -92,7 +92,7 @@ Things that work for one and not yet for the others. A line goes away when it wo
 | **Result fields** | M | One form for what an agent returns, for all five frameworks |
 | **Guardrails, and an agent as a tool** | S each | CrewAI tasks, Pydantic AI, OpenAI Agents SDK |
 | **Conditional edges written by hand** | M | Change them on the picture when the code has a map of the ways. After that, parallel work with `Send` |
-| **A better code editor** | M | CodeMirror 6 in a shadow root, as our content policy breaks it in the page itself (tried in Chromium). Only together with: errors on their line, from a node to its code and back, **Ask** about chosen lines, and what a change does before saving |
+| **More from the code editor** | S to M each | Suggestions from the installed packages, with a language server such as `ty`, run by the service only while **Code** is open. Comparing with an earlier version. How long a step took, beside its name. Firefox and Safari were not tried |
 | **OpenAPI description** | S | Of the routes for apps, checked by a test, with a page on which ready client to use. No SDK of our own until somebody misses it |
 
 ### 1. More kinds of agents

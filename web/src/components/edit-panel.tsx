@@ -3,7 +3,7 @@ import { ArrowLeftIcon, PlusIcon, XIcon } from "lucide-react"
 import { useEffect, useRef, useState } from "react"
 
 import { Check, Field, Problem } from "@/components/form"
-import { Editor } from "@/components/code"
+import { Editor } from "@/components/code-editor"
 import { Diff } from "@/components/steps"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -293,8 +293,6 @@ function Control(props: {
           <Editor
             path="new.py"
             text={value}
-            line={null}
-            readOnly={false}
             onChange={onChange}
             onSave={() => {}}
           />

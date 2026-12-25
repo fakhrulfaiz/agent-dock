@@ -1,7 +1,7 @@
-import { FilePlusIcon, Trash2Icon } from "lucide-react"
-import { useCallback, useEffect, useState } from "react"
+import { DiffIcon, FilePlusIcon, Trash2Icon } from "lucide-react"
+import { useCallback, useEffect, useMemo, useState } from "react"
 
-import { Editor } from "@/components/code"
+import { Editor } from "@/components/code-editor"
 import { FileTree } from "@/components/file-tree"
 import { Quiet } from "@/components/form"
 import { Button } from "@/components/ui/button"
@@ -10,6 +10,7 @@ import { ApiError, filePath, get, messageOf, of, send } from "@/lib/api"
 import { dock } from "@/lib/dock"
 import { loadFile } from "@/lib/files"
 import { go, linkTo } from "@/lib/route"
+import { askAbout, knownOf, marksOf, spotsOf } from "@/lib/insight"
 import type { Agent } from "@/lib/types"
 import { useWatched } from "@/lib/watched"
 
@@ -164,6 +165,7 @@ function File(props: {
   const draft = drafts.get(key)
   const [note, setNote] = useState<Note | null>(null)
   const [saving, setSaving] = useState(false)
+  const [comparing, setComparing] = useState(false)
 
   const load = useCallback(
     () =>
@@ -187,6 +189,21 @@ function File(props: {
       (error) => setNote({ kind: "problem", words: messageOf(error) })
     )
   }, [drafts, id, path, key, agent.version])
+
+  // What the picture and the last run say about this file.
+  useEffect(() => {
+    void dock.open(id)
+    if (canEdit && dock.kindOf(agent).picture) void dock.offers(id)
+  }, [id, agent, canEdit])
+  const inside = dock.look(id)?.inside
+  const offers = dock.bench(id)?.offers
+  const pinned = dock.pinned.get(id)
+  const spots = useMemo(() => spotsOf(id, path, inside), [id, path, inside])
+  const known = useMemo(() => knownOf(inside, offers), [inside, offers])
+  const marks = useMemo(
+    () => marksOf(path, inside, pinned),
+    [path, inside, pinned]
+  )
 
   const changed = Boolean(draft && draft.text !== draft.saved)
   const save = async (version = draft?.version) => {
@@ -235,6 +252,19 @@ function File(props: {
         )}
         {!canEdit && (
           <span className="text-xs text-muted-foreground">Read only</span>
+        )}
+        {canEdit && draft && (
+          <Button
+            variant={comparing ? "secondary" : "ghost"}
+            size="icon-sm"
+            aria-label="Show what I changed"
+            title="Show what I changed"
+            aria-pressed={comparing}
+            disabled={!changed && !comparing}
+            onClick={() => setComparing(!comparing)}
+          >
+            <DiffIcon />
+          </Button>
         )}
         {canEdit && path !== "agent.yaml" && draft && (
           <Button
@@ -311,6 +341,15 @@ function File(props: {
           text={draft.text}
           line={props.line}
           readOnly={!canEdit}
+          against={comparing ? draft.saved : null}
+          marks={marks}
+          spots={spots}
+          known={known}
+          onAsk={
+            canEdit && dock.kindOf(agent).code !== false
+              ? (from, to, text) => askAbout(id, path, from, to, text)
+              : undefined
+          }
           onChange={(text) => dock.edit(key, { text })}
           onSave={() => void save()}
         />
