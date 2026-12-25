@@ -100,13 +100,16 @@ def test_an_agent_is_built_and_used_from_outside(server, tmp_path):
     tested = mcp.call("run_tests", agent="talk")
     assert (tested["state"], tested["passed"], tested["of"]) == ("done", 1, 2) and tested["failed"] == [{"message": "milk", "why": 'The reply has "milk"', "reply": "heard milk"}]
     assert mcp.call("test_results", agent="talk") == tested
+    tested_version = mcp.call("list_versions", agent="talk")[0]["number"]
+    compared = mcp.call("compare_tests", agent="talk", first={"version": first["number"]}, second={})
+    assert compared["state"] == "done" and [(side["version"], side["passed"], len(side["failed"])) for side in compared["sides"]] == [(first["number"], 0, 2), (tested_version, 1, 1)]
 
 
 def test_nothing_is_written_while_editing_is_off(server, tmp_path):
     write_agent(tmp_path / "agents", "talk", TALK)
     dock = server()
     tools = Client(dock).tools()
-    assert {"send_message", "read_file", "search_docs"} <= tools and not {"write_file", "change_picture", "bring_folder", "look_at_repository", "bring_repository", "run_tests", "keep_test"} & tools
+    assert {"send_message", "read_file", "search_docs"} <= tools and not {"write_file", "change_picture", "bring_folder", "look_at_repository", "bring_repository", "run_tests", "compare_tests", "keep_test"} & tools
     assert dock.http.post("/mcp", json={}, headers={"Authorization": "Bearer wrong"}).status_code == 401
 
 

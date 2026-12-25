@@ -56,7 +56,7 @@ def dock(server, provider, tmp_path):
     folder = write_python(tmp_path / "agents")
     (folder / "agent.yaml").write_text("name: Sample\nframework: python\nentry: agent:run\nconnection: deepseek\nmodel: small\nmodels: [big]\n" + MCP, encoding="utf-8")
     (folder / "agent.py").write_text(AGENT, encoding="utf-8")
-    return server(fake_programs(tmp_path / "bin", "opencode") | {"DOCK_EDIT": "1", "SHOP_KEY": "k", "DEEPSEEK_API_KEY": KEY, "DOCK_DEEPSEEK_URL": provider.url, "DOCK_PRICES": "small=1/2"})
+    return server(fake_programs(tmp_path / "bin", "opencode") | {"DOCK_EDIT": "1", "SHOP_KEY": "k", "DEEPSEEK_API_KEY": KEY, "DOCK_DEEPSEEK_URL": provider.url, "DOCK_PRICES": "small=1/2", "GOOGLE_API_KEY": KEY, "DOCK_GEMINI_URL": provider.url})
 
 
 def keep(folder, *found) -> None:
@@ -156,6 +156,10 @@ def test_a_model_judges_a_reply(dock, provider, tmp_path):
     assert dock.http.get("/agents/sample/tests").json()["judge"]["missing"] == "OPENAI_API_KEY"
     asked = len(provider.asked)
     assert whys(attempt(dock, tests=True)) == ["The judge could not be asked: it needs OPENAI_API_KEY"]
+    (folder / "agent.yaml").write_text(about + "judge: {connection: gemini, model: wise}\n", encoding="utf-8")
+    provider.judges = '```json\n{"answer": "no", "reason": "It is long"}\n```'
+    assert whys(attempt(dock, tests=True)) == ["The judge says no: It is long"] and provider.asked[-1]["path"] == "/v1beta/models/wise:generateContent"
+    asked = len(provider.asked)
     (folder / "agent.yaml").write_text(about + "judge: {model: wise}\nlimits: {tokens: 1000000, money: 1}\n", encoding="utf-8")
     [why] = whys(attempt(dock, tests=True))
     assert why.startswith("The judge was not asked: There is no price for the model wise") and len(provider.asked) == asked
