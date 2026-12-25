@@ -80,6 +80,21 @@ Things that work for one and not yet for the others. A line goes away when it wo
 
 ## Next
 
+### 0. Agents that get better, and more to build with
+
+| Item | Size | Notes |
+|---|---|---|
+| **Ask again with what still fails** | S | After a repair: a button that sends the coding agent which tests still fail and why. One round for each press |
+| **Tests kept back** | S | A mark on a test that no request to a coding agent ever names. Shown before saving, as proof that the change is not only for the known tests |
+| **Improve until the tests pass** | M | The two above, by itself: one budget of tokens and money, at most five rounds, stop after two without gain, and a person saves. First check that each coding agent stays in its folder |
+| **Saved answers of tools in a try** | M | So that a try sends no second mail |
+| **Ask a person, as a ready node** | S | LangGraph's `interrupt`, on the picture. Then retries and a time limit for a node |
+| **Result fields** | M | One form for what an agent returns, for all five frameworks |
+| **Guardrails, and an agent as a tool** | S each | CrewAI tasks, Pydantic AI, OpenAI Agents SDK |
+| **Conditional edges written by hand** | M | Change them on the picture when the code has a map of the ways. After that, parallel work with `Send` |
+| **A better code editor** | M | CodeMirror 6 in a shadow root, as our content policy breaks it in the page itself (tried in Chromium). Only together with: errors on their line, from a node to its code and back, **Ask** about chosen lines, and what a change does before saving |
+| **OpenAPI description** | S | Of the routes for apps, checked by a test, with a page on which ready client to use. No SDK of our own until somebody misses it |
+
 ### 1. More kinds of agents
 
 | Item | Size | Notes |
@@ -138,6 +153,7 @@ It is there for every kind of agent, see [sandbox.md](sandbox.md). What is left:
 |---|---|---|
 | A LangGraph node that blocks takes 5 seconds to stop, and ends that agent's other runs | M | Optional process per run, as crews have |
 | After Agentry is ended by force, an agent may answer "busy" until its old run is done | S | The plugin waits, or stops the old run, instead of failing |
+| When several LangGraph nodes ask at the same time, only the first question is shown. The others come one by one after each answer | S | Show them together. AG-UI wants one answer for each open question |
 | Python functions report tokens only with a connection | S | A call in `context`, when somebody needs it |
 | Crew replies arrive in one piece | M | Stream the last task when the crew allows it |
 | Only a crew made by a function can use the chosen model | S | Say so on the page, or set the model on the members |
