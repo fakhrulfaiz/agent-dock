@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import ast
 import re
+from dataclasses import replace
 
 from dock.edit import Action, Field, Offers, Project, filled, tools_field
 from dock.edit.calls import Scope, all_names, fill, set_tools, shown, variable, written
@@ -20,6 +21,7 @@ class Editor:
     MODELS, FLOWS = MODELS, FLOWS
     LIST, INSTRUCTIONS, ABOUT, TOOL = "sub_agents", "instruction", "description", ""  # what the framework calls them
     SHARED = False  # whether one agent may be under several
+    WRAPS = "google.adk.tools", "AgentTool"  # what makes a tool of an agent; None when an agent can do that itself
 
     def __init__(self, agent, project: Project) -> None:
         self.project = project
@@ -85,8 +87,11 @@ class Editor:
             found.board.append(Action("tool", "New tool", tool_fields(self.project, takers, "For")))
         for name, call in self.calls.items():
             actions = [Action("change", "Change", shown(call, self.fields()))] if called(call) in self.MODELS else []
+            if actions and can_take(call) and self.model() is not None:
+                actions.append(Action("helper", "Add agent as a tool", [Field("name", "Name", note="Such as fact_checker"), self.fields()[0], replace(self.fields()[1], note="The agent reads it to know when to use this", required=True), tools_field()],
+                                      f"{name} asks it, reads its answer, and goes on itself."))
             if actions and option(call, "tools") is not None:
-                found.nodes[f"{self.path(name)} tools"] = list(actions)
+                found.nodes[f"{self.path(name)} tools"] = actions[:1]
             if self.names[name]:
                 actions.append(Action("remove", "Remove agent"))
             found.nodes[self.path(name)] = actions
@@ -122,22 +127,36 @@ class Editor:
         name = new_tool(self.project, self.source, values, self.TOOL, place)
         self.scope.set_names(call, "tools", [*(names_in(option(call, "tools")) or []), name])
 
+    def do_helper(self, at: str, values: dict, fields: list) -> None:
+        own, call = self.new_agent(at, values), self.calls[at]
+        if self.WRAPS:
+            self.source.need(*self.WRAPS)
+            made = f"{self.WRAPS[1]}({own})"
+        else:
+            made = f"{own}.as_tool(tool_name={literal(values['name'])}, tool_description={literal(values[self.ABOUT])})"
+        self.scope.set_names(call, "tools", [*(names_in(option(call, "tools")) or []), made])
+
     def do_add(self, at: str, values: dict, fields: list) -> None:
-        name, under = values["name"], values["under"]
+        above = self.calls[values["under"]]
+        own = self.new_agent(values["under"], values)
+        self.scope.set_names(above, self.LIST, [*self.scope.listed(above, self.LIST), own])
+        self.want.add(values["name"])
+
+    def new_agent(self, before: str, values: dict) -> str:
+        """Writes an agent above the one called `before`, and returns its variable."""
+        name = values["name"]
         if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]{0,60}", name) or name == "user":
             raise FileProblem("The name has letters, digits and _, and starts with a letter")
-        if name in self.names:
+        if name in self.names or any(text_in(option(call, "name")) == name for _, call in self.scope.of.values()):
             raise FileProblem(f"There is already an agent {name}")
         own = variable(name, "agent", all_names(self.source))
-        above = self.calls[under]
         like = next((c for c in self.calls.values() if called(c) in self.MODELS))
         lines = [("name", literal(name)), ("model", self.model()), *((k, literal(values[k])) for k in (self.ABOUT, self.INSTRUCTIONS) if values[k])]
         if values["tools"]:
             self.project.tools(self.source, values["tools"], self.TOOL)
             lines.append(("tools", f"[{', '.join(values['tools'])}]"))
-        self.source.add_before(self.statement(under), written(own, self.source.of(like.func), lines, self.scope.indent))
-        self.scope.set_names(above, self.LIST, [*self.scope.listed(above, self.LIST), own])
-        self.want.add(name)
+        self.source.add_before(self.statement(before), written(own, self.source.of(like.func), lines, self.scope.indent))
+        return own
 
     def statement(self, name: str) -> ast.stmt:
         own = self.names[name]

@@ -15,8 +15,9 @@ from dock.starters import literal
 START, END = "__start__", "__end__"
 OTHERWISE = "otherwise"
 RULES = {"rounds": 5}
-KEYS = {"rule": ("contains", "is"), "model": ("when",), "code": ()}
-ASKS = {"rule": "test", "model": "about", "code": ""}
+NOTHING = "nothing"  # that a person sees beside the question
+KEYS = {"rule": ("contains", "is"), "model": ("when",), "person": (), "code": ()}
+ASKS = {"rule": "test", "model": "about", "person": "", "code": ""}
 
 
 class Router:
@@ -82,7 +83,7 @@ class Router:
     # ---------- its code ----------
 
     def table_code(self, words) -> str:
-        head = f"# The ways out of {self.name}: where each one goes{', and when' if self.how != 'code' else ''}.\n" if self.table is None else ""
+        head = f"# The ways out of {self.name}: where each one goes{', and when' if self.ask else ''}.\n" if self.table is None else ""
         lines = ""
         for name, way in self.ways.items():
             rest = "".join(f", {literal(k)}: {v if v is True else literal(v)}" for k, v in way.items() if k != "to")
@@ -110,11 +111,11 @@ class Router:
         return f"{builder}.add_node({literal(self.name)}, {self.name}, destinations={{{ends}}})\n"
 
 
-def chooser(name: str, how: str, state: dict | None, reads: str, typed: str = "state", llm: str = "", ways: str = "") -> str:
+def chooser(name: str, how: str, state: dict | None, reads: str, typed: str = "state", llm: str = "", ways: str = "", question: str = "") -> str:
     """The function that names a way out."""
     if how == "code":
         return f'def {name}({typed}) -> str:\n    # Return the name of one of the ways out.\n    return "{OTHERWISE}"\n'
-    attribute = state["style"] == "attribute"
+    attribute = bool(state) and state["style"] == "attribute"
     if reads == "messages":
         text = f"{'state.messages' if attribute else 'state["messages"]'}[-1].text"
     else:
@@ -124,6 +125,12 @@ def chooser(name: str, how: str, state: dict | None, reads: str, typed: str = "s
                 f"    for name, way in {ways}.items():\n"
                 f'        if "is" in way and text == way["is"].casefold() or "contains" in way and way["contains"].casefold() in text:\n'
                 f'            return name\n    return "{OTHERWISE}"\n')
+    if how == "person":
+        asked = literal(question) if reads == NOTHING else f"{literal(question)} + \"\\n\\n\" + ({text})"
+        return (f"def {name}({typed}) -> str:\n    # The run waits here until the person answers.\n"
+                f'    names = [name for name in {ways} if name != "{OTHERWISE}"]\n'
+                f'    said = interrupt({{"question": {asked}, "choices": names}})\n'
+                f'    return next((name for name in names if name.casefold() == str(said).strip().casefold()), "{OTHERWISE}")\n')
     return (f"async def {name}({typed}, config: RunnableConfig) -> str:\n"
             f'    ways = "\\n".join(f"{{name}}: {{way[\'when\']}}" for name, way in {ways}.items() if "when" in way)\n'
             f'    ask = f"Which of these fits the text best? Answer with its name only, or with {OTHERWISE} when none fits.\\n\\n{{ways}}"\n'

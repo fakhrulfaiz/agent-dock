@@ -272,6 +272,7 @@ class Worker:
             **({"takes": forms.names(self.agent.takes)} if self.agent.takes else {}), **({"returns": forms.names(self.agent.returns)} if self.agent.returns else {}),
             **({"accepts": self.agent.accepts} if self.agent.accepts else {}), **self.agent.shows.for_process(),
             **({"page_state": forms.names(self.agent.page_state)} if self.agent.page_state else {}),
+            **({"returning": forms.for_model(self.agent.returns)} if self.agent.returns and not foreign else {}),
             **({} if foreign else {"files": str(self.there.root / "files" if self.there else self.files)}),
             "options": options, "tools": [tool.for_agent() for tool in self.tools.values()],
         })

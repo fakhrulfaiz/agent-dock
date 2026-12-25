@@ -295,9 +295,13 @@ On the graph you can add, change, connect and remove parts. The page writes the 
 that code before anything is saved.
 
 - **Add node**, **Add agent**, or **Add task** and **Add member**: fill in what it is and where it belongs. A node can be
-  your own function, written right there, one from a file of the agent, a model with a prompt, or tools. **File** can be a new one, such as `steps.py`.
-- **Add router**: a node that decides what comes next, by words in the text, by a model, or by your own code. Give each way out a name and say
-  where it goes. A way can lead back to an earlier node; **Most rounds** ends such a loop. Its lines are labelled with the ways.
+  your own function, written right there, one from a file of the agent, a model with a prompt, tools, or a question to a person. **File** can be a new one, such as `steps.py`.
+- **Add router**: a node that decides what comes next, by words in the text, by a model, by a person, or by your own code. Give each way out a name and say
+  where it goes. A person sees the ways as buttons, and any other answer goes to **Otherwise**. A way can lead back to an earlier node; **Most rounds** ends such a loop. Its lines are labelled with the ways.
+- **Retries and time** (LangGraph, on a node): how often it is tried when a connection fails, and how long one try may take. The whole node runs again, so what it sent before the error is sent twice.
+  Only a function with `async def` can be given a time.
+- **Check** (CrewAI, on a task): one sentence that the result must fit. A model reads it, and the task is done again when it does not, up to 3 times.
+- **Add agent as a tool** (Google ADK, OpenAI Agents SDK, on an agent): it asks the new agent and goes on with the answer. With **Add agent** it hands the whole conversation over instead.
 - **State** (LangGraph): the [fields that the nodes share](langgraph-agents.md#the-state), and who reads and writes each one.
 - **New tool**: a function that a model can call. The first line between three quotes tells the model what it does.
 - The **+** on a line puts a node or a router there, or removes the line.
@@ -309,9 +313,9 @@ before you save: they may not go on afterwards. A change in **Code**, by a codin
 
 | Made with | What you can change |
 |---|---|
-| LangGraph | Nodes, their code, the state, lines, routers, prompts, tools. Conditional edges that were written by hand are changed in the code |
-| CrewAI | Members, tasks and tools |
-| Google ADK | Agents that a main agent hands over to, their instructions and tools |
+| LangGraph | Nodes, their code, the state, lines, routers, prompts, tools, retries. Of a conditional edge that you wrote by hand, where each way goes, when the code lists them as in `{"long": "slow", "short": "end"}` |
+| CrewAI | Members, tasks with their checks, and tools |
+| Google ADK, OpenAI Agents SDK | Agents that a main agent hands over to, their instructions and tools. New agents as a tool, which are changed in the code afterwards |
 | Pydantic AI | Instructions and tools |
 
 This works when the code builds the graph in the plain way that the examples do. When it is built differently, for example in a loop, the page

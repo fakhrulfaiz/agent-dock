@@ -5,8 +5,9 @@ import json
 import pytest
 
 from dock import forms
-from helpers import said, state_of, write_agent, write_crew
-from samples import write_program, write_python
+from helpers import reply_of, said, state_of, write_agent, write_crew
+import samples
+from samples import ENVIRONMENTS, write_program, write_python
 
 FORM = "takes: {amount: number, currency: [USD, EUR], note: optional text}\nreturns: {total: number}\n"
 
@@ -135,3 +136,30 @@ def test_fields_are_set_on_the_page(server, tmp_path):
     assert inside["takes"]["short"] and inside["returns"] == {"fields": [], "short": True}
     [agent] = dock.http.get("/agents").json()["agents"]
     assert agent["takes"] == ["amount", "kind"] and agent["fields"] == inside["takes"]["fields"] and agent["returns"] == []
+
+
+SAYS = """'{"total": 3}' if '"total"' in %s else "Three\""""
+TOLD = {
+    "adk": ("text=f\"got {text}\"", 'text=' + SAYS % "str(request.config.system_instruction)"),
+    "crewai": ('f"Thought: done\\nFinal Answer: got {text}"', '"Thought: done\\nFinal Answer: " + (' + SAYS % "str(messages)" + ")"),
+    "pydantic-ai": ('yield f"got {text}"', "yield " + SAYS % "str(info.instructions)"),
+    "openai-agents": ('assistant_message(f"got {text}")', "assistant_message(" + SAYS % "str(call)" + ")"),
+}
+
+
+@pytest.mark.parametrize("kind", TOLD)
+def test_a_model_is_told_which_fields_to_return(server, tmp_path, request, kind):
+    request.getfixturevalue(ENVIRONMENTS[kind])
+    code = {"adk": samples.ADK, "crewai": samples.CREWAI, "pydantic-ai": samples.PYDANTIC_AI, "openai-agents": samples.OPENAI_AGENTS}[kind]
+    folder = samples.write_sample(kind, tmp_path / "agents")
+    path = next(p for p in folder.rglob("*.py") if "class Fake" in (text := p.read_text(encoding="utf-8")) or "FunctionModel" in text)
+    old, new = TOLD[kind]
+    assert old in code and old in path.read_text(encoding="utf-8")
+    path.write_text(path.read_text(encoding="utf-8").replace(old, new), encoding="utf-8")
+    dock = server()
+    assert reply_of(dock.send("sample", "a", "hi")) == "Three"
+    with (folder / "agent.yaml").open("a", encoding="utf-8") as file:
+        file.write("returns: {total: number}\n")
+    dock.http.get("/agents")
+    task = dock.send("sample", "b", "hi")
+    assert state_of(task) == "COMPLETED" and task["artifacts"][-1]["parts"][-1]["data"] == {"total": 3}, task

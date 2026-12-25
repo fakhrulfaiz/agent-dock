@@ -683,7 +683,12 @@ function Board({ agent, inside }: { agent: Agent; inside: Inside }) {
           )}
           <Saved agent={agent} />
           {state && (
-            <div className="from-below absolute top-3 left-3 flex h-8 items-center gap-2 rounded-lg border bg-card px-2.5 text-xs shadow-node">
+            <div
+              className={cn(
+                "from-below absolute top-3 left-3 flex h-8 items-center gap-2 rounded-lg border bg-card px-2.5 text-xs shadow-node",
+                (picked || editing) && "top-14"
+              )}
+            >
               <State state={state} />
               <span className="text-muted-foreground tabular-nums">
                 {duration(

@@ -20,6 +20,9 @@ Things that work for one and not yet for the others. A line goes away when it wo
 | What | Works for | Still to do | Size |
 |---|---|---|---|
 | **An agent that checks its answer** (New agent) | LangGraph, Pydantic AI, CrewAI | OpenAI Agents SDK: its guardrails can only stop an answer, so it needs a loop of our own. Google ADK: its loop agent is being replaced by graph workflows, so it waits for those. Adding it to an agent that is already there, from the picture. A check by code instead of a model | S each |
+| **A result that is checked, on the picture** | CrewAI (**Check** on a task) | Pydantic AI: an `output_validator` that asks a model. OpenAI Agents SDK: its guardrails stop a run and do not try again, so only good for what must never leave. Google ADK: a callback after the agent | S each |
+| **An agent as a tool, on the picture** | Google ADK, OpenAI Agents SDK, only to add one | Changing and removing it there. Pydantic AI, CrewAI | S each |
+| **Retries and time** | LangGraph | CrewAI has `max_retry_limit` and `max_execution_time` on a member, Pydantic AI `retries`. Google ADK and the OpenAI Agents SDK have it for the requests to the model | S each |
 | **Old conversations are deleted whole** (`DOCK_KEEP_DAYS`) | Agents on this computer | Agents in a sandbox keep what their framework saved inside the sandbox. The page does not show how large the trash is or empty it: it has no place for settings of the service | S |
 | **Sign in with a button** | Claude, Codex | OpenCode, Gemini CLI, Pi. They sign in inside their own terminal screen, so first find out whether each can do it without one | M |
 | **Several accounts** | Claude, Codex | OpenCode, Gemini CLI, Pi. First find out whether each can keep its sign-in in another folder | S each |
@@ -87,10 +90,7 @@ Things that work for one and not yet for the others. A line goes away when it wo
 | **Suggest tests** | S | A button under **Tests**: a coding agent proposes some from the code and from past runs, and the person ticks the ones to keep. In a conversation of its own, not the one that repairs the code |
 | **Improve, further** | S each | Go on when the page is closed. A limit in tokens and money, not only in rounds. Refuse a round when a test that always passed fails now, even when more pass in all. Hear what goes in and out of the steps, not only the reply. First check with a real Claude, Codex, OpenCode and Gemini CLI how well it goes |
 | **Saved answers of tools in a try** | M | So that a try sends no second mail |
-| **Ask a person, as a ready node** | S | LangGraph's `interrupt`, on the picture. Then retries and a time limit for a node |
-| **Result fields** | M | One form for what an agent returns, for all five frameworks |
-| **Guardrails, and an agent as a tool** | S each | CrewAI tasks, Pydantic AI, OpenAI Agents SDK |
-| **Conditional edges written by hand** | M | Change them on the picture when the code has a map of the ways. After that, parallel work with `Send` |
+| **More on the picture** | S each | LangGraph: parallel work with `Send`; removing a node that a condition written by hand leads to; the question of a router changed in the form and not in its code. A condition whose code returns the names of nodes, without a list of ways |
 | **More from the code editor** | S to M each | Suggestions from the installed packages, with a language server such as `ty`, run by the service only while **Code** is open. Comparing with an earlier version. How long a step took, beside its name. Firefox and Safari were not tried |
 | **OpenAPI description** | S | Of the routes for apps, checked by a test, with a page on which ready client to use. No SDK of our own until somebody misses it |
 

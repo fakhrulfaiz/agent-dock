@@ -30,6 +30,7 @@ from pathlib import Path
 
 offered: list[dict] = []  # `name`, `server`, `description` and `schema` of each tool
 shows: dict[str, list[str]] = {"state": [], "tools": []}  # what agent.yaml lets a page see
+returning = ""  # what a model has to know about the object that it replies with
 running: set[str] = set()
 current: contextvars.ContextVar[str | None] = contextvars.ContextVar("dock_run_id", default=None)
 _waiting: dict[str, tuple[str, concurrent.futures.Future]] = {}

@@ -60,7 +60,8 @@ class Editor:
         who = option(self.call(own), "agent") if own else None
         places = [(FIRST, "First"), *((t, f"After task {self.tasks.index(t) + 1}") for t in self.tasks if t != own)]
         place = self.tasks.index(own) if own else len(self.tasks)
-        fields = [Field("description", "Description", "text", note=note), Field("expected_output", "Expected output", "text")]
+        fields = [Field("description", "Description", "text", note=note), Field("expected_output", "Expected output", "text"),
+                  Field("guardrail", "Check", "text", note="Such as: It names the total. A model compares the result with this, and the task is done again when it does not fit, up to 3 times", required=False)]
         if own is None or isinstance(who, ast.Name) and who.id in self.members:
             fields.append(Field("member", "Done by", "choice", who.id if who else self.members[0], choices=[(m, self.title(m)) for m in self.members]))
         if len(places) > 1:
@@ -171,7 +172,7 @@ class Editor:
 
     def do_add_task(self, at: str, values: dict, fields: list) -> str:
         name = variable(f"task_{len(self.tasks) + 1}", "task", all_names(self.source))
-        lines = [("description", literal(values["description"])), ("expected_output", literal(values["expected_output"])), ("agent", values["member"])]
+        lines = [("description", literal(values["description"])), ("expected_output", literal(values["expected_output"])), ("agent", values["member"]), *([("guardrail", literal(values["guardrail"]))] if values["guardrail"] else [])]
         last = max((self.scope.of[n][0] for n in [*self.members, *self.tasks]), key=lambda s: s.lineno)
         self.source.add_after(last, written(name, self.source.of(self.call(self.tasks[0]).func), lines, self.scope.indent))
         self.put(name, values["place"])

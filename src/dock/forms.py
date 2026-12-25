@@ -121,6 +121,11 @@ def taken(agent, text: str) -> dict:
     return {"data": parsed(agent.takes, text, f"The message to {agent.name}")} if agent.takes else {}
 
 
+def for_model(schema: dict) -> str:
+    """What a model is told that writes the reply."""
+    return f"Your final reply must be one JSON object that fits this JSON Schema, and nothing else: {json.dumps(schema, ensure_ascii=False)}"
+
+
 def returned(agent, reply: str) -> dict | None:
     if not agent.returns:
         return None

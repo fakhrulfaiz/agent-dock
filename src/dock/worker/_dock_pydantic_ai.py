@@ -186,7 +186,7 @@ class Adapter:
         agent, name = self.build(request.get("model")), self.name
         messages, asks = self.kept.get(request["context"])
         text = "\n\n".join(m["text"] for m in request["messages"])
-        options: dict = {}
+        options: dict = {"instructions": dock_tools.returning} if dock_tools.returning and agent.output_type is str else {}
         calls: int | None = None  # how many messages there are, when it begins with the tools that the last one asks for
         if request.get("again"):
             messages, prompt, calls = self.before_step(request["again"])

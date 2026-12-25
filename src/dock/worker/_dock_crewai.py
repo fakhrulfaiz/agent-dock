@@ -357,6 +357,9 @@ class Adapter:
             raise Problem("entry must be a Crew, a function that returns one, or a class with a crew method")
         if crew is self.first:
             crew = crew.copy()
+        last = crew.tasks[-1] if crew.tasks else None
+        if dock_tools.returning and last and not (last.output_json or last.output_pydantic or last.response_model) and dock_tools.returning not in last.expected_output:
+            last.expected_output += f"\n\n{dock_tools.returning}"
         if any(task.human_input for task in crew.tasks):
             raise Problem("A task has human_input=True, which waits for a terminal. Remove it")
         if self.tools:

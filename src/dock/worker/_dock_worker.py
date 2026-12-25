@@ -102,6 +102,7 @@ async def serve(inbox: asyncio.Queue, send) -> None:
                     raise RuntimeError("agent-dock was updated while it ran. Restart it")
                 dock_tools.offered[:] = command.get("tools") or []
                 dock_tools.shows.update(command.get("shows") or {})
+                dock_tools.returning = command.get("returning") or ""
                 dock_tools.files_folder = command.get("files") or ""
                 kept = os.path.join(command["agent_dir"], "src")
                 if os.path.isdir(kept) and not os.path.exists(os.path.join(kept, "__init__.py")):

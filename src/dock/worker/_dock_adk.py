@@ -231,6 +231,11 @@ def final_agents(agent) -> list[str]:
     return [agent.name]
 
 
+def replies(name: str, final: list[str], places: dict[str, str], first: str) -> bool:
+    """Whether it is the last agent, or one that it hands over to."""
+    return name in final or len(final) == 1 and ":" not in places.get(name, ":") and final[0] == first
+
+
 # ---------- running again from a step ----------
 
 
@@ -336,6 +341,8 @@ class Steps(BasePlugin):
     async def before_model_callback(self, *, callback_context, llm_request):
         words = [part.text for part in (llm_request.contents[-1].parts or []) if part.text] if llm_request.contents else []
         self.heard.setdefault(callback_context.agent_name, "\n".join(words))
+        if dock_tools.returning and replies(callback_context.agent_name, final_agents(self.root), self.places, self.root.name) and not llm_request.config.response_schema:
+            llm_request.append_instructions([dock_tools.returning])
         show(llm_request)
 
     async def after_model_callback(self, *, callback_context, llm_response):
@@ -552,8 +559,7 @@ class Adapter:
         emit({"type": "done", "reply": reply, "streamed": streamed, "usage": usage.total()})
 
     def speaks(self, author: str, final: list[str]) -> bool:
-        """The last agent, or one it hands over to."""
-        return author in final or (len(final) == 1 and ":" not in self.picture.places.get(author, ":") and final[0] == self.first)
+        return replies(author, final, self.picture.places, self.first)
 
     @property
     def first(self) -> str:

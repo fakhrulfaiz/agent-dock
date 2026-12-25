@@ -5,7 +5,7 @@ import shutil
 import sys
 from pathlib import Path
 
-from helpers import EXAMPLES, link, reply_of, state_of, write_agent
+from helpers import EXAMPLES, link, reply_of, said, state_of, write_agent, write_crew
 
 GRAPH = """
 from typing import TypedDict
@@ -247,6 +247,68 @@ def test_code_of_your_own_and_a_router(server, tmp_path):
     assert reply_of(dock.send("one", "g", "a")) == "a!"
 
 
+def test_a_person_decides_or_is_asked(server, tmp_path):
+    folder = write_agent(tmp_path / "agents", "one", GRAPH, "input: text\noutput: text\n")
+    write_agent(tmp_path / "agents", "chat", CHAT)
+    (tmp_path / "agents/chat/langchain_fake.py").write_text(MODEL, encoding="utf-8")
+    dock = server({"DOCK_EDIT": "1"})
+    bench = Bench(dock, "one")
+    ways = [{"name": "Yes", "to": "end"}, {"name": "Louder", "to": "shout"}]
+    bench.do("router_between", "shout → end", name="approve", how="person", question='Send "it"?', shows="text", ways=ways, otherwise="__end__", rounds="2")
+    asked = dock.send("one", "a", "hi")
+    assert said(asked) == asked["metadata"]["ask"]["text"] == 'Send "it"?\n\nHI' and [c["name"] for c in asked["metadata"]["ask"]["choices"]] == ["Yes", "Louder"], asked
+    assert reply_of(dock.send("one", "a", "yes")) == "HI!"
+    dock.send("one", "b", "hi")
+    assert reply_of(dock.send("one", "b", "maybe")) == "HI"  # what is no clear yes is none
+    bench.do("between", "shout → approve", name="which", what="ask", question="Which city?", writes="text")
+    assert said(dock.send("one", "c", "hi")) == "Which city?"
+    assert dock.send("one", "c", "Oslo")["metadata"]["ask"]["choices"] and reply_of(dock.send("one", "c", "yes")) == "Oslo!"
+
+    bench = Bench(dock, "chat")
+    bench.do("between", "__start__ → talk", name="which", what="ask", question="Which city?")
+    assert said(dock.send("chat", "a", "hi")) == "Which city?" and reply_of(dock.send("chat", "a", "Oslo")) == "said 2"
+
+
+CHOICE = GRAPH.replace("def end(", """async def slow(state):
+    import asyncio, pathlib
+    tries = pathlib.Path("tries")
+    tries.write_text(tries.read_text() + "x" if tries.exists() else "x")
+    if len(tries.read_text()) < 3:
+        raise ConnectionError("lost")
+    await asyncio.sleep(5 if "WAIT" in state["text"] else 0)
+    return {}
+
+def pick(state):
+    return "long" if len(state["text"]) > 3 else "short"
+
+def end(""").replace('builder.add_edge("shout", "end")', """builder.add_node("slow", slow)
+builder.add_edge("slow", END)
+builder.add_conditional_edges("shout", pick, {
+    "long": "slow",  # it takes a while
+    "short": "end",
+})""")
+
+
+def test_ways_retries_and_time(server, tmp_path):
+    folder = write_agent(tmp_path / "agents", "one", CHOICE, "input: text\noutput: text\n")
+    dock = server({"DOCK_EDIT": "1"})
+    bench = Bench(dock, "one")
+    assert state_of(dock.send("one", "a", "banana")) == "FAILED"
+    (folder / "tries").unlink()
+    bench.do("limits", "slow", tries="3", seconds="1")
+    assert "RetryPolicy(max_attempts=3), timeout=1" in (folder / "graph.py").read_text(encoding="utf-8")
+    assert reply_of(dock.send("one", "b", "banana")) == "BANANA"
+    assert state_of(dock.send("one", "c", "wait a bit")) == "FAILED"
+    bench.do("limits", "slow", tries="1", seconds="")
+    assert "RetryPolicy(" not in (folder / "graph.py").read_text(encoding="utf-8")
+    assert "seconds" not in [f["name"] for a in dock.http.get(bench.url).json()["nodes"]["shout"] if a["id"] == "limits" for f in a["fields"]]  # it is not async
+
+    bench.do("map", "shout", to_0="end", to_1="slow")
+    assert reply_of(dock.send("one", "d", "banana")) == "BANANA!" and "# it takes a while" in (folder / "graph.py").read_text(encoding="utf-8")
+    bench.do("between", "shout → end", name="more", what="function", code='def more(state):\n    return {"text": state["text"] + "?"}')
+    assert reply_of(dock.send("one", "e", "banana")) == "BANANA?!"
+
+
 def test_a_router_with_code_or_a_model(server, tmp_path):
     folder = write_agent(tmp_path / "agents", "one", CHAT)
     (folder / "langchain_fake.py").write_text(MODEL, encoding="utf-8")  # as if it came from a package
@@ -425,6 +487,9 @@ def test_agents_of_adk(adk_environment, server, tmp_path):
     assert [t["name"] for t in tools] == ["current_time", "rhyme"] and (tmp_path / "agents/language-desk/words.py").exists()
     bench.do("remove", "poet")
     assert bench.graph()[0] == {"front_desk", "translator", "proofreader"}
+    bench.do("helper", "translator", name="checker", instruction="Check it", description="Checks facts", tools=[])
+    tools = next(n for n in bench.picture()["graph"]["nodes"] if n["id"] == "translator tools")["tools"]
+    assert "checker" in [t["name"] for t in tools] and bench.ask("helper", "translator", name="checker", instruction="x", description="y").status_code == 400
 
 
 def test_the_agent_of_pydantic_ai(pydantic_ai_environment, server, tmp_path):
@@ -450,6 +515,37 @@ def test_agents_of_openai_agents(openai_agents_environment, server, tmp_path):
     assert [t["name"] for t in tools] == ["current_time", "rhyme"]
     bench.do("remove", "poet")
     assert bench.graph()[0] == {"front_desk", "orders", "orders tools", "refunds", "refunds tools"}
+    bench.do("helper", "refunds", name="checker", instructions="Check it", handoff_description="Checks facts", tools=["calculator"])
+    tools = next(n for n in bench.picture()["graph"]["nodes"] if n["id"] == "refunds tools")["tools"]
+    assert "checker" in [t["name"] for t in tools]
+
+
+CHECKED = """
+from crewai import Agent, Crew, Task
+from crewai.llms.base_llm import BaseLLM
+
+class Fake(BaseLLM):
+    def call(self, messages, *args, **kwargs):
+        text = str(messages)
+        if "guardrail" in text.lower() and "It names tea" in text:
+            good = "green tea" in text
+            return "Thought: done\\nFinal Answer: " + ('{"valid": true, "feedback": null}' if good else '{"valid": false, "feedback": "Name the drink"}')
+        return "Thought: done\\nFinal Answer: " + ("green tea" if "Name the drink" in text else "a drink")
+
+def build():
+    worker = Agent(role="Work", goal="g", backstory="b", llm=Fake(model="fake"))
+    first = Task(description="Do: {message}", expected_output="text", agent=worker)
+    return Crew(agents=[worker], tasks=[first])
+"""
+
+
+def test_a_task_is_checked_and_done_again(crew_environment, server, tmp_path):
+    write_crew(tmp_path / "agents", "one", CHECKED)
+    dock = server({"DOCK_EDIT": "1"})
+    assert reply_of(dock.send("one", "a", "hi")) == "a drink"
+    Bench(dock, "one").do("change_task", "task-0", guardrail="It names tea")
+    task = dock.send("one", "b", "hi")
+    assert reply_of(task) == "green tea", task["status"]
 
 
 def test_a_model_gets_the_tools_of_an_mcp_server(server, tmp_path):

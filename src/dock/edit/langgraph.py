@@ -10,7 +10,7 @@ from dock.edit import Action, Field, Offers, Project, filled, model_fields, serv
 from dock.edit.pieces import (
     Piece, change_function, file_field, found_functions, function_in, good_name, new_tool, put_function, text_of, tool_fields,
 )
-from dock.edit.routers import RULES, Router, chooser, routers_in
+from dock.edit.routers import NOTHING, RULES, Router, chooser, routers_in
 from dock.edit.source import Source, called, from_server, names_in, option, text_in
 from dock.edit.state import LIST, State, may_miss
 from dock.files import FileProblem
@@ -23,6 +23,7 @@ TOOL = "from langchain_core.tools import tool"
 TOOL_NODE = {"what": "tools"}
 MODEL = {"what": "model"}
 AGENT = {"what": "agent"}
+ASK = {"what": "ask"}
 WRITE, FOUND = {"what": "function"}, {"what": "found"}
 
 
@@ -138,6 +139,11 @@ class Editor:
                 mine.append(Action("change", "Change", fields))
             if name not in self.routers and (there := self.written(name)):
                 mine.append(Action("code", "Change code", [Field("code", f"In {there[0].path}", "code", text_of(*there))]))
+            if there := self.map_of(name):
+                goes = [(n, NAMES.get(n, n)) for n in [*self.nodes, END] if n != name]
+                mine.append(Action("map", "Change ways", [Field(f"to_{i}", f"{said} goes to", "choice", to, choices=goes) for i, (said, to, _) in enumerate(there)]))
+            if name not in self.routers and (fields := self.limit_fields(name)):
+                mine.append(Action("limits", "Retries and time", fields))
             if others and name not in self.routers:
                 mine.append(Action("connect", "Connect to", [Field("to", "Then goes to", "choice", choices=others)]))
             mine.append(Action("remove", "Remove node", self.instead_fields(name)))
@@ -147,6 +153,8 @@ class Editor:
         for name in self.nodes:
             if part := self.tool_part(name):
                 found.lines[f"{name} → {part[2]}"] = inside
+            for _, to, _ in self.map_of(name):
+                found.lines.setdefault(f"{name} → {to}", inside)
         for name, router in self.routers.items():
             for to in router.targets():
                 found.lines[f"{name} → {to}"] = inside
@@ -170,13 +178,16 @@ class Editor:
         state = self.state()
         reads = [*((n, n) for n in state["texts"]), *([("messages", "The last message")] if state["messages"] else [])] if state else []
         hows = [("rule", "A rule"), ("model", "A model")] if reads else []
+        person = {"how": "person"}
         goes = [(n, NAMES.get(n, n)) for n in [*self.nodes, END]]
-        fields = [Field("name", "Name", value=self.free("choose")), Field("how", "Decided by", "choice", (hows or [("code", "")])[0][0], choices=[*hows, ("code", "Your code")])]
+        fields = [Field("name", "Name", value=self.free("choose")), Field("how", "Decided by", "choice", (hows or [("code", "")])[0][0], choices=[*hows, ("person", "A person"), ("code", "Your code")])]
         for how, _ in hows:
             fields.append(Field("reads", "Looks at", "choice", reads[-1][0], choices=reads, when={"how": how}))
         if hows and self.llm() is None:
             fields += model_fields({"how": "model"})
-        fields += self.ways("ways", goes, [], {"rule": "test", "model": "about", "code": ""})
+        fields += [Field("question", "Question", "text", when=person),
+                   Field("shows", "Shows with it", "choice", reads[-1][0] if reads else NOTHING, choices=[*reads, (NOTHING, "Nothing")], when=person)]
+        fields += self.ways("ways", goes, [], {"rule": "test", "model": "about", "code": "", "person": ""})
         fields.append(Field("code", "Function", "code", chooser("choose_way", "code", state, ""), "It returns the name of a way out", when={"how": "code"}))
         fields += self.end_fields(goes, END, RULES["rounds"])
         if places:
@@ -187,7 +198,8 @@ class Editor:
     @staticmethod
     def ways(name: str, goes: list, value: list, asks: dict[str, str]) -> list[Field]:
         notes = {"test": "The first one that fits is taken", "about": "Say in words when each one is right", "": "The names your function returns"}
-        return [Field(name, "Ways out", "ways", value, notes[ask], choices=goes, when={"how": how} if how else None, ask=ask) for how, ask in asks.items()]
+        return [Field(name, "Ways out", "ways", value, "The person presses one of these names. Any other answer goes to Otherwise" if how == "person" else notes[ask], choices=goes,
+                      when={"how": how} if how else None, ask=ask) for how, ask in asks.items()]
 
     @staticmethod
     def end_fields(goes: list, otherwise: str, rounds: int) -> list[Field]:
@@ -208,6 +220,7 @@ class Editor:
         kinds = [("function", "A function you write"), *([("found", "A function you have")] if there else [])]
         if state and (state["messages"] or state["texts"]):
             kinds.append(("model", "A model with a prompt"))
+            kinds.append(("ask", "A question to a person"))
             if mates := self.mates():
                 kinds.append(("agent", "Another agent"))
         models = [(n, n) for n in self.nodes if self.can_have_tools(n)] if state and state["messages"] else []
@@ -227,6 +240,9 @@ class Editor:
                            Field("writes", "Writes", "choice", texts[-1][0], "The field its answer goes in", choices=texts, when=MODEL)]
             if self.llm() is None:
                 fields += model_fields(MODEL)
+            fields.append(Field("question", "Question", "text", when=ASK))
+            if not state["messages"]:
+                fields.append(Field("writes", "Writes", "choice", texts[-1][0], "The field the answer goes in", choices=texts, when=ASK))
         if ("agent", "Another agent") in kinds:
             fields.append(Field("agent", "Agent", "choice", mates[0][0], "It sees only what this node sends, and has its own model, tools and limits", choices=mates, when=AGENT))
             if not state["messages"]:
@@ -273,6 +289,31 @@ class Editor:
             return [tools_field([t for t in TOOLS if t in names_in(listed)], not servers and not set(names_in(listed)) - set(TOOLS)), *servers]
         prompt = self.prompt(name)
         return [Field("prompt", "Prompt", "text", prompt.value.strip())] if prompt is not None else []
+
+    def limit_fields(self, name: str) -> list[Field]:
+        """How often a node is tried and how long it may take, when the code says it plainly or not at all."""
+        call, does = self.nodes[name].value, self.does[name]
+        policy, seconds, there = option(call, "retry_policy"), option(call, "timeout"), self.written(name)
+        most = option(policy, "max_attempts") if isinstance(policy, ast.Call) and called(policy) == "RetryPolicy" and not policy.args else None
+        number = lambda node: isinstance(node, ast.Constant) and type(node.value) in (int, float)
+        if policy is not None and not isinstance(policy, ast.Call) or most is not None and not number(most) or isinstance(policy, ast.Call) and (called(policy) != "RetryPolicy" or policy.args):
+            return []
+        fields = [Field("tries", "Tries, at most", value=str(most.value if most else 3 if policy else 1), note="The whole node runs again, but not after an ordinary mistake in the code, such as a ValueError")]
+        # LangGraph can only stop a function that is async.
+        if (seconds is None or number(seconds)) and (called(does) == "ToolNode" or there and isinstance(there[1], ast.AsyncFunctionDef)):
+            fields.append(Field("seconds", "Seconds, at most", value=str(seconds.value) if seconds else "", note="For one try. Then the run fails", required=False))
+        return fields
+
+    def map_of(self, name: str) -> list[tuple[str, str, ast.expr]]:
+        """What the author's own condition can answer, where each answer goes, and where that is written."""
+        lines = self.decisions.get(name, [])
+        if name in self.routers or len(lines) != 1 or not isinstance(lines[0], ast.Expr) or called(lines[0].value) != "add_conditional_edges" or self.tool_part(name):
+            return []
+        call = lines[0].value
+        ends = call.args[2] if len(call.args) > 2 else option(call, "path_map")
+        if not isinstance(ends, ast.Dict) or not all(isinstance(k, ast.Constant) for k in ends.keys):
+            return []
+        return [(str(k.value), self.name(v, ""), v) for k, v in zip(ends.keys, ends.values)]
 
     # ---------- what the code says ----------
 
@@ -564,7 +605,9 @@ class Editor:
                 source.need("langchain_core.messages", "HumanMessage", "SystemMessage")
                 source.need("langchain_core.runnables", "RunnableConfig")
                 llm, router.awaits, router.config = self.llm() or self.new_llm(values), True, True
-            code = chooser(router.chooser, how, state, values["reads"], self.typed(), llm, router.ways_name)
+            if how == "person":
+                source.need("langgraph.types", "interrupt")
+            code = chooser(router.chooser, how, state, values["shows"] if how == "person" else values["reads"], self.typed(), llm, router.ways_name, values.get("question", ""))
         style = state["style"] if state else "item"
         source.put_before(self.made, f"{router.table_code(self.words)}\n\n{code}\n\n{router.node_code(style, self.typed())}")
         source.add_after(self.last(self.nodes.values()), router.line_code(self.builder, self.words))
@@ -596,6 +639,9 @@ class Editor:
         elif a in self.routers:
             self.want({name})
             self.aim(a, b, name)
+        elif (a, b) not in self.edges:
+            self.want({name})
+            self.aim_map(a, b, name)
         else:
             self.source.replace_lines(self.edges[a, b], self.edge(a, name))
             self.want({name}, [(a, name)], gone=[(a, b)])
@@ -607,6 +653,43 @@ class Editor:
         router = self.routers[name]
         router.aim(old, new)
         self.write_router(router)
+
+    def aim_map(self, name: str, old: str, new: str) -> None:
+        for _, to, place in self.map_of(name):
+            if to == old:
+                self.source.replace(place, self.words(new))
+
+    def do_map(self, at: str, values: dict) -> str:
+        there = self.map_of(at)
+        goes = {values[f"to_{i}"] for i in range(len(there))}
+        for i, (_, to, place) in enumerate(there):
+            if values[f"to_{i}"] != to:
+                self.source.replace(place, self.words(values[f"to_{i}"]))
+        others = {to for a, to in self.edges if a != at} | {to for n, ends in self.targets.items() if n != at for to in ends or ()}
+        lost = sorted({to for _, to, _ in there} - goes - others - {END, *self.after(at)})
+        return f"Nothing leads to {', '.join(lost)} then" if lost else ""
+
+    def do_limits(self, at: str, values: dict) -> str:
+        tries, seconds = values["tries"], values.get("seconds", "")
+        if not re.fullmatch(r"[1-9][0-9]?", tries):
+            raise FileProblem("Tries is a number from 1 to 99")
+        if seconds and not (re.fullmatch(r"[0-9]{1,6}(\.[0-9]{1,3})?", seconds) and float(seconds)):
+            raise FileProblem("Seconds is a number above 0")
+        policy = option(self.nodes[at].value, "retry_policy")
+        if policy is not None and tries != "1":
+            self.source.set_option(policy, "max_attempts", tries)
+        else:
+            if tries != "1":
+                self.source.need("langgraph.types", "RetryPolicy")
+            self.limit(at, "retry_policy", f"RetryPolicy(max_attempts={tries})" if tries != "1" else "")
+        if "seconds" in values:
+            self.again()  # two changes at the same place cannot be made at once
+            self.limit(at, "timeout", seconds)
+        return ""
+
+    def limit(self, at: str, name: str, value: str) -> None:
+        call = self.nodes[at].value
+        self.source.set_option(call, name, value) if value else self.source.drop_option(call, name)
 
     def do_ways(self, at: str, values: dict) -> str:
         router = self.routers[at]
@@ -666,6 +749,11 @@ class Editor:
             self.want({name}, [(name, b)])
             self.aim(a, b, name)
             return ""
+        if (a, b) not in self.edges:
+            self.add_edges([(name, b)])
+            self.want({name}, [(name, b)])
+            self.aim_map(a, b, name)
+            return ""
         self.source.replace_lines(self.edges[a, b], self.edge(a, name) + self.edge(name, b))
         self.want({name}, [(a, name), (name, b)], gone=[(a, b)])
         return ""
@@ -703,6 +791,15 @@ class Editor:
             code = ""
             if path != source.path:
                 source.need(path.removesuffix(".py").replace("/", "."), runs)
+        elif values["what"] == "ask":
+            source.need("langgraph.types", "interrupt")
+            wait, question = "    # The run waits here until the person answers.\n", literal(values["question"])
+            if state["messages"]:
+                source.need("langchain_core.messages", "HumanMessage")
+                body = f'    question = {question}\n{wait}    answer = interrupt(question)\n    return {{"messages": [HumanMessage(f"{{question}}\\nMy answer: {{answer}}")]}}\n'
+            else:
+                body = f'{wait}    return {{"{values["writes"]}": interrupt({question})}}\n'
+            code = f"def {name}({typed}):\n{body}"
         elif values["what"] == "agent":
             self.project.mate(values["agent"])
             source.need("dock_tools", "ask_agent")

@@ -380,8 +380,9 @@ export function Answer(props: {
             <TraceCollapsibleTrigger>
               <TraceLine>
                 <TraceTitle className="text-muted-foreground">
-                  Asked for permission:{" "}
-                  {turn.ask.title || turn.ask.command || "see the question"}
+                  {turn.ask.title === undefined
+                    ? `Asked: ${turn.ask.text.trim().split("\n")[0]}`
+                    : `Asked for permission: ${turn.ask.title || turn.ask.command || "see the question"}`}
                 </TraceTitle>
               </TraceLine>
             </TraceCollapsibleTrigger>
@@ -462,7 +463,7 @@ export function Answer(props: {
 
 /** What a coding agent asks permission for. A command is shown as it is, in a box that scrolls when it is long. */
 function Wanted({ ask }: { ask: Ask }) {
-  if (typeof ask.title !== "string") return <Reply text={ask.text} /> // of an earlier version
+  if (typeof ask.title !== "string") return <Reply text={ask.text} /> // a question of an agent's own code
   return (
     <div className="grid gap-2 text-sm">
       <p className="font-medium">{ask.text.split("\n")[0].replace(/:$/, "")}</p>

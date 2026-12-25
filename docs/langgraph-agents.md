@@ -99,6 +99,14 @@ def ask(state: State):
 When the answer arrives, LangGraph runs that node again from its first line. Do the things that
 must happen only once after the `interrupt`, as above, or in the node before.
 
+Give names to choose from, and the person sees them as buttons:
+
+```python
+    reply = interrupt({"question": "Send the email?", "choices": ["Send", "Leave it"]})
+```
+
+A person can still write something else, so treat what you do not know as a no. On the picture, **Add router** with **Decided by** a person writes this for you.
+
 ## Streaming the reply
 
 The reply appears word by word when it comes from a model call in the last node: one with a single

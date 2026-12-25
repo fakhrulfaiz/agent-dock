@@ -78,7 +78,10 @@ A field is `text`, `number`, `whole number`, `yes or no`, `list`, `object` or a 
 | CrewAI | Into the `{placeholders}` with the same names | The last task writes JSON |
 | Python function | `context.data` | Return a `dict` |
 | JavaScript, Go | `run.data`, `run.Data` | An object in JavaScript; JSON as text in Go |
-| Google ADK, Pydantic AI, OpenAI Agents SDK | The agent reads the message as JSON | The agent writes JSON. Say in its instructions which fields |
+| Google ADK, Pydantic AI, OpenAI Agents SDK | The agent reads the message as JSON | The agent writes JSON |
+
+For CrewAI, Google ADK, Pydantic AI and the OpenAI Agents SDK, agent-dock tells the model the fields of `returns` with each request, unless the code has a type of its own, such as `output_type`. In a LangGraph graph
+without such fields in its state, say it in the prompt yourself.
 
 With `input` in `agent.yaml`, LangGraph and CrewAI put the whole JSON there as text instead.
 

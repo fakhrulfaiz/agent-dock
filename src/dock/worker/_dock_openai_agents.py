@@ -179,7 +179,10 @@ class Steps(RunHooks):
 
     def show(self, data) -> ModelInputData:
         self.asked.append({"agent": data.agent.name, "items": list(data.model_data.input)})
-        return show(data)
+        found = show(data)
+        if dock_tools.returning and data.agent.output_type is None:
+            return ModelInputData(input=found.input, instructions="\n\n".join(filter(None, (found.instructions, dock_tools.returning))))
+        return found
 
     async def on_llm_end(self, context, agent, response) -> None:
         if self.asked:

@@ -429,10 +429,13 @@ class Adapter:
                 usage.add(message)
         pending = [i for task in state.tasks for i in task.interrupts]
         if pending:
-            value = pending[0].value
+            value, ask = pending[0].value, {}
             if isinstance(value, dict) and "question" in value:
+                choices = value.get("choices")
+                if isinstance(choices, list) and choices and all(isinstance(one, str) for one in choices):
+                    ask = {"ask": {"text": as_text(value["question"]), "step": None, "choices": [{"name": one, "kind": "other"} for one in choices]}}
                 value = value["question"]
-            emit({"type": "interrupt", "question": as_text(value), "usage": usage.total()})
+            emit({"type": "interrupt", "question": as_text(value), "usage": usage.total(), **ask})
             return
         if self.returns:
             reply = as_text({name: values[name] for name in self.returns if name in values})
