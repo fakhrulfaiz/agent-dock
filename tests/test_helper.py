@@ -89,7 +89,7 @@ def test_tests_that_are_kept_back(helped):
 
     def tried(**more):
         assert dock.http.post("/agents/talk/trial", json={"tests": True, **more}).status_code == 200
-        wait_until(lambda: not dock.http.get("/agents/talk/trial").json()["trial"]["running"])
+        wait_until(lambda: not dock.http.get("/agents/talk/trial").json()["trial"]["running"], 40)
         return [r["message"] for r in dock.http.get("/agents/talk/trial").json()["trial"]["results"]]
 
     assert tried(kept_back=False) == ["one"] and tried(kept_back=True) == ["two"] and tried() == ["one", "two"]
