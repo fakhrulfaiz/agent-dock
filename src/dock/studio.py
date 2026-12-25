@@ -18,7 +18,7 @@ from starlette.requests import Request
 from starlette.responses import JSONResponse, Response
 from starlette.routing import Route
 
-from dock import attachments, cases, files, folders, forms, judge, keys, kinds, limits, makers, making, newer, pages, past, programs, sandbox, signing, starters, system, team, versions
+from dock import attachments, cases, files, folders, forms, judge, keys, kinds, limits, makers, making, newer, packing, pages, past, programs, sandbox, signing, starters, system, team, versions
 from dock.agents import Agent, list_agents, load_agent
 from dock.apps import Apps
 from dock.bring import bring, found_folder
@@ -209,6 +209,9 @@ class Studio:
 
     async def text(self, agent: Agent, path: str) -> str:
         return (await asyncio.to_thread(files.read, agent.directory, path))["text"]
+
+    async def publish(self, request: Request, agent: Agent) -> dict:
+        return await asyncio.to_thread(packing.plan, self.settings, agent)
 
     async def list_files(self, request: Request, agent: Agent) -> dict:
         return {"files": files.listing(agent.directory)}
@@ -849,6 +852,7 @@ class Studio:
             Route(f"{one}/mates", self.writes(self.save_mates), methods=["PUT"]),
             Route(f"{one}/mcp/try", self.writes(self.try_server), methods=["POST"]),
             Route(f"{one}/inside", self.reads(self.look)),
+            Route(f"{one}/publish", self.reads(self.publish), methods=["GET"]),
             Route(f"{one}/edits", self.reads(self.edits), methods=["GET"]),
             Route(f"{one}/edits", self.writes(self.edit), methods=["POST"]),
             Route(f"{one}/repair", self.writes(self.repair), methods=["POST"]),

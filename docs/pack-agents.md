@@ -7,6 +7,8 @@ You need [Docker](https://docs.docker.com/engine/install/), and agent-dock from 
 
 ## Make it
 
+**Publish** on [the page](admin-page.md#publish) shows these commands for one agent, ready to copy.
+
 First see that each agent loads: `uv run dock check my-agent`. Then:
 
 ```sh
@@ -29,6 +31,7 @@ agent before you give such an image to others.
 - **Keys and tokens.** Files such as `.env`, `*.key` and `credentials.json` stay out, and so do files and folders that begin with a dot. The command lists what it left out. A key that is written in the code of an agent
   does go in: put it into `env` in [`agent.yaml`](agent-yaml.md) instead.
 - **Conversations and runs** of this computer.
+- **The sign-in of a coding agent**, such as your own Claude Code account. Give the agent a key instead.
 - An agent that works in a folder of this computer, or that [runs in a sandbox](sandbox.md), is refused.
 
 ## Start it
@@ -41,7 +44,7 @@ docker run -d -p 127.0.0.1:8790:8790 -v my-agents:/data -e DOCK_TOKEN -e DEEPSEE
 ```
 
 Conversations are kept in `/data`. The page is at <http://127.0.0.1:8790>, and [your app](use-from-your-app.md) sends messages there. Agents cannot be changed in the image:
-change them on your computer, and build it again. All [settings](settings.md) work with `-e`.
+change them on your computer, and build it again. Every agent in it speaks [AG-UI](web-page.md), [A2A](use-from-your-app.md#a2a) and [plain JSON](use-from-your-app.md), with nothing to add to its code. All [settings](settings.md) work with `-e`.
 
 ## On a service that runs containers
 
@@ -73,7 +76,7 @@ uv run dock export my-agent ~/my-agent
 ```
 
 The folder has the code, `langgraph.json`, and `.env` with the names of the keys, for you to fill in. The command says what does not work there: `dock_tools`, connections, `takes` and `returns` belong to
-agent-dock. To try it with LangGraph's server, in that folder:
+agent-dock. So do its addresses: whether the agent speaks AG-UI or A2A there depends on that server. To try it with LangGraph's server, in that folder:
 
 ```sh
 uvx --python 3.12 --from "langgraph-cli[inmem]" --with-requirements pyproject.toml langgraph dev

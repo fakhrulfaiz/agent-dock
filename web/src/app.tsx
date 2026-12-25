@@ -8,6 +8,7 @@ import {
   RefreshCwIcon,
   Settings2Icon,
   SparklesIcon,
+  UploadIcon,
   WorkflowIcon,
 } from "lucide-react"
 import { useEffect, useRef, useState, useSyncExternalStore } from "react"
@@ -24,6 +25,7 @@ import { CodeTab } from "@/components/code-tab"
 import { GraphView } from "@/components/graph-view"
 import { KeysPage } from "@/components/keys"
 import { NewAgentForm } from "@/components/new-agent-form"
+import { Publish } from "@/components/publish"
 import { RunsTab } from "@/components/runs-tab"
 import { SettingsTab } from "@/components/settings-tab"
 import { SignIn } from "@/components/sign-in"
@@ -42,7 +44,7 @@ import { PanelEdge, usePanelWidth } from "@/components/panel-edge"
 import { cancelTask, messageOf } from "@/lib/api"
 import { dock, kept } from "@/lib/dock"
 import { clock, STATES } from "@/lib/format"
-import { linkTo, useRoute, type Tab } from "@/lib/route"
+import { go, linkTo, useRoute, type Tab } from "@/lib/route"
 import type { Agent } from "@/lib/types"
 import { cn } from "@/lib/utils"
 import { useWatched } from "@/lib/watched"
@@ -394,7 +396,10 @@ function Main(props: {
         ] as Part[])),
     ["settings", "Settings", Settings2Icon],
   ]
-  const tab = tabs.find(([name]) => name === props.tab)?.[0] ?? first[0]
+  const publishing = props.tab === "publish" && dock.canEdit
+  const tab: Tab = publishing
+    ? "publish"
+    : (tabs.find(([name]) => name === props.tab)?.[0] ?? first[0])
   const look = dock.look(id)
   const inside = look?.inside
   const missing = (!look?.busy && inside?.missing) || []
@@ -469,6 +474,18 @@ function Main(props: {
             >
               <SparklesIcon />
               <span className="max-[560px]:sr-only">Ask</span>
+            </Button>
+          )}
+          {dock.canEdit && (
+            <Button
+              variant={publishing ? "secondary" : "outline"}
+              size="sm"
+              title="Take this agent to a server"
+              aria-expanded={publishing}
+              onClick={() => go(linkTo(id, publishing ? undefined : "publish"))}
+            >
+              <UploadIcon />
+              <span className="max-[560px]:sr-only">Publish</span>
             </Button>
           )}
           <Button
@@ -580,6 +597,7 @@ function Main(props: {
           {tab === "tests" && <TestsTab agent={agent} chosen={rest} />}
           {tab === "versions" && <VersionsTab agent={agent} chosen={rest} />}
           {tab === "settings" && <SettingsTab agent={agent} />}
+          {tab === "publish" && <Publish agent={agent} />}
         </div>
         {asking && props.small && (
           <div className="absolute inset-0 z-10">

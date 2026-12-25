@@ -1,10 +1,12 @@
 """dock build: what goes into an image. That the image works is in test_docker.py."""
 
 import json
+from dataclasses import replace
 
 import pytest
 
 from dock import packing
+from dock.agents import load_agent
 from dock.config import Settings
 from dock.files import FileProblem
 
@@ -82,3 +84,21 @@ def test_a_graph_can_be_taken_to_another_server(tmp_path):
     write(agents, "other")
     with pytest.raises(FileProblem, match="Only LangGraph agents"):
         packing.export(agents, "other", tmp_path / "third")
+
+
+def test_the_page_is_told_how_an_agent_gets_out(tmp_path):
+    agents = tmp_path / "agents"
+    desk = write(agents, "desk", "agents: [writer]\nenv: [MY_KEY]\n", about="entry: agent:builder\n")
+    write(agents, "writer", "env: [OPENAI_API_KEY=WORK_KEY]\n")
+    (desk / ".env").write_text("SECRET")
+    settings = replace(Settings.from_env(), agents_dir=agents, port=8790)
+
+    found = packing.plan(settings, load_agent(agents, "desk"))
+    assert found["problem"] is None and found["with"] == ["writer"] and found["left_out"] == ["desk/.env"] and found["keys"] == ["MY_KEY", "WORK_KEY"]
+    assert "dock build desk --tag desk" in found["build"] and str(agents) in found["build"] and "dock export desk" in found["export"]
+    assert "-p 127.0.0.1:8791:8790" in found["start"] and "-e MY_KEY -e WORK_KEY desk" in found["start"]  # 8790 is taken by this one
+    assert found["address"] == "http://127.0.0.1:8791/agents/desk"
+
+    write(agents, "there", "runs_in: sandbox\n")
+    found = packing.plan(settings, load_agent(agents, "there"))
+    assert "runs in a sandbox" in found["problem"] and "build" not in found and found["export"] is None

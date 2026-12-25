@@ -10,7 +10,7 @@ import tempfile
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from dock import files, sandbox
+from dock import files, sandbox, system
 from dock.agents import Agent, list_agents, load_agent
 from dock.config import Settings, words
 from dock.files import FileProblem
@@ -41,21 +41,29 @@ class Packed:
 
 def collect(agents_dir: Path, wanted: list[str], target: Path) -> Packed:
     """Copies the agents, and those they ask, into a folder. Never keys or packages made for this computer."""
-    packed, todo = Packed(), list(dict.fromkeys(wanted))
+    packed, agents = gather(agents_dir, wanted)
+    for agent in agents:
+        copy(agent, target / agent.id)
+    return packed
+
+
+def gather(agents_dir: Path, wanted: list[str]) -> tuple[Packed, list[Agent]]:
+    """What would go in. Copies nothing."""
+    packed, agents, todo = Packed(), [], list(dict.fromkeys(wanted))
     while todo:
         agent = load_agent(agents_dir, agent_id := todo.pop(0))
         if agent is None:
             raise FileProblem(f"There is no agent {agent_id} in {agents_dir}")
         fits(agent)
+        agents.append(agent)
         packed.ids.append(agent.id)
         todo += [mate.id for mate in agent.agents if mate.id not in packed.ids and mate.id not in todo and (agents_dir / mate.id).is_dir()]
         if program := agent.kind.bundled(agent):
             packed.programs = sorted({*packed.programs, program})
         if program or needs_node(agent):
             packed.base = "node"
-        copy(agent, target / agent.id)
         packed.left_out += [f"{agent.id}/{path}" for path in left_out(agent.directory)]
-    return packed
+    return packed, agents
 
 
 def fits(agent: Agent) -> None:
@@ -152,9 +160,32 @@ def build(settings: Settings, wanted: list[str], tag: str, base: str | None, pla
         (root / "Dockerfile").write_text(DOCKERFILE.format(base=base, programs=" ".join(packed.programs)), encoding="utf-8")
         docker(*place, "-t", tag, str(root))
     keys = sorted({variable for agent_id in packed.ids for variable in wants(load_agent(settings.agents_dir, agent_id))})
-    print(f"\n{tag} is ready, with {', '.join(packed.ids)}. Start it with:\n\n  docker run -d -p 127.0.0.1:8790:8790 -v {volume(tag)}:/data -e DOCK_TOKEN"
-          f"{''.join(f' -e {name}' for name in keys)} {tag}\n\nDOCK_TOKEN{' and the keys are' if keys else ' is'} taken from your terminal. Nothing secret is in the image.")
+    print(f"\n{tag} is ready, with {', '.join(packed.ids)}. Start it with:\n\n  {start_line(tag, keys)}\n\nDOCK_TOKEN{' and the keys are' if keys else ' is'} taken from your terminal. Nothing secret is in the image.")
     return 0
+
+
+def start_line(tag: str, keys: list[str], port: int = 8790) -> str:
+    return f"docker run -d -p 127.0.0.1:{port}:8790 -v {volume(tag)}:/data -e DOCK_TOKEN{''.join(f' -e {name}' for name in keys)} {tag}"
+
+
+def plan(settings: Settings, agent: Agent) -> dict:
+    """How this agent gets out of here, for the page: the commands, and what goes in."""
+    def line(command: str) -> str:
+        if (ROOT / "Dockerfile").is_file() and settings.agents_dir != ROOT / "agents":  # in a container the path would mean nothing outside
+            return system.with_folder("DOCK_AGENTS_DIR", str(settings.agents_dir), command)
+        return command
+
+    found = {"export": line(f"uv run dock export {agent.id} ~/{agent.id}") if agent.kind.elsewhere and not agent.problem else None}
+    try:
+        packed, agents = gather(settings.agents_dir, [agent.id])
+    except FileProblem as problem:
+        return {**found, "problem": str(problem)}
+    keys, port = sorted({name for one in agents for name in wants(one)}), 8791 if settings.port == 8790 else 8790  # beside this one
+    return {
+        **found, "problem": None, "keys": keys, "left_out": packed.left_out[:20], "more_left_out": max(0, len(packed.left_out) - 20),
+        "with": [one.name for one in agents[1:]], "own_accounts": [one.name for one in agents if one.kind.own_account(one)], "build": line(f"uv run dock build {agent.id} --tag {agent.id}"),
+        "start": f"export DOCK_TOKEN=$(openssl rand -hex 32)\n{start_line(agent.id, keys, port)}", "address": f"http://127.0.0.1:{port}/agents/{agent.id}",
+    }
 
 
 def volume(tag: str) -> str:

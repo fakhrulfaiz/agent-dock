@@ -176,6 +176,14 @@ The fields of [`agent.yaml`](agent-yaml.md) and the packages.
 
 **MCP servers** gives the agent tools of other programs, and says for each whether it asks you first. See [MCP servers](mcp-servers.md).
 
+## Publish
+
+With [editing](#editing) on, **Publish** above an agent shows the commands that take it to a server: make an image, start it, and the three addresses it has there, for a chat on a web page (AG-UI),
+other agents (A2A) and your own app (JSON). It names the agents that come along, the files that stay out, and the keys to set. You run the commands yourself, in a terminal. See
+[Agents in an image](pack-agents.md).
+
+For LangGraph there is also the command that writes only the code, for LangGraph's own server.
+
 ## Activity
 
 What all your agents do. On top is what they work on now and the questions that wait for you. You can stop each.
