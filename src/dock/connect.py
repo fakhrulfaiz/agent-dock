@@ -23,6 +23,7 @@ from pydantic import Field
 from starlette.requests import Request
 
 from dock import attachments, knowledge
+from dock.agents import TESTS
 from dock.config import Settings
 from dock.files import FileProblem
 from dock.past import WAY
@@ -145,7 +146,10 @@ class Connection:
 
     async def read_file(self, agent: AgentId, path: str) -> dict:
         """One file, with its version, which write_file needs."""
-        return await self.ask("GET", self.of(agent, f"/files/{quote(path)}"))
+        found = await self.ask("GET", self.of(agent, f"/files/{quote(path)}"))
+        if path.casefold().endswith(TESTS) and "kept_back" in found.get("text", ""):
+            raise ToolError("The person keeps some of these tests back from coding agents, so you cannot read them. run_tests says which of the others fail, and keep_test adds one")
+        return found
 
     async def recent_problems(self) -> list[dict]:
         """Messages that failed lately, of all agents, newest first."""
@@ -275,7 +279,7 @@ class Connection:
             await asyncio.sleep(0.2)
         if not job or not (job["tests"] or job["sides"]):
             raise ToolError("The tests of this agent were not run lately. Use run_tests")
-        state, failed = "running" if job["running"] else "done", lambda found: [{"message": r["message"], "why": r["why"], "reply": r["output"]} for r in found if r["passed"] is False]
+        state, failed = "running" if job["running"] else "done", lambda found: [{"message": "(kept back from coding agents. Only the person can see it, on the page)"} if r.get("kept_back") else {"message": r["message"], "why": r["why"], "reply": r["output"]} for r in found if r["passed"] is False]
         if job["sides"]:
             return {"state": state, "sides": [{**{k: v for k, v in side.items() if k != "results"}, "failed": failed(side["results"])} for side in job["sides"]]}
         return {"state": state, "passed": sum(r["passed"] is True for r in job["results"]), "of": len(job["results"]), "failed": failed(job["results"])}

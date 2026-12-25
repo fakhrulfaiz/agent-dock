@@ -103,6 +103,9 @@ def test_an_agent_is_built_and_used_from_outside(server, tmp_path):
     tested_version = mcp.call("list_versions", agent="talk")[0]["number"]
     compared = mcp.call("compare_tests", agent="talk", first={"version": first["number"]}, second={})
     assert compared["state"] == "done" and [(side["version"], side["passed"], len(side["failed"])) for side in compared["sides"]] == [(first["number"], 0, 2), (tested_version, 1, 1)]
+    with (tmp_path / "agents/talk/tests.yaml").open("a", encoding="utf-8") as file:
+        file.write("- message: secret\n  has: [nothing]\n  kept_back: true\n")
+    assert "secret" not in json.dumps(mcp.call("run_tests", agent="talk")) and "keeps some of these tests back" in mcp.call("read_file", wrong=True, agent="talk", path="tests.yaml")
 
 
 def test_nothing_is_written_while_editing_is_off(server, tmp_path):

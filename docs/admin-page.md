@@ -277,6 +277,7 @@ can cost money.
 It opens in the place of the chat, and the chat comes back when you close it. It works on a copy. Look at the changes, then **Save** them, or go on asking. Nothing changes in the agent before that, and **Undo** takes a
 saved change back. **Check that it loads** runs the copy's code on your computer, so read the changes first.
 [Try the same message](tests.md#repair-a-run) shows what the agent answers with the change.
+[Improve](tests.md#improve-until-the-tests-pass) under **Tests** lets it work in rounds until your tests pass.
 
 It changes files in the copy without asking, because you look at them before you save. It still asks before it runs a command or leaves its folder;
 Codex runs commands that stay in its own sandbox. It is told not to run or test the agent, as **Check that it loads** and the chat are there for that.

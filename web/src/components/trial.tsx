@@ -23,8 +23,8 @@ import type {
   WholeRun,
 } from "@/lib/types"
 
-/** The latest try of an agent. It is asked for again while it goes on. */
-export function useTrial(id: string) {
+/** The latest try of an agent. It is asked for again while it goes on, and when `other` changes: something else that starts tries. */
+export function useTrial(id: string, other?: unknown) {
   const [trial, setTrial] = useState<Trial | null>(null)
   const [problem, setProblem] = useState("")
   const going = trial?.running
@@ -41,7 +41,7 @@ export function useTrial(id: string) {
     if (!going) return
     const timer = setInterval(() => void look(), 1000)
     return () => clearInterval(timer)
-  }, [look, going])
+  }, [look, going, other])
   const act = async (method: "POST" | "DELETE", body: object) => {
     setProblem("")
     try {

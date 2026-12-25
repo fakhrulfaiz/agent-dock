@@ -278,6 +278,7 @@ export type Case = {
   judge?: string // what a good reply does, for a model to decide
   times?: number // it is sent; once without it
   passes?: number // of them must pass; all without it
+  kept_back?: boolean // no coding agent hears of it
 }
 /** The model that judges replies. `missing`: the name of its key, when that is not set. */
 export type Judge = { provider: string; model: string; missing: string | null }

@@ -4,6 +4,7 @@ import { offersOf, type Edited, type Editing, type Offers } from "./edits"
 import type { Draft } from "./files"
 import type { NewAgent } from "./new-agent"
 import { Chat, remembered } from "./chat"
+import { Improve } from "./improve"
 import type {
   Agent,
   Inside,
@@ -105,6 +106,7 @@ class Dock extends Watched {
   private looks = new Map<string, Look>()
   asking = new Map<string, string>() // agents with the panel of the coding agent open, and what the request is about
   private chats = new Map<string, Chat>()
+  private improving = new Map<string, Improve>()
 
   constructor() {
     super()
@@ -164,6 +166,16 @@ class Dock extends Watched {
 
   /** The conversation with the coding agent that changes a copy of this one. */
   helper = (id: string) => this.chat(`${id}/ask`)
+
+  /** The coding agent and the tests in turns, until they pass. */
+  improve(id: string) {
+    let it = this.improving.get(id)
+    if (!it) {
+      it = new Improve(id, this.helper(id))
+      this.improving.set(id, it)
+    }
+    return it
+  }
 
   /** Opens the panel of the coding agent. `about` begins the request, unless something is typed already. */
   ask(id: string, about = "") {

@@ -16,6 +16,7 @@ from dock.files import FileProblem
 from dock.process import Pool, forget_packages, inspect
 from dock.servers import Servers
 
+MARK = "best.json"  # the texts of the copy, to go back to
 COPY = "work"  # the folder of the copy; where a coding agent works unless told otherwise
 LOCK = "uv.lock"  # copied, so the copy has the same packages, but never part of a change
 RULES = """You are changing an agent that runs in agent-dock. Its files are in the current folder.
@@ -205,6 +206,32 @@ class Helper:
                           "after": after["text"] if after else None, "becomes": after["version"] if after else None})
         clash = next((c["path"] for c in found if c["version"] != base.get(c["path"])), None)
         return {"changes": found, "clash": clash}
+
+    def mark(self, agent: Agent) -> None:
+        """Remembers the copy as it is now, for `back`."""
+        if self.busy(agent):
+            raise FileProblem("The coding agent is still working", 409)
+        self.renew(agent)
+        found = {path: one["text"] for path, one in texts(self.copy_of(agent)).items()}
+        (self.place(agent) / MARK).write_text(json.dumps({"base": self.note(agent).get("base", {}), "texts": found}), encoding="utf-8")
+
+    def back(self, agent: Agent) -> None:
+        """Takes back what the coding agent did after `mark`."""
+        if self.busy(agent):
+            raise FileProblem("The coding agent is still working", 409)
+        try:
+            kept = json.loads((self.place(agent) / MARK).read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            raise FileProblem("Nothing was remembered to go back to") from None
+        if kept["base"] != self.note(agent).get("base", {}):  # going back would also undo what a person did there
+            raise FileProblem("The agent was changed meanwhile. Look at the changes, or start over", 409)
+        copy, now = self.copy_of(agent), texts(self.copy_of(agent))
+        for path in now.keys() - kept["texts"].keys():
+            (copy / path).unlink()
+        for path, text in kept["texts"].items():
+            if path not in now or now[path]["text"] != text:
+                (copy / path).parent.mkdir(parents=True, exist_ok=True)
+                (copy / path).write_bytes(files.encode(text))
 
     async def check(self, agent: Agent) -> dict:
         """Loads the copy, which runs its code. Returns what is in it, or what is wrong."""

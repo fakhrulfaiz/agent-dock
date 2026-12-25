@@ -15,7 +15,11 @@ For people who build agent-dock. What a person can do is in [the web page](../ad
   that both sides changed is a clash: nothing is saved until the person starts over.
 - `POST /agents/<id>/ask/save` takes the versions that were shown, before and after. Anything else answers 409.
 - The copy has no `tests.yaml` and no `test-files`, except when the agent has none and the coding agent writes the first ones. Coding agents bend code to tests they can read.
-- Loading the copy runs code the person may not have read. So it is a button, not something that happens by itself.
+- Loading the copy runs code the person may not have read. So it is a button, not something that happens by itself. **Improve** is one yes for several rounds, and says so.
+- Improve lives in the page (`web/src/lib/improve.ts`), as a round is only what a person could press: a message in Ask, a check and a try. So everything is seen in the
+  conversation, and a question of the coding agent waits for the person. The service only remembers the best copy (`Helper.mark`) and goes back to it (`Helper.back`).
+- A round counts by the number of tests that pass, then by the number of tries. The coding agent never decides whether it helped.
+- What a kept-back test says goes to no coding agent: not in a request, not from `connect.py`.
 
 ## Outside: MCP
 

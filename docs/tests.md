@@ -12,7 +12,7 @@ To see what went wrong inside, turn on [what goes in and out of steps](agent-yam
 2. agent-dock writes a request for your [coding agent](admin-page.md#ask-a-coding-agent): the message, what was said before it, the steps, and the error or the
    reply. Read it, take out what the coding agent should not see, and press **Ask**. Nothing is sent before that.
 3. The coding agent changes a copy. Press **Look at the changes**, then **Try the same message**. You see the reply from before and the new one together.
-4. **Save** it, or press **It is not right yet** to go on asking.
+4. **Save** it, or press **It is not right yet** to go on asking. For tests, [Improve](#improve-until-the-tests-pass) does this by itself.
 5. **Keep as test**, so you notice when it breaks again.
 
 A try is real. It asks the model, which can cost money, and what the agent's own code sends or changes elsewhere happens again: a mail is sent twice.
@@ -105,6 +105,39 @@ judge: {connection: deepseek, model: deepseek-flash}
 `connection` is `deepseek`, `openai` or `gemini`, and its key is the one under **Keys and accounts**. When the judge cannot be asked, the test does not pass. What it uses counts for the
 [limits](limits.md) of the agent, but not for `within`. A reply can try to talk the judge into a yes, so do not let it alone decide about something important.
 
+### Improve until the tests pass
+
+**Improve** under **Tests** lets your [coding agent](admin-page.md#ask-a-coding-agent), such as Claude Code, work until the tests pass:
+
+1. The tests run on the agent as it is, or on the change that is not saved yet.
+2. The coding agent gets the messages that fail, the reply and why it does not pass. It changes the copy.
+3. The tests run again with that change. It is kept when more of them pass, and taken back when not or when the agent does not load. Then the next round begins.
+
+You choose the most rounds, up to 5. It also stops when all tests pass, after two rounds without a gain, and when the coding agent changes nothing. **Stop** ends it at once and leaves
+what helped so far. Nothing is saved: **Look at the changes**, then **Save** it or not.
+
+The button says how many messages the tests send at most. What the coding agent itself uses comes on top, and goes to your own account with it. Two things to know before you press it:
+
+- Its code runs before you have read it, in a copy of the folder, but with your rights and the keys of the agent.
+- Each run of the tests is [real](#repair-a-run). Do not use it for an agent that sends mail or changes something elsewhere, unless that asks you first.
+
+When the coding agent asks for a yes, the round waits for you. Keep the page open: when it is closed, no other round begins.
+More passing tests can also be chance. Set `times` for a test that does not always go the same way, so a round counts how often it passed.
+
+### Tests that are kept back
+
+A coding agent that knows a test can write code that fits only this test. Turn on **Keep it back from coding agents** for some of them, or write it in the file:
+
+```yaml
+- message: Hotel 80 CHF
+  has: ["80"]
+  kept_back: true
+```
+
+**Improve** never names such a test. At its end it runs them on the agent as it was and with the change, and shows both numbers. Fewer than before means that the change fits only the
+tests it knew. A coding agent outside this page does not get them from agent-dock either, but one that may read the agent's folder can open the file.
+When you tell it yourself what a test that was kept back says, that test proves nothing any more.
+
 ## Compare two versions or models
 
 **Compare** under **Tests** runs all tests on two sides and shows them next to each other: what passed, the time, the tokens and the cost, and where only one of them passes.
@@ -145,7 +178,7 @@ These need `DOCK_EDIT=1` and the token of agent-dock. Tokens of apps cannot use 
 |---|---|
 | `GET /agents/<id>/tests` | The tests, and which model judges |
 | `POST /agents/<id>/tests` | Keeps one more test, with the fields above |
-| `POST /agents/<id>/trial` with `{"tests": true}` | Runs them |
+| `POST /agents/<id>/trial` with `{"tests": true}` | Runs them. `"kept_back": true` runs only those that are kept back, `false` only the others |
 | `POST /agents/<id>/trial` with `{"tests": true, "sides": [{"version": 12}, {"model": "deepseek-v4-pro"}]}` | Compares. A side has `version`, or `"changed": true` for the change that is not saved, and `model`. `{}` is the agent as it is |
 | `GET /agents/<id>/trial` | How it goes, and the results. `sides` has both when it compares |
 | `DELETE /agents/<id>/trial` | Stops it |

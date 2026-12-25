@@ -377,8 +377,10 @@ class Studio:
         self.helper.must_have_code(agent)
         if body.get("tests") is True:
             found, _ = await asyncio.to_thread(cases.read, agent.directory)
+            if (kept_back := body.get("kept_back")) is not None:  # only those that are kept back from coding agents, or only the others
+                found = [one for one in found if one.kept_back is kept_back]
             if not found:
-                raise FileProblem("This agent has no tests yet")
+                raise FileProblem("This agent has no tests yet" if kept_back is None else "This agent has no such tests")
             if body.get("sides") is not None:
                 sides = await self.change(two_sides, self.settings.state_dir, agent, body["sides"], self.unsaved, self.helper.copy_of(agent), self.trials.root)
                 return {"trial": self.trials.start(agent, Job.of(found, sides, tests=True)).for_page()}
@@ -722,6 +724,14 @@ class Studio:
         agent = self.agent_of(request)
         return await self.rewrite(agent, "Changed by a coding agent", self.helper.save, agent, body.get("shown"), self.trash(agent.id))
 
+    async def ask_mark(self, request: Request, body: dict) -> dict:
+        await self.change(self.helper.mark, self.agent_of(request))
+        return {}
+
+    async def ask_back(self, request: Request, body: dict) -> dict:
+        await self.change(self.helper.back, self.agent_of(request))
+        return {}
+
     async def ask_discard(self, request: Request, body: dict) -> dict:
         await self.helper.discard(self.agent_of(request))
         return {}
@@ -827,6 +837,8 @@ class Studio:
             Route(f"{one}/trial/attachments/{{run}}/{{file}}", self.downloads(self.trial_file)),
             Route(f"{one}/ask/changes", self.reads(self.ask_changes)),
             Route(f"{one}/ask/check", self.writes(self.ask_check), methods=["POST"]),
+            Route(f"{one}/ask/mark", self.writes(self.ask_mark), methods=["POST"]),
+            Route(f"{one}/ask/back", self.writes(self.ask_back), methods=["POST"]),
             Route(f"{one}/ask/save", self.writes(self.ask_save), methods=["POST"]),
             Route(one, self.writes(self.delete), methods=["DELETE"]),
             Route(f"{one}/duplicate", self.writes(self.duplicate), methods=["POST"]),

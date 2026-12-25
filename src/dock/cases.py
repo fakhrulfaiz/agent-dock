@@ -21,7 +21,7 @@ MOST = 100
 MOST_TIMES = 20  # that one test is sent
 
 
-KNOWN = ("message", "files", "has", "lacks", "uses", "avoids", "returns", "within", "judge", "times", "passes", "before")
+KNOWN = ("message", "files", "has", "lacks", "uses", "avoids", "returns", "within", "judge", "times", "passes", "kept_back", "before")
 
 
 @dataclass
@@ -56,6 +56,7 @@ class Case:
     judge: str = ""  # what a good reply does, for a model to decide
     times: int = 1  # it is sent, each time in a new conversation
     passes: int | None = None  # how many of them must pass; None: all
+    kept_back: bool = False  # no coding agent hears of it, so that it shows whether a change helps for other messages too
 
     @property
     def needed(self) -> int:
@@ -170,8 +171,10 @@ def case(value) -> Case:
         raise FileProblem(f"times of a test is a whole number from 1 to {MOST_TIMES}")
     if passes is not None and (type(passes) is not int or not 1 <= passes <= (times or 1)):
         raise FileProblem("passes of a test is a whole number from 1 to its times")
+    if not isinstance(value.get("kept_back"), bool | None):
+        raise FileProblem("kept_back of a test is true or false")
     return Case(value["message"], before=value.get("before") or "", files=tuple(paths), **lists, returns=fields_of(value.get("returns")), within=limits_of(value.get("within")),
-                judge=(value.get("judge") or "").strip(), times=times or 1, passes=passes)
+                judge=(value.get("judge") or "").strip(), times=times or 1, passes=passes, kept_back=bool(value.get("kept_back")))
 
 
 def fields_of(value) -> dict | None:

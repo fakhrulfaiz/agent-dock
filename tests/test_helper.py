@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-from helpers import reply_of, state_of, write_agent
+from helpers import reply_of, state_of, wait_until, write_agent
 from samples import fake_programs
 from test_connect import TALK
 
@@ -65,6 +65,34 @@ def test_it_does_not_get_the_tests(helped, tmp_path):
     ask("write tests.yaml []")
     assert dock.http.get("/agents/talk/ask/changes").json()["clash"] is None
     assert [c["path"] for c in dock.http.get("/agents/talk/ask/changes").json()["changes"]] == ["notes.md"]
+
+
+def test_a_round_that_did_not_help_is_taken_back(helped, tmp_path):
+    dock, folder, ask = helped
+    post = lambda path, **body: dock.http.post(f"/agents/talk/{path}", json=body)  # noqa: E731
+    changed = lambda: {c["path"]: c["after"] for c in dock.http.get("/agents/talk/ask/changes").json()["changes"]}  # noqa: E731
+    assert post("ask/mark").status_code == 200  # before the first request too, when there is no copy yet
+    ask("write notes.md good")
+    post("ask/mark")
+    ask("write notes.md bad")
+    ask("write new.md bad")
+    assert post("ask/back").status_code == 200 and changed() == {"notes.md": "good"}
+    (folder / "mine.md").write_bytes(b"mine")  # by the person, and in the copy with the next message
+    ask("write notes.md worse")
+    assert post("ask/back").status_code == 409 and (tmp_path / "state/ask/talk/work/mine.md").exists()
+
+
+def test_tests_that_are_kept_back(helped):
+    dock, folder, _ = helped
+    (folder / "tests.yaml").write_text("- message: one\n- message: two\n  kept_back: true\n", encoding="utf-8")
+    dock.http.get("/agents")
+
+    def tried(**more):
+        assert dock.http.post("/agents/talk/trial", json={"tests": True, **more}).status_code == 200
+        wait_until(lambda: not dock.http.get("/agents/talk/trial").json()["trial"]["running"])
+        return [r["message"] for r in dock.http.get("/agents/talk/trial").json()["trial"]["results"]]
+
+    assert tried(kept_back=False) == ["one"] and tried(kept_back=True) == ["two"] and tried() == ["one", "two"]
 
 
 def test_a_change_of_a_person_is_not_lost(helped):

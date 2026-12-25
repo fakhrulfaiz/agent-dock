@@ -14,6 +14,7 @@ import { useAttaching } from "@/components/attaching"
 import { Attached } from "@/components/attachments"
 import { Answer, Sent } from "@/components/chat-view"
 import { Check, Problem } from "@/components/form"
+import { ImproveCard } from "@/components/improve-card"
 import { Diff } from "@/components/steps"
 import { TryChange } from "@/components/try-change"
 import { Bubble, BubbleContent } from "@/components/ui/bubble"
@@ -50,6 +51,8 @@ export function AskPanel({ agent }: { agent: Agent }) {
   const { id } = agent
   const chat = useWatched(dock.helper(id))
   const about = dock.asking.get(id)
+  const improve = useWatched(dock.improve(id))
+  const rounds = improve.rounds.length + (improve.running ? 0.5 : 0)
   const [who, setWho] = useState<Choices | null>(null)
   const [found, setFound] = useState<Found>({ changes: [], clash: null })
   const [looking, setLooking] = useState(false)
@@ -85,7 +88,7 @@ export function AskPanel({ agent }: { agent: Agent }) {
   // What it changed is known when it is done, or waits for an answer.
   useEffect(() => {
     if (!chat.busy) compare().catch((e) => setProblem(messageOf(e)))
-  }, [chat.busy, compare, agent.version])
+  }, [chat.busy, compare, agent.version, rounds])
   useEffect(() => {
     const at = box.current
     at?.focus({ preventScroll: true })
@@ -105,7 +108,9 @@ export function AskPanel({ agent }: { agent: Agent }) {
     takes,
     box,
   })
-  const empty = !chat.draft.trim() && !(takes && chat.files.length)
+  const empty =
+    (!chat.draft.trim() && !(takes && chat.files.length)) ||
+    (improve.running && chat.last?.state !== "input_required")
   const { changes, clash } = found
   const many = changes.length === 1 ? "1 file" : `${changes.length} files`
   const unsaved = changes
@@ -180,7 +185,7 @@ export function AskPanel({ agent }: { agent: Agent }) {
             variant="ghost"
             size="icon-sm"
             title="Forgets this conversation and its changes that are not saved"
-            disabled={chat.busy || Boolean(doing)}
+            disabled={chat.busy || improve.running || Boolean(doing)}
             onClick={() => void startOver()}
           >
             <RotateCcwIcon />
@@ -359,7 +364,14 @@ export function AskPanel({ agent }: { agent: Agent }) {
                 </Button>
               </div>
             )}
-            {changes.length > 0 && !chat.busy && (
+            {program && (
+              <ImproveCard
+                agent={agent}
+                helper={program.name}
+                busy={chat.busy || Boolean(doing || clash)}
+              />
+            )}
+            {changes.length > 0 && !chat.busy && !improve.running && (
               <div className="flex items-center gap-2 rounded-md bg-accent px-2.5 py-1.5 text-sm">
                 <span role="status" className="flex-1">
                   {many} changed

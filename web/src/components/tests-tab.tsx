@@ -5,12 +5,13 @@ import {
   PaperclipIcon,
   PlayIcon,
   PlusIcon,
+  SparklesIcon,
   Trash2Icon,
   XIcon,
 } from "lucide-react"
 import { useEffect, useRef, useState } from "react"
 
-import { Field, Problem, Quiet } from "@/components/form"
+import { Check, Field, Problem, Quiet } from "@/components/form"
 import { ObjectForm } from "@/components/object-form"
 import { MoreChecks } from "@/components/test-checks"
 import { REAL, StopTrial, TestResults, useTrial } from "@/components/trial"
@@ -129,7 +130,8 @@ export function TestsTab(props: { agent: Agent; chosen: string }) {
   const setTyped = (next: Typed[] | null) =>
     dock.keepTyping(`${id} tests`, next)
   const [problem, setProblem] = useState("")
-  const { trial, problem: stuck, start, stop } = useTrial(id)
+  const improve = useWatched(dock.improve(id))
+  const { trial, problem: stuck, start, stop } = useTrial(id, improve.doing)
   useEffect(() => {
     let current = true
     get<Kept>(of(id, "/tests")).then(
@@ -168,14 +170,29 @@ export function TestsTab(props: { agent: Agent; chosen: string }) {
         {canEdit && shown.length > 0 && !typed && (
           <div className="flex flex-wrap items-center gap-2">
             {trial?.running ? (
-              <StopTrial onStop={() => void stop()} />
+              <StopTrial
+                onStop={() => void (improve.running ? improve.stop() : stop())}
+              />
             ) : (
               <Button
+                disabled={improve.running}
                 onClick={() => void start({ tests: true, changed: false })}
               >
                 <PlayIcon /> Run{" "}
                 {shown.length === 1 ? "the test" : `all ${shown.length} tests`}
                 {messages > shown.length && `, ${messages} messages`}
+              </Button>
+            )}
+            {!trial?.running && dock.kindOf(agent).code !== false && (
+              <Button
+                variant="outline"
+                title="A coding agent changes a copy until the tests pass. You save it, or not"
+                onClick={() => {
+                  dock.improve(id).show(true)
+                  dock.ask(id)
+                }}
+              >
+                <SparklesIcon /> Improve
               </Button>
             )}
             {!chosen && (
@@ -330,6 +347,16 @@ export function TestsTab(props: { agent: Agent; chosen: string }) {
                 test={t}
                 onChange={(some) => change(i, some)}
               />
+              <div className="text-sm sm:col-span-2">
+                <Check
+                  checked={Boolean(t.kept_back)}
+                  onChange={(kept_back) => change(i, { kept_back })}
+                >
+                  <span title="It shows whether a change helps for other messages too, not only for those the coding agent knows">
+                    Keep it back from coding agents
+                  </span>
+                </Check>
+              </div>
               {canEdit && (
                 <Button
                   title="Remove"

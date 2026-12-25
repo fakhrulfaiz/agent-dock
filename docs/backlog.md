@@ -84,9 +84,8 @@ Things that work for one and not yet for the others. A line goes away when it wo
 
 | Item | Size | Notes |
 |---|---|---|
-| **Ask again with what still fails** | S | After a repair: a button that sends the coding agent which tests still fail and why. One round for each press |
-| **Tests kept back** | S | A mark on a test that no request to a coding agent ever names. Shown before saving, as proof that the change is not only for the known tests |
-| **Improve until the tests pass** | M | The two above, by itself: one budget of tokens and money, at most five rounds, stop after two without gain, and a person saves. First check that each coding agent stays in its folder |
+| **Suggest tests** | S | A button under **Tests**: a coding agent proposes some from the code and from past runs, and the person ticks the ones to keep. In a conversation of its own, not the one that repairs the code |
+| **Improve, further** | S each | Go on when the page is closed. A limit in tokens and money, not only in rounds. Refuse a round when a test that always passed fails now, even when more pass in all. Hear what goes in and out of the steps, not only the reply. First check with a real Claude, Codex, OpenCode and Gemini CLI how well it goes |
 | **Saved answers of tools in a try** | M | So that a try sends no second mail |
 | **Ask a person, as a ready node** | S | LangGraph's `interrupt`, on the picture. Then retries and a time limit for a node |
 | **Result fields** | M | One form for what an agent returns, for all five frameworks |

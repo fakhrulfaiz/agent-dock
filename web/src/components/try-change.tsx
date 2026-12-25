@@ -129,7 +129,9 @@ export function TryChange(props: {
 /** What the coding agent has to know of a try. */
 function notRight({ tests, results }: Trial) {
   if (tests) {
-    const bad = results.filter((r) => !r.passed && r.state !== "cancelled")
+    const bad = results.filter(
+      (r) => !r.passed && r.state !== "cancelled" && !r.kept_back
+    )
     return bad.length
       ? `With your change these tests do not pass:\n\n${bad.map((r) => `- "${r.message}": ${r.why}`).join("\n")}\n\nRepair it.`
       : ""
