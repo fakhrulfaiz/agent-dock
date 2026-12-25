@@ -30,6 +30,8 @@ Open work is in `docs/backlog.md`; finished items are removed from it. Where it 
   an answer, so whatever runs one (`executor.py`, `trials.py`, `cli.py`) has to give it.
 - `pages.py` reads what a web page may see and do (`shows`, `page_tools`); `ways.py` has the ways in for apps beside A2A (plain JSON, AG-UI), `tells.py` calls them when a message is done, `apps.py` their tokens, `forms.py` what an agent `takes` and `returns`. See `docs/design/ways.md`. A new route is closed to app tokens until `apps.may` allows it.
 - `addon.py` makes every agent a step in Agentry's workflows, on top of `ways.py`. The contract is Agentry's (`docs/add-ons.md` there).
+- `past.py` looks through the runs of an agent (search, filters, totals), with a connection of its own that only reads. What it needs of every run is in `KEPT` in `ledger.py`, filled when a run ends;
+  a new way in for messages gives its name to `came_from`, and `web/src/lib/runs.ts` has the words for it.
 - `backup.py` writes everything into one file and puts it back (`dock backup`, `dock restore`). A new file or folder in the state folder that can be made again goes into its `AGAIN`.
 - `sandbox.py` runs agents in a sandbox of Agentry Sandbox (another repository); `worker/_dock_there.py` is our helper inside it. See `docs/design/sandbox.md`.
 - `team.py` lets agents ask other agents, on the same path as tools of MCP servers.

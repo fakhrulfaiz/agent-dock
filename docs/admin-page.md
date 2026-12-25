@@ -79,8 +79,33 @@ names that start with a dot, and files over 512 KB are left out.
 
 ## Runs
 
-The last 200 messages to this agent, from any app: when, the result, how long it took, tokens, cost and model.
-Messages of one conversation are together. You can show only those that failed or wait for you, and search.
+The messages to this agent, from any app, the latest first: when, the result, how long it took, tokens, cost and model.
+Messages of one conversation are together. Older ones come when you scroll down.
+
+The last 200 are kept with their message, steps and files. Of older ones only the reply, the result and the numbers are left.
+
+### Find a run
+
+**Search** finds runs that have all the words you type, in the message or in the reply. Of older runs only the reply can be found.
+
+You can also choose the result and the time. The button beside it has the model, the [version](tests.md#versions) of the code, and who sent the message: this page, an app by the name of its
+token, another agent, or a program over A2A, JSON, AG-UI or MCP. Only what occurs in the runs of this agent can be chosen. **Not known** are runs from before agent-dock kept this.
+
+What you choose is in the address of the page, so you can keep it as a bookmark, and a reload shows the same.
+
+### Totals
+
+Above the list is what the runs you chose come to:
+
+- **Failed**: the share of the runs that have ended.
+- **Half took under** and **95% took under**: the time the agent worked on one message. The time a question waits for you does not count, as your answer is a message of its own. The time a message waits
+  for its turn does not count either. The time the agent waits for another agent that it asked does.
+- **Tokens** and **Cost**, as far as they are known. The cost of a run is known when its model had a [price](limits.md#prices) at that time, or when the agent said it. **3 runs not known** means that these are not in the sum.
+- Runs and cost of each day, in the time zone of your browser. Point at a bar for its numbers, or go there with Tab and the arrow keys. The striped part failed. With **All time** you see the last 90 days, and the numbers beside the bars are of all runs.
+
+Runs that an older agent-dock had already shortened have no time, tokens or cost. They count as not known.
+
+### Look at a run
 
 Open one to see its steps and the reply. Click a step to see it on the graph.
 
@@ -89,6 +114,31 @@ Open one to see its steps and the reply. Click a step to see it on the graph.
 - **Run again** sends the same message in a new conversation.
 - The round arrow beside a step runs that step and those after it again. See [Run again from a step](run-again.md).
 - **Repair**, or **This is wrong**, asks a coding agent to find out why. **Keep as test** keeps the message. See [Repair and test an agent](tests.md).
+
+Most of this needs the message, so an older run has only its reply.
+
+### Over HTTP
+
+With `DOCK_TOKEN`. The [token of an app](use-from-your-app.md#a-token-for-your-app) sees no runs.
+
+| Address | Answer |
+|---|---|
+| `GET /agents/<id>/runs` | `runs`, the latest first, and `more`: whether older ones match too |
+| `GET /agents/<id>/runs/totals` | `totals`, `days`, and `choices`: what the filters can be |
+| `GET /agents/<id>/runs/<run>` | One run with all that is kept of it |
+
+Both of the first two take these, all optional:
+
+| Parameter | Meaning |
+|---|---|
+| `q` | Words that must all be in the message or the reply |
+| `status` | `running`, `completed`, `failed`, `cancelled`, `input_required` (waits for an answer) or `answered` |
+| `model`, `version`, `from` | As in `choices` |
+| `since` | Only runs that began at this time or later, in seconds since 1970 |
+| `mark` | The `mark` of your last answer to the same question. When nothing changed since then, you get only `same` |
+
+The list also takes `limit` (200, at most 1000), `before` (the id of a run: only older ones, for the next page) and `through` (the id of a run: at least down to this one). New runs do not move the pages.
+The totals also take `days`: when each day begins, in seconds since 1970, with commas in between. Without it there are no numbers by day.
 
 ## Tests
 

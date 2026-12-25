@@ -29,7 +29,7 @@ From 80% of its tokens or its money on, the page of the agent says so.
 
 agent-dock has no price list of its own, as prices change. Set the price of each model you use under **Keys and accounts**, **Prices**: US dollars for
 a million tokens of input, of output, and of input the provider knew already (cached). Models that were used and have no price are listed there.
-[Runs](admin-page.md#runs) then shows what each message cost.
+[Runs](admin-page.md#runs) then shows what each message cost, and what [all of them](admin-page.md#totals) or those of a day did. Messages from before you set the price have no cost.
 
 One price is enough for all names of a model: `deepseek-flash` is also used for `deepseek/deepseek-flash` and for `deepseek-flash-2026-08-01`.
 

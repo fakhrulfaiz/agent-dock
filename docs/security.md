@@ -142,5 +142,5 @@ anything else on the server.
 - CrewAI's own telemetry and tracing are switched off. With a crew that uses `memory=True`, CrewAI sends
   text to OpenAI by default. See [CrewAI agents](crewai-agents.md#a-warning-about-memory).
 
-Conversations and past runs are saved unencrypted in the `state` folder, which other users of the computer cannot open. Delete the
+Conversations and past runs, with the name of the app or agent that sent a message, are saved unencrypted in the `state` folder, which other users of the computer cannot open. Delete the
 folder while the service is stopped to erase them all.

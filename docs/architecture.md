@@ -138,7 +138,7 @@ Everything is in the `state` folder, separately for each agent:
 - **Tasks**: each message, how it ended and its reply.
 - **Message ids** that were accepted, and how their runs ended.
 - **Apps**: their names, agents and the fingerprint of each token, in one file for all agents.
-- **Runs**: the last 200 with their steps, times and tokens.
+- **Runs**: the last 200 with their message, steps and files. Of older ones the reply, the result, who sent the message, the time, the tokens and the cost.
 - **Files** that came with messages and that agents gave, as long as the run they belong to.
 - **CrewAI's files**, such as a crew's memory.
 
