@@ -1,4 +1,4 @@
-import { DiffIcon, FilePlusIcon, Trash2Icon } from "lucide-react"
+import { DiffIcon, FilePlusIcon, PanelLeftIcon, Trash2Icon } from "lucide-react"
 import { useCallback, useEffect, useMemo, useState } from "react"
 
 import { Editor } from "@/components/code-editor"
@@ -7,12 +7,14 @@ import { Quiet } from "@/components/form"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { ApiError, filePath, get, messageOf, of, send } from "@/lib/api"
-import { dock } from "@/lib/dock"
+import { dock, kept } from "@/lib/dock"
 import { loadFile } from "@/lib/files"
 import { go, linkTo } from "@/lib/route"
 import { askAbout, knownOf, marksOf, spotsOf } from "@/lib/insight"
 import type { Agent } from "@/lib/types"
 import { useWatched } from "@/lib/watched"
+
+const MAC = /Mac|iPhone|iPad/.test(navigator.platform)
 
 const filesOf = async (id: string) =>
   (await get<{ files: { path: string }[] }>(of(id, "/files"))).files.map(
@@ -37,6 +39,23 @@ export function CodeTab({ agent, rest }: { agent: Agent; rest: string }) {
     }
   }, [id, version])
 
+  // As in other editors: Ctrl+B, or Cmd+B on a Mac.
+  const [tree, setTree] = useState(() => kept.get("files") !== "shut")
+  const turn = useCallback((shown: boolean) => {
+    kept.set("files", shown ? "open" : "shut")
+    setTree(shown)
+  }, [])
+  useEffect(() => {
+    const press = (e: KeyboardEvent) => {
+      if (e.key.toLowerCase() !== "b" || e.shiftKey || e.altKey) return
+      if (!(MAC ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey)) return
+      e.preventDefault()
+      turn(!tree)
+    }
+    window.addEventListener("keydown", press)
+    return () => window.removeEventListener("keydown", press)
+  }, [tree, turn])
+
   const main = dock.kindOf(agent).file ?? "agent.yaml"
   const [, wanted, line] = rest.match(/^(.*?)(?::(\d+))?$/)!
   const open = wanted || (files?.includes(main) ? main : "agent.yaml")
@@ -44,7 +63,11 @@ export function CodeTab({ agent, rest }: { agent: Agent; rest: string }) {
   if (!files) return <Quiet>Loading…</Quiet>
   return (
     <div className="flex h-full min-h-0 max-[560px]:flex-col">
-      <div className="flex w-56 shrink-0 flex-col gap-1 overflow-y-auto border-r p-2 max-[560px]:max-h-40 max-[560px]:w-full max-[560px]:border-r-0 max-[560px]:border-b">
+      <div
+        id="files"
+        hidden={!tree}
+        className="flex w-56 shrink-0 flex-col gap-1 overflow-y-auto border-r p-2 max-[560px]:max-h-40 max-[560px]:w-full max-[560px]:border-r-0 max-[560px]:border-b [&[hidden]]:hidden"
+      >
         {dock.canEdit && (
           <NewFile
             id={id}
@@ -73,6 +96,8 @@ export function CodeTab({ agent, rest }: { agent: Agent; rest: string }) {
         agent={agent}
         path={open}
         line={line ? Number(line) : null}
+        tree={tree}
+        onTree={() => turn(!tree)}
         onRemoved={async () => {
           await dock.refresh()
           await list()
@@ -156,6 +181,8 @@ function File(props: {
   agent: Agent
   path: string
   line: number | null
+  tree: boolean
+  onTree: () => void
   onRemoved: () => Promise<void>
 }) {
   const { agent, path } = props
@@ -238,7 +265,18 @@ function File(props: {
 
   return (
     <div className="flex min-w-0 flex-1 flex-col">
-      <div className="flex h-10 shrink-0 items-center gap-2 border-b px-3">
+      <div className="flex h-10 shrink-0 items-center gap-2 border-b pr-3 pl-1.5">
+        <Button
+          variant="ghost"
+          size="icon-sm"
+          aria-label="Files"
+          title={`${props.tree ? "Hide" : "Show"} the files (${MAC ? "⌘B" : "Ctrl+B"})`}
+          aria-expanded={props.tree}
+          aria-controls="files"
+          onClick={props.onTree}
+        >
+          <PanelLeftIcon />
+        </Button>
         <span className="min-w-0 flex-1 truncate font-mono text-xs">
           <span className="text-muted-foreground">
             {path.slice(0, path.lastIndexOf("/") + 1)}

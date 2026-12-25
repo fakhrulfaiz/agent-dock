@@ -77,6 +77,8 @@ The agent's files in their folders. Click a folder to close it, or its **+** to 
 `tools/search.py`, and makes the folder. Without [editing](#editing) you can only read them. Files with keys, databases,
 names that start with a dot, and files over 512 KB are left out.
 
+Ctrl+B (Cmd+B on a Mac), or the button before the file's name, hides the files and shows them again. The browser remembers it.
+
 The editor knows the agent:
 
 - **A step's name above its function.** Click it to see the step on the graph. From the graph, the file name beside a step leads back.
