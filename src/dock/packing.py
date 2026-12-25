@@ -67,6 +67,8 @@ def gather(agents_dir: Path, wanted: list[str]) -> tuple[Packed, list[Agent]]:
 
 
 def fits(agent: Agent) -> None:
+    if agent.fenced:
+        raise FileProblem(f"{agent.name} has a fence, which cannot be made inside a container. Remove runs_in from its agent.yaml first")
     if agent.runs_in:
         raise FileProblem(f"{agent.name} runs in {sandbox.PLACES[agent.runs_in][0].lower()}, which does not work from an image. Remove runs_in from its agent.yaml first")
     if any(setting.folder and getattr(agent, setting.name) for setting in agent.kind.settings):

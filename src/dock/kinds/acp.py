@@ -10,7 +10,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from dock import starters, system
+from dock import fence, starters, system
 from dock.config import allowed_variable, state_dir
 from dock.files import FileProblem
 from dock.kinds import trimming
@@ -45,6 +45,9 @@ class Program:
     then: str = ""  # what to do after `login` has started
     mcp: bool = True  # it uses the MCP servers it is told about
     login_with: tuple[str, ...] = ()  # the same as `login`, by a part of `packages`, for people without the program itself
+    # Behind a fence it gets a home of its own, and of the person's only the file of its sign-in: (where it is, where it is in that home).
+    signin: tuple[str, str] = ("", "")
+    home_variables: tuple[tuple[str, str], ...] = ()  # that name folders in that home
 
     @property
     def asks(self) -> bool:
@@ -72,15 +75,19 @@ EDITING = opencode([RULES[0], {"action": "edit", "resource": "*", "effect": "all
 PI = "npm install -g @earendil-works/pi-coding-agent"
 PROGRAMS = {
     "opencode": Program("OpenCode", ("opencode", "acp"), (("opencode", "curl -fsSL https://opencode.ai/install | bash"),), "opencode auth login", "build", OPENCODE, editing=EDITING, trim=trimming.opencode,
-                        packages=("@opencode/cli@2.2.6",), scripts=("@opencode/cli",)),
+                        packages=("@opencode/cli@2.2.6",), scripts=("@opencode/cli",),
+                        signin=("opencode/auth.json", ".local/share/opencode/auth.json")),
     "codex": Program("Codex", ("codex-acp",), (("codex-acp", "npm install -g @agentclientprotocol/codex-acp"),), "codex login", "read-only", editing_mode="workspace-write", trim=trimming.codex, place=("CODEX_HOME", ".codex", "auth.json"),
-                     packages=("@agentclientprotocol/codex-acp@2.16.1",)),
+                     packages=("@agentclientprotocol/codex-acp@2.16.1",), signin=("auth.json", ".codex/auth.json"), home_variables=(("CODEX_HOME", ".codex"),)),
     "claude": Program("Claude Agent", ("claude-agent-acp",), (("claude-agent-acp", "npm install -g @agentclientprotocol/claude-agent-acp"),), "claude auth login", "default", editing_mode="acceptEdits", trim=trimming.claude, place=("CLAUDE_CONFIG_DIR", ".claude", ".credentials.json"),
-                      packages=("@agentclientprotocol/claude-agent-acp@0.119.1",), key="ANTHROPIC_API_KEY", key_page="https://platform.claude.com/settings/keys", account="Claude Code", login_with=("claude-agent-acp", "--cli", "auth", "login")),
+                      packages=("@agentclientprotocol/claude-agent-acp@0.119.1",), key="ANTHROPIC_API_KEY", key_page="https://platform.claude.com/settings/keys", account="Claude Code", login_with=("claude-agent-acp", "--cli", "auth", "login"),
+                      signin=(".credentials.json", ".claude/.credentials.json"), home_variables=(("CLAUDE_CONFIG_DIR", ".claude"),)),
     "gemini": Program("Gemini CLI", ("gemini", "--acp"), (("gemini", "npm install -g @google/gemini-cli"),), "gemini", "default", editing_mode="autoEdit", trusting=("--skip-trust",), trim=trimming.gemini,
-                      packages=("@google/gemini-cli@0.74.1",), key="GEMINI_API_KEY", key_page="https://aistudio.google.com/apikey"),
+                      packages=("@google/gemini-cli@0.74.1",), key="GEMINI_API_KEY", key_page="https://aistudio.google.com/apikey",
+                      signin=("oauth_creds.json", ".gemini/oauth_creds.json")),
     "pi": Program("Pi", ("pi-acp",), (("pi", PI), ("pi-acp", "npm install -g pi-acp")), "pi", None,
-                  packages=("@earendil-works/pi-coding-agent@1.11.0", "pi-acp@0.0.36"), mcp=False, then="and type /login"),
+                  packages=("@earendil-works/pi-coding-agent@1.11.0", "pi-acp@0.0.36"), mcp=False, then="and type /login",
+                  signin=("auth.json", ".pi/agent/auth.json")),
 }
 
 
@@ -169,7 +176,7 @@ def how_to_sign_in(key: str, account: str | None = None) -> str:
 def own_account(agent) -> dict | None:
     """The account of the person it uses, and whether somebody signed in to it. An agent with a key, or with variables of its own, may not need one."""
     program = PROGRAMS.get(agent.program or "")
-    if agent.runs_in or program is None or program.place is None or (agent.env and not agent.account) or (agent.account and not ACCOUNT.fullmatch(agent.account)):
+    if agent.in_sandbox or program is None or program.place is None or (agent.env and not agent.account) or (agent.account and not ACCOUNT.fullmatch(agent.account)):
         return None
     return {"program": agent.program, "account": agent.account or "", "signed_in": signed_in(program, agent.account)}
 
@@ -194,7 +201,7 @@ def check(agent) -> None:
         raise ValueError(f"{program.name} always asks before it runs commands. asks in agent.yaml can only be {COMMANDS}, or left out")
     if not program.asks and agent.asks != "never":
         raise ValueError(f"{program.name} changes files and runs commands without asking. To accept that, write asks: never in agent.yaml")
-    if agent.runs_in:
+    if agent.in_sandbox:
         for name in ("folder", "account"):
             if getattr(agent, name):
                 raise ValueError(f"A coding agent in a sandbox has its own folder and sign-in there. Remove {name} from agent.yaml")
@@ -217,6 +224,12 @@ def check(agent) -> None:
             folder.is_relative_to(agents) and not inside_own
         ):
             raise ValueError("folder in agent.yaml holds agents or saved conversations of agent-dock. Choose another one")
+    if agent.fenced:
+        # The agent can write its own folder, so a link there must not say what else it gets.
+        if Path(os.path.abspath(own / (agent.folder or "work"))).is_relative_to(own) and not folder.is_relative_to(own):
+            raise ValueError("The folder it works in is a link that leads out of the agent's folder, which a fenced agent does not follow")
+        if Path.home().resolve().is_relative_to(folder):
+            raise ValueError("folder in agent.yaml holds your home folder, so a fence would protect nothing. Choose another one")
     for needed, install in program.needs:
         if found(needed, agent.program) is None:
             raise ValueError(f"{needed} is not installed. Install it with: {install}. Or choose {program.name} under New agent, Coding agent, which can install it")
@@ -231,7 +244,10 @@ def options(agent) -> dict:
     program, folder = PROGRAMS[agent.program], folder_of(agent)
     folder.mkdir(exist_ok=True)
     acts = f"{program.name} starts in {folder}, but there is no sandbox: it can change whatever you can"
-    warnings = [acts if program.asks else f"Does not ask before it acts. {acts}"]
+    if agent.fenced:
+        warnings = [] if program.asks else [f"{program.name} does not ask before it acts in {folder}"]
+    else:
+        warnings = [acts if program.asks else f"Does not ask before it acts. {acts}"]
     others = [a.name for a in list_agents(agent.directory.parent) if a.id != agent.id and not a.problem and a.kind is KIND and folder_of(a) == folder]
     if others:
         warnings.append(f"{', '.join(others)} works in the same folder, and may change files at the same time")
@@ -272,12 +288,39 @@ def options_there(agent) -> dict:
 def environment(agent, state: Path) -> dict[str, str]:
     if agent.there:
         return {}
+    if agent.fenced:
+        program, home = PROGRAMS[agent.program], agent.walls.home
+        places = {name: str(home / inside) for name, inside in program.home_variables}
+        if bin_of(agent.program).is_dir():
+            places["PATH"] = os.pathsep.join(filter(None, (os.environ.get("PATH"), str(bin_of(agent.program)))))
+        return places
     places = {name: os.environ[name] for name in PLACES if name in os.environ}
     if agent.account:
         places[PROGRAMS[agent.program].place[0]] = str(account_folder(PROGRAMS[agent.program], agent.account))
     if bin_of(agent.program).is_dir():  # one part of it may start another
         places["PATH"] = os.pathsep.join(filter(None, (os.environ.get("PATH"), str(bin_of(agent.program)))))
     return places
+
+
+def signin_file(agent) -> Path:
+    """The file of the person that has the sign-in."""
+    program = PROGRAMS[agent.program]
+    if program.place:
+        return account_folder(program, agent.account) / program.signin[0]
+    if agent.program == "opencode":
+        return Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local/share") / program.signin[0]
+    return Path.home() / {"gemini": ".gemini", "pi": ".pi/agent"}[agent.program] / program.signin[0]
+
+
+def needs(agent) -> fence.Needs:
+    """Its program, the folder it works in, and its sign-in unless it has a key."""
+    program, folder = PROGRAMS[agent.program], folder_of(agent)
+    folder.mkdir(exist_ok=True)
+    return fence.Needs(
+        write=[folder], read=[home(agent.program)] if bin_of(agent.program).is_dir() else [],
+        files=[] if agent.env else [(signin_file(agent), agent.walls.home / program.signin[1])],
+        tools=["node", "git", *(found(name, agent.program) or name for name, _ in program.needs)],
+    )
 
 
 def helpers(agents: list) -> list[dict]:
@@ -302,6 +345,7 @@ def helper(choice: str, agents: list, agent_id: str, directory: Path, rules: str
     return Agent(
         id=agent_id, directory=directory, name=own.name if own else PROGRAMS[program].name, framework="acp", program=program,
         model=own.model if own else None, models=own.models if own else [], env=own.env if own else [], other_keys=own.other_keys if own else {}, account=own.account if own else None, rules=rules, edits=True, trimmed=trimmed,
+        runs_in=own.runs_in if own and own.fenced else None, network=own.network if own and own.fenced else None,
         limits=Limits(own.limits.minutes if own else None, own.limits.tokens if own else None), counted_as=f"{agent_id}/ask",
     )
 
@@ -335,7 +379,7 @@ def coding(agent_id: str, data: dict) -> dict[str, str]:
 
 
 KIND = Kind(
-    name="Coding agent", icon="terminal", files="path", adapter="_dock_acp", file="agent.yaml", check=check, options=options, installs=installs, bundled=lambda agent: agent.program, environment=environment, own_account=own_account,
+    name="Coding agent", icon="terminal", files="path", adapter="_dock_acp", file="agent.yaml", check=check, options=options, needs=needs, nests=True, installs=installs, bundled=lambda agent: agent.program, environment=environment, own_account=own_account,
     processes=1, waits=True, stops=True, own_models=True, code=False, connects=False,
     settings=(Setting("program", "Program", choices=[{"id": key, "name": p.name} for key, p in PROGRAMS.items()]), Setting("folder", "Folder it works in", "work", folder=True), Setting("account", "Account", "the usual one, or a name such as work"), Setting("asks", "Asks you", choices=[{"id": "", "name": "Before each change and command"}, {"id": COMMANDS, "name": "Only before commands"}, {"id": "never", "name": "Never (only Pi)"}])),
     starters=(Starter("coding", "Coding agent", coding, form="coding", choices=[{"id": key, "name": p.name, "asks": p.asks} for key, p in PROGRAMS.items()],

@@ -178,7 +178,10 @@ async def attempt(agent: Agent, result: Result, place: Path, servers: Servers | 
         began = time.time()
         async with asyncio.timeout(minutes * 60):
             while (event := await events.get())["type"] not in ("done", "interrupt", "error"):
-                if event["type"] in ("step", "node"):
+                if event["type"] == "fenced":  # nobody is there to ask, so it was blocked
+                    key = f"fence-{len(run.steps)}"
+                    run.steps[key] = {"id": key, "path": key, "name": event["text"], "state": "failed", "started": time.time(), "seconds": 0}
+                elif event["type"] in ("step", "node"):
                     run.note(event)
                     seen.ran |= {event[name].casefold() for name in ("node", "path") if event.get(name)}
                 elif event["type"] == "used" and event.get("name"):

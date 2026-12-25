@@ -11,6 +11,7 @@ import shutil
 import time
 import tomllib
 from collections.abc import Callable
+from dataclasses import replace
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -163,6 +164,10 @@ class Studio:
                 versions.note(self.settings.state_dir, now, why)
             return done
 
+        if agent.fenced:
+            # A file that is replaced is no longer covered in a fence that is there already, so its processes end first.
+            await self.pool.end(agent.id)
+            await self.servers.leave(agent.directory)
         try:
             return await self.change(noted)
         finally:
@@ -564,7 +569,10 @@ class Studio:
     async def try_server(self, request: Request, body: dict) -> dict:
         """What a server offers, before it is saved. With a command, this runs it."""
         [server] = self.servers_in({str(body.get("name")): body.get("server")})
-        return {"server": self.written(server), **await self.offer(self.agent_of(request), server)}
+        agent = self.agent_of(request)
+        if agent.fenced and server.command:
+            server = replace(server, fenced=agent.walls)
+        return {"server": self.written(server), **await self.offer(agent, server)}
 
     @staticmethod
     def written(server: Server) -> dict:

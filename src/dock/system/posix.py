@@ -8,6 +8,7 @@ import os
 import shlex
 import shutil
 import signal
+import subprocess
 import sys
 from collections.abc import Callable
 from pathlib import Path
@@ -62,6 +63,65 @@ def browser(folder: Path) -> dict[str, str]:
     script.write_text(f'#!/bin/sh\nprintf "%s" "$1" > {link}.new && mv {link}.new {link}\n', encoding="utf-8")
     script.chmod(0o700)
     return {"BROWSER": str(script)}
+
+
+# ---------- a fence around a program ----------
+
+
+_fence: dict[str, tuple[str | None, bool]] = {}  # by the path of bwrap: why it cannot, and whether it can forbid namespaces inside
+
+
+def bwrap_path() -> str | None:
+    return os.environ.get("DOCK_BWRAP") or shutil.which("bwrap")
+
+
+def installing() -> str:
+    try:
+        about = Path("/etc/os-release").read_text(encoding="utf-8")
+    except OSError:
+        about = ""
+    words = {line.split("=", 1)[0]: line.split("=", 1)[1].strip('"') for line in about.splitlines() if "=" in line}
+    known = f"{words.get('ID', '')} {words.get('ID_LIKE', '')}".split()
+    for names, command in ((("debian", "ubuntu"), "sudo apt install bubblewrap"), (("fedora", "rhel"), "sudo dnf install bubblewrap"), (("arch",), "sudo pacman -S bubblewrap")):
+        if set(names) & set(known):
+            return f". Install it with: {command}"
+    return ""
+
+
+def _try(bwrap: str, *more: str) -> bool:
+    """Tries it once for real: a setting of the system, or a container around us, can refuse."""
+    command = [bwrap, "--unshare-all", "--unshare-user", *more, "--ro-bind", "/", "/", "--proc", "/proc", "--dev", "/dev", "--", "/bin/sh", "-c", "exit 0"]
+    try:
+        return subprocess.run(command, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=20).returncode == 0
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+
+
+def _fence_here() -> tuple[str | None, bool]:
+    if not sys.platform.startswith("linux"):
+        return "A fence is only on Linux", False
+    bwrap = bwrap_path()
+    if bwrap is None or not os.access(bwrap, os.X_OK):
+        return f"A fence needs bubblewrap, which is not installed{installing()}", False
+    if bwrap not in _fence:
+        if not _try(bwrap):
+            _fence[bwrap] = ("A fence needs namespaces of its own, which this system refuses (an AppArmor setting of Ubuntu, or a container)", False)
+        else:
+            _fence[bwrap] = (None, _try(bwrap, "--disable-userns"))
+    return _fence[bwrap]
+
+
+def fence_missing() -> str | None:
+    """Why no fence can be made here, in one sentence."""
+    return _fence_here()[0]
+
+
+def fence_command(nests: bool) -> list[str]:
+    """The beginning of a command that runs behind a fence. `nests`: what runs there makes namespaces of its own."""
+    return [
+        bwrap_path(), "--die-with-parent", "--new-session", "--unshare-all", "--unshare-user", "--cap-drop", "ALL",
+        *(["--disable-userns"] if _fence_here()[1] and not nests else []),
+    ]
 
 
 # ---------- files ----------

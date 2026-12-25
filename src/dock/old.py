@@ -49,6 +49,9 @@ def forget(state_dir: Path, agent: str, context: str, before: float) -> bool:
             return False
         # First what the framework saved: if that fails, the conversation is still listed and is tried again.
         delete(state_dir / f"{agent}.checkpoints.sqlite3", CHECKPOINTS, context)
+        fenced = state_dir / f"{agent}.fence" / "data" / f"{agent}.checkpoints.sqlite3"
+        if not fenced.is_symlink():  # the agent can write that folder
+            delete(fenced, CHECKPOINTS, context)
         delete(state_dir / f"{agent}.tasks.sqlite3", TASKS, context)
         runs = [row[0] for row in db.execute("SELECT id FROM runs WHERE context=?", (context,))]
         with db:

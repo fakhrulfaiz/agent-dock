@@ -29,7 +29,7 @@ from mcp.client.streamable_http import streamable_http_client
 from mcp.shared.message import SessionMessage
 from mcp.types import CONNECTION_CLOSED, jsonrpc_message_adapter
 
-from dock import keys
+from dock import fence, keys
 from dock.config import allowed_variable, base_env, words
 from dock.sandbox import Remote, SandboxProblem
 
@@ -66,6 +66,7 @@ class Server:
     tools: tuple[str, ...] = ()  # those the agent may use
     ask: tuple[str, ...] = ()  # those a person is asked about each time
     there: str = ""  # the sandbox its command runs in; only for OWN_SCREEN
+    fenced: fence.Walls | None = None  # its command runs behind the fence of the agent; never from agent.yaml
 
     @property
     def variables(self) -> tuple[str, ...]:
@@ -75,7 +76,7 @@ class Server:
         return next((v for v in self.variables if not keys.value(v)), None)
 
     def same_place(self) -> tuple:
-        return self.name, self.url, self.token, self.command, self.env, self.there
+        return self.name, self.url, self.token, self.command, self.env, self.there, self.fenced
 
 
 # The screen of a sandbox (`runs_in: desktop`). The program is part of its image. It touches nothing outside, so nobody is asked.
@@ -261,7 +262,20 @@ class Connection:
         if self.server.command:
             command, *rest = self.server.command
             env = base_env() | {name: os.environ[name] for name in SCREEN if name in os.environ} | QUIET | {name: found for name in self.server.env if (found := keys.value(name))}
-            yield StdioServerParameters(command=command, args=rest, env=env, cwd=self.folder)
+            if self.server.fenced is None:
+                yield StdioServerParameters(command=command, args=rest, env=env, cwd=self.folder)
+                return
+            # A program in the agent's folder could be changed by the agent, so it gets the same fence.
+            npm = command in ("npx", "uvx", "npm", "pipx")  # these fetch the server when they start
+            around = fence.Fence(self.server.fenced, fence.Needs(tools=["node"]), installs=npm)
+            try:
+                await around.open()
+                inside = around.command([command, *rest], self.folder)
+                yield StdioServerParameters(command=inside[0], args=inside[1:], env=around.environment(env), cwd=self.folder)
+            except OSError as error:
+                raise ServerProblem(f"{self.server.name} could not be started: {error}") from error
+            finally:
+                around.close()
             return
 
         async def look(response) -> None:

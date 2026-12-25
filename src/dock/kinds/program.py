@@ -7,7 +7,7 @@ import re
 import shutil
 from pathlib import Path
 
-from dock import starters
+from dock import fence, starters
 from dock.config import words
 from dock.kinds.kind import Kind, Setting, Starter
 
@@ -22,7 +22,7 @@ LOGOS = {"node": "javascript", "deno": "javascript", "bun": "javascript", "npm":
 
 def found(agent, word: str) -> str | None:
     """The program a command names: in the agent's folder when it has a / in it, or else on the PATH."""
-    if agent.runs_in:  # it is looked for there
+    if agent.in_sandbox:  # it is looked for there
         return word
     if "/" in word or "\\" in word:
         path = agent.directory / word
@@ -52,7 +52,7 @@ def check(agent) -> None:
     for name in ("entry", "input", "output"):
         if getattr(agent, name):
             raise ValueError(f"A program does not use {name} in agent.yaml. Remove it")
-    if agent.runs_in:
+    if agent.in_sandbox:
         return
     built = build(agent)
     for first in (*(step[0] for step in built), command(agent)[0]):
@@ -62,6 +62,12 @@ def check(agent) -> None:
                     continue
                 raise ValueError(f"There is no program {first} in the folder of the agent")
             raise ValueError(f"{first} is not installed, or agent-dock cannot find it. Install it and start agent-dock again")
+
+
+def needs(agent) -> fence.Needs:
+    """What it starts and what builds it, when that is not in a system folder."""
+    built = [step[0] for step in build(agent)]
+    return fence.Needs(tools=[*(word for word in (*built, command(agent)[0]) if not Path(word).is_relative_to(agent.directory)), "node", "git"])
 
 
 def logo(agent) -> str:
@@ -111,7 +117,7 @@ def recognise(read) -> tuple[dict, dict[str, str]] | None:
 
 
 KIND = Kind(
-    name="Other language", icon="code", state=True, files="path", adapter="", file="agent.yaml", check=check, command=command, build=build, logo=logo, places=PLACES, sources=SOURCES, waits=True,
+    name="Other language", icon="code", state=True, files="path", adapter="", file="agent.yaml", check=check, command=command, build=build, needs=needs, logo=logo, places=PLACES, sources=SOURCES, waits=True,
     settings=(Setting("command", "Command that starts it", "node agent.mjs"), Setting("build", "Command that builds it", "Empty when there is nothing to build")),
     asks_note="Your program asks with run.askAgent(\"writer\", \"…\") in JavaScript, and run.AskAgent in Go.",
     tools_note="Your program uses them with run.use(\"github_search\", { query: \"…\" }) in JavaScript, and run.Use in Go. run.tools lists them.",

@@ -149,12 +149,18 @@ async def run(settings: Settings, agent: Agent, message: str, model: str | None,
                 run_id = str(uuid.uuid4())
                 events = worker.run(
                     run_id, context="cli", messages=[{"id": run_id, "text": message, **({"files": sent} if sent and not resume else {})}],
-                    model=model or agent.model, resume=resume, history=None, **({} if resume else data),
+                    model=model or agent.model, resume=resume, history=None, attended=sys.stdin.isatty(), **({} if resume else data),
                 )
                 shown = ""
                 while (event := await events.get())["type"] not in ("done", "interrupt", "error"):
                     if event["type"] == "step":
                         print(f"[{event['node']}]", file=sys.stderr)
+                    elif event["type"] == "fenced":
+                        print(event["text"], file=sys.stderr)
+                    elif event["type"] == "site" and not event["answered"].done():
+                        yes = input(f"\n{agent.name} wants to reach {event['host']}:{event['port']}, which is not on its list of sites.\nAllow it? (yes or no) > ")
+                        if not event["answered"].done():
+                            event["answered"].set_result(yes.strip().lower() in ("y", "yes"))
                     elif event["type"] == "call":
                         await tool(run_id, event)
                     elif event["type"] == "file" and (file := await worker.take(run_id, event, len(given))):

@@ -8,6 +8,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from dock import fence
 from dock.starters import USUAL
 
 if TYPE_CHECKING:
@@ -91,5 +92,8 @@ class Kind:
     bundled: Callable[[Agent], str | None] = lambda agent: None  # the program of dock.programs that an image with it needs
     # What its adapter needs beside the usual, in `load`.
     options: Callable[[Agent], dict] = lambda agent: {}
+    # Behind a fence (dock.fence): what it needs beside its folder, and whether its program makes namespaces of its own there.
+    needs: Callable[[Agent], fence.Needs] = lambda agent: fence.Needs()
+    nests: bool = False
     # Extra variables for its process, given the folder with its saved state.
     environment: Callable[[Agent, Path], dict[str, str]] = lambda agent, state: {}

@@ -13,6 +13,7 @@
 - `with_folder`: a command for a terminal that runs with a variable set to a folder, which it makes first
 - `browser`, `HANDS_OVER_LINKS`: variables that make a program hand over the address it wants to open, and whether they do
 - `roots`: where all folders start; on Windows each drive
+- `fence_missing`: why no fence can be made here, and `fence_command`: the beginning of a command behind one (dock.fence)
 - `ENVIRONMENT`, `EXTRA`: the variables of the user, and values of ours, that every agent gets
 - `VENV_PYTHON`: where Python is in a virtual environment
 - `LOCKS_FILES`: whether files that are in use cannot be replaced or moved
@@ -22,14 +23,16 @@ import sys
 
 if sys.platform == "win32":
     from dock.system.windows import (
-        ENVIRONMENT, EXTRA, HANDS_OVER_LINKS, LOCKS_FILES, VENV_PYTHON, Folder, Group, InUse, browser, good_name, left_out, move, retry, roots, start, with_folder,
+        ENVIRONMENT, EXTRA, HANDS_OVER_LINKS, LOCKS_FILES, VENV_PYTHON, Folder, Group, InUse, browser, fence_command, fence_missing, good_name, left_out, move, retry, roots, start,
+        with_folder,
     )
 else:
     from dock.system.posix import (
-        ENVIRONMENT, EXTRA, HANDS_OVER_LINKS, LOCKS_FILES, VENV_PYTHON, Folder, Group, InUse, browser, good_name, left_out, move, retry, roots, start, with_folder,
+        ENVIRONMENT, EXTRA, HANDS_OVER_LINKS, LOCKS_FILES, VENV_PYTHON, Folder, Group, InUse, browser, fence_command, fence_missing, good_name, left_out, move, retry, roots, start,
+        with_folder,
     )
 
 __all__ = [
-    "ENVIRONMENT", "EXTRA", "HANDS_OVER_LINKS", "LOCKS_FILES", "VENV_PYTHON", "Folder", "Group", "InUse", "browser", "good_name", "left_out", "move",
-    "retry", "roots", "start", "with_folder",
+    "ENVIRONMENT", "EXTRA", "HANDS_OVER_LINKS", "LOCKS_FILES", "VENV_PYTHON", "Folder", "Group", "InUse", "browser", "fence_command", "fence_missing",
+    "good_name", "left_out", "move", "retry", "roots", "start", "with_folder",
 ]

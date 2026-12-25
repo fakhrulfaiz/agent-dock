@@ -10,7 +10,7 @@ from pathlib import Path
 
 import yaml
 
-from dock import attachments, connections, forms, judge, keys, limits, pages, sandbox, team
+from dock import attachments, connections, fence, forms, judge, keys, limits, pages, sandbox, team
 from dock.config import allowed_variable
 from dock.files import leads_out, made_by_tool
 from dock.kinds import DEFAULT, KINDS, Kind
@@ -49,8 +49,8 @@ class Agent:
     build: str | None = None
     mcp: list[Server] = field(default_factory=list)  # servers with tools for it
     agents: list[team.Mate] = field(default_factory=list)  # other agents it may ask
-    runs_in: str | None = None  # one of dock.sandbox.PLACES; None is this computer
-    network: list[str] | None = None  # the addresses it may reach from there; None is all of the internet
+    runs_in: str | None = None  # dock.fence.PLACE, or one of dock.sandbox.PLACES; None is this computer
+    network: list[str] | None = None  # the addresses it may reach; None is all of the internet in a sandbox, and nothing listed behind a fence
     there: str | None = None  # the folder of agent-dock in its sandbox, once that is ready; never from agent.yaml
     limits: limits.Limits = limits.Limits()
     judge: judge.Judge | None = None  # the model that judges replies for tests; None when it has none
@@ -68,6 +68,19 @@ class Agent:
     rules: str = ""  # said before the first message of a conversation
     edits: bool = False  # it may change files in its folder without asking, as nothing there counts until it is saved
     trimmed: bool = False  # it starts without the person's own skills, plugins and connected tools
+
+    @property
+    def fenced(self) -> bool:
+        """It runs on this computer, behind dock.fence."""
+        return self.runs_in == fence.PLACE
+
+    @property
+    def in_sandbox(self) -> bool:
+        return self.runs_in in sandbox.PLACES
+
+    @property
+    def walls(self) -> fence.Walls:
+        return fence.Walls.of(self.directory, self.id, self.network)
 
     @property
     def kind(self) -> Kind:
@@ -105,7 +118,7 @@ class Agent:
     @property
     def variables(self) -> list[str]:
         """The keys it needs, by their names in dock.keys, those of its MCP servers too."""
-        return list(dict.fromkeys((*map(self.key_for, self.env), *([self.connection.key] if self.connection else []), *(v for s in self.mcp for v in s.variables), *([sandbox.KEY] if self.runs_in else []))))
+        return list(dict.fromkeys((*map(self.key_for, self.env), *([self.connection.key] if self.connection else []), *(v for s in self.mcp for v in s.variables), *([sandbox.KEY] if self.in_sandbox else []))))
 
     def variables_for(self, key: str) -> list[str]:
         """Where its libraries find this key, or what stands in for it."""
@@ -165,12 +178,14 @@ def load_agent(agents_dir: Path, agent_id: str) -> Agent | None:
             setattr(agent, key, value)
         if agent.framework not in KINDS:
             raise ValueError(f"Framework '{agent.framework}' is not supported (use {' or '.join(KINDS)})")
-        if agent.runs_in and agent.runs_in not in sandbox.PLACES:
-            raise ValueError(f"runs_in in agent.yaml must be {' or '.join(sandbox.PLACES)}, or left out for this computer")
+        if agent.runs_in and agent.runs_in != fence.PLACE and not agent.in_sandbox:
+            raise ValueError(f"runs_in in agent.yaml must be {', '.join((fence.PLACE, *sandbox.PLACES))}, or left out for this computer")
         agent.network = sandbox.read_network(data.get("network"))
         if agent.network is not None and not agent.runs_in:
             raise ValueError("network in agent.yaml needs runs_in: on this computer an agent can reach whatever you can")
         agent.mcp = read_servers(data.get("mcp"))
+        if agent.fenced:  # a program of the agent's folder could be changed by the agent
+            agent.mcp = [replace(server, fenced=agent.walls) if server.command else server for server in agent.mcp]
         agent.agents = team.read(data.get("agents"), agent_id)
         if agent.agents and any(server.name == team.TEAM.name for server in agent.mcp):
             raise ValueError("An MCP server cannot be called agents beside other agents. Give it another name")
@@ -243,6 +258,8 @@ def status_of(state_dir: Path, agent: Agent) -> tuple[str, str | None]:
         return "failed", agent.problem
     if variable := agent.missing_variable():
         return "needs_key", f"{agent.name} needs {variable}"
+    if agent.fenced and (problem := fence.unavailable()):
+        return "failed", f"{agent.name} cannot start: {problem}"
     if problem := known_problem(state_dir, agent):
         return "failed", problem
     return "ready", None

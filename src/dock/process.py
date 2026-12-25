@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import hashlib
 import json
 import logging
@@ -16,9 +17,9 @@ import time
 from dataclasses import replace
 from pathlib import Path, PurePosixPath
 
-from dock import attachments, forms, keys, system, team
+from dock import attachments, fence, forms, keys, system, team
 from dock.agents import Agent, remember_load
-from dock.config import allowed_variable, base_env, file_bytes
+from dock.config import allowed_variable, base_env, file_bytes, number
 from dock.connections import Access, through
 from dock.limits import Full, Gate, in_dollars, too_much
 from dock.messages import MAX_LINE, BadMessage, checked, explained
@@ -45,7 +46,7 @@ class AgentError(Exception):
 
 
 def agent_env(agent: Agent, state: Path) -> dict[str, str]:
-    env = {} if agent.there else base_env() | places(agent)
+    env = {} if agent.there else base_env() | ({} if agent.fenced else places(agent))
     for name in agent.env:
         if allowed_variable(name) and (value := keys.value(agent.key_for(name))):
             env[name] = value
@@ -67,6 +68,8 @@ def uv_path() -> str:
 
 def environment_of(agent: Agent) -> Path:
     """Where its packages are: in its own folder, or in DOCK_PACKAGES_DIR, as a container must not use those made for another system."""
+    if agent.fenced:  # apart, as it could put anything there, and what is without a fence must not run that
+        return agent.walls.packages
     if place := os.environ.get("DOCK_PACKAGES_DIR"):
         folder = agent.directory.resolve()  # its copy, for a coding agent, has packages of its own
         return Path(place).resolve() / f"{folder.name}-{hashlib.sha256(str(folder).encode()).hexdigest()[:8]}"
@@ -79,22 +82,41 @@ def forget_packages(agent: Agent) -> None:
         system.retry(shutil.rmtree, environment_of(agent))
 
 
-async def uv(agent: Agent, *options: str) -> int:
-    """Runs `uv sync` for the agent; returns its exit code."""
+@contextlib.asynccontextmanager
+async def installing(agent: Agent, command: list[str], env: dict[str, str], blocked: list[str]):
+    """The command and variables of an install or a build step: behind the fence of the agent, when it has one.
+    An install can run code of the agent. `blocked` gets what the fence refused."""
+    if not agent.fenced:
+        yield command, env
+        return
+    if problem := fence.unavailable():
+        raise AgentError(f"{agent.name} cannot start: {problem}")
+    around = fence.Fence(agent.walls, agent.kind.needs(agent), installs=True, note=blocked.append)
     try:
-        process, group = await system.start(
-            uv_path(), "sync", "--quiet", *options, "--project", str(agent.directory),
-            env=base_env() | {"UV_PROJECT_ENVIRONMENT": str(environment_of(agent))}, stdin=asyncio.subprocess.DEVNULL, stdout=asyncio.subprocess.DEVNULL,
-        )
-    except OSError as error:
-        log.error("Could not start uv (%s): %s", uv_path(), error)
-        raise AgentError("uv is not installed" if isinstance(error, FileNotFoundError) else "uv could not be started; see the service log") from None
-    try:
-        return await process.wait()
+        await around.open()
+        around.walls.packages.mkdir(parents=True, exist_ok=True)
+        wrapped = around.command(command, agent.directory), around.environment(env)
+        yield wrapped
     finally:
-        if process.returncode is None:
-            group.kill()
-        await group.gone()
+        around.close()
+
+
+async def uv(agent: Agent, *options: str, blocked: list[str] | None = None) -> int:
+    """Runs `uv sync` for the agent; returns its exit code."""
+    command = [uv_path(), "sync", "--quiet", *options, "--project", str(agent.directory)]
+    env = base_env() | {"UV_PROJECT_ENVIRONMENT": str(environment_of(agent))}
+    async with installing(agent, command, env, [] if blocked is None else blocked) as (command, env):
+        try:
+            process, group = await system.start(*command, env=env, stdin=asyncio.subprocess.DEVNULL, stdout=asyncio.subprocess.DEVNULL)
+        except OSError as error:
+            log.error("Could not start uv (%s): %s", uv_path(), error)
+            raise AgentError("uv is not installed" if isinstance(error, FileNotFoundError) else "uv could not be started; see the service log") from None
+        try:
+            return await process.wait()
+        finally:
+            if process.returncode is None:
+                group.kill()
+            await group.gone()
 
 
 async def interpreter(agent: Agent) -> str:
@@ -108,10 +130,11 @@ async def interpreter(agent: Agent) -> str:
         if await uv(agent, "--quiet", "--check") == 0:  # it says nothing at all
             return str(python)
         await packages_unused(agent)
-    code = await uv(agent)
+    blocked: list[str] = []
+    code = await uv(agent, blocked=blocked)
     if code != 0:
         log.error("uv sync for agent %s ended with code %s", agent.id, code)
-        raise AgentError(f"Could not install the packages of {agent.name}; see the service log")
+        raise AgentError(f"Could not install the packages of {agent.name}; see the service log{''.join(f'. {one}' for one in blocked[:1])}")
     if not python.is_file():
         log.error("uv sync for agent %s left no %s", agent.id, python)
         raise AgentError(f"The Python of {agent.name} is missing; see the service log")
@@ -138,6 +161,9 @@ async def build(agent: Agent) -> None:
         return
     async with building.setdefault(agent.directory, asyncio.Lock()):
         note = agent.directory / BUILT
+        if agent.fenced:  # the agent can write its folder, so a link there must not say where we write
+            agent.walls.data.mkdir(parents=True, exist_ok=True, mode=0o700)
+            note = agent.walls.data / BUILT
         try:
             before = note.read_text(encoding="utf-8")
         except (OSError, ValueError):
@@ -157,11 +183,15 @@ async def build(agent: Agent) -> None:
 
 async def run_step(agent: Agent, step: list[str]) -> None:
     said: list[str] = []
+    blocked: list[str] = []
     log.info("Building agent %s: %s", agent.id, " ".join(step))
+    async with installing(agent, step, base_env() | ({} if agent.fenced else places(agent)), blocked) as (command, env):
+        await built(agent, step, command, env, said, blocked)
+
+
+async def built(agent: Agent, step: list[str], command: list[str], env: dict[str, str], said: list[str], blocked: list[str]) -> None:
     try:
-        process, group = await system.start(
-            *step, heard=said.append, env=base_env() | places(agent), cwd=agent.directory, stdin=asyncio.subprocess.DEVNULL, stdout=asyncio.subprocess.PIPE,
-        )
+        process, group = await system.start(*command, heard=said.append, env=env, cwd=agent.directory, stdin=asyncio.subprocess.DEVNULL, stdout=asyncio.subprocess.PIPE)
     except OSError as error:
         log.error("Could not start %s: %s", step[0], error)
         raise AgentError(f"{Path(step[0]).name} could not be started; see the service log") from error
@@ -177,7 +207,8 @@ async def run_step(agent: Agent, step: list[str]) -> None:
     if code != 0:
         log.error("Building agent %s ended with code %s\n%s", agent.id, code, shown)
         problem, where = explained("".join(said) + "\n" + shown, agent.directory)
-        raise AgentError(f"Could not build {agent.name}: {problem}" if problem else f"Could not build {agent.name}; see the service log", where)
+        text = f"Could not build {agent.name}: {problem}" if problem else f"Could not build {agent.name}; see the service log"
+        raise AgentError(f"{text}{''.join(f'. {one}' for one in blocked[:1])}", where)
 
 
 LIVING: set[Worker] = set()  # those whose process may still run
@@ -207,6 +238,10 @@ class Worker:
         self._secrets = [keys.value(agent.key_for(name)) or "" for name in agent.env]  # as they are now; they can be set anew while it runs
         self.access: Access | None = None  # to its model, when that is asked through agent-dock
         self._words = ""  # the last of what a program that is not ours wrote to stderr
+        self.fence: fence.Fence | None = None  # around it, when it runs behind one
+        self.attended: dict[str, bool] = {}  # by run: whether a person can be asked
+        self._blocked: list[str] = []  # by the fence, while it loaded
+        self._sites: dict[asyncio.Future, str] = {}  # questions of the fence that wait, with their run
 
     @property
     def alive(self) -> bool:
@@ -215,7 +250,14 @@ class Worker:
     async def start(self, checkpoint: Path, state_dir: Path | None = None, extra_env: dict | None = None) -> None:
         foreign = self.agent.kind.command is not None  # not our worker
         self.files = checkpoint.with_name(f"{self.agent.id}.files")
-        if self.agent.runs_in:
+        if self.agent.fenced:  # before anything of it runs, or is installed
+            if problem := fence.unavailable():
+                raise AgentError(f"{self.agent.name} cannot start: {problem}")
+            # What a framework saves is where only this agent writes.
+            data = self.agent.walls.data / "data" if state_dir is not None and checkpoint.parent == state_dir else checkpoint.parent / "fenced"
+            data.mkdir(parents=True, exist_ok=True, mode=0o700)
+            checkpoint = data / checkpoint.name
+        if self.agent.in_sandbox:
             command = await self._go_there(checkpoint, state_dir)
             checkpoint = self._checkpoint_there(checkpoint, state_dir)
         elif foreign:
@@ -253,6 +295,8 @@ class Worker:
             if self.there:
                 await self._start_there(command, env, foreign)
             else:
+                if self.agent.fenced:
+                    command, env = await self._fenced(command, env, checkpoint.parent)
                 self.process, self.group = await system.start(
                     *command, heard=self._hear if foreign else None, env=env, cwd=self.agent.directory,
                     stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE, limit=64 * 1024 * 1024,
@@ -290,8 +334,44 @@ class Worker:
             remember_load(state_dir, self.agent, None if reply["ok"] else reply["problem"])
         if not reply.get("ok"):
             await self.stop()
-            raise AgentError(reply.get("problem") or f"{self.agent.name} did not start; see the service log", reply.get("where"))
+            said = reply.get("problem") or f"{self.agent.name} did not start; see the service log"
+            raise AgentError(f"{said}{''.join(f'. {one}' for one in self._blocked[:1])}", reply.get("where"))
         self.info = reply
+
+    async def _fenced(self, command: list[str], env: dict[str, str], data: Path) -> tuple[list[str], dict[str, str]]:
+        """The same behind its fence."""
+        needs = self.agent.kind.needs(self.agent)
+        self.files.mkdir(parents=True, exist_ok=True, mode=0o700)
+        needs.read.append(self.files)  # those of its messages
+        needs.write.append(data)
+        self.fence = fence.Fence(self.agent.walls, needs, nests=self.agent.kind.nests, ports=[self.access.port] if self.access else [], ask=self._ask_site, note=self._note)
+        await self.fence.open()
+        return self.fence.command(command, self.agent.directory), self.fence.environment(env)
+
+    async def _ask_site(self, host: str, port: int) -> bool:
+        """Asks the person, when it is clear whose request this is, and one is there."""
+        if len(self._runs) != 1:
+            return False
+        [(run, queue)] = self._runs.items()
+        if not self.attended.get(run):
+            return False
+        answered = asyncio.get_running_loop().create_future()
+        self._sites[answered] = run
+        queue.put_nowait({"type": "site", "id": f"site-{secrets.token_hex(6)}", "host": host, "port": port, "answered": answered})
+        try:
+            async with asyncio.timeout(number("DOCK_ANSWER_MINUTES", "30", float) * 60):
+                return await answered
+        except TimeoutError:
+            return False
+        finally:
+            self._sites.pop(answered, None)
+
+    def _note(self, text: str) -> None:
+        """Something was refused: it is told to the runs that may have asked for it."""
+        if not self._runs:
+            self._blocked.append(text)
+        for queue in self._runs.values():
+            queue.put_nowait({"type": "fenced", "text": text})
 
     async def _go_there(self, checkpoint: Path, state_dir: Path | None) -> list[str]:
         """Prepares its sandbox; returns the command that starts it there."""
@@ -415,6 +495,11 @@ class Worker:
             through.shut(self.access)
         if self.relay is not None:
             self.relay.close()
+        if self.fence is not None:
+            self.fence.close()
+        for answered in self._sites:
+            if not answered.done():
+                answered.set_result(False)
 
     def counted(self) -> dict | None:
         """The tokens of its run, when only that one can have used them. For a kind that does not tell them itself."""
@@ -428,11 +513,15 @@ class Worker:
     def _send(self, command: dict) -> None:
         self.process.stdin.write((json.dumps(command) + "\n").encode())
 
-    def run(self, run_id: str, **request) -> asyncio.Queue:
+    def run(self, run_id: str, attended: bool = False, **request) -> asyncio.Queue:
+        """`attended`: a person is there, whom the fence can ask."""
         if not self.alive:
             raise AgentError("The agent's process stopped")
         if self.access is not None:
             self.access.begin()
+        if self.fence is not None and not self._runs:
+            self.fence.begin()
+        self.attended[run_id] = attended
         if self.agent.record:
             request["record"] = True
         queue = self._runs[run_id] = asyncio.Queue()
@@ -451,7 +540,7 @@ class Worker:
     async def fetch(self, path: str, largest: int) -> bytes:
         """What is in a file the agent gives. Raises attachments.Refused."""
         if not self.there:
-            return await asyncio.to_thread(attachments.fetched, self.agent, path, largest)
+            return await asyncio.to_thread(attachments.fetched, self.agent, path, largest, self.fence.tmp if self.fence else None)
         try:
             return await self.there.get(path, largest)
         except SandboxProblem as problem:
@@ -484,6 +573,10 @@ class Worker:
 
     def forget(self, run_id: str) -> None:
         self._runs.pop(run_id, None)
+        self.attended.pop(run_id, None)
+        for answered, run in self._sites.items():
+            if run == run_id and not answered.done():
+                answered.set_result(False)
 
     async def cancel(self, run_id: str) -> None:
         """Stops a run; kills the whole process when the run does not stop."""
@@ -706,6 +799,12 @@ class Pool:
             worker.retired = True
         self._shared_start.pop(agent_id, None)
         self._sweep(agent_id)
+
+    async def end(self, agent_id: str) -> None:
+        """Ends its processes at once, with their runs."""
+        self.retire(agent_id)
+        for worker in list(self.workers.get(agent_id, [])):
+            await worker.kill()
 
     def _sweep(self, agent_id: str) -> None:
         for worker in [w for w in self.workers.get(agent_id, []) if w.retired and w.users == 0]:

@@ -24,6 +24,7 @@ TEAM = Server("agents")  # stands where the MCP server of a tool would be
 MAX_MATES = 20
 DEEPEST = 5  # agents that wait for each other
 CHAIN, CALLER = "dock_chain", "dock_caller"  # in the state of a call inside the service; a client cannot set it
+ATTENDED = "dock_attended"  # the same: whether a person waits at the other end of the chain
 TEXT = {"type": "object", "properties": {"message": {"type": "string", "description": "All that it has to know. It sees nothing of this conversation"},
                                          "files": {"type": "array", "items": {"type": "string"}, "description": "Names of files of this conversation that it gets too"}}, "required": ["message"]}
 
@@ -139,7 +140,7 @@ class Team:
     def __init__(self, load: Callable, host: Callable, ways) -> None:
         self.load, self.host, self.ways = load, host, ways
 
-    async def ask(self, below: Below, text: str, chain: tuple[str, ...], caller: dict, files: list[dict] = ()) -> dict:
+    async def ask(self, below: Below, text: str, chain: tuple[str, ...], caller: dict, files: list[dict] = (), attended: bool = False) -> dict:
         """One message to another agent. The end has `state`, and then `output`, `question` with `choices`, or `problem`. `given` has the files it gave."""
         other = self.load(below.agent)
         if other is None:
@@ -151,7 +152,7 @@ class Team:
             files = [{**file, "data": await asyncio.to_thread(file["path"].read_bytes)} for file in files]
         except OSError:
             return {"state": "failed", "problem": "a file for it is no longer there"}
-        talk = self.ways.talk(other, entry, below.conversation, str(uuid.uuid4()), text, None, inside={CHAIN: chain, CALLER: caller}, files=files)
+        talk = self.ways.talk(other, entry, below.conversation, str(uuid.uuid4()), text, None, inside={CHAIN: chain, CALLER: caller, ATTENDED: attended}, files=files)
         end = await talk.end()
         found = self.ways.outcome(other, end, talk)
         found["given"] = []
