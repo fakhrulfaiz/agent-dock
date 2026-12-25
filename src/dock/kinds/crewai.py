@@ -9,7 +9,7 @@ from dock.edit.calls import variable
 from dock.edit.crewai import PLACEHOLDER, TOOL, Editor
 from dock.files import FileProblem
 from dock.kinds.kind import Kind, Starter
-from dock.starters import TIME_ZONES, TOOLS, Model, list_field, literal, project, text_field, tools_field
+from dock.starters import CHECKER, TIME_ZONES, TOOLS, Model, check_field, list_field, literal, project, rounds_field, text_field, tools_field
 
 PACKAGES = ["crewai==1.15.54"]
 # No telemetry, tracing, prompts or version check, and no reading of .env files.
@@ -24,10 +24,36 @@ def environment(agent, state: Path) -> dict[str, str]:
     return QUIET | {"CREWAI_STORAGE_DIR": str(state / f"{agent.id}.crewai")}
 
 
+CHECK = '''
+MOST_ROUNDS = {rounds}  # drafts of one task, at most
+CHECKER = {checker}
+
+
+def checked(llm: LLM, points: str):
+    """Reads each draft of a task. What is wrong goes back to the member, until it is right or there were MOST_ROUNDS drafts."""
+    drafts = 0
+
+    def check(draft: TaskOutput) -> tuple[bool, str]:
+        nonlocal drafts
+        drafts += 1
+        asked = [{{"role": "system", "content": f"{{points}}\\n\\n{{CHECKER}}"}},
+                 {{"role": "user", "content": f"Task:\\n{{draft.description}}\\n\\nAnswer:\\n{{draft.raw}}"}}]
+        found = str(llm.call(asked)).strip()
+        if found.strip(".").upper() == "OK":
+            return True, draft.raw
+        if drafts >= MOST_ROUNDS:
+            return True, f"{{draft.raw}}\\n\\nStill not right: {{found}}"
+        return False, found
+
+    return check
+'''
+
+
 def crew(agent_id: str, data: dict) -> dict[str, str]:
     model = Model(data)
     members, tasks = list_field(data, "members", "member"), list_field(data, "tasks", "task")
-    taken = {"os", "llm", "model", "build", "tools", *TOOLS}
+    taken = {"os", "llm", "model", "build", "tools", "checked", *TOOLS}
+    checks = False
     used: set[str] = set()
     texts: list[str] = []
     names, lines = [], []
@@ -50,10 +76,13 @@ def crew(agent_id: str, data: dict) -> dict[str, str]:
         who = task.get("member")
         if not isinstance(who, int) or isinstance(who, bool) or not 0 <= who < len(names):
             raise FileProblem(f"Choose who does task {i}")
+        points = check_field(task, f"What must be right in task {i}")
+        checks = checks or bool(points)
         lines.append(
             f"    task_{i} = Task(\n        description={quoted(task, 'description', f'Description of task {i}')},\n"
             f"        expected_output={quoted(task, 'expected_output', f'Expected output of task {i}')},\n"
-            f"        agent={names[who]},\n    )\n"
+            f"        agent={names[who]},\n"
+            + (f"        guardrail=checked(llm, {literal(points)}),\n        guardrail_max_retries=MOST_ROUNDS,\n" if points else "") + "    )\n"
         )
     found = list(dict.fromkeys(name for text in texts for name in PLACEHOLDER.findall(text)))
     if "message" not in found:
@@ -71,9 +100,11 @@ def crew(agent_id: str, data: dict) -> dict[str, str]:
         ),
         "crew.py": (
             ("import os\n\n" if model.key else "")
-            + "from crewai import LLM, Agent, Crew, Process, Task\n"
+            + f"from crewai import LLM, Agent, Crew, Process, Task{', TaskOutput' if checks else ''}\n"
             + (f"\nfrom tools import {', '.join(t for t in TOOLS if t in used)}\n" if used else "")
-            + f"\nMODEL = {literal(model.name)}\n\n\ndef build(model: str | None) -> Crew:\n"
+            + f"\nMODEL = {literal(model.name)}\n"
+            + (CHECK.format(rounds=rounds_field(data), checker=literal(CHECKER)).lstrip("\n") if checks else "")
+            + "\n\ndef build(model: str | None) -> Crew:\n"
             + f'    llm = LLM(model=model or MODEL, provider="{model.about["crew"]}", {model.arguments()})\n'
             + "".join(lines)
             + f"    return Crew(\n        agents=[{', '.join(names)}],\n"
@@ -101,7 +132,7 @@ KIND = Kind(
     name="CrewAI", picture=True, again=True, editor=Editor, icon="crewai", adapter="_dock_crewai", file="crew.py", environment=environment,
     input_label="Placeholder the message fills",
     starters=(
-        Starter("crew", "Crew", crew, form="crew", about="Several members who work through a list of tasks. You describe them here, without code."),
+        Starter("crew", "Crew", crew, form="crew", checks=True, about="Several members who work through a list of tasks. You describe them here, without code."),
         Starter("crewai", "Blank CrewAI", blank, blank=True, about="A very small crew in Python that opens in Code."),
     ),
 )

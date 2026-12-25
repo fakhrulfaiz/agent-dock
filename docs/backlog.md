@@ -19,6 +19,7 @@ Things that work for one and not yet for the others. A line goes away when it wo
 
 | What | Works for | Still to do | Size |
 |---|---|---|---|
+| **An agent that checks its answer** (New agent) | LangGraph, Pydantic AI, CrewAI | OpenAI Agents SDK: its guardrails can only stop an answer, so it needs a loop of our own. Google ADK: its loop agent is being replaced by graph workflows, so it waits for those. Adding it to an agent that is already there, from the picture. A check by code instead of a model | S each |
 | **Old conversations are deleted whole** (`DOCK_KEEP_DAYS`) | Agents on this computer | Agents in a sandbox keep what their framework saved inside the sandbox. The page does not show how large the trash is or empty it: it has no place for settings of the service | S |
 | **Sign in with a button** | Claude, Codex | OpenCode, Gemini CLI, Pi. They sign in inside their own terminal screen, so first find out whether each can do it without one | M |
 | **Several accounts** | Claude, Codex | OpenCode, Gemini CLI, Pi. First find out whether each can keep its sign-in in another folder | S each |

@@ -526,6 +526,30 @@ function Examples(props: {
   )
 }
 
+function Rounds({ form, set }: Pick<Part, "form" | "set">) {
+  return (
+    <Field
+      label="Most rounds"
+      note="Each draft and each check asks the model once"
+      className="max-w-60"
+    >
+      {(id) => (
+        <Input
+          id={id}
+          required
+          type="number"
+          min={1}
+          max={10}
+          value={form.rounds}
+          onChange={(e) => set({ rounds: e.target.value })}
+        />
+      )}
+    </Field>
+  )
+}
+
+const RIGHT = "Such as: at most five sentences, and every price has a currency"
+
 function ChatPart({ form, starter, set }: Part) {
   return (
     <>
@@ -543,6 +567,23 @@ function ChatPart({ form, starter, set }: Part) {
       </Field>
       <Engine form={form} starter={starter} set={set} />
       <Tools value={form.tools} onChange={(tools) => set({ tools })} />
+      {starter.checks && (
+        <Field
+          label="What must be right (optional)"
+          note="A second look at each answer. What is wrong goes back, and it is written again"
+        >
+          {(id) => (
+            <Textarea
+              id={id}
+              rows={2}
+              placeholder={RIGHT}
+              value={form.check}
+              onChange={(e) => set({ check: e.target.value })}
+            />
+          )}
+        </Field>
+      )}
+      {starter.checks && form.check.trim() && <Rounds form={form} set={set} />}
     </>
   )
 }
@@ -821,9 +862,21 @@ function CrewPart({ form, starter, set }: Part) {
                 )}
               </Field>
             </div>
+            <Field label="What must be right (optional)">
+              {(id) => (
+                <Textarea
+                  id={id}
+                  rows={1}
+                  placeholder={RIGHT}
+                  value={task.check}
+                  onChange={(e) => change({ check: e.target.value })}
+                />
+              )}
+            </Field>
           </>
         )}
       </Rows>
+      {tasks.some((t) => t.check.trim()) && <Rounds form={form} set={set} />}
     </>
   )
 }

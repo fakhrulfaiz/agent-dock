@@ -164,6 +164,21 @@ your own computer.
 There are three tools to start with: the current time, a calculator, and one that fetches a web page.
 That last one refuses addresses on your computer and your local network.
 
+#### An agent that checks its answer
+
+With LangGraph, Pydantic AI and CrewAI you can fill in **What must be right**, such as "at most five sentences, and every price has a currency". The model then reads
+each answer again as a checker. When something is wrong, the answer goes back with the reason and is written again. A crew has this for each task.
+
+**Most rounds** is how many drafts there may be of one answer. After the last one you get that draft, and below it what is still not right. Each draft and each check
+asks the model once, so three rounds can cost six times as much as one answer.
+
+The points and the number are at the top of the code as `POINTS` and `MOST_ROUNDS`. In a crew the points are with the task.
+
+The checker is a model too, and can be wrong. When your own code can tell what is right, such as a sum or a date, use a **router** with your own function
+[on the picture](#change-the-picture) instead.
+
+#### What it writes
+
 The form writes ordinary files in `agents/<folder>`. After that they are yours to change, here or in your
 own editor.
 

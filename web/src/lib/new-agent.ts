@@ -18,6 +18,7 @@ export type Job = {
   key: string
   description: string
   expected: string
+  check: string // what must be right; empty when nothing checks it
   member: string // the key of who does it, so it follows a member that is moved or renamed
 }
 /** Code at a Git address, before anything of it is installed or run. */
@@ -51,6 +52,8 @@ export type NewAgent = {
   address: string
   prompt: string
   tools: string[]
+  check: string
+  rounds: string // drafts of one answer, at most
   members: Member[]
   tasks: Job[]
   program: string
@@ -90,6 +93,7 @@ export const newJob = (member: string, description = ""): Job => ({
   key: newId(),
   description,
   expected: "",
+  check: "",
   member,
 })
 
@@ -109,6 +113,8 @@ export function emptyAgent(starters: Starter[]): NewAgent {
     address: "",
     prompt: "",
     tools: [],
+    check: "",
+    rounds: "3",
     members: [member],
     tasks: [newJob(member.key, "{message}")],
     program: programs[0]?.id ?? "",
@@ -146,7 +152,13 @@ export function requestOf(
   const { provider, model, key, address } = form
   const engine = { provider, model, key, address }
   if (starter?.form === "prompt")
-    return { ...about, ...engine, prompt: form.prompt, tools: form.tools }
+    return {
+      ...about,
+      ...engine,
+      prompt: form.prompt,
+      tools: form.tools,
+      ...(starter.checks && { check: form.check, rounds: +form.rounds }),
+    }
   if (starter?.form === "coding") {
     const { program, folder, accept, edits, withKey, keyName, account } = form
     return {
@@ -166,6 +178,7 @@ export function requestOf(
   return {
     ...about,
     ...engine,
+    rounds: +form.rounds,
     members: form.members.map(({ role, goal, backstory, tools }) => ({
       role,
       goal,
@@ -175,6 +188,7 @@ export function requestOf(
     tasks: form.tasks.map((task) => ({
       description: task.description,
       expected_output: task.expected,
+      check: task.check,
       member: Math.max(
         0,
         form.members.findIndex((m) => m.key === task.member)

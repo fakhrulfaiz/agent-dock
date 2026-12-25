@@ -253,6 +253,7 @@ export type Starter = {
   icon: string
   group: string // the framework
   form: "prompt" | "crew" | "coding" | "address" | ""
+  checks: boolean // it can check its answers and write them again
   providers: { id: string; name: string; model: string; key: string }[]
   choices: { id: string; name: string; asks: boolean }[]
 }

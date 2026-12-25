@@ -25,6 +25,7 @@ class Starter:
     choices: Sequence[dict] = ()  # what its form on the page offers
     form: str = ""  # the part of the page's form it needs; empty for the usual name and description
     providers: Sequence[str] = USUAL  # of models, when its form asks for one
+    checks: bool = False  # its form can ask what must be right, and the agent then checks its answers and writes them again
     about: str = ""  # one sentence for a person who has to choose
     icon: str = ""  # when it is not that of its kind
     group: str = ""  # what it stands under for a person; empty for the name of its kind

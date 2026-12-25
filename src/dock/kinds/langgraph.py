@@ -7,15 +7,39 @@ import json
 from dock import starters
 from dock.edit.langgraph import TOOL, Editor
 from dock.kinds.kind import Kind, Starter
-from dock.starters import TIME_ZONES, Model, literal, project, text_field, tools_field
+from dock.starters import CHECKER, TIME_ZONES, Model, check_field, literal, project, rounds_field, text_field, tools_field
 
 PACKAGES = ["langgraph==1.3.5", "langgraph-checkpoint-sqlite==3.2.0"]
+
+
+CHECK = '''
+POINTS = {points}
+CHECKER = {checker}
+
+
+async def check(state: State, config: RunnableConfig) -> Command:
+    """Reads the draft. What is wrong goes back to the model, until it is right or there were MOST_ROUNDS drafts."""
+    draft, people = state["messages"][-1], [m for m in state["messages"] if m.type == "human"]
+    drafts = next(i for i, m in enumerate(reversed(people), 1) if m.name != "check")
+    name = config["configurable"].get("model", MODEL)
+    # "nostream" keeps what it says out of the reply.
+    llm = {llm}.with_config(tags=["nostream"])
+    question = f"Message:\\n{{people[-drafts].text}}\\n\\nAnswer:\\n{{draft.text}}"
+    found = (await llm.ainvoke([SystemMessage(f"{{POINTS}}\\n\\n{{CHECKER}}"), HumanMessage(question)])).text.strip()
+    if found.strip(".").upper() == "OK":
+        return Command(goto=END)
+    if drafts >= MOST_ROUNDS:
+        return Command(goto=END, update={{"messages": [AIMessage(f"{{draft.text}}\\n\\nStill not right: {{found}}", id=draft.id)]}})
+    again = HumanMessage(f"This is not right yet: {{found}}\\n\\nWrite the whole answer again, without a word about this check.", name="check")
+    return Command(goto="model", update={{"messages": [again]}})
+
+'''
 
 
 def chat_agent(agent_id: str, data: dict) -> dict[str, str]:
     model, tools = Model(data), tools_field(data)
     prompt = text_field(data, "prompt", "Prompt")
-    about = model.about
+    points, about = check_field(data), model.about
     imports = [f"from {about['module']} import {about['class']}", "from langchain_core.messages import SystemMessage",
                "from langchain_core.runnables import RunnableConfig",
                "from langgraph.graph import END, START, StateGraph, add_messages"]
@@ -32,13 +56,26 @@ def chat_agent(agent_id: str, data: dict) -> dict[str, str]:
     )
     if tools:
         imports[3] = "from langgraph.graph import START, StateGraph, add_messages"
+    checked = most = ""
+    if points:
+        imports[1] = "from langchain_core.messages import AIMessage, HumanMessage, SystemMessage"
+        imports[3] = "from langgraph.graph import END, START, StateGraph, add_messages"
+        imports.append("from langgraph.types import Command")
+        most = f"\nMOST_ROUNDS = {rounds_field(data)}  # drafts of one answer, at most"
+        checked = CHECK.format(points=literal(points), checker=literal(CHECKER), llm=f"{about['class']}(model=name, {model.arguments()})")
+        wiring = (
+            'builder.add_node("check", check, destinations={"model": "again", END: "right"})\nbuilder.add_edge(START, "model")\n'
+            + ('builder.add_node("tools", ToolNode(TOOLS))\n'
+               'builder.add_conditional_edges("model", tools_condition, {"tools": "tools", END: "check"})\nbuilder.add_edge("tools", "model")\n'
+               if tools else 'builder.add_edge("model", "check")\n')
+        )
     graph = f'''{system}from typing import Annotated, TypedDict
 
 {chr(10).join(sorted(imports))}
 {use_tools}
 PROMPT = {literal(prompt)}
 
-MODEL = {literal(model.name)}{listed}
+MODEL = {literal(model.name)}{most}{listed}
 
 
 class State(TypedDict):
@@ -50,7 +87,7 @@ async def model(state: State, config: RunnableConfig):
     llm = {about['class']}(model=name, {model.arguments()}, stream_usage=True){bind}
     return {{"messages": [await llm.ainvoke([SystemMessage(PROMPT), *state["messages"]])]}}
 
-
+{checked}
 builder = StateGraph(State)
 builder.add_node("model", model)
 {wiring}'''
@@ -94,7 +131,7 @@ KIND = Kind(
     name="LangGraph", picture=True, editor=Editor, icon="langgraph", state=True, again=True, adapter="_dock_langgraph", file="graph.py", shared=True,
     input_label="Field the message goes in", output=True,
     starters=(
-        Starter("chat", "Chat agent", chat_agent, form="prompt", about="A model with your prompt and a few tools. You describe it here, without code."),
+        Starter("chat", "Chat agent", chat_agent, form="prompt", checks=True, about="A model with your prompt and a few tools. You describe it here, without code."),
         Starter("langgraph", "Blank LangGraph", blank, blank=True, about="A very small graph in Python that opens in Code."),
     ),
 )
