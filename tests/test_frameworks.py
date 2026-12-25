@@ -135,8 +135,9 @@ def test_an_adk_agent_asks_hands_over_and_goes_on_after_a_stop(adk_environment, 
     assert "".join(p["text"] for e in streamed if "artifactUpdate" in e for p in e["artifactUpdate"]["artifact"]["parts"]) == "one saw 1"
     asked = dock.send("one", "c", "pay")
     assert state_of(asked) == "INPUT_REQUIRED" and said(asked) == "Allow pay (amount: 5)? (yes or no)"
+    assert [one["name"] for one in asked["metadata"]["ask"]["choices"]] == ["Allow", "Do not allow"]  # buttons
     assert steps(dock) == [("first", "waiting"), ("first tools", "waiting")]
-    assert reply_of(dock.send("one", "c", "yes", task_id=asked["id"])) == "one saw 2"
+    assert reply_of(dock.send("one", "c", "Allow", task_id=asked["id"])) == "one saw 2"
     assert reply_of(dock.send("one", "c", "move")) == "two saw 3"
     assert [path for path, _ in steps(dock)] == ["first", "first tools", "second"]
     assert reply_of(dock.send("one", "new", "hi", model="three")) == "three saw 1"
@@ -170,6 +171,7 @@ def test_a_pydantic_ai_agent_asks_and_remembers(pydantic_ai_environment, server,
     assert reply_of(dock.send("one", "c", "hi")) == "you wrote 1"
     asked = dock.send("one", "c", "pay")
     assert state_of(asked) == "INPUT_REQUIRED" and said(asked) == "Allow pay (amount: 5)? (yes or no)"
+    assert [one["name"] for one in asked["metadata"]["ask"]["choices"]] == ["Allow", "Do not allow"]  # buttons
     dock.stop()
     dock = server()  # the question is still there
     assert reply_of(dock.send("one", "c", "yes", task_id=asked["id"])) == "then: paid 5"
@@ -191,6 +193,7 @@ def test_an_agent_of_openai_agents_asks_hands_over_and_goes_on(openai_agents_env
     assert reply_of(dock.send("one", "c", "hi")) == "one saw 1"
     asked = dock.send("one", "c", "pay")
     assert state_of(asked) == "INPUT_REQUIRED" and said(asked) == "Allow pay (amount: 5)? (yes or no)"
+    assert [one["name"] for one in asked["metadata"]["ask"]["choices"]] == ["Allow", "Do not allow"]  # buttons
     assert steps(dock) == [("first", "waiting")]
     dock.stop()
     dock = server()  # the question is still there

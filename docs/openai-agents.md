@@ -60,7 +60,7 @@ A tool that needs a yes is asked about first:
 def pay_back(number: str, euros: float) -> str: ...
 ```
 
-The person sees `Allow pay_back (number: 1001, euros: 40)? (yes or no)`. After a yes the tool runs. After a no the model is told, and
+The person sees `Allow pay_back (number: 1001, euros: 40)?` with two buttons, **Allow** and **Do not allow**. Typing `yes` works too. After a yes the tool runs. After a no the model is told, and
 answers without it. The question is still there after a restart.
 
 ## Conversations

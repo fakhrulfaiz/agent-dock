@@ -125,6 +125,8 @@ It is there for every kind of agent, see [sandbox.md](sandbox.md). What is left:
 
 | Item | Size | Notes |
 |---|---|---|
+| **A question with a form** | M | An agent asks for several things at once, such as a date, an amount and a yes, and the chat shows a field for each. Today a question has buttons or a free text, and only the first message of an agent that `takes` an object has a form. The fields are written as in `takes`; AG-UI carries them in `responseSchema`, A2A and JSON need a field for them |
+| **Share chat** | M | A link, with a QR code, that opens only the chat with one agent: no code, runs, keys or other agents. Can be switched off. Also in a published image |
 | **Packages view** | M | Each agent's packages, their size, updates, and a clean-up of what no agent uses |
 | **Restart on change** | S | For people who edit in their own editor |
 

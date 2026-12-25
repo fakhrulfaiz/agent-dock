@@ -15,7 +15,7 @@ def read(state: State):
 
 
 def ask(state: State):
-    reply = interrupt(f"Approve this expense? {state['summary']} (yes or no)")
+    reply = interrupt({"question": f"Approve this expense? {state['summary']}", "choices": ["Yes", "No"]})
     verdict = "Approved" if reply.strip().lower() in ("y", "yes") else "Rejected"
     return {"answer": f"{verdict}: {state['summary']}"}
 

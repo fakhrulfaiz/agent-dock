@@ -401,13 +401,13 @@ class Usage:
                 "cached_tokens": add("cached_content_token_count")}
 
 
-def question_of(call) -> str:
+def question_of(call) -> dict:
     given = call.args or {}
     if call.name == "adk_request_input":
-        return as_text(given.get("message")) or "It needs an answer to go on"
+        return {"question": as_text(given.get("message")) or "It needs an answer to go on"}
     original = given.get("originalFunctionCall") or {}
     values = ", ".join(f"{k}: {as_text(v)}" for k, v in (original.get("args") or {}).items())
-    return f"Allow {original.get('name', 'this tool')}{f' ({values})' if values else ''}? (yes or no)"
+    return dock_tools.permission(f"Allow {original.get('name', 'this tool')}{f' ({values})' if values else ''}?")
 
 
 async def in_thread(function, arguments: dict):
@@ -548,7 +548,7 @@ class Adapter:
             raise
         if asks:
             steps.close("waiting")
-            emit({"type": "interrupt", "question": question_of(asks[0]), "usage": usage.total()})
+            emit({"type": "interrupt", **question_of(asks[0]), "usage": usage.total()})
             return
         if failed:
             steps.close("failed")

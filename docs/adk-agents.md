@@ -55,7 +55,7 @@ A tool that needs a yes is asked about first:
 FunctionTool(pay, require_confirmation=True)
 ```
 
-The person sees `Allow pay (amount: 5)? (yes or no)`, and the work goes on from there after the answer. A question from a workflow
+The person sees `Allow pay (amount: 5)?` with two buttons, **Allow** and **Do not allow**. Typing `yes` works too, and the work goes on from there after the answer. A question from a workflow
 is shown the same way.
 
 ## Conversations

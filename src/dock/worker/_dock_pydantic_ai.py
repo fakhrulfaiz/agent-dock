@@ -256,7 +256,7 @@ class Adapter:
                 emit({"type": "node", "id": step, "state": "waiting"})
             self.kept.put(request["context"], result.all_messages_json(), [call.tool_call_id for call in output.approvals])
             wanted = [f"{c.tool_name} ({', '.join(f'{k}: {as_text(v)}' for k, v in c.args_as_dict().items())})".replace(" ()", "") for c in output.approvals]
-            emit({"type": "interrupt", "question": f"Allow {' and '.join(wanted)}? (yes or no)", "usage": usage})
+            emit({"type": "interrupt", **dock_tools.permission(f"Allow {' and '.join(wanted)}?"), "usage": usage})
             return
         self.kept.put(request["context"], result.all_messages_json(), [])
         for step in [*open_.values(), me]:

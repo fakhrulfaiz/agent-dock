@@ -141,6 +141,12 @@ def of(*servers: str) -> list[dict]:
     return [tool for tool in offered if not servers or tool["server"] in servers]
 
 
+def permission(question: str) -> dict:
+    """What is sent with a question that a yes or a no answers: buttons where there are some, and words where there are not."""
+    return {"question": f"{question} (yes or no)",
+            "ask": {"text": question, "step": None, "choices": [{"name": "Allow", "kind": "allow_once"}, {"name": "Do not allow", "kind": "reject_once"}]}}
+
+
 def shown(name: str) -> bool:
     """Whether a page may see what this tool of the agent itself gets and answers. Those of MCP servers go through the service, which knows it."""
     return name in shows["tools"] and all(name != tool["name"] for tool in offered)

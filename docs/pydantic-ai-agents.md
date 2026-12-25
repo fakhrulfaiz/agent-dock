@@ -45,7 +45,7 @@ instructions should say which JSON to write.
 Agent(..., tools=[Tool(delete_reminder, requires_approval=True)])
 ```
 
-The person sees `Allow delete_reminder (text: Call Ada)? (yes or no)`. After a yes the tool runs. After a no the model is told, and
+The person sees `Allow delete_reminder (text: Call Ada)?` with two buttons, **Allow** and **Do not allow**. Typing `yes` works too. After a yes the tool runs. After a no the model is told, and
 answers without it. The question is still there after a restart.
 
 ## Conversations

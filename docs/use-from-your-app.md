@@ -40,7 +40,7 @@ curl http://127.0.0.1:8790/agents/approve-expense/invoke \
 These commands are for a Linux shell, or Git Bash on Windows. The agent asks a question:
 
 ```json
-{"conversation": "trip-1", "id": "…", "state": "input_required", "question": "Approve this expense? Taxi 30 USD (yes or no)", "choices": []}
+{"conversation": "trip-1", "id": "…", "state": "input_required", "question": "Approve this expense? Taxi 30 USD", "choices": ["Yes", "No"]}
 ```
 
 The next message in the same conversation is the answer. Send `{"input": "yes", "conversation": "trip-1"}`:

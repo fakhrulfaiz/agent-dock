@@ -172,7 +172,8 @@ async def run(settings: Settings, agent: Agent, message: str, model: str | None,
                     else:
                         print(("\n" if shown else "") + event["reply"])
                     return 0
-                print(event["question"])
+                choices = [choice["name"] for choice in (event.get("ask") or {}).get("choices", ())]
+                print(f"{event['ask']['text']} ({' / '.join(choices)})" if choices else event["question"])
                 if not sys.stdin.isatty():
                     return 0
                 try:

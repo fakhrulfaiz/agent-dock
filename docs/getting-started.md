@@ -27,7 +27,7 @@ The first time, this installs the agent's packages. Then you see:
 ```
 [read]
 [ask]
-Approve this expense? Taxi 30 USD (yes or no)
+Approve this expense? Taxi 30 USD (Yes / No)
 >
 ```
 

@@ -330,7 +330,7 @@ class Adapter:
             steps.finish("waiting")
             self.kept.put(request["context"], items, last, result.to_state().to_json())
             wanted = [f"{one.name} ({', '.join(f'{k}: {as_text(v)}' for k, v in arguments_of(one.arguments).items())})".replace(" ()", "") for one in result.interruptions]
-            emit({"type": "interrupt", "question": f"Allow {' and '.join(wanted)}? (yes or no)", "usage": usage})
+            emit({"type": "interrupt", **dock_tools.permission(f"Allow {' and '.join(wanted)}?"), "usage": usage})
             return
         reply = as_text(result.final_output)
         steps.finish("done", reply)
