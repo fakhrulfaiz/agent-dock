@@ -91,10 +91,12 @@ async def installing(agent: Agent, command: list[str], env: dict[str, str], bloc
         return
     if problem := fence.unavailable():
         raise AgentError(f"{agent.name} cannot start: {problem}")
-    around = fence.Fence(agent.walls, agent.kind.needs(agent), installs=True, note=blocked.append)
+    needs = agent.kind.needs(agent)
+    agent.walls.packages.mkdir(parents=True, exist_ok=True)
+    needs.write.append(agent.walls.packages)
+    around = fence.Fence(agent.walls, needs, installs=True, note=blocked.append)
     try:
         await around.open()
-        around.walls.packages.mkdir(parents=True, exist_ok=True)
         wrapped = around.command(command, agent.directory), around.environment(env)
         yield wrapped
     finally:

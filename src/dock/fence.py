@@ -27,7 +27,7 @@ from dock.config import number, port, state_dir
 log = logging.getLogger("dock")
 
 PLACE = "fence"  # what `runs_in` says
-NAME = "This computer, with a fence"
+NAME = "This computer, fenced"
 WORKER = Path(__file__).parent / "worker"
 LAUNCHER = WORKER / "_dock_fenced.py"
 SOCKETS = "/run/dock-fence"
@@ -220,6 +220,8 @@ class Fence:
                 add("--ro-bind", one)
         for word in ("uv", command[0], *self.needs.tools):
             self._tool(word, add, links)
+        if self.walls.packages.is_dir() and not self.walls.packages.is_symlink():  # to read; an install is given them to write
+            add("--ro-bind", self.walls.packages)
         add("--bind", self.walls.home)
         writable = [self.walls.directory, *self.needs.write]
         for folder in writable:

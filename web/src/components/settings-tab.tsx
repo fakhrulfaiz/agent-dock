@@ -8,6 +8,7 @@ import { FieldTable } from "@/components/object-form"
 import { Naming } from "@/components/naming"
 import { OtherAgents } from "@/components/mates"
 import { PageTools } from "@/components/page-settings"
+import { SiteList } from "@/components/site-list"
 import { ToolServers } from "@/components/tool-servers"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -213,6 +214,9 @@ function Settings(loaded: Loaded) {
     </Field>
   )
   const program = inside.models?.length ? inside.models : null
+  const fenced = values.runs_in === "fence"
+  const place = dock.places.find((p) => p.id === values.runs_in)
+  const fenceOff = dock.places.find((p) => p.id === "fence")?.off
   return (
     <form
       autoComplete="off"
@@ -230,13 +234,21 @@ function Settings(loaded: Loaded) {
             )
           if (changed.some((k) => [...NETWORK, "runs_in"].includes(k))) {
             const sites = listOf(values.sites)
-            if (values.runs_in && values.network === "some" && !sites.length)
+            const fenced = values.runs_in === "fence"
+            const some = !fenced && values.network === "some"
+            if (values.runs_in && some && !sites.length)
               throw new Error("Name at least one address it may reach")
             wanted.network = !values.runs_in
               ? ""
-              : values.network === "some"
-                ? sites
-                : values.network
+              : values.network === "none"
+                ? "none"
+                : fenced
+                  ? sites.length
+                    ? sites
+                    : ""
+                  : some
+                    ? sites
+                    : ""
           }
           if (changed.some((k) => SHOWS.includes(k))) {
             const state = listOf(values.shows_state)
@@ -296,9 +308,12 @@ function Settings(loaded: Loaded) {
           <Field
             label="Runs in"
             note={
-              values.runs_in
-                ? "It cannot reach your files. It needs Agentry Sandbox and its key"
-                : "It can do whatever you can"
+              place?.off ??
+              (fenced
+                ? null
+                : values.runs_in
+                  ? "It cannot reach your files. It needs Agentry Sandbox and its key"
+                  : "It can do whatever you can")
             }
           >
             {(id) => (
@@ -311,7 +326,11 @@ function Settings(loaded: Loaded) {
               >
                 <NativeSelectOption value="">This computer</NativeSelectOption>
                 {dock.places.map((p) => (
-                  <NativeSelectOption key={p.id} value={p.id}>
+                  <NativeSelectOption
+                    key={p.id}
+                    value={p.id}
+                    disabled={!!p.off}
+                  >
                     {p.name}
                   </NativeSelectOption>
                 ))}
@@ -319,40 +338,62 @@ function Settings(loaded: Loaded) {
             )}
           </Field>
         )}
+        {/* Why the fence cannot be chosen. */}
+        {kind.here !== false && !place?.off && fenceOff && (
+          <p className="self-end text-xs text-muted-foreground sm:col-span-2">
+            {fenceOff}
+          </p>
+        )}
         {values.runs_in && (
           <Field
             label="It can reach"
             note={
-              values.network
-                ? "Its packages are still installed from the internet before it starts. Tools of MCP servers and a connection keep working"
-                : "Never this computer or your own network"
+              fenced
+                ? null
+                : values.network
+                  ? "Its packages are still installed from the internet before it starts. Tools of MCP servers and a connection keep working"
+                  : "Never this computer or your own network"
             }
           >
             {(id) => (
               <NativeSelect
                 id={id}
                 className="w-full"
-                value={values.network}
+                value={
+                  fenced && values.network !== "none" ? "" : values.network
+                }
                 disabled={!canEdit}
                 onChange={(e) => set("network", e.target.value)}
               >
-                <NativeSelectOption value="">The internet</NativeSelectOption>
-                <NativeSelectOption value="some">
-                  Only some addresses
-                </NativeSelectOption>
+                {fenced ? (
+                  <NativeSelectOption value="">
+                    Listed, asks for others
+                  </NativeSelectOption>
+                ) : (
+                  <>
+                    <NativeSelectOption value="">
+                      The internet
+                    </NativeSelectOption>
+                    <NativeSelectOption value="some">
+                      Only some addresses
+                    </NativeSelectOption>
+                  </>
+                )}
                 <NativeSelectOption value="none">Nothing</NativeSelectOption>
               </NativeSelect>
             )}
           </Field>
         )}
-        {values.runs_in && values.network === "some" && (
-          <div className="sm:col-span-2">
-            {text("sites", "Addresses", {
-              placeholder: "api.deepseek.com, *.github.com",
-              note: "With commas in between. Without a connection, add the address of its model",
-            })}
-          </div>
-        )}
+        {values.runs_in &&
+          (fenced ? values.network !== "none" : values.network === "some") && (
+            <div className="sm:col-span-2">
+              <SiteList
+                sites={listOf(values.sites)}
+                disabled={!canEdit}
+                onChange={(sites) => set("sites", sites.join(", "))}
+              />
+            </div>
+          )}
       </Group>
       {extra.length > 0 && (
         <Group title={kind.name}>
