@@ -226,6 +226,8 @@ def send(agent_id: str, message: str, conversation: str | None, paths: list[str]
     """A message to an agent of a service that runs, as a timer sends it. The run shows on the page like any other."""
     import httpx
 
+    from dock.past import WAY
+
     address = (os.environ.get("DOCK_URL") or f"http://127.0.0.1:{port()}").rstrip("/")
 
     def fail(text: str) -> int:
@@ -242,7 +244,7 @@ def send(agent_id: str, message: str, conversation: str | None, paths: list[str]
     try:
         answer = httpx.post(
             f"{address}/agents/{quote(agent_id, safe='')}/a2a", json={"jsonrpc": "2.0", "id": 1, "method": "SendMessage", "params": asked},
-            headers={"Authorization": f"Bearer {token}", "A2A-Version": "1.0"}, timeout=httpx.Timeout(None, connect=10),
+            headers={"Authorization": f"Bearer {token}", "A2A-Version": "1.0", WAY: "terminal"}, timeout=httpx.Timeout(None, connect=10),
         )
     except httpx.HTTPError:
         return fail(f"agent-dock does not answer at {address}")

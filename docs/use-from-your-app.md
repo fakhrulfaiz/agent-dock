@@ -425,7 +425,7 @@ These need `DOCK_TOKEN`.
 |---|---|
 | `GET /agents` | All agents, with state, problem and models. `kinds` and `starters` are for the web page |
 | `GET /agents/<id>/.well-known/agent-card.json` | The A2A description of one agent |
-| `GET /agents/<id>/runs` | The last 200 runs |
+| `GET /agents/<id>/runs` | The last 200 runs, or [those you look for](admin-page.md#over-http), and their totals |
 | `GET /agents/<id>/runs/<run>` | One run with its steps and reply |
 | `GET /agents/<id>/contexts/<contextId>` | `known`: the agent has seen this conversation. `waiting`: it is waiting for an answer |
 | `GET /runs` | What is running now |

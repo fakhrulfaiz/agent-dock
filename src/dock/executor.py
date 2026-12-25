@@ -36,6 +36,7 @@ from dock.config import Settings
 from dock.ledger import Ledger
 from dock.limits import cost_of, too_long
 from dock.pages import OFFERS, PAGE
+from dock.past import SOURCE
 from dock.process import AgentError, Pool, Worker
 from dock.team import CALLER, CHAIN, TEAM, Below, Team, files_of, identity, message_of, with_given
 
@@ -126,6 +127,7 @@ class Run:
         self.files: list[dict] = []  # as dock.attachments keeps them
         self.base = ""  # the address the service was asked under
         self.caller: dict | None = None  # the agent that asked for it
+        self.source: tuple[str, str | None] | None = None  # who sent the message, when it was no agent
         self.chain: tuple[str, ...] = ()
         self.page: dict | None = None  # with AG-UI: `tools` that the page has, and whether the last one `failed`
         self.values: dict | None = None  # of the state, as a page has them
@@ -309,6 +311,7 @@ class DockExecutor(AgentExecutor):
         run = self.runs[context.task_id] = Run(context.task_id, context_id)
         inside = context.call_context.state
         run.caller, run.chain, run.page, run.base = inside.get(CALLER), inside.get(CHAIN, ()), inside.get(OFFERS), inside.get(attachments.BASE, "")
+        run.source = inside.get(SOURCE)
         try:
             while earlier := self.busy.get(context_id):
                 if not earlier.cancelled:
@@ -408,7 +411,7 @@ class DockExecutor(AgentExecutor):
             self._pay(run)
             self.ledger.finish(run.id, "failed", text, run.worker.counted() if run.worker else None, steps=run.end_steps("failed"), where=where, spent=run.spent)
         elif run.message:
-            self.ledger.refuse(run.id, run.context_id, run.task_id, run.message, text, where)
+            self.ledger.refuse(run.id, run.context_id, run.task_id, run.message, text, where, run.caller, run.source)
         log.warning("Message to %s failed: %s", self.agent_id, text)
         self.on_error(self.agent_id, {"message": text, "where": where, "run": run.id if run.message else None})
         self._release(run)  # free before the client can see the end
@@ -476,7 +479,7 @@ class DockExecutor(AgentExecutor):
         version = await asyncio.to_thread(self.note, agent)
         if files:
             run.files = await asyncio.to_thread(attachments.save, self.files / run.id, files, "person")
-        self.ledger.accept(run.id, run.context_id, run.task_id, [m["id"] for m in new], run.message, model or agent.model, version, run.caller, run.files, origin)
+        self.ledger.accept(run.id, run.context_id, run.task_id, [m["id"] for m in new], run.message, model or agent.model, version, run.caller, run.files, origin, run.source)
         run.accepted = True
         if files:
             log.info("%s gets %s files with %s bytes", self.agent_id, len(files), sum(len(file["data"]) for file in files))

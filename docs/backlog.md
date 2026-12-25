@@ -115,6 +115,9 @@ It is there for every kind of agent, see [sandbox.md](sandbox.md). What is left:
 | Item | Size | Notes |
 |---|---|---|
 | **Run records** | M | Message, steps, questions and answers, result, time and cost of each run |
+| **Totals of all agents** | M | [Runs](admin-page.md#totals) has them for one agent. **Activity** still shows the last 50 messages: each agent has a database of its own, so search, older pages and totals over all need a way to join them |
+| **More about runs** | S each | Search in the message of a run after the last 200: it is deleted today, so first decide whether to keep a short part. A click on a bar that shows this day. Dates of your own. The runs as a file for a spreadsheet. A cost for runs from before the price was set |
+| **Much more than 100,000 runs** | S | Search reads every reply, about a second for 100,000. SQLite has an index for words, which would need more space |
 
 ### Running it for more people
 

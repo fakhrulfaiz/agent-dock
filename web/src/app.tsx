@@ -576,7 +576,7 @@ function Main(props: {
           {tab === "graph" && <GraphView agent={agent} />}
           {tab === "work" && <WorkView agent={agent} />}
           {tab === "code" && <CodeTab agent={agent} rest={rest} />}
-          {tab === "runs" && <RunsTab agent={agent} chosen={rest} />}
+          {tab === "runs" && <RunsTab key={id} agent={agent} chosen={rest} />}
           {tab === "tests" && <TestsTab agent={agent} />}
           {tab === "versions" && <VersionsTab agent={agent} chosen={rest} />}
           {tab === "settings" && <SettingsTab agent={agent} />}
