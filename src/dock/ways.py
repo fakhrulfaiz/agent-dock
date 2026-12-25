@@ -382,7 +382,7 @@ class Ways:
         model = self.text(extra.get("model"), "forwardedProps.model")
         self.own(request, entry, thread, begin=True)
         has = {**base(request), pages.OFFERS: {"tools": [tool["name"] for tool in body.get("tools") or [] if isinstance(tool, dict) and isinstance(tool.get("name"), str)], "failed": False}}
-        problem, talk, history = None, None, None
+        problem, talk, history, left = None, None, None, []
         done = next((m for m in reversed(messages) if m.get("role") == "tool" and m.get("toolCallId") == self.wanted(entry, thread)), None)
         if done is None and messages and not resume and messages[-1].get("role") == "tool":  # the same once more, or too late
             done = messages[-1]
@@ -416,7 +416,10 @@ class Ways:
                 talk = self.talk(agent, entry, thread, sent, text, model, inside=has)
         else:
             new = next((m for m in reversed(messages) if m.get("role") == "user"), None)
-            text, files = words(new.get("content")) if new else "", self.sent(new.get("content"), agent) if new else []
+            text = words(new.get("content")) if new else ""
+            files, left = self.sent(new.get("content"), agent) if new else ([], [])
+            if left and not agent.takes:  # the agent should not talk as if nothing had been sent
+                text = "\n\n".join(filter(None, (text, *(f"(A file did not reach you: {one['name']}. {one['reason']})" for one in left))))
             identity = new.get("id") if new else None
             if not (text or files) or not isinstance(identity, str) or not 0 < len(identity) <= MAX_ID:
                 raise Wrong("messages needs a user message with an id and a text", 400)
@@ -427,24 +430,30 @@ class Ways:
                 if known is None and (before := [m for m in messages if m is not new and m.get("role") in ("user", "assistant") and words(m.get("content"))]):
                     history = "\n".join(f"{'Person' if m['role'] == 'user' else 'Agent'}: {words(m['content'])}" for m in before)
                 talk = self.talk(agent, entry, thread, identity, text if agent.takes else text + pages.about(body.get("context")), model, history, inside=has, files=files)
-        events = written(agent, entry, talk, problem, thread, run_id, messages)
+        events = written(agent, entry, talk, problem, thread, run_id, messages, left)
         return EventSourceResponse(({"data": json.dumps(event, ensure_ascii=False)} async for event in events), sep="\n", ping=15, headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"})
 
-    def sent(self, content, agent: Agent) -> list[dict]:
-        """The files in a message of AG-UI: parts such as image or document with a source, and the older binary."""
-        found = []
+    def sent(self, content, agent: Agent) -> tuple[list[dict], list[dict]]:
+        """The files in a message of AG-UI: parts such as image or document with a source, and the older binary. Then those the agent
+        cannot use, with the reason: AG-UI wants the run to go on without them."""
+        given, found, left = [], [], []
         for part in content if isinstance(content, list) else []:
             source = part.get("source") if isinstance(part, dict) and part.get("type") != "text" else None
             if isinstance(part, dict) and part.get("type") == "binary":
                 source = {"type": "data" if part.get("data") else "url", "value": part.get("data"), "mimeType": part.get("mimeType")}
             if not isinstance(source, dict):
                 continue
-            if source.get("type") != "data":
-                raise Wrong("Send the file itself, not its address")
             kind, about = str(source.get("mimeType") or ""), part.get("metadata") if isinstance(part.get("metadata"), dict) else {}
-            name = part.get("filename") or about.get("filename") or about.get("name") or f"file-{len(found) + 1}{attachments.kinds.guess_extension(kind) or ''}"
-            found.append({"name": str(name), "type": kind, "data": source.get("value")})
-        return self.files(found or None, agent)
+            name = str(part.get("filename") or about.get("filename") or about.get("name") or f"file-{len(given) + len(left) + 1}{attachments.kinds.guess_extension(kind) or ''}")
+            try:
+                if source.get("type") != "data":
+                    raise Wrong("Send the file itself, not its address")
+                one = {"name": name, "type": kind, "data": source.get("value")}
+                found = self.files([*given, one], agent)
+                given.append(one)
+            except Wrong as problem:
+                left.append({"name": name, "reason": str(problem)})
+        return found, left
 
     @staticmethod
     def wanted(entry, thread: str) -> str | None:
@@ -494,7 +503,7 @@ def answered(payload) -> str | None:
     return payload if isinstance(payload, str) and payload.strip() else None
 
 
-async def written(agent: Agent, entry, talk: Talk | None, problem: str | None, thread: str, run_id: str, messages: list[dict]) -> AsyncIterator[dict]:
+async def written(agent: Agent, entry, talk: Talk | None, problem: str | None, thread: str, run_id: str, messages: list[dict], left: list[dict]) -> AsyncIterator[dict]:
     """The events of AG-UI 1.0 for one run."""
     reply, said, writing, steps = str(uuid.uuid4()), "", False, {}
     calls: dict[str, list[dict]] = {}  # the messages that uses of tools add to the conversation
@@ -506,6 +515,8 @@ async def written(agent: Agent, entry, talk: Talk | None, problem: str | None, t
     if problem:
         yield event("RUN_ERROR", message=problem)
         return
+    for one in left:
+        yield event("CUSTOM", name="file_left_out", value=one)
     if talk is None:  # the question was closed without an answer
         yield event("RUN_FINISHED", threadId=thread, runId=run_id, outcome={"type": "cancelled"})
         return

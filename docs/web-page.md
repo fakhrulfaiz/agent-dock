@@ -56,6 +56,7 @@ The answer is a stream of events:
 | `STATE_SNAPSHOT` | The fields of the state that you [let the page see](#let-the-page-see-more) |
 | `TOOL_CALL_START`, `TOOL_CALL_ARGS`, `TOOL_CALL_END`, `TOOL_CALL_RESULT` | A tool that you let the page see, or that the page has to carry out |
 | `CUSTOM` with the name `file` | A [file](#files) the agent gives |
+| `CUSTOM` with the name `file_left_out` | A [file](#files) that was sent and that the agent cannot take, with `name` and `reason` |
 | `RUN_FINISHED` | The end. `outcome.type` is `success`, `interrupt` (a question) or `cancelled`. `result` has the object of an agent that `returns` one |
 | `RUN_ERROR` | It went wrong, with one sentence |
 
@@ -80,6 +81,9 @@ To send [files](files.md), make `content` a list. Send the content of a file, no
   {"type": "image", "source": {"type": "data", "value": "the content in base64", "mimeType": "image/png"}}
 ]}
 ```
+
+A file that the agent cannot take, or that comes as an address, is left out. The agent still answers, and is told that a file is missing. The page gets
+`{"type": "CUSTOM", "name": "file_left_out", "value": {"name": "plan.pdf", "reason": "…"}}`.
 
 A file the agent gives comes as `{"type": "CUSTOM", "name": "file", "value": {"name": "chart.png", "type": "image/png", "size": 6726, "url": "…"}}`. The `url` needs the token, so let
 your server load it for the page. The sample page does both, see `do_GET` in `server.py` and `given` in `app.js`.

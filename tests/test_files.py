@@ -153,6 +153,11 @@ def test_files_for_apps(server, giver):
     old = {"type": "binary", "mimeType": "text/csv", "filename": "b.csv", "data": base64.b64encode(b"1").decode()}
     found = events(dock, [{"id": "m", "role": "user", "content": [{"type": "text", "text": "what"}, picture, old]}])
     assert "".join(e["delta"] for e in found if e["type"] == "TEXT_MESSAGE_CONTENT") == f"file-1.png image/png {len(PNG)} b.csv text/csv 1"
+    away = {"type": "image", "source": {"type": "url", "value": "https://example.com/a.png", "mimeType": "image/png"}}
+    found = events(dock, [{"id": "m3", "role": "user", "content": [away, old]}], run="r3")  # what cannot be used does not stop the run
+    [left] = [e["value"] for e in found if e.get("name") == "file_left_out"]
+    assert left == {"name": "file-1.png", "reason": "Send the file itself, not its address"} and found[-1]["type"] == "RUN_FINISHED"
+    assert "b.csv text/csv 1" in "".join(e["delta"] for e in found if e["type"] == "TEXT_MESSAGE_CONTENT")
     [event] = [e for e in events(dock, [{"id": "m2", "role": "user", "content": "temp"}], run="r2") if e["type"] == "CUSTOM"]
     assert event["name"] == "file" and dock.http.get(event["value"]["url"]).content == b"<script>"
 
