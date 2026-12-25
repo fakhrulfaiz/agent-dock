@@ -203,10 +203,12 @@ def inside(path: str, start: str, roots: list[str], system=os.path) -> tuple[str
     raise Refused(f"{clean(path)} is not in the agent's folder and not a temporary file")
 
 
-def fetched(agent, path: str, largest: int) -> bytes:
-    """A file of an agent on this computer. Links are not followed."""
-    roots = [str(agent.directory), *([agent.folder] if agent.folder else []), tempfile.gettempdir()]
+def fetched(agent, path: str, largest: int, tmp: Path | None = None) -> bytes:
+    """A file of an agent on this computer. Links are not followed. `tmp`: what is /tmp behind its fence."""
+    roots = [str(agent.directory), *([agent.folder] if agent.folder else []), "/tmp" if tmp else tempfile.gettempdir()]
     root, [*folders, name] = inside(path, str(agent.directory), roots)
+    if tmp and root in ("/tmp", os.path.realpath("/tmp")):
+        root = str(tmp)
     try:
         with folder(Path(root), folders) as place, place.open(name) as opened:
             if not stat.S_ISREG(os.fstat(opened.fileno()).st_mode):

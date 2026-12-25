@@ -38,7 +38,7 @@ from dock.limits import cost_of, too_long
 from dock.pages import OFFERS, PAGE, to_page
 from dock.past import SOURCE
 from dock.process import AgentError, Pool, Worker
-from dock.team import CALLER, CHAIN, TEAM, Below, Team, files_of, identity, message_of, with_given
+from dock.team import ATTENDED, CALLER, CHAIN, TEAM, Below, Team, files_of, identity, message_of, with_given
 
 log = logging.getLogger("dock")
 
@@ -57,6 +57,14 @@ CHOICES = [
     {"name": "Allow in this conversation", "kind": "allow_always"},
     {"name": "Do not allow", "kind": "reject_once"},
 ]
+
+
+SITE_CHOICES = [{"name": "Allow", "kind": "allow_once"}, {"name": "Do not allow", "kind": "reject_once"}]  # of the fence
+
+
+def site_chosen(answer: str) -> bool | None:
+    answer = " ".join(answer.split()).casefold().rstrip(".!")
+    return True if answer in ("1", "allow", "yes") else False if answer in ("2", "do not allow", "no") else None
 
 
 def chosen(answer: str) -> str | None:
@@ -84,6 +92,7 @@ class Work:
         self.below: dict[str, Below] = {}  # other agents it asked, by the id of the call
         self.team: Team | None = None
         self.context = ""  # its conversation
+        self.attended = False  # a person is there
         self.trace = run_id  # the run of a person or an app that all this belongs to
         self.shows: tuple[str, ...] = ()  # tools whose details a page may see
         self.ending: set[asyncio.Task] = set()
@@ -91,6 +100,9 @@ class Work:
     def end(self) -> None:
         for call in self.calls:
             call.cancel()
+        for ask in self.asks:
+            if ask.get("type") == "site" and not ask["answered"].done():
+                ask["answered"].set_result(False)
         for key in list(self.below):
             self.leave(key)
 
@@ -131,6 +143,8 @@ class Run:
         self.chain: tuple[str, ...] = ()
         self.page: dict | None = None  # with AG-UI: `tools` that the page has, and whether the last one `failed`
         self.values: dict | None = None  # of the state, as a page has them
+        self.attended = False  # a person waits, so the fence may ask
+        self.blocked: list[str] = []  # what the fence refused
         self.work: Work | None = None
         self.spent: dict | None = None  # what it cost so far, when the agent says so
         self.cancelled = False
@@ -312,6 +326,8 @@ class DockExecutor(AgentExecutor):
         inside = context.call_context.state
         run.caller, run.chain, run.page, run.base = inside.get(CALLER), inside.get(CHAIN, ()), inside.get(OFFERS), inside.get(attachments.BASE, "")
         run.source = inside.get(SOURCE)
+        # Only the chat of our page has a person for sure. An agent that was asked has the one of who asked.
+        run.attended = inside[ATTENDED] if ATTENDED in inside else bool(run.source) and run.source[0] == "page"
         try:
             while earlier := self.busy.get(context_id):
                 if not earlier.cancelled:
@@ -492,13 +508,14 @@ class DockExecutor(AgentExecutor):
         elif kept_here and history and not known:
             self.ledger.remember(run.context_id, "user", f"Earlier in this conversation:\n{history}")
         run.work = run.work or Work(run.id, run.worker.run(
-            run.id, context=run.context_id, messages=new, model=model or agent.model,
+            run.id, context=run.context_id, messages=new, model=model or agent.model, attended=run.attended,
             resume=bool(known and known["waiting_task"]), history=None if known else history, **data,
             **({"again": {"context": origin["context"], "step": again[1]}} if origin else {}),
             **({"page": run.page["state"]} if run.page and run.page["state"] and not origin else {}),
             **({"earlier": self.ledger.conversation(run.context_id)} if kept_here else {}),
         ), run.message)
         work, worker = run.work, run.worker
+        work.attended = worker.attended[work.id] = run.attended
         work.files += [{**entry, "path": self.files / run.id / entry["stored"]} for entry in run.files]
         work.shows = agent.shows.tools
         if not work.chain:
@@ -519,6 +536,12 @@ class DockExecutor(AgentExecutor):
             except TimeoutError:
                 event = await self._stop_late(run, too_long(agent.name, most.minutes))
             if event["type"] == "asks":  # another agent has a question, which is in work.asks
+                continue
+            if event["type"] == "site":  # the fence asks; what else comes meanwhile waits
+                work.asks.append(event)
+                continue
+            if event["type"] == "fenced":
+                await self._fenced(run, reply, event["text"])
                 continue
             if event["type"] == "spent":
                 run.spend(event)
@@ -562,7 +585,7 @@ class DockExecutor(AgentExecutor):
                 access, text, where = worker.access, event["message"], event.get("where")
                 if access and access.refused and (not agent.kind.shared or access.refused in text):  # said in the words of its library
                     text, where = access.refused, None
-                await self._fail(run, reply, text, where)
+                await self._fail(run, reply, f"{text}. {run.blocked[0]}" if run.blocked else text, where)
                 return
             else:
                 break
@@ -659,6 +682,13 @@ class DockExecutor(AgentExecutor):
             worker.answer(work.id, event["id"], True, entry["name"])
         return None
 
+    async def _fenced(self, run: Run, reply: Reply, text: str) -> None:
+        """What the fence refused, as a step of the run."""
+        run.blocked.append(text)
+        key = f"fence-{uuid.uuid4().hex[:12]}"
+        step = run.steps[key] = {"id": key, "path": key, "name": text, "state": "failed", "started": time.time(), "seconds": 0}
+        await reply.status(TaskState.TASK_STATE_WORKING, metadata={"node": step})
+
     # ---------- tools of MCP servers ----------
 
     def _tool(self, run: Run, event: dict) -> None:
@@ -729,7 +759,7 @@ class DockExecutor(AgentExecutor):
             return
         below = work.below.setdefault(key, Below(tool.original, f"asked-{uuid.uuid4()}"))
         caller = {"agent": self.agent_id, "name": worker.agent.name, "context": work.context, "run": work.id, "trace": work.trace}
-        end = await work.team.ask(below, said, work.chain, caller, files)
+        end = await work.team.ask(below, said, work.chain, caller, files, work.attended)
         if end["state"] == "input_required":
             work.asks.append({**event, "question": end["question"], "choices": end["choices"], "of": other.name})
             work.events.put_nowait({"type": "asks"})
@@ -747,6 +777,10 @@ class DockExecutor(AgentExecutor):
     async def _ask(self, run: Run, reply: Reply) -> None:
         """Ends this message with a question. The agent's run goes on in its process, and waits for the tool."""
         work, event = run.work, run.work.asks[0]
+        if event.get("type") == "site":
+            text = f"{run.worker.agent.name} wants to reach **{event['host']}:{event['port']}**, which is not on its list of sites."
+            await self._wait(run, reply, text, SITE_CHOICES, {"tool": "fence"})
+            return
         tool = run.worker.tools[event["name"]]
         choices = CHOICES
         shown = json.dumps(event["arguments"], ensure_ascii=False, indent=2) if event["arguments"] else ""
@@ -762,10 +796,16 @@ class DockExecutor(AgentExecutor):
             text = f"{run.worker.agent.name} wants to ask **{getattr(work.team.load(tool.original), 'name', tool.original)}**:{shown}"
         else:
             text = f"{run.worker.agent.name} wants to use **{tool.original}** of {tool.server.name}:{shown}"
-        question = "\n\n".join([text, *(["\n".join(f"{i}. {choice['name']}" for i, choice in enumerate(choices, 1))] if choices else [])])
-        ask = {"text": text, "choices": choices, "step": None, "tool": tool.name}
+        about = {"tool": tool.name}
         if tool.server is PAGE:
-            ask["page"] = {"id": f"page-{uuid.uuid4()}", "name": tool.original, "arguments": event["arguments"]}
+            about["page"] = {"id": f"page-{uuid.uuid4()}", "name": tool.original, "arguments": event["arguments"]}
+        await self._wait(run, reply, text, choices, about)
+
+    async def _wait(self, run: Run, reply: Reply, text: str, choices: list[dict], about: dict) -> None:
+        """Ends this message with `text` as a question. The run stays in its process."""
+        work = run.work
+        question = "\n\n".join([text, *(["\n".join(f"{i}. {choice['name']}" for i, choice in enumerate(choices, 1))] if choices else [])])
+        ask = {"text": text, "choices": choices, "step": None, **about}
         work.steps = [dict(step) for step in run.steps.values() if step["state"] == "running"]
         work.told = len(work.said)
         if (cost := (run.spent or {}).get("cost")):
@@ -777,17 +817,29 @@ class DockExecutor(AgentExecutor):
         self._release(run)
         await reply.status(TaskState.TASK_STATE_INPUT_REQUIRED, question, {**run.costs(), "ask": ask})
 
+    async def _go_on(self, run: Run, reply: Reply) -> None:
+        """The steps that were open when the question was asked."""
+        for step in run.work.steps:
+            run.steps[step["id"]] = step = {**step, "started": time.time()}
+            await reply.status(TaskState.TASK_STATE_WORKING, metadata={"node": step, **({} if step.get("parent") else {"step": step["name"]})})
+        run.work.steps = []
+
     async def _answered(self, run: Run, reply: Reply, said: str) -> None:
         """Goes on with a run that waited for a person."""
         work, worker, choice = run.work, run.worker, chosen(said)
         event = work.asks[0]
+        if event.get("type") == "site":
+            if (yes := site_chosen(said)) is None and not event["answered"].done():
+                return  # not clear, so the same question comes again
+            await self._go_on(run, reply)
+            work.asks.pop(0)
+            if not event["answered"].done():  # else it gave up meanwhile
+                event["answered"].set_result(bool(yes) and not run.cancelled)
+            return
         of_page = worker.tools[event["name"]].server is PAGE
         if choice is None and not of_page and "question" not in event and event["id"] not in worker.given_up:
             return  # not clear, so the same question comes again
-        for step in work.steps:
-            run.steps[step["id"]] = step = {**step, "started": time.time()}
-            await reply.status(TaskState.TASK_STATE_WORKING, metadata={"node": step, **({} if step.get("parent") else {"step": step["name"]})})
-        work.steps = []
+        await self._go_on(run, reply)
         if event["id"] in worker.given_up:
             log.warning("%s did not wait for the answer about %s", self.agent_id, event["name"])
             return
@@ -805,7 +857,7 @@ class DockExecutor(AgentExecutor):
             return
         if choice == "allow_always":
             self.allowed.add((run.context_id, event["name"]))
-            for other in [e for e in work.asks if e["name"] == event["name"] and "question" not in e]:
+            for other in [e for e in work.asks if e.get("name") == event["name"] and "question" not in e]:
                 work.asks.remove(other)
                 self._use(worker, work, other)
         self._use(worker, work, event)

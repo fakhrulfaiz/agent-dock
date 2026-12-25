@@ -3,6 +3,8 @@
 An agent normally runs as you and can do whatever you can. In a sandbox it has a small computer of its own: it sees its own files
 and the keys you list for it, and nothing else of yours. Use it for an agent you did not write, or one that lets a model run commands.
 
+To keep it on this computer, with only its own folder and the sites you allow, see [Run with a fence](fence.md) (Linux).
+
 The sandboxes come from **Agentry Sandbox**, a separate service. It can run on this computer or on another one.
 
 ## Set it up once

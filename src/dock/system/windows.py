@@ -332,3 +332,11 @@ class Folder:
 
     def unlink(self, name: str) -> None:
         retry(os.unlink, f"{self.path}\\{name}")
+
+
+def fence_missing() -> str | None:
+    return "A fence is only on Linux"
+
+
+def fence_command(nests: bool) -> list[str]:
+    raise OSError(fence_missing())

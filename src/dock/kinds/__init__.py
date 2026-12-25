@@ -1,5 +1,6 @@
 """The kinds of agents. No other code of the service or the page knows their names. See docs/design/contract.md."""
 
+from dock import fence
 from dock.connections import PROVIDERS as CONNECTIONS
 from dock.files import FileProblem
 from dock.kinds import a2a, acp, adk, crewai, langgraph, openai_agents, program, pydantic_ai, python
@@ -27,7 +28,7 @@ def files_for(starter: str, agent_id: str, data: dict) -> dict[str, str]:
 
 def for_page() -> dict:
     return {
-        "places": [{"id": key, "name": name} for key, (name, _) in PLACES.items()],
+        "places": [{"id": fence.PLACE, "name": fence.NAME, "off": fence.unavailable()}, *({"id": key, "name": name} for key, (name, _) in PLACES.items())],
         "connections": [{"id": key, "name": p.name, "variable": p.variable} for key, p in CONNECTIONS.items()],
         "kinds": {
             key: {"name": k.name, "file": k.file, "input_label": k.input_label, "output": k.output, "code": k.code, "icon": k.icon, "picture": k.picture, "edits": k.editor is not None, "connects": k.connects, "here": k.here, "again": k.again, "state": k.state, "sees": list(k.sees) if k.files == "message" else [], "tools_note": k.tools_note, "asks_note": k.asks_note,

@@ -25,6 +25,7 @@ agent-dock is set up with environment variables. Only `DOCK_TOKEN` is required, 
 | `DOCK_TRACES_URL`, `DOCK_TRACES_HEADERS`, `DOCK_TRACES_TEXT` | none | Where [traces](traces.md) go, for another tool |
 | `DOCK_PROGRAMS_DIR` | in the state folder | Where coding agents go that agent-dock installs |
 | `DOCK_DEEPSEEK_URL`, `DOCK_OPENAI_URL`, `DOCK_GEMINI_URL` | the provider's own | Where a [connection](keys.md#keep-a-key-away-from-the-agent) sends requests, and where **Check** asks about a key |
+| `DOCK_BWRAP` | `bwrap` on the `PATH` | The bubblewrap that makes [fences](fence.md) |
 | `DOCK_SANDBOX_URL` | `http://127.0.0.1:3090` | Where Agentry Sandbox is, for agents that [run in a sandbox](sandbox.md) |
 | `DOCK_SANDBOX_OWNER` | none | Whose sandboxes they are, when that service is shared with Agentry and asks for an owner |
 | `DOCK_DOCS` | none | [More documentation](connect-a-coding-agent.md#documentation) to search: `name=https://…/llms.txt`, with commas between several |

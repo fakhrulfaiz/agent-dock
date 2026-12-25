@@ -78,6 +78,9 @@ export type Pinned = {
   where: Where | null
 }
 
+/** `off`: why it cannot be chosen here. */
+type Place = { id: string; name: string; off?: string | null }
+
 class Dock extends Watched {
   agents: Agent[] = []
   runs: OtherRun[] = []
@@ -85,7 +88,7 @@ class Dock extends Watched {
   kinds: Record<string, Kind> = {}
   starters: Starter[] = []
   connections: Provider[] = []
-  places: { id: string; name: string }[] = [] // where an agent can run, besides this computer
+  places: Place[] = [] // where an agent can run, besides this computer
   canEdit = false
   fileBytes = 0 // the largest file of a message
   agentsDir = "" // the full path of the agents folder
@@ -321,7 +324,7 @@ class Dock extends Watched {
           kinds: Record<string, Kind>
           starters: Starter[]
           connections: Provider[]
-          places: { id: string; name: string }[]
+          places: Place[]
           edit: boolean
           updated?: boolean
           agents_dir?: string

@@ -34,6 +34,8 @@ def found_in(root: Path, without: set[str] = frozenset()) -> list[tuple[Path, st
     for here, folders, names in os.walk(root):
         place = Path(here).relative_to(root)
         skipped = MADE if place.parts else MADE | without
+        if place.name == "home" and place.parent.name.endswith(".fence"):
+            skipped = skipped | {".cache"}  # downloads of a fenced agent, which can be made again
         folders[:] = sorted(f for f in folders if f not in skipped and not files.made_by_tool(os.path.join(here, f)) and not files.leads_out(os.path.join(here, f)))
         for name in sorted(names):
             if name == ".dock-build" or LIVE.search(name) and Path(here, LIVE.sub("", name)).is_file() or not place.parts and name == OLD:
