@@ -1,6 +1,6 @@
 """agent-dock as an add-on of Agentry: every agent is a step for workflows. See docs/connect-to-agentry.md.
 
-The contract is Agentry's (docs/add-ons.md there): what there is, running one step, and waiting for one. A step is a message in a conversation of its own, on the same
+The contract is Agentry's (docs/add-ons.md there): what there is, running one step, waiting for one, and stopping one. A step is a message in a conversation of its own, on the same
 path as the plain JSON call, so repeated requests, waiting and tokens of apps work as they do there.
 """
 
@@ -169,6 +169,22 @@ class Addon:
             raise Wrong("wait must be a number of seconds") from None
         return await self.told(request, agent, entry, conversation, message, wait)
 
+    async def stop(self, request: Request) -> dict:
+        """Stops what a request began. Only what still runs can be found, which is all there is to stop."""
+        asked = re.compile(re.escape(request.path_params["asked"]) + r"(-\d+)?")
+        for (identity, conversation, message), talk in list(self.ways.talks.items()):
+            if talk.over or not asked.fullmatch(message):
+                continue
+            try:
+                entry = await self.host(self.agent(request, identity))
+                self.ways.own(request, entry, conversation)
+            except Wrong:  # of another app
+                continue
+            if await self.ways.stopped(entry, conversation):
+                await talk.end()  # the same request may come again at once, and must not join what is ending
+                return {"status": "stopped"}
+        raise Wrong("Nothing runs for this request", 404)
+
     async def told(self, request: Request, agent: Agent, entry, conversation: str, message: str, wait: float) -> dict:
         """What became of a message, or where to ask again."""
         if talk := self.ways.talks.get((agent.id, conversation, message)):
@@ -193,4 +209,5 @@ class Addon:
             Route("/api/addon", self.route(self.about), methods=["GET"]),
             Route("/api/addon/nodes/{name}", self.route(self.work), methods=["POST"]),
             Route("/api/addon/jobs/{job:path}", self.route(self.job), methods=["GET"]),
+            Route("/api/addon/requests/{asked}", self.route(self.stop), methods=["DELETE"]),
         ]

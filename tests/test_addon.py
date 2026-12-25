@@ -1,8 +1,10 @@
 """agent-dock as an add-on of Agentry: every agent is a step for workflows."""
 
+import threading
+
 import pytest
 
-from helpers import write_agent
+from helpers import wait_until, write_agent
 from samples import write_python
 
 CODE = """
@@ -13,6 +15,8 @@ def run(message, context):
     if isinstance(context.data, dict):
         yield f"{context.data['item']} x {context.data['count'] + 1}"
         return
+    if message == "long":
+        time.sleep(60)
     if message == "slow":
         time.sleep(1.5)
     if message == "boom" and not Path("again").exists():
@@ -88,3 +92,21 @@ def test_the_token_of_an_app_has_only_its_agents_as_steps(dock):
     assert ask("answer", conversation="sample/step-mine", message="hi").status_code == 404
     assert dock.http.get("/api/addon/jobs/sample/step-mine/mine", headers=token).status_code == 404
     assert ask("run-sample", message="tea").json()["output"]["reply"] == "did tea after 0"
+
+
+def test_stopping_the_workflow_stops_the_agent(dock, tmp_path):
+    token = {"Authorization": f"Bearer {dock.http.post('/apps', json={'name': 'Other', 'agents': ['order']}).json()['token']}"}
+    begun = []
+
+    def ask() -> None:
+        begun.append(dock.http.post("/api/addon/nodes/run-sample", json={"fields": {"message": "long"}, "request_id": "ws_1"}).json())
+
+    waiting = threading.Thread(target=ask)
+    waiting.start()
+    wait_until(lambda: any(run["status"] == "running" for run in dock.http.get("/agents/sample/runs").json()["runs"]))
+    assert dock.http.delete("/api/addon/requests/ws_1", headers=token).status_code == 404  # another app cannot
+    assert dock.http.delete("/api/addon/requests/ws_1").json() == {"status": "stopped"}
+    waiting.join(20)
+    assert begun[0]["status"] == "failed"
+    assert dock.http.get("/agents/sample/runs").json()["runs"][0]["status"] == "cancelled"
+    assert dock.http.delete("/api/addon/requests/ws_1").status_code == 404  # nothing is left to stop

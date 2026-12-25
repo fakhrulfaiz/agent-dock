@@ -76,6 +76,8 @@ A step has a field for the message, or one for each thing the agent [takes](agen
 by one of two ways: **Answered**, or **Asks something** when the agent wants to know something first. Then **Answer an agent** sends the answer, with the `conversation`
 that the first step gave. Files an agent gives back come with their name and address, which needs the key.
 
+When you stop the workflow in Agentry, or a step takes longer than its time limit, the agent stops too. What it already did stays done.
+
 An agent is not in the list when it cannot be loaded, or when something it takes has a name with other characters than letters, digits, `_` and `-`.
 
 ## Names

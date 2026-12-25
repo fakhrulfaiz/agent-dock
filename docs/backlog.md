@@ -19,6 +19,7 @@ Things that work for one and not yet for the others. A line goes away when it wo
 
 | What | Works for | Still to do | Size |
 |---|---|---|---|
+| **Old conversations are deleted whole** (`DOCK_KEEP_DAYS`) | Agents on this computer | Agents in a sandbox keep what their framework saved inside the sandbox. The page does not show how large the trash is or empty it: it has no place for settings of the service | S |
 | **Sign in with a button** | Claude, Codex | OpenCode, Gemini CLI, Pi. They sign in inside their own terminal screen, so first find out whether each can do it without one | M |
 | **Several accounts** | Claude, Codex | OpenCode, Gemini CLI, Pi. First find out whether each can keep its sign-in in another folder | S each |
 | **An API key in the form** | Claude, Gemini CLI | Codex, OpenCode, Pi. OpenCode and Pi use many providers, so the form has to ask which one | S each |
@@ -69,7 +70,7 @@ Things that work for one and not yet for the others. A line goes away when it wo
 | **Unsaved typing on the page** | Files, settings, tests, MCP servers, other agents | The form for a new MCP server while it is filled in | S |
 | **AG-UI, tried** | The official client, the sample page and CopilotKit | Other ready-made chats, such as assistant-ui | S |
 | **Ways in for apps, on Windows** | Linux | `dock app` and the sample page in PowerShell, on a real computer | S |
-| **Steps in Agentry's workflows** | Every kind of agent that loads | Choosing the model of a step, more than one file, stopping an agent when the workflow is stopped, choices of a question as a list, questions a web page has to answer. On Windows and with a real model: not tried | S |
+| **Steps in Agentry's workflows** | Every kind of agent that loads | Choosing the model of a step, more than one file, choices of a question as a list, questions a web page has to answer. On Windows and with a real model: not tried | S |
 | **Tried on a real Windows computer** | None | Sign in (the program opens the browser itself there), **Choose…** with several drives, the width of the chat, installing a coding agent. Part of **Windows, on a real computer** | S |
 
 ## Next
@@ -136,7 +137,7 @@ It is there for every kind of agent, see [sandbox.md](sandbox.md). What is left:
 | Scheduled messages from Agentry arrive with extra text around them | S | The plugin sends only what the person wrote |
 | Runs are not counted in Agentry's usage | M | Needs a change in Agentry too |
 | On Windows, new packages for an agent wait for its running work, and the message fails after a minute | M | A second environment beside the old one |
-| Agents cannot take Kanban cards or be a workflow step in Agentry | L | Needs a change in Agentry too |
+| Agents cannot take Kanban cards in Agentry | L | Needs a change in Agentry too |
 
 ## Not planned
 
