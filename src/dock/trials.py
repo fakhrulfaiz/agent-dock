@@ -1,4 +1,4 @@
-"""Tries of an agent, or of a change that is not saved yet: the same message again, or its kept tests. See docs/design/repair.md.
+"""Tries of an agent, or of a change that is not saved yet: the same message again, its kept tests, or these tests on two sides. See docs/design/repair.md.
 
 A try runs in a copy of the agent's folder that is thrown away, with a conversation of its own. It is no run of the agent. The model is really asked,
 and what the agent's own code sends or changes elsewhere really happens; only tools of MCP servers that ask a person first are left out.
@@ -7,6 +7,7 @@ and what the agent's own code sends or changes elsewhere really happens; only to
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import logging
 import secrets
 import shutil
@@ -16,15 +17,16 @@ from collections.abc import Callable
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 
-from dock import attachments, cases, files, forms, system
+from dock import attachments, cases, files, forms, judge, system, versions
 from dock.agents import Agent, load_agent
 from dock.attachments import Refused
-from dock.cases import Case
+from dock.cases import Case, Seen
 from dock.config import file_bytes
 from dock.executor import Run
 from dock.files import FileProblem
-from dock.limits import too_long
-from dock.process import AgentError, Worker
+from dock.limits import cost_of, in_dollars, tokens_of, too_long
+from dock.prices import prices
+from dock.process import AgentError, Worker, forget_packages
 from dock.servers import Servers
 from dock.team import DEEPEST, TEAM, files_of, message_of, with_given
 
@@ -36,16 +38,40 @@ SHOWN = 50 * 1024 * 1024  # bytes of files that the tries of one job keep, so th
 SKIPPED = shutil.ignore_patterns(".*", "__pycache__", "node_modules")
 
 
+@dataclass(frozen=True)
+class Side:
+    """What is tried: the agent as it is, or with other code or another model."""
+
+    version: int | None = None  # its number
+    changed: bool = False  # with the change that is not saved, on top of that version
+    changes: tuple[dict, ...] = ()  # the files that differ from the agent as it is
+    packages: Path | None = None  # the folder whose packages it uses when it has a pyproject.toml of its own
+    model: str | None = None
+    chosen: bool = False  # a person wants to see what this model does, so it has to have an effect
+
+    @property
+    def own_packages(self) -> bool:
+        return any(change["path"] == "pyproject.toml" for change in self.changes)
+
+    def for_page(self) -> dict:
+        return {"version": self.version, "changed": self.changed, "model": self.model}
+
+
 @dataclass
 class Result:
     case: Case
+    side: Side = Side()
     state: str = "waiting"  # then running, and at the end completed, input_required, failed or cancelled
     output: str = ""
     where: dict | None = None
     usage: dict | None = None
+    cost: dict | None = None  # `amount` and `currency`, when that is known
     seconds: float | None = None
     chain: tuple[str, ...] = ()  # the agents that wait for it
     held: list[str] = field(default_factory=list)  # tools that would have asked first
+    seen: Seen = field(default_factory=Seen)
+    verdict: judge.Verdict | None = None
+    wrong: list[str] | None = None  # why it does not pass, the most important first. None: it is not over yet
     sent: list[dict] | None = None  # the files of its message, each with its `data`. None: those the case names
     given: list[dict] = field(default_factory=list)  # that the agent gave, or another one it asked
     run: Run = field(default_factory=lambda: Run("", str(uuid.uuid4())))
@@ -53,15 +79,40 @@ class Result:
     def end(self, state: str, output: str, where: dict | None = None) -> None:
         self.state, self.output, self.where = state, output, where
 
+    @property
+    def passed(self) -> bool | None:
+        return None if self.wrong is None else not self.wrong
+
+    async def close(self, agent: Agent) -> None:
+        """Compares it with its test, once the run is over."""
+        if self.state not in ("completed", "input_required"):
+            self.wrong = [self.output or "It did not finish"]
+            return
+        wrong = self.case.wrong(self.seen)
+        if self.case.judge:
+            try:
+                self.verdict = await judge.ask(agent.judge, agent.budget, self.case.judge, self.case.message, self.output)
+                if not self.verdict.good:
+                    wrong.append(f"The judge says no{f': {self.verdict.reason}' if self.verdict.reason else ''}")
+            except judge.NoVerdict as problem:
+                wrong.append(str(problem))
+        self.wrong = wrong
+
+    def drop(self) -> None:
+        """It was stopped, or never began."""
+        if self.wrong is None:
+            self.end("cancelled", "")
+            self.wrong = ["It did not finish"]
+
     def for_page(self) -> dict:
-        over = self.state not in ("waiting", "running")
-        why = self.case.wrong(self.state, self.output) if over else None
+        over = self.wrong is not None
+        why, *also = self.wrong or [None]
         given = [{"run": self.run.id, **{name: file[name] for name in ("id", "name", "type")}, "size": len(file["data"]), "by": "agent"} for file in self.given]
-        return {**{"has": [], "lacks": []}, **self.case.written(), "given": given, "state": self.state, "output": self.output, "where": self.where, "usage": self.usage, "seconds": self.seconds,
-                "held": self.held, "steps": list(self.run.steps.values()), "passed": why is None if over else None, "why": why}
+        return {**{"has": [], "lacks": []}, **self.case.written(), "given": given, "state": self.state if over or self.state == "waiting" else "running", "output": self.output, "where": self.where, "usage": self.usage, "cost": self.cost, "seconds": self.seconds,
+                "held": self.held, "steps": list(self.run.steps.values()), "passed": self.passed, "why": why, "also": also, "judged": self.verdict.for_page() if self.verdict else None}
 
 
-def copied(source: Path, target: Path, changes: list[dict]) -> None:
+def copied(source: Path, target: Path, changes: tuple[dict, ...]) -> None:
     """The folder of an agent with some changes, without its hidden files and packages."""
     def left_out(folder: str, names: list[str]) -> set[str]:
         here = Path(folder)
@@ -77,7 +128,7 @@ def copied(source: Path, target: Path, changes: list[dict]) -> None:
             path.write_bytes(files.encode(change["after"]))
 
 
-def as_tried(agent: Agent, folder: Path, changes: list[dict], packages: Path) -> Agent:
+def as_tried(agent: Agent, folder: Path, side: Side) -> Agent:
     """The agent in the copied folder. What limits it comes from the saved one, so a change cannot give it more."""
     copy = load_agent(folder.parent, folder.name)
     if copy is None:
@@ -85,16 +136,17 @@ def as_tried(agent: Agent, folder: Path, changes: list[dict], packages: Path) ->
     if copy.problem:
         raise AgentError(copy.problem, {"file": "agent.yaml", "line": 1})
     if new := [name for name in copy.variables if name not in agent.variables]:
-        raise AgentError(f"The change gives the agent {', '.join(new)}. Save it first if that is right")
-    own = any(c["path"] == "pyproject.toml" for c in changes)
-    return replace(copy, limits=agent.limits, counted_as=agent.counted_as or agent.id, packages=packages if own else agent.directory)
+        raise AgentError(f"The change gives the agent {', '.join(new)}. Save it first if that is right" if side.changed else f"Version {side.version} needs {', '.join(new)}, which the agent does not get any more")
+    return replace(copy, limits=agent.limits, counted_as=agent.counted_as or agent.id, packages=side.packages if side.own_packages else agent.directory)
 
 
-async def attempt(agent: Agent, result: Result, place: Path, servers: Servers | None, model: str | None) -> None:
+async def attempt(agent: Agent, result: Result, place: Path, servers: Servers | None) -> None:
     """One message to the agent, in a process of its own that ends afterwards."""
     result.state, began = "running", time.time()
     most = agent.limits.effective()
-    minutes, case, run = most.minutes or MINUTES, result.case, result.run
+    minutes, case, run, seen, model = most.minutes or MINUTES, result.case, result.run, result.seen, result.side.model or agent.model
+    if names := (*case.uses, *case.avoids):  # so that tools of its own are told too, which are no steps for some kinds
+        agent = replace(agent, shows=replace(agent.shows, tools=(*agent.shows.tools, *names)))
     if variable := agent.missing_variable():
         raise AgentError(f"{agent.name} needs {variable}")
     if problem := agent.budget.problem():
@@ -113,10 +165,14 @@ async def attempt(agent: Agent, result: Result, place: Path, servers: Servers | 
         sent = []
         for entry, file in zip(await asyncio.to_thread(attachments.save, worker.files / run.id, result.sent, "person"), result.sent):
             sent.append(attachments.for_process(entry, await worker.place(worker.files / run.id / entry["stored"]), file["data"]))
+        if result.side.chosen and "models" not in worker.info["abilities"]:
+            raise AgentError(f"{agent.name} does not take another model, so {model} would change nothing")
         kept_here = "history" in worker.info["abilities"]
+        seen.name, seen.tells_steps = agent.name, "steps" in worker.info["abilities"]
+        seen.tools = {name.casefold() for tool in worker.tools.values() for name in (tool.name, tool.original)}
         earlier = [{"role": "user", "content": f"Earlier in this conversation:\n{case.before}"}] if case.before else []
         events = worker.run(
-            run.id, context=run.context_id, messages=[{"id": run.id, "text": case.message, **({"files": sent} if sent else {})}], model=model or agent.model, resume=False,
+            run.id, context=run.context_id, messages=[{"id": run.id, "text": case.message, **({"files": sent} if sent else {})}], model=model, resume=False,
             history=case.before or None, **data, **({"earlier": earlier} if kept_here else {}),
         )
         began = time.time()
@@ -124,24 +180,36 @@ async def attempt(agent: Agent, result: Result, place: Path, servers: Servers | 
             while (event := await events.get())["type"] not in ("done", "interrupt", "error"):
                 if event["type"] in ("step", "node"):
                     run.note(event)
+                    seen.ran |= {event[name].casefold() for name in ("node", "path") if event.get(name)}
+                elif event["type"] == "used" and event.get("name"):
+                    seen.ran.add(event["name"].casefold())
                 elif event["type"] == "spent":
                     run.spend(event)
                 elif event["type"] == "call":
                     await use(worker, run.id, event, result, place, servers)
                 elif event["type"] == "file" and (file := await worker.take(run.id, event, len(result.given))):
                     give(result, [file])
-        result.usage = event.get("usage") or worker.counted()
+        result.usage = event.get("usage") or (worker.access.tokens() if worker.access else None)  # this process had only this run
+        told = (run.spent or {}).get("cost")
         if worker.access is None:
-            agent.budget.count(event.get("usage"), model or agent.model, (run.spent or {}).get("cost"))
+            result.cost = agent.budget.count(event.get("usage"), model, told)
+        else:  # it was counted with each request
+            paid = worker.access.cost()
+            result.cost = told or (in_dollars(paid) if paid is not None else None if worker.access.asked else cost_of(result.usage, model))
         run.spent = None
+        seen.seconds = time.time() - began
+        seen.tokens = tokens_of(result.usage) if result.usage else None
+        seen.dollars = result.cost["amount"] if result.cost and result.cost["currency"] == "USD" else None
+        seen.no_price = model if prices.of(model) is None else None
         if event["type"] == "done":
             try:
-                forms.returned(agent, event["reply"])
+                seen.reply, seen.fields, seen.gives_fields = event["reply"], forms.returned(agent, event["reply"]), agent.returns is not None
                 result.end("completed", event["reply"])
             except ValueError as problem:
                 result.end("failed", str(problem))
         elif event["type"] == "interrupt":
-            result.end("input_required", (event.get("ask") or {}).get("text") or event["question"])
+            seen.reply, seen.gives_fields = (event.get("ask") or {}).get("text") or event["question"], agent.returns is not None
+            result.end("input_required", seen.reply)
         elif worker.access and worker.access.refused:
             result.end("failed", worker.access.refused)
         else:
@@ -166,9 +234,12 @@ def give(result: Result, given: list[dict]) -> None:
 
 async def use(worker: Worker, run_id: str, event: dict, result: Result, place: Path, servers: Servers | None) -> None:
     tool = worker.tools.get(event.get("name"))
+    names = {tool.name.casefold(), tool.original.casefold()} if tool else set()
+    result.seen.ran |= names
     if tool is None or not isinstance(event.get("arguments"), dict):
         worker.answer(run_id, event["id"], False, "There is no such tool" if tool is None else "The arguments must be an object")
     elif tool.asks:
+        result.seen.held |= names
         result.held.append(tool.original)
         worker.answer(run_id, event["id"], False, HELD)
     elif tool.server is TEAM:
@@ -199,45 +270,111 @@ async def ask_agent(agent: Agent, other_id: str, event: dict, result: Result, pl
     return True, with_given(other, found.output, found.given)
 
 
-async def attempt_all(agent: Agent, results: list[Result], root: Path, servers: Servers | None, changes: list[dict] = (), packages: Path | None = None, model: str | None = None) -> None:
+async def attempt_all(agent: Agent, results: list[Result], root: Path, servers: Servers | None) -> None:
     """One after the other, each in a fresh copy."""
-    for result in results:
-        place = root / secrets.token_hex(6)
-        folder = place / agent.id
-        try:
-            place.mkdir(parents=True, mode=0o700)
-            await asyncio.to_thread(copied, agent.directory, folder, changes)
-            await attempt(as_tried(agent, folder, changes, packages or agent.directory), result, place, servers, model)
-        except AgentError as problem:
-            result.end("failed", str(problem), problem.where)
-        except Refused as problem:
-            result.end("failed", str(problem))
-        except asyncio.CancelledError:
-            for one in results:
-                if one.state in ("waiting", "running"):
-                    one.end("cancelled", "")
-            raise
-        except Exception as error:
-            log.exception("A try of %s failed", agent.id)
-            result.end("failed", (str(error).splitlines() or [type(error).__name__])[0])
-        finally:
-            result.sent = None
+    try:
+        for result in results:
+            await attempt_one(agent, result, root / secrets.token_hex(6), servers)
             if sum(len(file["data"]) for one in results for file in one.given) > SHOWN:
                 result.given = []
-            if servers is not None:
-                await servers.leave(folder)
-            await asyncio.to_thread(system.retry, shutil.rmtree, place, True)
+    finally:
+        for result in results:
+            result.drop()
+
+
+async def attempt_one(agent: Agent, result: Result, place: Path, servers: Servers | None) -> None:
+    folder = place / agent.id
+    try:
+        place.mkdir(parents=True, mode=0o700)
+        await asyncio.to_thread(copied, agent.directory, folder, result.side.changes)
+        await attempt(as_tried(agent, folder, result.side), result, place, servers)
+    except AgentError as problem:
+        result.end("failed", str(problem), problem.where)
+    except Refused as problem:
+        result.end("failed", str(problem))
+    except Exception as error:
+        log.exception("A try of %s failed", agent.id)
+        result.end("failed", (str(error).splitlines() or [type(error).__name__])[0])
+    finally:
+        result.sent = None
+        if servers is not None:
+            await servers.leave(folder)
+        await asyncio.to_thread(system.retry, shutil.rmtree, place, True)
+    await result.close(agent)
+
+
+@dataclass
+class Tested:
+    """One test on one side, with all its tries."""
+
+    case: Case
+    tries: list[Result]
+
+    @property
+    def passed(self) -> bool | None:
+        return None if any(one.wrong is None for one in self.tries) else self.good >= self.case.needed
+
+    @property
+    def good(self) -> int:
+        return sum(one.passed is True for one in self.tries)
+
+    @property
+    def shown(self) -> Result:
+        """The try that says most: the first that did not pass, or else the last that is over."""
+        over = [one for one in self.tries if one.wrong is not None]
+        return next((one for one in over if not one.passed), over[-1] if over else self.tries[0])
+
+    def why(self) -> str | None:
+        if self.passed is not False:
+            return None
+        [why, *_], many = self.shown.wrong, len(self.tries)
+        if many == 1:
+            return why
+        return f"{f'Only {self.good}' if self.good else 'None'} of {many} passed{'' if self.case.needed == many else f', and {self.case.needed} must'}. {why}"
+
+    def for_page(self) -> dict:
+        found = self.shown.for_page()
+        if len(self.tries) > 1:
+            passed, states = self.passed, {one.state for one in self.tries}
+            found |= {"passed": passed, "why": self.why(), "also": found["also"] if passed is False else [], "tries": [one.for_page() for one in self.tries]}
+            found["state"] = "cancelled" if "cancelled" in states else found["state"] if passed is not None else "waiting" if states == {"waiting"} else "running"
+        return {"tries": [], **found, "good": self.good}
+
+
+def totals(tests: list[Tested]) -> dict:
+    """What one side did in all. A number that nobody knows for one of its tries is None, rather than too low."""
+    over = [one for test in tests for one in test.tries if one.wrong is not None and one.state != "cancelled"]
+    add = lambda values: sum(values) if values and None not in values else None  # noqa: E731
+    return {"passed": sum(test.passed is True for test in tests), "of": len(tests), "seconds": add([one.seconds for one in over]), "tokens": add([tokens_of(one.usage) if one.usage else None for one in over]),
+            "cost": in_dollars(money) if (money := add([one.cost["amount"] if one.cost and one.cost["currency"] == "USD" else None for one in over])) is not None else None}
+
+
+def turns(tests: tuple[Tested, ...]) -> list[Result]:
+    """The tries of one test on all sides, one of each side after the other."""
+    return [one for turn in zip(*(test.tries for test in tests)) for one in turn]
 
 
 @dataclass
 class Job:
-    results: list[Result]
-    changed: bool  # it tries a change that is not saved
+    sides: list[Side]  # one, or two to compare
+    tested: list[list[Tested]]  # for each side, all tests in the same order
     tests: bool
-    version: int | None
-    run: str | None
+    run: str | None = None
     started: float = field(default_factory=time.time)
     task: asyncio.Task | None = None
+
+    @classmethod
+    def of(cls, found: list[Case], sides: list[Side], **more) -> Job:
+        return cls(sides, [[Tested(one, [Result(one, side) for _ in range(one.times)]) for one in found] for side in sides], **more)
+
+    @property
+    def results(self) -> list[Result]:
+        """In the order in which they are tried: the two sides take turns, so that a job that is stopped has the same of both."""
+        return [one for tests in zip(*self.tested) for one in turns(tests)]
+
+    @property
+    def compares(self) -> bool:
+        return len(self.sides) > 1
 
     def file(self, run_id: str, file_id: str) -> dict | None:
         return next((file for one in self.results if one.run.id == run_id for file in one.given if file["id"] == file_id), None)
@@ -247,8 +384,72 @@ class Job:
         return self.task is not None and not self.task.done()
 
     def for_page(self) -> dict:
-        return {"running": self.running, "changed": self.changed, "tests": self.tests, "version": self.version, "run": self.run, "started": self.started,
-                "results": [one.for_page() for one in self.results]}
+        [side, *_], results = self.sides, self.results
+        found = [[test.for_page() for test in tests] for tests in self.tested]
+        return {"running": self.running, "changed": side.changed and not self.compares, "tests": self.tests and not self.compares, "version": None if self.compares else side.version, "run": self.run, "started": self.started,
+                "messages": len(results), "sent": sum(one.wrong is not None for one in results), "results": [] if self.compares else found[0],
+                "sides": [{**side.for_page(), **totals(tests), "results": shown} for side, tests, shown in zip(self.sides, self.tested, found)] if self.compares else None}
+
+
+async def work(agent: Agent, job: Job, root: Path, servers: Servers | None) -> None:
+    async with packages_for(agent, job.sides):
+        await attempt_all(agent, job.results, root, servers)
+
+
+@contextlib.asynccontextmanager
+async def packages_for(agent: Agent, sides: list[Side]):
+    """A folder for the packages of an earlier version, when they are not those of the agent as it is. The first try installs them."""
+    own = [side for side in sides if side.own_packages and not side.changed]
+    try:
+        for side in own:
+            await asyncio.to_thread(prepare_packages, agent, side)
+        yield
+    finally:
+        for side in own:
+            await asyncio.to_thread(remove_packages, agent, side)
+
+
+def prepare_packages(agent: Agent, side: Side) -> None:
+    side.packages.mkdir(parents=True, mode=0o700)
+    if text := next(change["after"] for change in side.changes if change["path"] == "pyproject.toml"):
+        (side.packages / "pyproject.toml").write_bytes(files.encode(text))
+        if (agent.directory / "uv.lock").is_file():
+            shutil.copyfile(agent.directory / "uv.lock", side.packages / "uv.lock")
+
+
+def remove_packages(agent: Agent, side: Side) -> None:
+    forget_packages(replace(agent, directory=side.packages))
+    system.retry(shutil.rmtree, side.packages, True)
+
+
+def side_of(state_dir: Path, agent: Agent, asked, unsaved: Callable[[Agent], list[dict]], copy: Path, root: Path) -> Side:
+    """One side of a comparison, from `version`, `changed` and `model`. Without a version it is the agent as it is. `copy` is where the change that is not saved is,
+    `root` where the packages of an earlier version may be for as long as it takes."""
+    if not isinstance(asked, dict) or set(asked) - {"version", "changed", "model"} or asked.get("changed") not in (None, True, False):
+        raise FileProblem("A side has version, or changed: true, and may have model")
+    number, model, changed = asked.get("version"), asked.get("model"), asked.get("changed") is True
+    if number is not None and (type(number) is not int or changed):
+        raise FileProblem("version of a side is the number of one, and not together with changed")
+    if model is not None and (not isinstance(model, str) or not agent.offers(model)):
+        raise FileProblem(f"{agent.name} does not offer this model")
+    now = versions.note(state_dir, agent)
+    if changed:
+        changes, packages = unsaved(agent), copy
+        if not changes:
+            raise FileProblem("Nothing is changed yet")
+    else:
+        changes = versions.difference(state_dir, agent, number)["changes"] if number not in (None, now) else []
+        packages = root / f"packages-{secrets.token_hex(6)}"
+    return Side(now if number is None else number, changed, tuple(changes), packages, model, model not in (None, agent.model))
+
+
+def two_sides(state_dir: Path, agent: Agent, asked, unsaved: Callable[[Agent], list[dict]], copy: Path, root: Path) -> list[Side]:
+    if not isinstance(asked, list) or len(asked) != 2:
+        raise FileProblem("Send two sides")
+    one, other = sides = [side_of(state_dir, agent, side, unsaved, copy, root) for side in asked]
+    if (one.version, one.changed, one.model or agent.model) == (other.version, other.changed, other.model or agent.model):
+        raise FileProblem("Both sides are the same. Choose another version or model for one of them")
+    return sides
 
 
 class Trials:
@@ -258,11 +459,11 @@ class Trials:
         self.root, self.servers = root / "try", servers
         self.jobs: dict[str, Job] = {}
 
-    def start(self, agent: Agent, found: list[Case], changes: list[dict] | None, packages: Path, tests: bool, version: int | None, run: str | None = None, model: str | None = None, sent: list[dict] | None = None) -> Job:
-        if (job := self.jobs.get(agent.id)) and job.running:
+    def start(self, agent: Agent, job: Job) -> Job:
+        if (last := self.jobs.get(agent.id)) and last.running:
             raise FileProblem("A try of this agent is still running. Stop it first", 409)
-        job = self.jobs[agent.id] = Job([Result(one, sent=sent) for one in found], changes is not None, tests, version, run)
-        job.task = asyncio.create_task(attempt_all(agent, job.results, self.root, self.servers, changes or [], packages, model))
+        self.jobs[agent.id] = job
+        job.task = asyncio.create_task(work(agent, job, self.root, self.servers))
         return job
 
     async def stop(self, agent_id: str) -> None:

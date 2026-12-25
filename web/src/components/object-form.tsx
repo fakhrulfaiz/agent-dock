@@ -23,8 +23,13 @@ export function ObjectForm(props: {
   fields: FormField[]
   value: string
   onChange: (text: string) => void
+  label?: string // of the whole as JSON
+  partly?: boolean // any of the fields may be left out
 }) {
-  const { fields, value, onChange } = props
+  const { value, onChange, label = "Message as JSON", partly } = props
+  const fields = partly
+    ? props.fields.map((f) => ({ ...f, optional: true }))
+    : props.fields
   // What is typed is kept as it is, so that "3." does not become "3" under the hands of the person.
   const [own, setOwn] = useState<{ text: string; typed: Typed } | null>(null)
   const [json, setJson] = useState(false)
@@ -53,7 +58,7 @@ export function ObjectForm(props: {
     return (
       <div className="grid gap-2">
         <Textarea
-          aria-label="Message as JSON"
+          aria-label={label}
           className="max-h-48 min-h-20 bg-card font-mono text-xs"
           value={value}
           onChange={(e) => onChange(e.target.value)}
@@ -66,7 +71,9 @@ export function ObjectForm(props: {
       {fields.map((field) => (
         <Field
           key={field.name}
-          label={field.optional ? `${field.name} (optional)` : field.name}
+          label={
+            field.optional && !partly ? `${field.name} (optional)` : field.name
+          }
           note={
             field.note ||
             (field.kind === "list"

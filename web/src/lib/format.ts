@@ -44,7 +44,7 @@ export function money({ amount, currency }: Spending): string {
 }
 type Spending = { amount: number; currency: string }
 
-const short = new Intl.NumberFormat("en", {
+export const short = new Intl.NumberFormat("en", {
   notation: "compact",
   maximumFractionDigits: 1,
 })

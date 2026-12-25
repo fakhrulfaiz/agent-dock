@@ -30,7 +30,7 @@ from dock.past import WAY
 WAIT = 50  # seconds for a reply; many clients give up after a minute
 ABOUT = """agent-dock runs a person's own agents. Call how_agents_are_made before you write or repair one, and look up a framework with search_docs and read_docs.
 To change an agent: read its files, then write_file, or change_picture for the nodes of a graph and the members of a crew. Then check_agent until it loads.
-run_tests sends the messages that were kept as tests and compares the replies. Use it after a change, and keep_test for what must stay right.
+run_tests sends the messages that were kept as tests and compares the replies. Use it after a change, and keep_test for what must stay right. compare_tests does it with two versions or models.
 Each change makes a version. When a change made it worse: list_versions, compare_version, go_back.
 To bring in code from a folder on that computer: bring_folder, check_agent, and repair what it says.
 For code at a Git address: look_at_repository, tell the person which files, packages, keys and commands it has, and only after their yes bring_repository and check_agent, which installs and runs it.
@@ -41,6 +41,7 @@ AgentId = Annotated[str, Field(description="The id of the agent, as list_agents 
 Framework = Annotated[str, Field(description="langgraph, crewai, adk, pydantic-ai, openai-agents, python, or program for any other language")]
 Source = Annotated[str, Field(description="A name that list_docs gives, such as langgraph")]
 BASE: ContextVar[str] = ContextVar("base")  # the address this service was asked under
+SideOf = Annotated[dict[str, Any], Field(description="version: the number of one, or changed: true for the change in Ask that is not saved, or neither for the agent as it is. And model, when it is another one")]
 Conversation = Annotated[str, Field(description="The id that send_message returned")]
 
 
@@ -60,7 +61,7 @@ class Connection:
                      self.send_message, self.get_reply, self.stop, self.recent_problems, self.list_versions, self.compare_version):
             self.server.add_tool(tool)
         if settings.edit:
-            for tool in (self.write_file, self.delete_file, self.what_can_change, self.change_picture, self.create_agent, self.bring_folder, self.look_at_repository, self.read_from_repository, self.bring_repository, self.look_for_newer_code, self.take_newer_code, self.keep_test, self.run_tests, self.test_results, self.go_back):
+            for tool in (self.write_file, self.delete_file, self.what_can_change, self.change_picture, self.create_agent, self.bring_folder, self.look_at_repository, self.read_from_repository, self.bring_repository, self.look_for_newer_code, self.take_newer_code, self.keep_test, self.run_tests, self.compare_tests, self.test_results, self.go_back):
                 self.server.add_tool(tool)
         if knowledge.context7_on():
             self.server.add_tool(self.ask_context7)
@@ -241,9 +242,20 @@ class Connection:
 
     async def keep_test(self, agent: AgentId, message: str, has: Annotated[list[str] | None, Field(description="Words the reply must have")] = None,
                         lacks: Annotated[list[str] | None, Field(description="Words the reply must not have")] = None,
-                        files: Annotated[list[str] | None, Field(description="Paths of files in the agent's folder that go with the message, such as test-files/sales.csv")] = None) -> str:
-        """Keeps a message as a test of an agent, in its tests.yaml. Without words it only must not fail."""
-        found = await self.ask("POST", self.of(agent, "/tests"), {"message": message, "has": has, "lacks": lacks, "files": files})
+                        files: Annotated[list[str] | None, Field(description="Paths of files in the agent's folder that go with the message, such as test-files/sales.csv")] = None,
+                        uses: Annotated[list[str] | None, Field(description="Names of steps or tools that must run")] = None,
+                        avoids: Annotated[list[str] | None, Field(description="Names of steps or tools that must not run")] = None,
+                        returns: Annotated[dict[str, Any] | None, Field(description="For an agent that gives an object: fields with the values they must have")] = None,
+                        within: Annotated[dict[str, float] | None, Field(description="The most for one run: any of seconds, tokens, dollars")] = None,
+                        judge: Annotated[str | None, Field(description="One sentence about what a good reply does. A model checks it with each run, which costs money: only when the person agrees")] = None,
+                        times: Annotated[int | None, Field(description="How often it is sent, 1 to 20")] = None,
+                        passes: Annotated[int | None, Field(description="How many of these must pass; all when left out")] = None) -> str:
+        """Keeps a message as a test of an agent, in its tests.yaml. Without anything to check it only must not fail."""
+        if within:
+            within = {name: int(most) if name == "tokens" and most == int(most) else most for name, most in within.items()}
+        found = await self.ask("POST", self.of(agent, "/tests"), {
+            "message": message, "has": has, "lacks": lacks, "files": files, "uses": uses, "avoids": avoids, "returns": returns, "within": within, "judge": judge, "times": times, "passes": passes,
+        })
         return f"Kept. The agent has {len(found['tests'])} now"
 
     async def run_tests(self, agent: AgentId) -> dict:
@@ -251,15 +263,22 @@ class Connection:
         await self.ask("POST", self.of(agent, "/trial"), {"tests": True})
         return await self.test_results(agent)
 
+    async def compare_tests(self, agent: AgentId, first: SideOf, second: SideOf) -> dict:
+        """Sends an agent all its tests on two sides, one after the other, to see which does better. That is twice the messages, so ask the person first. Then as run_tests."""
+        await self.ask("POST", self.of(agent, "/trial"), {"tests": True, "sides": [first, second]})
+        return await self.test_results(agent)
+
     async def test_results(self, agent: AgentId) -> dict:
-        """How the latest tests of an agent went. Waits up to 50 seconds for their end."""
+        """How the latest tests of an agent went, or the latest comparison. Waits up to 50 seconds for their end."""
         end = asyncio.get_running_loop().time() + WAIT
         while (job := (await self.ask("GET", self.of(agent, "/trial")))["trial"]) and job["running"] and asyncio.get_running_loop().time() < end:
             await asyncio.sleep(0.2)
-        if not job or not job["tests"]:
+        if not job or not (job["tests"] or job["sides"]):
             raise ToolError("The tests of this agent were not run lately. Use run_tests")
-        return {"state": "running" if job["running"] else "done", "passed": sum(r["passed"] is True for r in job["results"]), "of": len(job["results"]),
-                "failed": [{"message": r["message"], "why": r["why"], "reply": r["output"]} for r in job["results"] if r["passed"] is False]}
+        state, failed = "running" if job["running"] else "done", lambda found: [{"message": r["message"], "why": r["why"], "reply": r["output"]} for r in found if r["passed"] is False]
+        if job["sides"]:
+            return {"state": state, "sides": [{**{k: v for k, v in side.items() if k != "results"}, "failed": failed(side["results"])} for side in job["sides"]]}
+        return {"state": state, "passed": sum(r["passed"] is True for r in job["results"]), "of": len(job["results"]), "failed": failed(job["results"])}
 
     # ---------- talking ----------
 

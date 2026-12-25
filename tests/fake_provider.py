@@ -13,6 +13,7 @@ GEMINI = {"promptTokenCount": 7, "candidatesTokenCount": 3, "totalTokenCount": 1
 class Provider:
     def __init__(self) -> None:
         self.asked: list[dict] = []
+        self.judges = '{"answer": "yes", "reason": "It greets"}'  # what it says about a reply
         self.gone = threading.Event()  # somebody closed a stream that hangs
         provider = self
 
@@ -53,8 +54,10 @@ class Provider:
                 if key != KEY:
                     return self.answer(401, {"error": {"message": f"wrong key {key}"}})
                 if "generateContent" in self.path or "streamGenerateContent" in self.path:
-                    return self.gemini()
+                    return self.gemini(provider.judges if "What a good reply does" in str(body.get("contents")) else "Hello there")
                 text = str(body["messages"][-1]["content"])
+                if text.startswith("What a good reply does"):
+                    return self.answer(200, {"choices": [{"index": 0, "finish_reason": "stop", "message": {"role": "assistant", "content": provider.judges}}], "usage": USAGE})
                 if "refuse" in text:
                     return self.answer(400, {"error": {"message": f"no, {KEY}"}})
                 if "secretly" in text:
@@ -82,8 +85,8 @@ class Provider:
                 self.piece("[DONE]")
                 self.wfile.write(b"0\r\n\r\n")
 
-            def gemini(self) -> None:
-                said = {"candidates": [{"content": {"role": "model", "parts": [{"text": "Hello there"}]}, "finishReason": "STOP"}], "usageMetadata": GEMINI}
+            def gemini(self, text: str) -> None:
+                said = {"candidates": [{"content": {"role": "model", "parts": [{"text": text}]}, "finishReason": "STOP"}], "usageMetadata": GEMINI}
                 if "streamGenerateContent" not in self.path:
                     return self.answer(200, said)
                 self.stream()

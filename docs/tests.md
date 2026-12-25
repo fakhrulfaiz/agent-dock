@@ -24,6 +24,7 @@ A change that gives the agent another key cannot be tried before you save it.
 ## Tests
 
 A test is a message, and words that the reply must or must not have. Without words it only must not fail. A question counts as a reply. Small and capital letters are the same.
+A model does not always say the same, so choose words that any good reply has, such as a number or a name.
 
 Keep one from a run with **Keep as test**, or write one under **Tests**. **Run all tests** sends them one after the other, each in a new conversation.
 Run them after a change, also before you save what a coding agent did.
@@ -50,9 +51,73 @@ They are in `tests.yaml` in the agent's folder, so they can go into git with it:
   has: ["42"]
 ```
 
-**Add files** under **Tests** does the same for a test you write there. You can put files in the folder yourself too. Look at what is in them before the folder goes into git. Files the agent gives are shown with the result, until the next try. Only the words of the reply are checked, not these files.
+**Add files** under **Tests** does the same for a test you write there. You can put files in the folder yourself too. Look at what is in them before the folder goes into git. Files the agent gives are shown with the result, until the next try. Only the reply is checked, not these files.
 
-In a terminal, for example before you put a new version on a server:
+### More checks
+
+A test can look at more than words. On the page these are behind **More checks**:
+
+```yaml
+- message: Order two green cups
+  uses: [search, order]
+  avoids: [delete_order]
+  within: {seconds: 20, tokens: 5000, dollars: 0.02}
+  judge: It names the total and asks before it pays
+  times: 5
+  passes: 4
+```
+
+| Field | What it checks |
+|---|---|
+| `uses` | Steps or tools that must run |
+| `avoids` | Steps or tools that must not run |
+| `returns` | For an agent that [returns an object](agent-yaml.md#json-in-and-out): fields and the values they must have, such as `{allowed: true}`. Other fields may be there too |
+| `within` | The most that one message may take: `seconds`, `tokens`, `dollars`, or some of them. `dollars` needs the [price of the model](limits.md#prices) |
+| `judge` | One sentence about what a good reply does. [A model decides](#let-a-model-judge) whether it is so |
+| `times` | How often the message is sent, 1 to 20, each time in a new conversation |
+| `passes` | How many of these must pass. Without it, all of them |
+
+When a test fails, you see the first thing that was wrong, and below it what else was. With `times` you see every reply.
+
+What cannot be checked does not pass, and the test says why:
+
+- Names of steps are those under **Work**, names of tools those in the code. Write the agent's own tools exactly as in the code; for all others small and capital letters are the same.
+- A tool that asks you first is not used in a try. When the agent wanted it, `uses` counts that as used, and `avoids` as a failure.
+- A [function](python-agents.md) or a [program](any-language.md) tells its steps itself. What it does not tell, no test can know. That is so for `avoids` too:
+  when a function uses a tool of its own and says nothing, the test does not see it. A program that never tells its steps cannot be tested with either.
+- Tokens are known for the same agents as [for limits](limits.md#when-tokens-and-money-are-checked).
+
+### Let a model judge
+
+Words cannot say whether a reply is polite, or answers the question. With `judge`, a model reads the reply and says yes or no, with a reason that you see. This costs money and
+it can be wrong, so use it only where words do not do, and nothing is judged unless you write it into a test.
+
+The message, the reply and your sentence go to the provider of the judge, and nothing else does: no files, and not what was said before. That is the
+agent's own [connection](keys.md#keep-a-key-away-from-the-agent) and model. To take another one, or when the agent has no connection, name it in `agent.yaml`:
+
+```yaml
+judge: {connection: deepseek, model: deepseek-flash}
+```
+
+`connection` is `deepseek`, `openai` or `gemini`, and its key is the one under **Keys and accounts**. When the judge cannot be asked, the test does not pass. What it uses counts for the
+[limits](limits.md) of the agent, but not for `within`. A reply can try to talk the judge into a yes, so do not let it alone decide about something important.
+
+## Compare two versions or models
+
+**Compare** under **Tests** runs all tests on two sides and shows them next to each other: what passed, the time, the tokens and the cost, and where only one of them passes.
+Each side is a version of the agent and one of its `models`. A version is the agent as it is now, an earlier one, or a change that is not saved yet.
+**Compare with tests** under **Versions** begins with that version, and **Compare** in **Ask** with the change.
+
+The button says how many messages it sends: each test, its `times`, for both sides. The two take turns, so that a slow moment of the provider meets both. You can stop it.
+
+It works like [a try](#repair-a-run): in copies, with the limits and keys of the saved agent, and without tools that ask you first. The tests are those of now, and the judge is the
+same for both. An earlier version that needs a key the agent no longer has cannot be compared. The result is there until the next try, or until agent-dock stops.
+
+A small difference can be chance. Set `times` before you decide between two models.
+
+## Tests in a terminal
+
+For example before you put a new version on a server:
 
 ```sh
 uv run dock test expenses
@@ -60,7 +125,29 @@ uv run dock test expenses
 
 It ends with 0 when all passed and with 1 when not.
 
-A model does not always say the same. Choose words that any good reply has, such as a number or a name.
+`--compare` runs them on two sides: the one you name, and the agent as it is now. A side is the number of a version, `now`, or `change` for the one that is not saved, and `@` with a model if you like:
+
+```sh
+uv run dock test expenses --compare 12
+uv run dock test expenses --compare now --with now@deepseek-v4-pro
+```
+
+It says first how many messages it sends. It ends with 1 when the second side passes fewer tests than the first.
+
+## Tests over HTTP
+
+These need `DOCK_EDIT=1` and the token of agent-dock. Tokens of apps cannot use them.
+
+| Request | What it does |
+|---|---|
+| `GET /agents/<id>/tests` | The tests, and which model judges |
+| `POST /agents/<id>/tests` | Keeps one more test, with the fields above |
+| `POST /agents/<id>/trial` with `{"tests": true}` | Runs them |
+| `POST /agents/<id>/trial` with `{"tests": true, "sides": [{"version": 12}, {"model": "deepseek-v4-pro"}]}` | Compares. A side has `version`, or `"changed": true` for the change that is not saved, and `model`. `{}` is the agent as it is |
+| `GET /agents/<id>/trial` | How it goes, and the results. `sides` has both when it compares |
+| `DELETE /agents/<id>/trial` | Stops it |
+
+Only one of them runs at a time for each agent.
 
 ## Versions
 

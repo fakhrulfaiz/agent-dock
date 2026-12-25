@@ -25,7 +25,7 @@ Open work is in `docs/backlog.md`; finished items are removed from it. Where it 
 - `limits.py` has how long an agent may work and how many tokens and how much money it may use, `prices.py` what models cost. See `docs/limits.md`.
 - `Dockerfile`, `compose.yaml` and `docs/docker.md` belong together; `tests/test_docker.py` tries them, only with `DOCK_TEST_IMAGE`.
 - `packing.py` makes an image of agents (`dock build`) and writes one for other servers (`dock export`), `traces.py` sends finished runs to `DOCK_TRACES_URL`, without words unless asked.
-- `versions.py` keeps the code of agents after each change, `trials.py` tries an agent or a change in a copy, `cases.py` reads `tests.yaml`. See `docs/design/repair.md`.
+- `versions.py` keeps the code of agents after each change, `trials.py` tries an agent or a change in a copy, `cases.py` reads `tests.yaml` and says what was wrong, `judge.py` asks a model about a reply when a test wants it. See `docs/design/repair.md`.
 - `attachments.py` has the files of messages and those agents give: limits, types, where they are kept. See `docs/design/files.md`. An agent that gives a file waits for
   an answer, so whatever runs one (`executor.py`, `trials.py`, `cli.py`) has to give it.
 - `pages.py` reads what a web page may see and do (`shows`, `page_tools`); `ways.py` has the ways in for apps beside A2A (plain JSON, AG-UI), `tells.py` calls them when a message is done, `apps.py` their tokens, `forms.py` what an agent `takes` and `returns`. See `docs/design/ways.md`. A new route is closed to app tokens until `apps.may` allows it.
@@ -69,7 +69,7 @@ cd plugin && pnpm install --ignore-workspace && pnpm typecheck && pnpm test   # 
 - Dependencies are pinned to exact versions. The service must not depend on `crewai`.
 - The person sees one plain sentence for a problem. The trace goes to the log.
 - Every route in `studio.py` that writes goes through its editing check (`DOCK_EDIT`, JSON, Origin).
-- Nothing may send a user's data anywhere except where the agent's own code sends it, the provider of its `connection`, the provider of a key when a person presses **Check**, the Git address a person asks for, or the address in `DOCK_TRACES_URL`. Keep CrewAI's
+- Nothing may send a user's data anywhere except where the agent's own code sends it, the provider of its `connection`, the provider of the `judge` of an agent for tests in which a person wrote `judge` (message, reply and that sentence only), the provider of a key when a person presses **Check**, the Git address a person asks for, or the address in `DOCK_TRACES_URL`. Keep CrewAI's
   telemetry, tracing and `.env` loading off (`QUIET` in `kinds/crewai.py`), and the tracing of the OpenAI Agents SDK (`kinds/openai_agents.py`).
 - `README.md` and `docs/` are for people who use agent-dock: plain English, no history, no design notes.
   Designs go in `docs/design/`. Update the docs with each change in behaviour, and run the examples you touch.

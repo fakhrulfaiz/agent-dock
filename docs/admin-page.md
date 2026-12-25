@@ -142,7 +142,7 @@ The totals also take `days`: when each day begins, in seconds since 1970, with c
 
 ## Tests
 
-Messages that the agent must always answer well, and a button that sends them all. See [Tests](tests.md#tests).
+Messages that the agent must always answer well, and a button that sends them all. **Compare** sends them to two versions or models. See [Tests](tests.md#tests).
 
 ## Versions
 

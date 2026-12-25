@@ -146,6 +146,7 @@ export type Crew = {
 }
 export type Inside = {
   ok: boolean
+  abilities?: string[] // what its process can do; missing when it does not load
   checking?: boolean // kept from before; the service looks again behind it
   problem?: string
   where?: Where
@@ -269,18 +270,51 @@ export type Case = {
   lacks: string[]
   before?: string
   files?: string[] // paths in the agent's folder
+  uses?: string[] // steps or tools that must run
+  avoids?: string[] // and those that must not
+  returns?: Record<string, unknown> // fields that the object must have
+  within?: { seconds?: number; tokens?: number; dollars?: number }
+  judge?: string // what a good reply does, for a model to decide
+  times?: number // it is sent; once without it
+  passes?: number // of them must pass; all without it
 }
-export type TrialResult = Case & {
+/** The model that judges replies. `missing`: the name of its key, when that is not set. */
+export type Judge = { provider: string; model: string; missing: string | null }
+/** A message that was sent once. */
+export type TrialTry = Case & {
   state: string
   output: string
   where: Where | null
   usage: Usage | null
+  cost: { amount: number; currency: string } | null
   seconds: number | null
   held: string[] // tools that ask first, so they were left out
   given: RunFile[]
   steps: Step[]
   passed: boolean | null // null: not over yet
   why: string | null // why it did not pass
+  also: string[] // what else was wrong
+  judged: { good: boolean; reason: string; model: string } | null
+}
+/** A test, with the try that says most. */
+export type TrialResult = TrialTry & {
+  good: number // tries that passed
+  tries: TrialTry[] // all of them, when there is more than one
+}
+/** The agent with another version or model. */
+export type Side = {
+  version: number | null
+  changed: boolean // with the change that is not saved
+  model: string | null
+}
+export type TrialSide = Side & {
+  passed: number
+  of: number
+  // Of all tries together. Null: not known for one of them.
+  seconds: number | null
+  tokens: number | null
+  cost: { amount: number; currency: string } | null
+  results: TrialResult[]
 }
 /** The latest try of an agent. */
 export type Trial = {
@@ -289,7 +323,10 @@ export type Trial = {
   tests: boolean
   version: number | null
   run: string | null
+  messages: number // it sends in all
+  sent: number // and those that are over
   results: TrialResult[]
+  sides: TrialSide[] | null // two, when it compares
 }
 export type PastRun = {
   version: number | null // of the agent

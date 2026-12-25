@@ -56,7 +56,7 @@ To let these programs change agents, start the service with `DOCK_EDIT=1`. Witho
 | `look_for_newer_code`, `take_newer_code` | [Newer code](tests.md#newer-code-from-a-git-address) of such an agent. It is told to ask you before the last one |
 | `write_file`, `delete_file` | Files of an agent |
 | `go_back` | Makes an agent as it was in an earlier version |
-| `keep_test`, `run_tests`, `test_results` | Messages kept as [tests](tests.md#tests), and how they went |
+| `keep_test`, `run_tests`, `compare_tests`, `test_results` | Messages kept as [tests](tests.md#tests), on one version or [two next to each other](tests.md#compare-two-versions-or-models), and how they went |
 | `what_can_change`, `change_picture` | Nodes, routers, the state, members, tasks and tools, as [on the page](admin-page.md#change-the-picture) |
 
 The last six rows need `DOCK_EDIT=1`. Deleting a whole agent is only possible on the page.

@@ -64,6 +64,8 @@ Three things to know:
 - When a provider does not say how many tokens an answer took, agent-dock counts a guess from its length.
 - The money is what agent-dock counted, not the bill. Writing to a cache, pictures and searches can cost extra. Set a limit at your provider too.
 
+A [try and a test](tests.md) count too, and so does the model that judges replies.
+
 What a coding agent uses for **Ask** is counted apart from the agent it changes.
 
 ## When agent-dock itself stops

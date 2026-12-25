@@ -1,15 +1,27 @@
 // A try of an agent, or of a change that is not saved: the same message again, or all its tests.
-import { SquareIcon } from "lucide-react"
+import { ChevronRightIcon, SquareIcon } from "lucide-react"
 import { useCallback, useEffect, useState } from "react"
 
 import { Files } from "@/components/attachments"
 import { Reply } from "@/components/markdown"
 import { State } from "@/components/state"
 import { Button } from "@/components/ui/button"
+import {
+  Collapsible,
+  CollapsibleContent,
+  CollapsibleTrigger,
+} from "@/components/ui/collapsible"
 import { get, messageOf, of, send } from "@/lib/api"
-import { duration, tokens } from "@/lib/format"
+import { duration, money, tokens } from "@/lib/format"
 import { lineOf } from "@/lib/objects"
-import type { RunFile, Trial, TrialResult, WholeRun } from "@/lib/types"
+import type {
+  RunFile,
+  Side,
+  Trial,
+  TrialResult,
+  TrialTry,
+  WholeRun,
+} from "@/lib/types"
 
 /** The latest try of an agent. It is asked for again while it goes on. */
 export function useTrial(id: string) {
@@ -42,8 +54,12 @@ export function useTrial(id: string) {
   return {
     trial,
     problem,
-    start: (what: { run?: string; tests?: boolean; changed: boolean }) =>
-      act("POST", what),
+    start: (what: {
+      run?: string
+      tests?: boolean
+      changed?: boolean
+      sides?: Partial<Side>[]
+    }) => act("POST", what),
     stop: () => act("DELETE", {}),
   }
 }
@@ -130,16 +146,111 @@ export function Compare(props: {
   )
 }
 
-const aboutOf = (r: TrialResult) => [
+const aboutOf = (r: TrialTry) => [
   r.seconds === null ? "" : duration(r.seconds),
   r.usage ? tokens(r.usage) : "",
+  r.cost ? money(r.cost) : "",
 ]
 
-const Held = ({ result }: { result: TrialResult }) =>
+const Held = ({ result }: { result: TrialTry }) =>
   result.held.length > 0 && (
     <p className="mt-1.5 text-xs text-warn">
       Not used, because it asks you first: {result.held.join(", ")}
     </p>
+  )
+
+export const stateOf = (r: TrialTry) =>
+  r.passed === null
+    ? r.state === "running"
+      ? "running"
+      : "queued"
+    : r.passed
+      ? "passed"
+      : r.state === "cancelled"
+        ? "cancelled"
+        : "failed"
+
+/** Passed or failed, and how often when it was sent several times. */
+export const Mark = ({ result }: { result: TrialResult }) => (
+  <span className="inline-flex shrink-0 items-center gap-1.5">
+    <State state={stateOf(result)} />
+    {result.tries.length > 0 && (
+      <span className="text-xs text-muted-foreground tabular-nums">
+        {result.good} of {result.tries.length}
+      </span>
+    )}
+  </span>
+)
+
+/** Why it did not pass, what was left out, and every reply once somebody opens it. */
+export function Findings(props: { agent: string; result: TrialResult }) {
+  const { agent, result } = props
+  const { tries } = result
+  const over = (tries.length ? tries : [result]).filter(
+    (r) => r.passed !== null && r.state !== "cancelled"
+  )
+  return (
+    <>
+      <Wrong result={result} />
+      {!tries.length && <Files agent={`${agent}/trial`} files={result.given} />}
+      <Held result={result} />
+      {over.length > 0 && (
+        <Collapsible>
+          <CollapsibleTrigger className="group flex min-h-6 items-center gap-1 text-xs text-muted-foreground hover:text-foreground">
+            <ChevronRightIcon
+              aria-hidden
+              className="size-3.5 transition-transform group-data-panel-open:rotate-90 motion-reduce:transition-none"
+            />
+            {over.length > 1 ? `${over.length} replies` : "Reply"}
+          </CollapsibleTrigger>
+          <CollapsibleContent>
+            <ol className="mt-1 grid gap-2">
+              {over.map((r, i) => (
+                <li
+                  key={i}
+                  className="grid min-w-0 gap-1 rounded-md border bg-card p-2.5"
+                >
+                  <p className="flex flex-wrap items-center gap-x-2 text-xs text-muted-foreground tabular-nums">
+                    {tries.length > 0 && <State state={stateOf(r)} />}
+                    {aboutOf(r).filter(Boolean).join(", ")}
+                  </p>
+                  {tries.length > 0 && <Wrong result={r} />}
+                  {r.state !== "failed" && r.output && (
+                    <div className="text-sm">
+                      <Reply text={r.output} />
+                    </div>
+                  )}
+                  {r.judged?.reason && r.judged.good && (
+                    <p className="text-xs wrap-anywhere text-muted-foreground">
+                      The judge says yes: {r.judged.reason}
+                    </p>
+                  )}
+                  {tries.length > 0 && (
+                    <Files agent={`${agent}/trial`} files={r.given} />
+                  )}
+                </li>
+              ))}
+            </ol>
+          </CollapsibleContent>
+        </Collapsible>
+      )}
+    </>
+  )
+}
+
+const Wrong = ({ result }: { result: TrialTry }) =>
+  result.why &&
+  result.state !== "cancelled" && (
+    <div className="text-xs wrap-anywhere text-destructive">
+      <p>{result.why}</p>
+      {result.also.length > 0 && (
+        <ul className="ml-4 list-disc">
+          {result.also.map((why) => (
+            <li key={why}>{why}</li>
+          ))}
+        </ul>
+      )}
+    </div>
   )
 
 /** How the tests went, the ones that did not pass with the reason. */
@@ -150,44 +261,31 @@ export function TestResults(props: { agent: string; trial: Trial }) {
   return (
     <div className="grid gap-2">
       <p role="status" className="text-sm font-medium">
-        {running
-          ? `Test ${results.filter((r) => r.passed !== null).length + 1} of ${results.length}…`
-          : `${passed} of ${results.length} passed`}
+        {running ? (
+          <Progress trial={trial} />
+        ) : (
+          `${passed} of ${results.length} passed`
+        )}
         <span className="font-normal text-muted-foreground">
           {trial.changed
             ? ", with the change that is not saved"
             : trial.version !== null && `, version ${trial.version}`}
         </span>
       </p>
-      <ul className="grid gap-1.5">
+      <ul className="grid gap-2.5">
         {results.map((r, i) => (
           <li key={i} className="grid gap-0.5 text-sm">
             <span className="flex items-center gap-2">
-              <State
-                state={
-                  r.passed === null
-                    ? r.state === "running"
-                      ? "running"
-                      : "queued"
-                    : r.passed
-                      ? "passed"
-                      : r.state === "cancelled"
-                        ? "cancelled"
-                        : "failed"
-                }
-              />
+              <Mark result={r} />
               <span className="min-w-0 truncate">{lineOf(r.message)}</span>
             </span>
-            {r.why && r.state !== "cancelled" && (
-              <span className="text-xs wrap-anywhere text-destructive">
-                {r.why}
-              </span>
-            )}
-            <Files agent={`${agent}/trial`} files={r.given} />
-            <Held result={r} />
+            <Findings agent={agent} result={r} />
           </li>
         ))}
       </ul>
     </div>
   )
 }
+
+export const Progress = ({ trial }: { trial: Trial }) =>
+  `Message ${Math.min(trial.sent + 1, trial.messages)} of ${trial.messages}…`

@@ -10,7 +10,7 @@ from pathlib import Path
 
 import yaml
 
-from dock import attachments, connections, forms, keys, limits, pages, sandbox, team
+from dock import attachments, connections, forms, judge, keys, limits, pages, sandbox, team
 from dock.config import allowed_variable
 from dock.files import leads_out, made_by_tool
 from dock.kinds import DEFAULT, KINDS, Kind
@@ -53,6 +53,7 @@ class Agent:
     network: list[str] | None = None  # the addresses it may reach from there; None is all of the internet
     there: str | None = None  # the folder of agent-dock in its sandbox, once that is ready; never from agent.yaml
     limits: limits.Limits = limits.Limits()
+    judge: judge.Judge | None = None  # the model that judges replies for tests; None when it has none
     takes: dict | None = None  # JSON Schemas of what goes in and comes out, see dock.forms; None is text
     returns: dict | None = None
     accepts: list[str] = field(default_factory=list)  # types of files, see dock.attachments
@@ -202,6 +203,9 @@ def load_agent(agents_dir: Path, agent_id: str) -> Agent | None:
             if connection.variable in agent.env:
                 raise ValueError(f"{connection.variable} comes from the connection. Remove it from env")
             agent.connection = connection
+        if data.get("judge") is not None and not agent.kind.code:
+            raise ValueError("This kind of agent has no tests. Remove judge")
+        agent.judge = judge.read(data.get("judge"), agent.connection, agent.model)
     except (OSError, ValueError, yaml.YAMLError) as error:
         agent.problem = str(error).splitlines()[0]
     return agent

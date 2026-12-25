@@ -1,5 +1,5 @@
 // The versions of an agent: what changed, and going back.
-import { Undo2Icon } from "lucide-react"
+import { ArrowRightLeftIcon, Undo2Icon } from "lucide-react"
 import { useEffect, useState } from "react"
 
 import { Problem, Quiet } from "@/components/form"
@@ -152,28 +152,35 @@ function Back({ agent, number }: { agent: Agent; number: number }) {
         </p>
       )}
       {dock.canEdit && found && found.changes.length > 0 && (
-        <Button
-          variant="outline"
-          className="justify-self-start"
-          disabled={unsaved}
-          onClick={async () => {
-            try {
-              await send("POST", of(id, `/versions/${number}/back`), {
-                now: found.now,
-              })
-              dock.dropFiles(
-                id,
-                found.changes.map((c) => c.path)
-              )
-              go(linkTo(id, "versions"))
-              await dock.refresh()
-            } catch (error) {
-              setProblem(messageOf(error))
-            }
-          }}
-        >
-          <Undo2Icon /> Go back to version {number}
-        </Button>
+        <div className="flex flex-wrap gap-2">
+          <Button
+            variant="outline"
+            disabled={unsaved}
+            onClick={async () => {
+              try {
+                await send("POST", of(id, `/versions/${number}/back`), {
+                  now: found.now,
+                })
+                dock.dropFiles(
+                  id,
+                  found.changes.map((c) => c.path)
+                )
+                go(linkTo(id, "versions"))
+                await dock.refresh()
+              } catch (error) {
+                setProblem(messageOf(error))
+              }
+            }}
+          >
+            <Undo2Icon /> Go back to version {number}
+          </Button>
+          <Button
+            variant="outline"
+            onClick={() => go(linkTo(id, "tests", String(number)))}
+          >
+            <ArrowRightLeftIcon /> Compare with tests
+          </Button>
+        </div>
       )}
     </div>
   )

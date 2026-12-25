@@ -19,13 +19,13 @@ from urllib.parse import quote
 
 from dock import attachments, forms
 from dock.agents import Agent, load_agent
-from dock.cases import Case
+from dock.cases import Case, dollars
 from dock.config import Settings, file_bytes, port
 from dock.connections import through
 from dock.process import AgentError, Worker
 from dock.servers import Servers
 from dock.team import TEAM
-from dock.trials import Result, ask_agent, attempt_all
+from dock.trials import Job, Result, Side, Tested, ask_agent, attempt_all, packages_for, turns, two_sides
 
 
 def find(settings: Settings, agent_id: str) -> Agent:
@@ -266,8 +266,8 @@ def send(agent_id: str, message: str, conversation: str | None, paths: list[str]
     return fail(said or "The run did not finish")
 
 
-async def test(settings: Settings, agent: Agent) -> int:
-    """Its kept tests, each as a message of its own."""
+async def test(settings: Settings, agent: Agent, compare: str | None = None, against: str | None = None) -> int:
+    """Its kept tests, each as a message of its own. With `compare`, on that side and on `against`."""
     from dock import cases, limits
     from dock.prices import prices
 
@@ -277,19 +277,79 @@ async def test(settings: Settings, agent: Agent) -> int:
     settings.prepare_state()
     limits.book.open(settings.state_dir)
     prices.open(settings.state_dir)
-    servers, results = Servers(settings.idle_seconds, lambda agent_id: load_agent(settings.agents_dir, agent_id)), [Result(one) for one in found]
-    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as scratch:
-        try:
-            for result in results:
-                await attempt_all(agent, [result], Path(scratch), servers)
-                about = result.for_page()
-                print(f"{'ok    ' if about['passed'] else 'failed'}  {' '.join(result.case.message.split())[:100]}", *([f"        {about['why']}"] if about["why"] else []), sep="\n", flush=True)
-        finally:
-            await servers.close()
-            await through.close()
-    passed = sum(result.for_page()["passed"] for result in results)
-    print(f"{passed} of {len(results)} passed")
-    return 0 if passed == len(results) else 1
+    servers = Servers(settings.idle_seconds, lambda agent_id: load_agent(settings.agents_dir, agent_id))
+    try:
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as scratch:
+            if compare:
+                return await compared(agent, Job.of(found, sides_of(settings, agent, servers, Path(scratch), compare, against or "now"), tests=True), servers, Path(scratch))
+            [tests] = Job.of(found, [Side()], tests=True).tested
+            for one in tests:
+                await attempt_all(agent, one.tries, Path(scratch), servers)
+                print("\n".join(lines_of(one)), flush=True)
+    finally:
+        await servers.close()
+        await through.close()
+    passed = sum(one.passed for one in tests)
+    print(f"{passed} of {len(tests)} passed")
+    return 0 if passed == len(tests) else 1
+
+
+def lines_of(one: Tested) -> list[str]:
+    """What happened with one test: a line for it, and below it what is worth knowing."""
+    many = len(one.tries) > 1
+    lines = [f"{'ok    ' if one.passed else 'failed'}  {' '.join(one.case.message.split())[:100]}{f'  ({one.good} of {len(one.tries)} passed)' if many else ''}"]
+    for number, result in enumerate(one.tries, 1):
+        before = f"{number}: " if many else ""
+        lines += [f"        {before}{why}" for why in result.wrong]
+        if not result.wrong and result.verdict and result.verdict.reason:
+            lines.append(f"        {before}The judge says yes: {result.verdict.reason}")
+        elif many and not result.wrong:
+            lines.append(f"        {before}passed")
+        if result.held:
+            lines.append(f"        {before}Not used, because it asks a person first: {', '.join(result.held)}")
+    return lines
+
+
+def sides_of(settings: Settings, agent: Agent, servers: Servers, root: Path, *said: str) -> list[Side]:
+    """`3`, `now` or `change`, and a model after @, such as now@deepseek-v4-pro."""
+    from dock.files import FileProblem
+    from dock.helper import Helper
+
+    asked = []
+    for text in said:
+        name, _, model = text.partition("@")
+        if name not in ("", "now", "change") and not name.isdecimal():
+            raise FileProblem(f"'{text}' is no side. Use the number of a version, now or change, with @ and a model after it if you like")
+        asked.append({**({"version": int(name)} if name.isdecimal() else {"changed": True} if name == "change" else {}), **({"model": model} if model else {})})
+    helper = Helper(settings, None, None, servers)
+    return two_sides(settings.state_dir, agent, asked, lambda one: helper.changes(one)["changes"], helper.copy_of(agent), root)
+
+
+def named(side: Side) -> str:
+    return f"{'the change' if side.changed else f'version {side.version}'}{f' with {side.model}' if side.model else ''}"
+
+
+async def compared(agent: Agent, job: Job, servers: Servers, scratch: Path) -> int:
+    judged = sum(bool(one.case.judge) for one in job.results)
+    print(f"This sends {len(job.results)} messages{f', and asks a model to judge up to {judged} replies' if judged else ''}. Ctrl+C stops it.", flush=True)
+    first, second = map(named, job.sides)
+    async with packages_for(agent, job.sides):
+        for one, other in zip(*job.tested):
+            await attempt_all(agent, turns((one, other)), scratch, servers)
+            mark = "same  " if one.passed == other.passed else "better" if other.passed else "worse "
+            print(f"{mark}  {' '.join(one.case.message.split())[:100]}\n        {first}: {outcome(one)}\n        {second}: {outcome(other)}", flush=True)
+    [one, other] = job.for_page()["sides"]
+    for side, found in ((first, one), (second, other)):
+        known = [f"{found[name]:,.1f} seconds" if name == "seconds" else f"{found[name]:,} tokens" for name in ("seconds", "tokens") if found[name] is not None]
+        print(f"{side}: {found['passed']} of {found['of']} passed{''.join(f', {text}' for text in known)}{', $' + dollars(found['cost']['amount']) if found['cost'] else ''}")
+    return 1 if other["passed"] < one["passed"] else 0
+
+
+def outcome(one: Tested) -> str:
+    """How one test went on one side, in a line."""
+    many = f" ({one.good} of {len(one.tries)})" if len(one.tries) > 1 else ""
+    seconds = [result.seconds for result in one.tries if result.seconds is not None]
+    return f"{'passed' if one.passed else 'failed'}{many}{f', {sum(seconds):,.1f} seconds' if seconds else ''}{'' if one.passed else f'. {one.why()}'}"
 
 
 def app(settings: Settings, options) -> int:
@@ -457,7 +517,11 @@ def command() -> None:
         "--until-input-ends", action="store_true", help="stop when the standard input is closed, for a program that starts the service"
     )
     commands.add_parser("check", help="load an agent and report problems").add_argument("id")
-    commands.add_parser("test", help="send an agent the messages in its tests.yaml and check the replies").add_argument("id")
+    testing = commands.add_parser("test", help="send an agent the messages in its tests.yaml and check the replies")
+    testing.add_argument("id")
+    testing.add_argument("--compare", metavar="SIDE", help="run them on two sides: this one, and the agent as it is now. A side is the number of a version, now, or change for the one that is not saved, "
+                         "and may have a model after it, such as 3 or now@deepseek-v4-pro. Ends with 1 when the second side passes fewer tests")
+    testing.add_argument("--with", dest="against", metavar="SIDE", help="with --compare: the second side, when it is not the agent as it is now")
     once = commands.add_parser("run", help="send one message to an agent")
     once.add_argument("id")
     once.add_argument("message")
@@ -549,7 +613,12 @@ def command() -> None:
         return
     agent = find(settings, options.id)
     if options.command == "test":
-        raise SystemExit(asyncio.run(test(settings, agent)))
+        if options.against and not options.compare:
+            parser.error("--with needs --compare")
+        try:
+            raise SystemExit(asyncio.run(test(settings, agent, options.compare, options.against)))
+        except KeyboardInterrupt:
+            raise SystemExit(130) from None
     if options.command == "check":
         raise SystemExit(asyncio.run(check(settings, agent)))
     raise SystemExit(asyncio.run(run(settings, agent, options.message, options.model, options.file)))
