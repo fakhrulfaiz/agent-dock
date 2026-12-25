@@ -186,6 +186,7 @@ export function FieldTable(props: {
   label: string
   empty: string
   rows: Row[]
+  loose?: boolean // all of them may be left out
   disabled: boolean
   onChange: (rows: Row[]) => void
 }) {
@@ -254,7 +255,7 @@ export function FieldTable(props: {
                   value={row.choices}
                   onChange={(e) => set(i, { choices: e.target.value })}
                 />
-              ) : (
+              ) : props.loose ? null : (
                 <Check
                   checked={row.optional}
                   onChange={(optional) => set(i, { optional })}

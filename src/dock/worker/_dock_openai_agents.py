@@ -304,7 +304,9 @@ class Adapter:
             async for event in result.stream_events():
                 if event.type != "raw_response_event":
                     continue
-                if event.data.type == "response.completed":
+                if event.data.type in ("response.reasoning_summary_text.delta", "response.reasoning_text.delta") and event.data.delta:
+                    emit({"type": "thought", "text": event.data.delta})
+                elif event.data.type == "response.completed":
                     ended = True
                 elif event.data.type == "response.output_text.delta" and event.data.delta and not whole:
                     whole = ended and bool(streamed)  # words before a tool or a handoff are not the reply

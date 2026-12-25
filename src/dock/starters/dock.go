@@ -71,6 +71,7 @@ type request struct {
 		Files []File `json:"files"`
 	} `json:"messages"`
 	Data json.RawMessage `json:"data"`
+	Page map[string]any  `json:"page"`
 	ID   string          `json:"id"`
 	OK   bool            `json:"ok"`
 	Text string          `json:"text"`
@@ -106,6 +107,7 @@ func send(message fields) {
 type Run struct {
 	History      []Said          // what was said before, oldest first
 	Data         json.RawMessage // with `takes` in agent.yaml: the message as an object, for json.Unmarshal
+	Page         map[string]any  // with `page_state` in agent.yaml: what a web page has set
 	Files        []File          // that came with the message
 	Model        string          // the model that was chosen, or empty
 	Conversation string          // the same for all messages of one conversation
@@ -194,6 +196,15 @@ func (r *Run) Show(name string, value any) {
 	}
 	r.shown = values
 	r.send("state", fields{"values": values})
+}
+
+// Think sends a piece of what a model thinks before it answers. A web page sees it with `reasoning: true` under `shows`.
+func (r *Run) Think(text string) {
+	r.mutex.Lock()
+	defer r.mutex.Unlock()
+	if text != "" {
+		r.send("thought", fields{"text": text})
+	}
 }
 
 // Used says that the program used a tool of its own. A page sees it when agent.yaml has the name in `tools` under `shows`.
@@ -414,7 +425,7 @@ func Serve(answer func(message string, run *Run) (string, error)) {
 			}
 			text := strings.Join(texts, "\n\n")
 			if current == nil || !current.goOn(next, text) {
-				current = &Run{History: next.Earlier, Data: next.Data, Files: files, Model: next.Model, Conversation: next.Context, Tools: tools, id: next.Run, calls: map[string]chan request{}}
+				current = &Run{History: next.Earlier, Data: next.Data, Page: next.Page, shown: next.Page, Files: files, Model: next.Model, Conversation: next.Context, Tools: tools, id: next.Run, calls: map[string]chan request{}}
 				go current.work(answer, text)
 			}
 		case "result":

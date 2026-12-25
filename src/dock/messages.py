@@ -68,7 +68,7 @@ def checked(event: dict) -> dict:
         if (work := field(event, "work", dict, True)) is not None:
             event["work"] = work_of(work)
         return {**event, "state": "running"} if kind == "step" else event
-    if kind == "token":
+    if kind in ("token", "thought"):
         field(event, "text", str)
     elif kind == "plan":
         for one in parts(field(event, "entries", list), kind):

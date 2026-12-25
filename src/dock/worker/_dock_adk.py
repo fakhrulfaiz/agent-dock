@@ -499,11 +499,16 @@ class Adapter:
                 text = f"Earlier in this conversation:\n{request['history']}\n\nNew message:\n{text}"
             going = {"new_message": types.Content(role="user", parts=[types.Part(text=text)])}
 
+        state = dict(session.state) if session else {}
+        if "new_message" in going and (changed := {name: value for name, value in (request.get("page") or {}).items() if request["seen"](state.get(name)) != value}):
+            state |= changed
+            going["state_delta"] = changed
+            emit({"type": "state", "values": state})
+
         final = final_agents(app.root_agent)
         agents = final if len(final) > 1 else None
         replies: dict[str, str] = {}
         streamed, whole, asks, failed = "", False, [], None
-        state = dict(session.state) if session else {}
         stream = runner.run_async(**who, **going, run_config=RunConfig(streaming_mode=StreamingMode.SSE))
         try:
             async for event in in_threads(stream):
@@ -511,6 +516,8 @@ class Adapter:
                     continue
                 words = text_of(event)
                 if event.partial:
+                    if thought := "".join(part.text for part in (event.content.parts if event.content else None) or [] if part.text and part.thought):
+                        emit({"type": "thought", "text": thought})
                     if words and not whole and agents is None and self.speaks(event.author, final):
                         streamed += words
                         emit({"type": "token", "text": words})

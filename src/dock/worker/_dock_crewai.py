@@ -67,6 +67,7 @@ from crewai.events import (
     crewai_event_bus,
 )
 from crewai.events.listeners.tracing.utils import set_tracing_enabled
+from crewai.events.types import llm_events
 from crewai.tasks.conditional_task import ConditionalTask
 from crewai.tasks.task_output import TaskOutput
 from crewai.types.usage_metrics import UsageMetrics
@@ -130,6 +131,14 @@ class Run:
 
 
 # CrewAI calls these in a copy of the context that emitted the event.
+if hasattr(llm_events, "LLMThinkingChunkEvent"):  # not in its older versions
+
+    @crewai_event_bus.on(llm_events.LLMThinkingChunkEvent)
+    def thought(source, event) -> None:
+        if (run := Run.current.get()) and event.chunk:
+            run.emit({"type": "thought", "text": event.chunk})
+
+
 @crewai_event_bus.on(TaskStartedEvent)
 def task_started(source, event) -> None:
     if run := Run.current.get():

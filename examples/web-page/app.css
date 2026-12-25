@@ -50,8 +50,15 @@ ul {
   background: light-dark(#fff3c4, #4a3d10);
 }
 #state {
-  margin: 0;
-  color: light-dark(#555, #aaa);
+  display: grid;
+  gap: 0.4rem;
+}
+
+#state:empty {
+  display: none;
+}
+
+#thought {
   white-space: pre-wrap;
 }
 [hidden] {

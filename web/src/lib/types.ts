@@ -155,7 +155,7 @@ export type Inside = {
   connection: { id: string; variable: string; key: string } | null // its model is asked through agent-dock
   runs_in: string | null // one of the places; null is this computer
   network: string[] | null // the addresses it may reach from there; null is all of the internet
-  shows: { state: string[]; tools: string[] } // what a web page may see
+  shows: { state: string[]; tools: string[]; reasoning: boolean } // what a web page may see
   page_tools: {
     name: string
     about: string
@@ -178,6 +178,7 @@ export type Inside = {
   accepts: string[] // types of files, such as image/*
   takes: FormFields
   returns: FormFields
+  page_state: FormFields // the values that a web page may change
 }
 /** `short`: the page can change them. Else they are a JSON Schema in agent.yaml. */
 type FormFields = { fields: FormField[]; short: boolean }

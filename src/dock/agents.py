@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 import os
 import re
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 import yaml
@@ -59,6 +59,7 @@ class Agent:
     accepts: list[str] = field(default_factory=list)  # types of files, see dock.attachments
     record: bool = False  # what goes in and out of its steps is kept with its runs
     shows: pages.Shows = pages.Shows()  # what a page may see beside the reply
+    page_state: dict | None = None  # the fields of the state that a page may change, as a JSON Schema
     page_tools: dict[str, Tool] = field(default_factory=dict)  # tools that a page carries out
     problem: str | None = None  # agent.yaml itself is wrong
     # Only for a coding agent that changes a copy of another agent (dock.helper), never from agent.yaml.
@@ -186,6 +187,11 @@ def load_agent(agents_dir: Path, agent_id: str) -> Agent | None:
         agent.shows, agent.page_tools = pages.read(data.get("shows")), pages.read_tools(data.get("page_tools"))
         if agent.shows.state and not agent.kind.state:
             raise ValueError(f"{agent.kind.name} has no state with fields to show. Remove state under shows in agent.yaml")
+        agent.page_state = forms.read(data.get("page_state"), "page_state")
+        if agent.page_state:
+            if not agent.kind.state:
+                raise ValueError(f"{agent.kind.name} has no state that a page could change. Remove page_state in agent.yaml")
+            agent.shows = replace(agent.shows, state=tuple(dict.fromkeys((*agent.shows.state, *forms.names(agent.page_state)))))  # a page keeps only what it is shown
         if data.get("connection") is not None and not agent.kind.connects:  # before it asks to install or sign in
             raise ValueError("This kind of agent cannot have a connection. It uses its own sign-in, or a key in env")
         agent.kind.check(agent)

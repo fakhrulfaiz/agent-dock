@@ -89,6 +89,9 @@ def prompt(number, session, text):
         return send(id=number, error={"code": -32000, "message": "Authentication required"})
     if text == "started":
         say(session, json.dumps({"args": sys.argv[1:], "meta": META, "env": {k: v for k, v in os.environ.items() if k.startswith(("OPENCODE_", "CODEX_", "ENABLE_"))}, "mode": OPTIONS[1]["currentValue"]}))
+    elif text == "think":
+        update(session, "agent_thought_chunk", content={"type": "text", "text": "Hm, tea"})
+        say(session, "Green")
     elif text == "account":
         say(session, os.environ.get("CLAUDE_CONFIG_DIR", "the usual one"))
     elif text.startswith("remember"):

@@ -9,6 +9,7 @@ import httpx
 from dock import starters
 from dock.files import FileProblem
 from dock.kinds.kind import Kind, Setting, Starter
+from dock.pages import Shows
 from dock.servers import check_address
 from dock.worker import _dock_card as cards
 
@@ -19,7 +20,7 @@ def check(agent) -> None:
     for name in ("entry", "input", "output", "model", "models", "runs_in", "mcp", "agents", "page_tools"):
         if getattr(agent, name):
             raise ValueError(f"An agent that runs somewhere else does not use {name} in agent.yaml. Remove it")
-    if agent.shows.state or agent.shows.tools:
+    if agent.shows != Shows():
         raise ValueError("An agent that runs somewhere else does not use shows in agent.yaml. Remove it")
     check_address("the agent", agent.url, agent.token or "")
 

@@ -43,4 +43,8 @@ coding agents and programs. Checked with the official client (`@ag-ui/client`) a
   Pages do several tools one after the other. AG-UI also lets a page do them at once, which would save a request and need a second state for half-answered runs.
 - Tools have to be in `agent.yaml`, although AG-UI sends them with each message: a graph is built before the first page is there, and what a page may tell a model is for the owner of the
   agent to decide. A tool that the page has and `agent.yaml` has not is ignored.
+- `page_state` is written as `takes`, so the service checks a value for all kinds in one place, before the agent runs. A page sends back all it was shown, so the adapter changes only what is
+  different from what the page would see now, and a list with a reducer is replaced (`Overwrite`). A value of the agent that does not fit its own `page_state` is not shown: the page
+  would send it back, and each message would fail.
+- What a model thinks goes to our own page always and to others with `reasoning` under `shows`. It is not kept: it can repeat all that the agent was given.
 - `context` is added to the message in words. It is what the person could have written, so it gives a page no power it did not have.

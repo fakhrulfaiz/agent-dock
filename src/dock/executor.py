@@ -35,7 +35,7 @@ from dock.agents import Agent, load_agent
 from dock.config import Settings
 from dock.ledger import Ledger
 from dock.limits import cost_of, too_long
-from dock.pages import OFFERS, PAGE
+from dock.pages import OFFERS, PAGE, to_page
 from dock.past import SOURCE
 from dock.process import AgentError, Pool, Worker
 from dock.team import CALLER, CHAIN, TEAM, Below, Team, files_of, identity, message_of, with_given
@@ -495,6 +495,7 @@ class DockExecutor(AgentExecutor):
             run.id, context=run.context_id, messages=new, model=model or agent.model,
             resume=bool(known and known["waiting_task"]), history=None if known else history, **data,
             **({"again": {"context": origin["context"], "step": again[1]}} if origin else {}),
+            **({"page": run.page["state"]} if run.page and run.page["state"] and not origin else {}),
             **({"earlier": self.ledger.conversation(run.context_id)} if kept_here else {}),
         ), run.message)
         work, worker = run.work, run.worker
@@ -543,9 +544,12 @@ class DockExecutor(AgentExecutor):
                     await self._stop_late(run, problem)
                     await self._fail(run, reply, problem)
                     return
+            elif kind == "thought":
+                if event["text"] and (agent.shows.reasoning or run.source == "page"):  # whoever is on our own page may see all of the agent
+                    await reply.status(TaskState.TASK_STATE_WORKING, metadata={"thought": event["text"]})
             elif kind == "state":
-                if event["values"] != run.values:
-                    run.values = event["values"]
+                if (values := to_page(agent, event["values"])) != run.values:
+                    run.values = values
                     await reply.status(TaskState.TASK_STATE_WORKING, metadata={"state": run.values})
             elif kind == "used":
                 if event.get("name", agent.shows.tools[0] if agent.shows.tools else None) in agent.shows.tools:

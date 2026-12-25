@@ -40,9 +40,9 @@ MAX_BODY = 4 * 1024 * 1024
 ON_PAGE = "Changed on the page"
 RECENT = 50  # runs of all agents together
 SETTINGS = {"name": str, "description": str, "model": str, "models": list, "env": list, "input": str, "output": str,
-            "program": str, "folder": str, "account": str, "asks": str, "command": str, "build": str, "url": str, "token": str, "connection": str, "runs_in": str, "network": str | list, "shows": dict, "page_tools": dict, "limits": dict, "record": bool, "accepts": list, "takes": dict, "returns": dict, "judge": dict}
+            "program": str, "folder": str, "account": str, "asks": str, "command": str, "build": str, "url": str, "token": str, "connection": str, "runs_in": str, "network": str | list, "shows": dict, "page_state": dict, "page_tools": dict, "limits": dict, "record": bool, "accepts": list, "takes": dict, "returns": dict, "judge": dict}
 CHECKS = {"limits": limits.read, "takes": lambda value: forms.read(value, "takes"), "returns": lambda value: forms.read(value, "returns"),
-          "network": sandbox.read_network, "shows": pages.read, "page_tools": pages.read_tools}
+          "network": sandbox.read_network, "shows": pages.read, "page_state": lambda value: forms.read(value, "page_state"), "page_tools": pages.read_tools}
 HIDDEN = shutil.ignore_patterns(".*", "__pycache__", "node_modules")
 
 
@@ -187,9 +187,9 @@ class Studio:
             "entry": agent.entry, "input_setting": agent.input, "output_setting": agent.output, "packages": packages,
             "env": [{"name": name, "key": agent.key_for(name), "set": bool(keys.value(agent.key_for(name)))} for name in agent.env],
             "connection": {"id": agent.connection.id, "variable": agent.connection.variable, "key": agent.connection.key} if agent.connection else None, "record": agent.record, "accepts": agent.accepts,
-            **{name: {"fields": forms.fields(schema), "short": forms.is_short(schema)} for name, schema in (("takes", agent.takes), ("returns", agent.returns))},
+            **{name: {"fields": forms.fields(schema), "short": forms.is_short(schema)} for name, schema in (("takes", agent.takes), ("returns", agent.returns), ("page_state", agent.page_state))},
             "missing": [name for name in agent.variables if not keys.value(name)], "runs_in": agent.runs_in, "network": agent.network,
-            "shows": {"state": list(agent.shows.state), "tools": list(agent.shows.tools)},
+            "shows": {"state": [one for one in agent.shows.state if one not in forms.names(agent.page_state)], "tools": list(agent.shows.tools), "reasoning": agent.shows.reasoning},
             "page_tools": [{"name": t.name, "about": t.description, "fields": forms.fields(t.schema), "schema": None if t.schema == pages.NOTHING or forms.is_short(t.schema) else t.schema} for t in agent.page_tools.values()],
             "limits": {**agent.limits.for_page(), "usual": {**limits.usual().for_page(), "at_once": None if agent.kind.shared else agent.kind.processes or self.settings.crew_processes}, "used": limits.book.used(agent.id), "paid": limits.book.paid(agent.id), "checked": None},
         }

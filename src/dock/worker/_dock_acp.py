@@ -635,6 +635,9 @@ class Adapter:
             turn.message, turn.worked = message or turn.message, False
             said.append(text)
             emit({"type": "token", "text": text})
+        elif kind == "agent_thought_chunk":
+            if text := (update.get("content") or {}).get("text"):
+                emit({"type": "thought", "text": text})
         elif kind in ("tool_call", "tool_call_update"):
             turn.worked = True
             key = update["toolCallId"]

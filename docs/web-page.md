@@ -43,7 +43,7 @@ who the person is and let them use only their own conversations. The sample has 
 - `forwardedProps.model` chooses one of the agent's `models`.
 - `context` is what your page says about itself, such as the open order. It goes to the agent at the end of the message, in words. Not for an agent that
   [`takes`](agent-yaml.md#json-in-and-out) an object.
-- `tools` says which [tools the page has](#tools-that-your-page-carries-out). `state` is not used.
+- `tools` says which [tools the page has](#tools-that-your-page-carries-out). `state` has the [values that the page changed](#let-the-page-change-something).
 
 The answer is a stream of events:
 
@@ -53,6 +53,7 @@ The answer is a stream of events:
 | `STEP_STARTED`, `STEP_FINISHED` | A step, with its name |
 | `TEXT_MESSAGE_START`, `TEXT_MESSAGE_CONTENT`, `TEXT_MESSAGE_END` | The reply, in pieces |
 | `MESSAGES_SNAPSHOT` | All messages, with the final reply. It replaces the pieces |
+| `REASONING_…` | What the model thinks before it answers, when you [let the page see it](#let-the-page-see-more) |
 | `STATE_SNAPSHOT` | The fields of the state that you [let the page see](#let-the-page-see-more) |
 | `TOOL_CALL_START`, `TOOL_CALL_ARGS`, `TOOL_CALL_END`, `TOOL_CALL_RESULT` | A tool that you let the page see, or that the page has to carry out |
 | `CUSTOM` with the name `file` | A [file](#files) the agent gives |
@@ -96,6 +97,7 @@ A page gets the names of steps, but not what is in them. To show a plan, a list 
 shows:
   state: [plan, results]
   tools: [search, github_list_issues]
+  reasoning: true
 ```
 
 The page then gets a `STATE_SNAPSHOT` each time one of these fields changes, and `TOOL_CALL_…` events for these tools, with what each was given and what it answered. Everything
@@ -111,6 +113,42 @@ else stays with the agent. So name only what every visitor of the page may read.
 
 For every kind, coding agents too, `tools` also takes the tools of [MCP servers](mcp-servers.md) and [other agents](other-agents.md), by the name they have for the agent, such as
 `github_list_issues` or `ask_writer`.
+
+`reasoning: true` lets the page see what the model thinks before it answers, for models that tell it. The chat of agent-dock itself always shows it, under **Thoughts**, and it is never kept.
+It works for every kind. A Python function sends it with `context.think("…")`, a program with `run.think("…")`. Two things to know:
+
+- Google ADK asks its model for thoughts only with a `planner` that has `include_thoughts=True`.
+- `ChatOpenAI` of LangChain leaves out the thoughts of DeepSeek and others. The package of the provider, such as `langchain-deepseek`, has them.
+
+## Let the page change something
+
+A person on your page may want to change what the agent works with: the number of days, a plan, a filter. Name these fields and what they are, under **Settings**, **On a web page**, or in
+`agent.yaml`:
+
+```yaml
+page_state:
+  days: whole number
+  plan: list
+```
+
+They are written [as the fields that an agent takes](agent-yaml.md#json-in-and-out). The page sees them too, without `shows`. It sends them in `state`, with a message or with the answer to a
+question:
+
+```json
+{"threadId": "talk-1", "runId": "run-3", "messages": […], "state": {"days": 5, "plan": ["Museum", "Beach"]}}
+```
+
+The page can send back all that it was shown. Only what is different is changed, and fields that are not named here are ignored. A value that does not fit ends the run with `RUN_ERROR` and
+says why. While the agent works, or when the page [carries out a tool](#tools-that-your-page-carries-out), nothing is changed.
+
+| Kind | Where the agent has it |
+|---|---|
+| LangGraph | The fields of the graph's state with these names. They must be in its input. A field with a reducer is replaced, not added to |
+| Google ADK | The values of the session with these names |
+| Python function | `context.page`, with what the page sent for this message |
+| JavaScript, Go | `run.page`, `run.Page`, the same |
+
+What the page sends is what a visitor wrote. Treat it as you treat a message.
 
 ## Tools that your page carries out
 
@@ -161,7 +199,7 @@ And a part on the page:
 import { CopilotKit, CopilotChat, useAgent, useAgentContext, useFrontendTool, useInterrupt } from "@copilotkit/react-core/v2"
 
 function Page() {
-  const { agent } = useAgent({ agentId: "guide" }) // agent.state has the fields under `shows`
+  const { agent } = useAgent({ agentId: "guide" }) // agent.state has the fields under `shows`, and agent.setState changes those under `page_state`
   useAgentContext({ description: "The open city", value: "Penang" })
   useFrontendTool({ name: "show_map", parameters: z.object({ place: z.string() }), handler: async ({ place }) => showMap(place) })
   useInterrupt({ agentId: "guide", render: ({ interrupt, resolve }) => <button onClick={() => resolve("yes")}>{interrupt.message}</button> })
@@ -178,5 +216,5 @@ the `interruptId` of the answer. Closing the connection does not stop the agent:
 
 ## What the page can see
 
-The reply, the names of steps, questions, problems and the number of tokens. Fields of the state and details of tools only when [`shows`](#let-the-page-see-more) names them. Never prompts or keys. The question of a
+The reply, the names of steps, questions, problems and the number of tokens. Fields of the state, details of tools and what the model thinks only when [`shows`](#let-the-page-see-more) names them. Never prompts or keys. The question of a
 [tool that asks first](mcp-servers.md#when-it-asks) shows what the tool is about to do, as the person has to decide about that.

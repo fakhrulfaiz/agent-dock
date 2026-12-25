@@ -152,11 +152,14 @@ async def run(adapter, command: dict, send) -> None:
             event |= {name: hide(plain(value), command)[:MAX_SHOWN + 1] for name, value in kept.items()}
         if event["type"] == "state" and (event := chosen(event["values"], command)) is None:
             return
+        if event["type"] == "thought":
+            event = {**event, "text": hide(event["text"], command)}
         if event["type"] == "used":
             event = {**event, **({"arguments": seen(event["arguments"], command)} if "arguments" in event else {}),
                      **({"result": hide(plain(event["result"]), command)[:MAX_SEEN]} if "result" in event else {})}
         send({"run": run_id, **event})
 
+    command["seen"] = lambda value: seen(value, command)  # as a page has it
     try:
         if getattr(adapter, "FILES_IN_MESSAGE", False):
             for message in command["messages"]:

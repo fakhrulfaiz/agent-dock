@@ -24,6 +24,8 @@ from pydantic_ai.messages import (
     RetryPromptPart,
     TextPart,
     TextPartDelta,
+    ThinkingPart,
+    ThinkingPartDelta,
     ToolReturnPart,
     UserPromptPart,
 )
@@ -217,6 +219,10 @@ class Adapter:
                             piece = event.part.content
                         elif isinstance(event, PartDeltaEvent) and isinstance(event.delta, TextPartDelta):
                             piece = event.delta.content_delta
+                        elif isinstance(event, PartStartEvent) and isinstance(event.part, ThinkingPart) and event.part.content:
+                            emit({"type": "thought", "text": event.part.content})
+                        elif isinstance(event, PartDeltaEvent) and isinstance(event.delta, ThinkingPartDelta) and event.delta.content_delta:
+                            emit({"type": "thought", "text": event.delta.content_delta})
                         elif isinstance(event, FunctionToolCallEvent):
                             count += 1
                             open_[event.part.tool_call_id] = step = f"{request['run']}.{count}"

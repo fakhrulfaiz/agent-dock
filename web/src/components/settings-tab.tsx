@@ -32,9 +32,9 @@ const SEEN = [
 ]
 const LISTS = ["models", "env", "accepts"]
 const LIMITS = ["minutes", "tokens", "money", "at_once", "waiting"]
-const OBJECTS = ["takes", "returns"] as const
+const OBJECTS = ["takes", "returns", "page_state"] as const
 const NETWORK = ["network", "sites"]
-const SHOWS = ["shows_state", "shows_tools"]
+const SHOWS = ["shows_state", "shows_tools", "shows_reasoning"]
 const listOf = (text: string) =>
   text
     .split(",")
@@ -116,6 +116,8 @@ function Settings(loaded: Loaded) {
     sites: (inside.network ?? []).join(", "),
     shows_state: inside.shows.state.join(", "),
     shows_tools: inside.shows.tools.join(", "),
+    shows_reasoning: inside.shows.reasoning ? "yes" : "",
+    page_state: JSON.stringify(rowsOf(inside.page_state.fields)),
     page_tools: JSON.stringify(pageToolsOf(inside)),
     minutes: String(inside.limits.minutes ?? ""),
     tokens: String(inside.limits.tokens ?? ""),
@@ -157,6 +159,36 @@ function Settings(loaded: Loaded) {
     const key = mine?.split("=")[1]
     change({ connection: key ? `${id}=${key}` : id, env: env.join(", ") })
   }
+  const objects = (
+    name: (typeof OBJECTS)[number],
+    label: string,
+    empty: string
+  ) =>
+    inside[name].short ? (
+      <FieldTable
+        label={label}
+        empty={empty}
+        loose={name === "page_state"}
+        rows={JSON.parse(values[name]) as Row[]}
+        disabled={!canEdit}
+        onChange={(rows) => set(name, JSON.stringify(rows))}
+      />
+    ) : (
+      <div className="grid content-start gap-1.5">
+        <p className="text-xs font-medium text-muted-foreground">{label}</p>
+        <p className="text-sm">
+          {inside[name].fields.map((f) => f.name).join(", ")}. This is a JSON
+          Schema in{" "}
+          <a
+            className="underline underline-offset-3"
+            href={linkTo(agent.id, "code", "agent.yaml")}
+          >
+            agent.yaml
+          </a>
+          . Change it there.
+        </p>
+      </div>
+    )
   const text = (
     name: string,
     label: string,
@@ -212,6 +244,7 @@ function Settings(loaded: Loaded) {
             wanted.shows = {
               ...(state.length ? { state } : {}),
               ...(tools.length ? { tools } : {}),
+              ...(values.shows_reasoning ? { reasoning: true } : {}),
             }
           }
         } catch (error) {
@@ -474,37 +507,8 @@ function Settings(loaded: Loaded) {
       )}
       {kind.code && (
         <Group title="What goes in and out">
-          {OBJECTS.map((name) => {
-            const takes = name === "takes"
-            const label = takes ? "Fields of a message" : "Fields of the reply"
-            return inside[name].short ? (
-              <FieldTable
-                key={name}
-                label={label}
-                empty={takes ? "It takes text." : "It returns text."}
-                rows={JSON.parse(values[name]) as Row[]}
-                disabled={!canEdit}
-                onChange={(rows) => set(name, JSON.stringify(rows))}
-              />
-            ) : (
-              <div key={name} className="grid content-start gap-1.5">
-                <p className="text-xs font-medium text-muted-foreground">
-                  {label}
-                </p>
-                <p className="text-sm">
-                  {inside[name].fields.map((f) => f.name).join(", ")}. This is a
-                  JSON Schema in{" "}
-                  <a
-                    className="underline underline-offset-3"
-                    href={linkTo(agent.id, "code", "agent.yaml")}
-                  >
-                    agent.yaml
-                  </a>
-                  . Change it there.
-                </p>
-              </div>
-            )
-          })}
+          {objects("takes", "Fields of a message", "It takes text.")}
+          {objects("returns", "Fields of the reply", "It returns text.")}
         </Group>
       )}
       {kind.here !== false && (
@@ -518,6 +522,21 @@ function Settings(loaded: Loaded) {
             placeholder: "search",
             note: "What they are given and what they answer. Without a name here, neither leaves the agent",
           })}
+          {kind.state &&
+            objects(
+              "page_state",
+              "Values that the page can change",
+              "It can change none."
+            )}
+          <div className="text-sm sm:col-span-2">
+            <Check
+              checked={Boolean(values.shows_reasoning)}
+              disabled={!canEdit}
+              onChange={(yes) => set("shows_reasoning", yes ? "yes" : "")}
+            >
+              The page sees what the model thinks before it answers
+            </Check>
+          </div>
           <PageTools
             agent={agent.id}
             tools={JSON.parse(values.page_tools) as PageTool[]}

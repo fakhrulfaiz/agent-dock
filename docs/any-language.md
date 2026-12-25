@@ -73,6 +73,8 @@ func main() {
 | `await run.use("github_search", { query })` | `run.Use("github_search", map[string]any{"query": q})` | Uses a tool of an [MCP server](mcp-servers.md) |
 | `await run.look("screen_screenshot")` | `run.Look("screen_screenshot", nil)` | The same, and also returns the pictures in the answer: `type`, such as `image/png`, and `data` in base64 |
 | `run.show("plan", […])` | `run.Show("plan", …)` | Shows a value on [a web page](web-page.md#let-the-page-see-more), when `shows` in `agent.yaml` has its name in `state` |
+| `run.think("piece")` | `run.Think("piece")` | What a model thinks before it answers. The page shows it, and [a web page](web-page.md#let-the-page-see-more) with `reasoning: true` |
+| `run.page` | `run.Page` | With [`page_state`](web-page.md#let-the-page-change-something): what a web page has set, as an object |
 | `run.used("search", { query }, answer)` | `run.Used("search", …, answer)` | Says that the program used a tool of its own. A web page sees it when `shows` has its name in `tools` |
 | `await run.askAgent("writer", "…")` | `run.AskAgent("writer", "…")` | Asks [another agent](other-agents.md) and returns its reply |
 | `run.files` | `run.Files` | The [files](files.md) that came with the message: `name`, `type`, `size` and `path` |
@@ -167,6 +169,8 @@ If something is missing: `{"type": "loaded", "ok": false, "protocol": 1, "proble
 ← {"type": "token", "run": "r1", "text": "said hello"}
 ← {"type": "done", "run": "r1", "reply": "You said hello", "streamed": "You said hello"}
 ```
+
+`{"type": "thought", "run": "r1", "text": "…"}` is a piece of what a model thinks. With `page_state` in `agent.yaml`, `page` in the message has what a web page set.
 
 Only `done` is needed. `streamed` is all the pieces together; leave it out when you sent none. If it fails, send
 `{"type": "error", "run": "r1", "message": "One sentence"}` in place of `done`.

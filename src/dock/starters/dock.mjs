@@ -6,6 +6,7 @@
 // In `run`:
 //   run.history              what was said before: [{ role: "user" | "assistant", content }]
 //   run.data                 with `takes` in agent.yaml: the message as an object
+//   run.page                 with `page_state` in agent.yaml: what a web page has set, as an object
 //   run.files                the files that came with the message: [{ name, type, size, path }], where path is for reading it
 //   await run.file("chart.png")                  gives the person a file from the agent's folder or the temporary folder; a second
 //                            text is the name the person sees
@@ -22,6 +23,7 @@
 //   await run.askAgent("writer", "A poem")       asks another agent, listed under `agents` in agent.yaml; returns its reply.
 //                            For one with `takes`, give an object instead of a text. A third argument lists names of files it gets too
 //   run.show("plan", value)  shows a value on a web page that talks over AG-UI, when agent.yaml has "plan" in `state` under `shows`
+//   run.think("piece")       what a model thinks before it answers; a web page sees it with `reasoning: true` under `shows`
 //   run.used("find", args, answer)               says that the program used a tool of its own; shown when "find" is in `tools` there
 //   run.tools                those tools: [{ name, server, description, schema }]
 //   run.usage(input, output, cached)             adds tokens
@@ -58,6 +60,7 @@ class Run {
     this.#id = request.run
     this.history = request.earlier ?? []
     this.data = request.data ?? null
+    this.page = this.#shown = request.page ?? {}
     this.files = request.messages.flatMap((m) => m.files ?? [])
     this.model = request.model ?? null
     this.conversation = request.context
@@ -91,6 +94,10 @@ class Run {
     if (name in values) this.#send("state", { values })
   }
 
+  think(text) {
+    if (text) this.#send("thought", { text: String(text) })
+  }
+
   used(name, args, answer) {
     if (!shows.tools?.includes(name)) return
     this.#used += 1
@@ -118,6 +125,7 @@ class Run {
   goOn(request, text) {
     const answer = this.#answer
     this.#id = request.run
+    if (request.page) this.#shown = { ...this.#shown, ...(this.page = request.page) }
     this.#said = ""
     this.#tokens = this.#cost = this.#answer = null
     answer(text)

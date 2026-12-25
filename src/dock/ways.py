@@ -117,6 +117,8 @@ class Talk:
                 await self.add({"type": "step", "id": step["id"], "name": name, "state": step["state"]})
         if "state" in metadata:
             await self.add({"type": "state", "values": whole(metadata["state"])})
+        if thought := metadata.get("thought"):
+            await self.add({"type": "thought", "text": thought})
         if tool := metadata.get("tool"):
             await self.add({"type": "tool", **whole(tool)})
         if state in ENDS and isinstance(event, TaskStatusUpdateEvent):
@@ -382,8 +384,12 @@ class Ways:
             raise Wrong("messages and resume must be lists, and forwardedProps an object", 400)
         model = self.text(extra.get("model"), "forwardedProps.model")
         self.own(request, entry, thread, begin=True)
-        has = {**base(request, "ag-ui"), pages.OFFERS: {"tools": [tool["name"] for tool in body.get("tools") or [] if isinstance(tool, dict) and isinstance(tool.get("name"), str)], "failed": False}}
+        has = {**base(request, "ag-ui"), pages.OFFERS: {"tools": [tool["name"] for tool in body.get("tools") or [] if isinstance(tool, dict) and isinstance(tool.get("name"), str)], "failed": False, "state": {}}}
         problem, talk, history, left = None, None, None, []
+        try:
+            has[pages.OFFERS]["state"], misfit = pages.from_page(agent, body.get("state")), None
+        except ValueError as error:
+            misfit = str(error)
         done = next((m for m in reversed(messages) if m.get("role") == "tool" and m.get("toolCallId") == self.wanted(entry, thread)), None)
         if done is None and messages and not resume and messages[-1].get("role") == "tool":  # the same once more, or too late
             done = messages[-1]
@@ -403,6 +409,8 @@ class Ways:
         open_id = entry.ledger.question_of(thread)
         if talk or problem:
             pass
+        elif misfit:
+            problem = misfit
         elif resume:
             [answer, *more] = resume
             identity = answer.get("interruptId") if isinstance(answer, dict) else None
@@ -507,7 +515,7 @@ def answered(payload) -> str | None:
 
 async def written(agent: Agent, entry, talk: Talk | None, problem: str | None, thread: str, run_id: str, messages: list[dict], left: list[dict]) -> AsyncIterator[dict]:
     """The events of AG-UI 1.0 for one run."""
-    reply, said, writing, steps = str(uuid.uuid4()), "", False, {}
+    reply, said, writing, steps, thinking = str(uuid.uuid4()), "", False, {}, None
     calls: dict[str, list[dict]] = {}  # the messages that uses of tools add to the conversation
 
     def event(kind: str, **more) -> dict:
@@ -528,8 +536,25 @@ async def written(agent: Agent, entry, talk: Talk | None, problem: str | None, t
         return [event("TOOL_CALL_START", toolCallId=call["id"], toolCallName=call["name"]), event("TOOL_CALL_ARGS", toolCallId=call["id"], delta=given),
                 event("TOOL_CALL_END", toolCallId=call["id"])]
 
+    def thought() -> list[dict]:
+        return [event("REASONING_MESSAGE_END", messageId=thinking), event("REASONING_END", messageId=thinking)]
+
     async for one in talk.read():
-        if one["type"] == "step":  # a name may be open only once, and several nodes can share one
+        if thinking and one["type"] not in ("thought", "state", "file"):
+            for more in thought():
+                yield more
+            thinking = None
+        if one["type"] == "thought":
+            if writing:  # what comes after it is a message of its own
+                writing = False
+                yield event("TEXT_MESSAGE_END", messageId=reply)
+                reply = str(uuid.uuid4())
+            if not thinking:
+                thinking = str(uuid.uuid4())
+                yield event("REASONING_START", messageId=thinking)
+                yield event("REASONING_MESSAGE_START", messageId=thinking, role="reasoning")
+            yield event("REASONING_MESSAGE_CONTENT", messageId=thinking, delta=one["text"])
+        elif one["type"] == "step":  # a name may be open only once, and several nodes can share one
             name = one["name"] or "Step"
             before = steps.get(name, 0)
             steps[name] = before + (1 if one["state"] == "running" else -1)

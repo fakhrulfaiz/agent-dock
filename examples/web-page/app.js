@@ -17,6 +17,27 @@ const pageTools = {
   },
 }
 
+// Fields under `page_state` in agent.yaml that a person can change here. They go to the agent with the next message.
+const canChange = ["days", "city"]
+
+/** The fields that agent.yaml names under `shows` and `page_state`. */
+function showState() {
+  const lines = Object.entries(kept.state ?? {}).map(([name, value]) => {
+    const line = document.createElement("label")
+    line.textContent = `${name}: `
+    if (canChange.includes(name)) {
+      const field = Object.assign(document.createElement("input"), { value: value ?? "", type: typeof value === "number" ? "number" : "text" })
+      field.onchange = () => {
+        kept.state[name] = typeof value === "number" ? Number(field.value) : field.value
+        keep()
+      }
+      line.append(field)
+    } else line.append(typeof value === "string" ? value : JSON.stringify(value))
+    return line
+  })
+  byId("state").replaceChildren(...lines)
+}
+
 /** Shows a message, or its text as it is now. A file of the agent has an address. */
 function show({ id, role, content, file }) {
   let line = document.querySelector(`[data-id="${CSS.escape(id)}"]`)
@@ -136,9 +157,16 @@ function take(event) {
       if (event.name === "file") given(event.value)
       break
     case "STATE_SNAPSHOT": // the fields that agent.yaml names under `shows`
-      byId("state").textContent = Object.entries(event.snapshot)
-        .map(([name, value]) => `${name}: ${typeof value === "string" ? value : JSON.stringify(value)}`)
-        .join("\n")
+      kept.state = event.snapshot
+      keep()
+      showState()
+      break
+    case "REASONING_MESSAGE_START": // what the model thinks, with `reasoning: true` under `shows`
+      byId("thoughts").hidden = false
+      byId("thought").textContent = ""
+      break
+    case "REASONING_MESSAGE_CONTENT":
+      byId("thought").textContent += event.delta
       break
     case "TOOL_CALL_START":
       calls[event.toolCallId] = { name: event.toolCallName, given: "" }
@@ -186,7 +214,7 @@ async function run(more = {}) {
     const response = await fetch("api/run", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ threadId: kept.thread, runId: newId(), messages: said(), tools, context: [], ...more }),
+      body: JSON.stringify({ threadId: kept.thread, runId: newId(), messages: said(), tools, context: [], state: kept.state ?? {}, ...more }),
     })
     if (!response.ok) throw new Error((await response.json()).error)
     const reader = response.body.pipeThrough(new TextDecoderStream()).getReader()
@@ -255,6 +283,7 @@ byId("stop").onclick = () =>
   fetch("api/stop", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ conversation: kept.thread }) })
 
 kept.messages.forEach(show)
+showState()
 if (kept.running || kept.asked) {
   busy(true)
   missed()

@@ -335,7 +335,30 @@ export function Answer(props: {
     <Message>
       <MessageContent>
         {told.length > 0 && <Told steps={told} running={running} />}
-        {!told.length && running && !turn.answer && (
+        {turn.thoughts && (
+          <TraceCollapsible>
+            <TraceCollapsibleTrigger>
+              <TraceLine>
+                <TraceTitle
+                  className={cn(
+                    "text-muted-foreground",
+                    running &&
+                      turn.thinking &&
+                      "shimmer motion-reduce:shimmer-none"
+                  )}
+                >
+                  {running && turn.thinking ? "Thinking" : "Thoughts"}
+                </TraceTitle>
+              </TraceLine>
+            </TraceCollapsibleTrigger>
+            <TraceCollapsibleContent>
+              <p className="max-h-72 overflow-y-auto text-xs whitespace-pre-wrap text-muted-foreground">
+                {turn.thoughts}
+              </p>
+            </TraceCollapsibleContent>
+          </TraceCollapsible>
+        )}
+        {!told.length && running && !turn.answer && !turn.thoughts && (
           <Marker role="status">
             <MarkerContent className="shimmer motion-reduce:shimmer-none">
               {props.queued || "Working"}

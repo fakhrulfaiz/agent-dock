@@ -23,11 +23,12 @@ class Context:
         self.conversation_id: str = request["context"]
         self.model: str | None = request.get("model")
         self.data: dict | None = request.get("data")  # with `takes` in agent.yaml: the message as an object
+        self.page: dict = request.get("page") or {}  # with `page_state` in agent.yaml: what a web page has set
         self.files: list[dict] = dock_tools.files()  # that came with the message: `name`, `type`, `size` and `path`
         self.tools: list[dict] = dock_tools.offered  # of its MCP servers: `name`, `server`, `description` and `schema`
         self._emit = emit
         self._steps, self._gave = 0, None
-        self._shown, self._used, self._given = {}, 0, False
+        self._shown, self._used, self._given = dict(self.page), 0, False
 
     def step(self, name: str, got=None) -> None:
         """Says what the function does now. The step before it is done. `got`, what goes into it, is kept only with `record: true` in agent.yaml."""
@@ -66,6 +67,10 @@ class Context:
         """Shows a value on a web page that talks over AG-UI, when agent.yaml has the name in `state` under `shows`. The same name again replaces it."""
         self._shown = {**self._shown, name: value}
         self._emit({"type": "state", "values": self._shown})
+
+    def think(self, text: str) -> None:
+        """What a model thinks before it answers, in pieces. The page of agent-dock shows it, and a web page with `reasoning: true` under `shows`."""
+        self._emit({"type": "thought", "text": str(text)})
 
     def used(self, name: str, arguments: dict, result) -> None:
         """Says that the function used a tool of its own. A page sees it when agent.yaml has the name in `tools` under `shows`."""

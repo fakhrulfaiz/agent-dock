@@ -11,8 +11,12 @@
     <main>
       <h1>Approve an expense</h1>
       <p id="note" role="status" hidden></p>
-      <pre id="state"></pre>
+      <div id="state"></div>
       <ol id="talk" aria-live="polite"></ol>
+      <details id="thoughts" hidden>
+        <summary>What it thinks</summary>
+        <p id="thought"></p>
+      </details>
       <ul id="steps" aria-label="What it does now"></ul>
       <form id="answer" hidden></form>
       <form id="ask">

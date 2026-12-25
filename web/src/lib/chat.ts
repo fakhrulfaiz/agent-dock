@@ -23,6 +23,8 @@ export type Turn = {
   steps: Step[]
   told: string[] // ids of the steps the agent itself tells about, not those inside them
   plan: PlanEntry[] | null
+  thoughts: string // what its model thinks before it answers; only while the page is open
+  thinking: boolean
   answer: string
   question: string
   ask: Ask | null
@@ -56,6 +58,7 @@ type Event = {
         step?: string
         usage?: Turn["usage"]
         spent?: Spent
+        thought?: string
         ask?: Ask
         where?: Where
       }
@@ -124,6 +127,8 @@ function turnOf(run: WholeRun, open: boolean): Turn {
     steps: run.steps,
     told: run.steps.filter((s) => !s.path.includes(":")).map((s) => s.id),
     plan: null,
+    thoughts: "",
+    thinking: false,
     answer: state === "completed" ? text : "",
     question: state === "input_required" ? (run.ask?.text ?? text) : "",
     ask: run.ask,
@@ -321,6 +326,8 @@ export class Chat extends Watched {
       steps: [],
       told: [],
       plan: null,
+      thoughts: "",
+      thinking: false,
       answer: "",
       question: "",
       ask: null,
@@ -385,11 +392,17 @@ export class Chat extends Watched {
         turn.files = [...turn.files, metadata.file]
         return true
       }
+      turn.thinking = false
       turn.answer = (append ? turn.answer : "") + textOf(artifact.parts)
     }
     if (!result.statusUpdate) return true
     const { status, metadata: meta } = result.statusUpdate
     if (meta?.plan) turn.plan = meta.plan
+    if (meta?.thought) {
+      turn.thoughts +=
+        (turn.thinking || !turn.thoughts ? "" : "\n\n") + meta.thought
+      turn.thinking = true
+    } else turn.thinking = false
     if (meta?.node) {
       const { node } = meta
       const known = turn.steps.findIndex((s) => s.id === node.id)

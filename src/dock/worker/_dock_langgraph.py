@@ -14,11 +14,13 @@ from pathlib import Path
 
 from langchain_core.callbacks import BaseCallbackHandler
 from langchain_core.messages import AIMessage, AIMessageChunk, HumanMessage, ToolMessage
+from langgraph.channels import BinaryOperatorAggregate
 from langgraph.checkpoint.sqlite.aio import AsyncSqliteSaver
 from langgraph.errors import GraphBubbleUp
 from langgraph.graph import END, StateGraph
 from langgraph.graph.state import CompiledStateGraph
 from langgraph.types import Command
+from pydantic import TypeAdapter, ValidationError
 
 import dock_tools
 from _dock_graph_view import describe_graph
@@ -110,6 +112,27 @@ def text_of(message) -> str:
         for block in content
         if isinstance(block, str) or block.get("type") == "text"
     )
+
+
+def thoughts_of(message) -> str:
+    """What the model thinks before it answers. Each provider has its own place for it."""
+    found = [message.additional_kwargs.get("reasoning_content")]
+    for block in message.content if isinstance(message.content, list) else ():
+        if isinstance(block, dict) and block.get("type") in ("thinking", "reasoning"):
+            found += [block.get("thinking"), block.get("reasoning"), *(part.get("text") for part in block.get("summary") or () if isinstance(part, dict))]
+    return "".join(text for text in found if isinstance(text, str))
+
+
+def fitting(name: str, annotation, value):
+    """A value from a page as the type that the state has there."""
+    try:
+        checked = TypeAdapter(annotation)
+    except Exception:  # a type that nothing can check
+        return value
+    try:
+        return checked.validate_python(value)
+    except ValidationError as error:
+        raise Problem(f"The page sent a value that does not fit: {name}: {error.errors()[0]['msg']}") from None
 
 
 def unanswered(messages: list) -> list[ToolMessage]:
@@ -267,6 +290,13 @@ class Adapter:
             raise Problem(f"returns in agent.yaml names '{missing[0]}', but the graph's output has no such field")
         self.returns = returns if returns and not config.get("output") and not missing else []
         self.output = "" if self.returns else choose_output(outputs, config.get("output"))
+        self.page = {}  # the fields that a page may set, with their types
+        for name in config.get("page_state") or []:
+            if name not in inputs:
+                raise Problem(f"page_state in agent.yaml names '{name}', but the graph's input has no such field")
+            if name in (self.input, "messages"):
+                raise Problem(f"page_state in agent.yaml names '{name}', which is where the message goes")
+            self.page[name] = inputs[name][0]
         self.shows = dock_tools.shows["state"]
         if missing := [name for name in self.shows if name not in builder.channels]:
             raise Problem(f"shows in agent.yaml names '{missing[0]}', but the graph's state has no such field")
@@ -296,6 +326,19 @@ class Adapter:
                 return
         raise Problem("The state before this step is no longer there, or the graph has changed too much")
 
+    def set_by_page(self, request: dict, values: dict) -> dict:
+        """What a page changed. It sends all it was shown, and what is still the same stays as it is."""
+        found = {}
+        for name, value in (request.get("page") or {}).items():
+            if request["seen"](values.get(name)) == value:
+                continue
+            found[name] = fitting(name, self.page[name], value)
+            if isinstance(self.builder.channels[name], BinaryOperatorAggregate):  # it would be added to what is there
+                from langgraph.types import Overwrite
+
+                found[name] = Overwrite(found[name])
+        return found
+
     async def run(self, request: dict, emit) -> None:
         usage, tries = Usage(), Tries()
         configurable = {"thread_id": request["context"]}
@@ -313,7 +356,7 @@ class Adapter:
         if again:
             graph_input = None  # goes on with what is next
         elif request.get("resume") and pending:
-            graph_input = Command(resume={pending[0].id: joined})
+            graph_input = Command(resume={pending[0].id: joined}, update=self.set_by_page(request, state.values) or None)
         else:
             if state.next:  # left mid-node by a stop or a failure: drop that work
                 await self.graph.aupdate_state(config, None, as_node=END)
@@ -328,6 +371,7 @@ class Adapter:
                 graph_input = {"messages": [*unanswered(state.values.get("messages", [])), *new]}
             else:
                 graph_input = {self.input: joined}
+            graph_input = {**self.set_by_page(request, state.values), **graph_input}
         before = {m.id for m in state.values.get("messages", [])} if self.output == "messages" else set()
 
         active: dict[str, str] = {}  # task id -> node, of the graph itself
@@ -362,6 +406,8 @@ class Adapter:
                 continue
             message, meta = data
             node = meta.get("langgraph_node")
+            if isinstance(message, (AIMessage, AIMessageChunk)) and message.id not in before and (thought := thoughts_of(message)):
+                emit({"type": "thought", "text": thought})
             if (
                 node in self.final
                 and list(active.values()) == [node]
