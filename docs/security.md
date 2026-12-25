@@ -133,6 +133,8 @@ anything else on the server.
   **Create**. After that the code runs as you, like any other agent.
 - **Check** beside a key sends that key to its own provider, to ask whether it is accepted. This happens only when you press it.
 - An MCP server gets what the agent passes to its tools. agent-dock connects to it when the agent works or you open its settings.
+- A test with [`judge`](tests.md#let-a-model-judge) sends its message, the reply and the sentence of the test to the provider of the judge. That is the agent's `connection`, or the one you name in
+  `agent.yaml`. Only tests in which somebody wrote `judge` do this. agent-dock keeps nothing of it but the number of tokens, and the answer until the next try.
 - What goes in and out of steps is kept only with [`record: true`](agent-yaml.md#what-goes-in-and-out-of-steps), and stays on this computer unless you send it with **Repair**.
 - When an app asks to be told, its address gets the ids of the message and how it ended, not the text. Only hosts in `DOCK_TELL_HOSTS` are called.
 - Your messages go to the model and the services your agent's code calls.

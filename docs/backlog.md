@@ -37,6 +37,10 @@ Things that work for one and not yet for the others. A line goes away when it wo
 | **Traces, tried** | Jaeger | Langfuse, Phoenix, Grafana. Each request to a model as a step of its own | S |
 | **A message from a timer, tried** | `dock send` on Linux and in the container | Windows Task Scheduler on a real computer | S |
 | **Repair, tests and versions** | All frameworks, Python functions, programs | Coding agents have no code to repair, but a test for one (a task in a copy of a folder) would be useful. Agents in a sandbox: written, a try was not run there. Files that are not text are not in a version | M |
+| **What a test can check** | Steps and tools: all frameworks. Fields: every agent with `returns`. Seconds: all | Python functions and programs have to tell their steps and tools; a tool of its own that a function does not tell passes `avoids` unseen. Tokens and dollars of functions, and of programs that do not tell them, only with a connection. Coding agents have no tests | S each |
+| **A model that judges** | DeepSeek, OpenAI and Gemini, for every agent with tests | A field for it in **Settings**, today only `agent.yaml` and HTTP. It sees no files and not what was said before. Anthropic, when it is a connection | S each |
+| **A model that judges, tried** | Stand-ins for DeepSeek and Gemini | A real model, of any provider | S |
+| **Compare versions and models** | All frameworks, functions and programs, on the page, in the terminal, over HTTP and MCP. Tried with a function | Another model for a kind that cannot choose one is refused at each message, not before. In a sandbox: not tried. Results are gone after the next try | S |
 | **Repair, tried** | A stand-in for the coding agent, with a Python function | A real coding agent and a real model | S |
 | **Sign in to Gemini CLI** | An API key | Google ended personal sign-ins for it on 18 June 2026; Antigravity CLI takes its place. Say so in the form, and look at Antigravity | S |
 | **Check a key** | DeepSeek, OpenAI, Anthropic, Gemini, Firecrawl, with a stand-in for DeepSeek | With real keys. Tokens of other MCP servers and keys of other services have no **Check** | S |

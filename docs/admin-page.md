@@ -92,7 +92,7 @@ Open one to see its steps and the reply. Click a step to see it on the graph.
 
 ## Tests
 
-Messages that the agent must always answer well, and a button that sends them all. See [Tests](tests.md#tests).
+Messages that the agent must always answer well, and a button that sends them all. **Compare** sends them to two versions or models. See [Tests](tests.md#tests).
 
 ## Versions
 
