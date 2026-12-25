@@ -2,9 +2,9 @@
 import {
   ActivityIcon,
   ChevronRightIcon,
+  KeyRoundIcon,
   ListFilterIcon,
   LogOutIcon,
-  KeyRoundIcon,
   PlugIcon,
   PlusIcon,
   SearchIcon,
@@ -324,17 +324,18 @@ export function AgentList(props: { open?: string; page: string }) {
             icon={PlugIcon}
             label="Connect other apps"
           />
-          <div className="mt-1 grid grid-cols-2 gap-1 border-t border-sidebar-border pt-1.5 text-muted-foreground">
-            <ThemeButton className="justify-start px-2 font-normal" />
+          <div className="mt-1 flex gap-1 border-t border-sidebar-border pt-1.5 text-muted-foreground">
+            <ThemeButton />
             <Button
+              title="Sign out"
+              aria-label="Sign out"
               variant="ghost"
-              size="sm"
-              className="justify-start px-2 font-normal"
+              size="icon-sm"
               onClick={() =>
                 dock.anyUnsaved ? setLeaving(true) : dock.signOut()
               }
             >
-              <LogOutIcon /> Sign out
+              <LogOutIcon />
             </Button>
           </div>
         </div>

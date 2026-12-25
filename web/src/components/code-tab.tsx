@@ -1,4 +1,4 @@
-import { PlusIcon, Trash2Icon } from "lucide-react"
+import { FilePlusIcon, Trash2Icon } from "lucide-react"
 import { useCallback, useEffect, useState } from "react"
 
 import { Editor } from "@/components/code"
@@ -93,12 +93,14 @@ function NewFile(props: {
   if (path === null)
     return (
       <Button
+        title="New file"
+        aria-label="New file"
         variant="ghost"
-        size="sm"
+        size="icon-sm"
         className="justify-start text-muted-foreground"
         onClick={() => setPath("")}
       >
-        <PlusIcon /> New file
+        <FilePlusIcon />
       </Button>
     )
   return (

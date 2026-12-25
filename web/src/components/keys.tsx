@@ -1,4 +1,4 @@
-import { PlusIcon } from "lucide-react"
+import { PlusIcon, Trash2Icon } from "lucide-react"
 import { useCallback, useEffect, useState } from "react"
 
 import { AddKey } from "@/components/add-key"
@@ -393,12 +393,13 @@ function Row(props: {
             )}
             {from === "page" && (
               <Button
+                title="Remove"
                 variant="ghost"
-                size="sm"
+                size="icon-sm"
                 aria-label={`Remove ${name}`}
                 onClick={() => setDoing("remove")}
               >
-                Remove
+                <Trash2Icon />
               </Button>
             )}
           </div>

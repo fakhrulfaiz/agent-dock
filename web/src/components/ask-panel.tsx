@@ -176,13 +176,14 @@ export function AskPanel({ agent }: { agent: Agent }) {
         </h3>
         {(chat.turns.length > 0 || changes.length > 0) && !looking && (
           <Button
+            aria-label="Start over"
             variant="ghost"
-            size="sm"
+            size="icon-sm"
             title="Forgets this conversation and its changes that are not saved"
             disabled={chat.busy || Boolean(doing)}
             onClick={() => void startOver()}
           >
-            <RotateCcwIcon /> Start over
+            <RotateCcwIcon />
           </Button>
         )}
         <Button

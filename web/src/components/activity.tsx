@@ -1,4 +1,5 @@
 // Everything that runs, for all agents, and what went wrong.
+import { SquareIcon } from "lucide-react"
 import { useEffect, useState } from "react"
 
 import { Problem, Quiet } from "@/components/form"
@@ -141,12 +142,13 @@ export function Activity() {
                           Answer
                         </Button>
                         <Button
+                          title="Stop"
                           variant="destructive"
-                          size="sm"
+                          size="icon-sm"
                           aria-label={`Stop ${name}`}
                           onClick={() => void stop(q.agent, q.task)}
                         >
-                          Stop
+                          <SquareIcon />
                         </Button>
                       </TableCell>
                     </TableRow>
@@ -188,12 +190,13 @@ export function Activity() {
                     <TableCell>
                       {r.state !== "stopping" && (
                         <Button
+                          title="Stop"
                           variant="destructive"
-                          size="sm"
+                          size="icon-sm"
                           aria-label={`Stop ${dock.agent(r.agent)?.name ?? r.agent}`}
                           onClick={() => void stop(r.agent, r.task)}
                         >
-                          Stop
+                          <SquareIcon />
                         </Button>
                       )}
                     </TableCell>

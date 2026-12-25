@@ -1,5 +1,5 @@
 // What models cost, as a person typed it. agent-dock has no list of its own, as prices change.
-import { PlusIcon } from "lucide-react"
+import { PencilIcon, PlusIcon, Trash2Icon } from "lucide-react"
 import { useEffect, useState } from "react"
 
 import { Card, Field, Problem } from "@/components/form"
@@ -63,21 +63,23 @@ export function Prices() {
                 {dock.canEdit && editing !== price.model && (
                   <div className="flex gap-2">
                     <Button
+                      title="Change"
                       variant="outline"
-                      size="sm"
+                      size="icon-sm"
                       aria-label={`Change the price of ${price.model}`}
                       onClick={() => setEditing(price.model)}
                     >
-                      Change
+                      <PencilIcon />
                     </Button>
                     {price.from === "page" && (
                       <Button
+                        title="Remove"
                         variant="ghost"
-                        size="sm"
+                        size="icon-sm"
                         aria-label={`Remove the price of ${price.model}`}
                         onClick={() => void remove(price.model)}
                       >
-                        Remove
+                        <Trash2Icon />
                       </Button>
                     )}
                   </div>

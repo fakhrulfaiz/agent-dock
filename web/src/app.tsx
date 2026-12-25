@@ -38,6 +38,7 @@ import {
 import { TestsTab } from "@/components/tests-tab"
 import { VersionsTab } from "@/components/versions-tab"
 import { WorkView } from "@/components/work-view"
+import { PanelEdge, usePanelWidth } from "@/components/panel-edge"
 import { cancelTask, messageOf } from "@/lib/api"
 import { dock, kept } from "@/lib/dock"
 import { clock, STATES } from "@/lib/format"
@@ -175,10 +176,21 @@ function Wide({ agent, list, main }: Parts) {
   const { chatOpen } = useWatched(dock)
   const asking = !!agent && dock.isAsking(agent) // in the place of the chat, which comes back after it
   const layout = useDefaultLayout({ id: "parts", storage: panels })
+  const panel = usePanelWidth()
   const button = useRef<HTMLButtonElement>(null)
   return (
     <div className="flex min-h-0 flex-1 gap-2 p-2">
-      <div className="w-64 shrink-0">{list}</div>
+      <div
+        style={{ "--panel": `${panel.width}px` } as React.CSSProperties}
+        className="relative w-(--panel) shrink-0"
+      >
+        {list}
+        <PanelEdge
+          width={panel.width}
+          onChange={panel.change}
+          className="-right-2"
+        />
+      </div>
       {!agent || !(chatOpen || asking) ? (
         <div className={cn(PANEL, "relative min-w-0 flex-1")}>
           {main}

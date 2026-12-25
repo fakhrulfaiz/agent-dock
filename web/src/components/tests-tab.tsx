@@ -318,13 +318,15 @@ export function TestsTab({ agent }: { agent: Agent }) {
               </Field>
               {canEdit && (
                 <Button
+                  title="Remove"
+                  aria-label="Remove"
                   type="button"
                   variant="ghost"
-                  size="sm"
+                  size="icon-sm"
                   className="justify-self-start text-muted-foreground"
                   onClick={() => setTyped(shown.filter((_, n) => n !== i))}
                 >
-                  <Trash2Icon /> Remove
+                  <Trash2Icon />
                 </Button>
               )}
             </fieldset>
