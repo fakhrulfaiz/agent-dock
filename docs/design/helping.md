@@ -14,6 +14,7 @@ For people who build agent-dock. What a person can do is in [the web page](../ad
 - `about.json` holds the version each file had when it was copied. Before each message, files nobody changed are brought up to date. A file
   that both sides changed is a clash: nothing is saved until the person starts over.
 - `POST /agents/<id>/ask/save` takes the versions that were shown, before and after. Anything else answers 409.
+- The copy has no `tests.yaml` and no `test-files`, except when the agent has none and the coding agent writes the first ones. Coding agents bend code to tests they can read.
 - Loading the copy runs code the person may not have read. So it is a button, not something that happens by itself.
 
 ## Outside: MCP

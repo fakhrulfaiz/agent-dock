@@ -52,6 +52,21 @@ def test_its_changes_count_when_they_are_saved(helped, tmp_path):
     assert dock.http.get("/agents/talk/runs").json()["runs"] == []  # they are not runs of the agent itself
 
 
+def test_it_does_not_get_the_tests(helped, tmp_path):
+    dock, folder, ask = helped
+    copy = tmp_path / "state/ask/talk/work"
+    ask("write tests.yaml - message: the first one")  # the agent has none, so these can be saved
+    changes = dock.http.get("/agents/talk/ask/changes").json()["changes"]
+    assert [c["path"] for c in changes] == ["tests.yaml"] and dock.http.post("/agents/talk/ask/save", json=shown(changes)).status_code == 200
+    (folder / "test-files").mkdir()
+    (folder / "test-files/a.txt").write_bytes(b"a")
+    ask("write notes.md two")
+    assert not (copy / "tests.yaml").exists() and not (copy / "test-files").exists() and (folder / "tests.yaml").exists()
+    ask("write tests.yaml []")
+    assert dock.http.get("/agents/talk/ask/changes").json()["clash"] is None
+    assert [c["path"] for c in dock.http.get("/agents/talk/ask/changes").json()["changes"]] == ["notes.md"]
+
+
 def test_a_change_of_a_person_is_not_lost(helped):
     dock, folder, ask = helped
     ask("write notes.md theirs")

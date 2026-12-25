@@ -29,6 +29,9 @@ A model does not always say the same, so choose words that any good reply has, s
 Keep one from a run with **Keep as test**, or write one under **Tests**. **Run all tests** sends them one after the other, each in a new conversation.
 Run them after a change, also before you save what a coding agent did.
 
+A coding agent that you **Ask** does not get your tests, so it cannot write code that fits only their words. To let one write tests, use
+[a coding agent outside this page](connect-a-coding-agent.md).
+
 They are in `tests.yaml` in the agent's folder, so they can go into git with it:
 
 ```yaml

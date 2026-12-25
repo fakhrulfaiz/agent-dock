@@ -10,7 +10,7 @@ from dataclasses import replace
 from pathlib import Path
 
 from dock import files, kinds, knowledge, system
-from dock.agents import Agent, list_agents, load_agent
+from dock.agents import TEST_FILES, TESTS, Agent, list_agents, load_agent
 from dock.config import Settings
 from dock.files import FileProblem
 from dock.process import Pool, forget_packages, inspect
@@ -24,6 +24,7 @@ Change as little as the request needs, and keep the style of the code. Say short
 You need not ask before you change files here. What you have to know about agent-dock is below, so do not look for it elsewhere on this computer.
 Do not run or test the agent, and write no scripts for that: the person has a button that checks it, and a chat to try it. Each command has to be
 allowed by the person, so run one only when the request cannot be done without it.
+The person may have tests. They are not in this folder, so that a change is not made only to fit them: repair the cause, for every message of that kind.
 
 {rules}
 
@@ -43,6 +44,11 @@ def copy_file(source: Path, target: Path, path: str) -> str | None:
     (target / path).parent.mkdir(parents=True, exist_ok=True)
     (target / path).write_bytes(files.encode(found["text"]))
     return found["version"]
+
+
+def of_tests(path: str) -> bool:
+    """The tests of the person. A coding agent that knew them could write code that fits only their words."""
+    return path == TESTS or path.startswith(f"{TEST_FILES}/")
 
 
 def texts(root: Path) -> dict[str, dict]:
@@ -158,7 +164,7 @@ class Helper:
         """Brings the copy up to date, except for files that differ from what they were made from."""
         copy, base = self.place(agent) / COPY, self.note(agent).get("base", {})
         copy.mkdir(parents=True, exist_ok=True)
-        mine, theirs = {f["path"] for f in files.listing(copy)}, [f["path"] for f in files.listing(agent.directory)]
+        mine, theirs = {f["path"] for f in files.listing(copy)}, [f["path"] for f in files.listing(agent.directory) if not of_tests(f["path"])]
         if len(theirs) >= files.MAX_FILES:
             raise FileProblem(f"The agent has more than {files.MAX_FILES} files")
         for path in theirs:
@@ -188,6 +194,8 @@ class Helper:
         new, now, found = texts(copy), texts(agent.directory), []
         for path in sorted({*new, *(p for p, v in base.items() if v is not None)}):
             after = new.get(path)
+            if of_tests(path) and path in now:  # it does not see them, so it cannot change them either
+                continue
             if (after["version"] if after else None) == base.get(path) or (after is None and path not in now):
                 continue
             before = now.get(path)
