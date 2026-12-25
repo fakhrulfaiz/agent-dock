@@ -13,6 +13,7 @@ GEMINI = {"promptTokenCount": 7, "candidatesTokenCount": 3, "totalTokenCount": 1
 class Provider:
     def __init__(self) -> None:
         self.asked: list[dict] = []
+        self.judges = '{"answer": "yes", "reason": "It greets"}'  # what it says about a reply
         self.gone = threading.Event()  # somebody closed a stream that hangs
         provider = self
 
@@ -55,6 +56,8 @@ class Provider:
                 if "generateContent" in self.path or "streamGenerateContent" in self.path:
                     return self.gemini()
                 text = str(body["messages"][-1]["content"])
+                if text.startswith("What a good reply does"):
+                    return self.answer(200, {"choices": [{"index": 0, "finish_reason": "stop", "message": {"role": "assistant", "content": provider.judges}}], "usage": USAGE})
                 if "refuse" in text:
                     return self.answer(400, {"error": {"message": f"no, {KEY}"}})
                 if "secretly" in text:

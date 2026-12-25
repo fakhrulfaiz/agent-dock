@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import base64
 import binascii
-from dataclasses import dataclass
+import json
+import math
+from dataclasses import dataclass, field
 from dataclasses import replace as replace_in
 from pathlib import Path
 
@@ -16,6 +18,28 @@ from dock.agents import TESTS as FILE
 from dock.files import FileProblem
 
 MOST = 100
+MOST_TIMES = 20  # that one test is sent
+
+
+KNOWN = ("message", "files", "has", "lacks", "uses", "avoids", "returns", "within", "judge", "times", "passes", "before")
+
+
+@dataclass
+class Seen:
+    """What is known of one run, to compare a test with."""
+
+    name: str = "The agent"
+    reply: str = ""
+    fields: dict | None = None  # the reply, for an agent that gives an object
+    gives_fields: bool = False
+    ran: set[str] = field(default_factory=set)  # names of steps and tools, in small letters
+    held: set[str] = field(default_factory=set)  # those of them that were not used, as they ask a person first
+    tools: set[str] = field(default_factory=set)  # it could use through agent-dock, so that not using one is known too
+    tells_steps: bool = False
+    seconds: float = 0
+    tokens: int | None = None
+    dollars: float | None = None
+    no_price: str | None = None  # the model whose price is missing, when that is why nobody knows the dollars
 
 
 @dataclass(frozen=True)
@@ -25,41 +49,151 @@ class Case:
     lacks: tuple[str, ...] = ()  # and none of these
     before: str = ""  # what was said earlier in its conversation
     files: tuple[str, ...] = ()  # that go with it: paths in the agent's folder
+    uses: tuple[str, ...] = ()  # steps or tools that must run
+    avoids: tuple[str, ...] = ()  # and those that must not
+    returns: dict | None = None  # fields that the object must have, with their values
+    within: dict | None = None  # the most seconds, tokens and dollars for one run
+    judge: str = ""  # what a good reply does, for a model to decide
+    times: int = 1  # it is sent, each time in a new conversation
+    passes: int | None = None  # how many of them must pass; None: all
+
+    @property
+    def needed(self) -> int:
+        return self.passes or self.times
 
     def written(self) -> dict:
-        return {"message": self.message, **({"files": list(self.files)} if self.files else {}), **({"has": list(self.has)} if self.has else {}), **({"lacks": list(self.lacks)} if self.lacks else {}),
-                **({"before": self.before} if self.before else {})}
+        found = {name: list(value) if isinstance(value := getattr(self, name), tuple) else value for name in KNOWN}
+        return {name: value for name, value in found.items() if value and (name, value) != ("times", 1)}
 
-    def wrong(self, state: str, output: str) -> str | None:
-        """Why the result does not pass. A question is an answer too."""
-        if state not in ("completed", "input_required"):
-            return output or "It did not finish"
-        reply = output.casefold()
-        if missing := next((w for w in self.has if w.casefold() not in reply), None):
-            return f'The reply does not have "{missing}"'
-        if found := next((w for w in self.lacks if w.casefold() in reply), None):
-            return f'The reply has "{found}"'
-        return None
+    def wrong(self, seen: Seen) -> list[str]:
+        """Why a run that came to its end does not pass, without what a judge says. A question is an answer too."""
+        reply = seen.reply.casefold()
+        return [
+            *(f'The reply does not have "{w}"' for w in self.has if w.casefold() not in reply),
+            *(f'The reply has "{w}"' for w in self.lacks if w.casefold() in reply),
+            *self._wrong_fields(seen), *self._wrong_steps(seen), *self._over(seen),
+        ]
+
+    def _wrong_fields(self, seen: Seen) -> list[str]:
+        if not self.returns:
+            return []
+        if not seen.gives_fields:
+            return [f"{seen.name} replies with text, so the fields of the reply cannot be checked. Say in agent.yaml what it returns"]
+        if seen.fields is None:
+            return ["The reply is a question and not an object, so its fields cannot be checked"]
+        return different(self.returns, seen.fields)
+
+    def _wrong_steps(self, seen: Seen) -> list[str]:
+        found = []
+        for name, must in (*((name, True) for name in self.uses), *((name, False) for name in self.avoids)):
+            key = name.casefold()
+            if key in seen.ran:
+                if not must:
+                    found.append(f"It wanted to use {name}, which was held back because it asks a person first" if key in seen.held else f"{name} ran, and it must not")
+            elif not seen.tells_steps and key not in seen.tools:
+                found.append(f"{seen.name} does not tell its steps, so nobody can check whether {name} ran")
+            elif must:
+                found.append(f"{name} did not run")
+        return found
+
+    def _over(self, seen: Seen) -> list[str]:
+        most, found = self.within or {}, []
+        if "seconds" in most and seen.seconds > most["seconds"]:
+            found.append(f"It took {seen.seconds:.1f} seconds, and may take {most['seconds']:g}")
+        if "tokens" in most:
+            if seen.tokens is None:
+                found.append("Nobody knows how many tokens it used, so that limit cannot be checked")
+            elif seen.tokens > most["tokens"]:
+                found.append(f"It used {seen.tokens:,} tokens, and may use {most['tokens']:,}")
+        if "dollars" in most:
+            if seen.dollars is None:
+                why = "Nobody knows how many tokens it used" if seen.tokens is None else f"There is no price for {f'the model {seen.no_price}' if seen.no_price else 'a model it used'}"
+                found.append(f"{why}, so the limit in dollars cannot be checked{'' if seen.tokens is None else '. Set the price under Keys and accounts'}")
+            elif seen.dollars > most["dollars"]:
+                found.append(f"It cost {dollars(seen.dollars)} US dollars, and may cost {dollars(most['dollars'])}")
+        return found
+
+
+def dollars(amount: float) -> str:
+    """With all that matters of a small amount, as one message often costs less than a cent."""
+    return f"{float(f'{amount:.3g}'):.12f}".rstrip("0").rstrip(".") if amount < 1 else f"{amount:,.2f}"
+
+
+def different(wanted: dict, found: dict, place: str = "") -> list[str]:
+    """The fields that are missing or have another value. More fields than these are fine, inside of others too."""
+    said = lambda value: text if len(text := json.dumps(value, ensure_ascii=False)) <= 200 else f"{text[:200]}…"  # noqa: E731
+    wrong = []
+    for name, value in wanted.items():
+        where = f"{place}{name}"
+        if name not in found:
+            wrong.append(f"The reply has no field {where}")
+        elif isinstance(value, dict) and isinstance(found[name], dict):
+            wrong += different(value, found[name], f"{where}.")
+        elif not same(value, found[name]):
+            wrong.append(f"{where} is {said(found[name])}, and must be {said(value)}")
+    return wrong
+
+
+def same(one, other) -> bool:
+    """As in JSON, where true is not 1, but 5 is 5.0."""
+    if isinstance(one, bool) or isinstance(other, bool):
+        return one is other
+    if isinstance(one, list) and isinstance(other, list):
+        return len(one) == len(other) and all(map(same, one, other))
+    if isinstance(one, dict) and isinstance(other, dict):
+        return one.keys() == other.keys() and all(same(one[name], other[name]) for name in one)
+    return one == other
 
 
 def case(value) -> Case:
-    if not isinstance(value, dict) or not isinstance(value.get("message"), str) or not value["message"].strip() or set(value) - {"message", "has", "lacks", "before", "files"}:
-        raise FileProblem("a test has a message, and may have files, has, lacks and before")
-    words = {}
-    for name in ("has", "lacks"):
+    if not isinstance(value, dict) or not isinstance(value.get("message"), str) or not value["message"].strip() or set(value) - set(KNOWN):
+        *most, last = KNOWN[1:]
+        raise FileProblem(f"a test has a message, and may have {', '.join(most)} and {last}")
+    lists = {}
+    for name in ("has", "lacks", "uses", "avoids"):
         given = value.get(name) or []
         given = [given] if isinstance(given, str) else given
+        what = "words" if name in ("has", "lacks") else "names of steps or tools"
         if not isinstance(given, list) or not all(isinstance(w, str | int | float) and str(w).strip() for w in given):
-            raise FileProblem(f"{name} of a test is a list of words")
-        words[name] = tuple(str(w).strip() for w in given)
-    if not isinstance(value.get("before") or "", str):
-        raise FileProblem("before of a test is text")
+            raise FileProblem(f"{name} of a test is a list of {what}")
+        lists[name] = tuple(str(w).strip() for w in given)
+    for name, what in (("before", "text"), ("judge", "one sentence about what a good reply does")):
+        if not isinstance(value.get(name) or "", str):
+            raise FileProblem(f"{name} of a test is {what}")
     paths = value.get("files") or []
     if not isinstance(paths, list) or len(paths) > attachments.MOST or not all(isinstance(path, str) for path in paths):
         raise FileProblem(f"files of a test is a list of at most {attachments.MOST} paths in the agent's folder")
     for path in paths:
         files.parts_of(path)
-    return Case(value["message"], words["has"], words["lacks"], value.get("before") or "", tuple(paths))
+    times, passes = (value.get(name) for name in ("times", "passes"))
+    if times is not None and (type(times) is not int or not 1 <= times <= MOST_TIMES):
+        raise FileProblem(f"times of a test is a whole number from 1 to {MOST_TIMES}")
+    if passes is not None and (type(passes) is not int or not 1 <= passes <= (times or 1)):
+        raise FileProblem("passes of a test is a whole number from 1 to its times")
+    return Case(value["message"], before=value.get("before") or "", files=tuple(paths), **lists, returns=fields_of(value.get("returns")), within=limits_of(value.get("within")),
+                judge=(value.get("judge") or "").strip(), times=times or 1, passes=passes)
+
+
+def fields_of(value) -> dict | None:
+    if not value and value is not False and value != 0:
+        return None
+    try:
+        if not isinstance(value, dict) or json.loads(json.dumps(value, allow_nan=False)) != value:
+            raise ValueError
+    except (TypeError, ValueError):  # such as a date, which YAML makes of 2026-01-31 without quotes
+        raise FileProblem("returns of a test has the fields of the reply with their values, such as allowed: true. Put quotes around a date") from None
+    return value
+
+
+def limits_of(value) -> dict | None:
+    if value is None or value == {}:
+        return None
+    if not isinstance(value, dict) or set(value) - {"seconds", "tokens", "dollars"}:
+        raise FileProblem("within of a test can have seconds, tokens and dollars")
+    for name, most in value.items():
+        if isinstance(most, bool) or not isinstance(most, int if name == "tokens" else int | float) or not 0 < most < math.inf:
+            raise FileProblem(f"{name} under within of a test is a {'whole ' if name == 'tokens' else ''}number above 0")
+    return value
 
 
 def opened(directory: Path, one: Case, largest: int) -> list[dict]:

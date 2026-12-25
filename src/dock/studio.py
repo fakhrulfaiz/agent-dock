@@ -18,7 +18,7 @@ from starlette.requests import Request
 from starlette.responses import JSONResponse, Response
 from starlette.routing import Route
 
-from dock import attachments, cases, files, folders, forms, keys, kinds, limits, makers, making, newer, pages, programs, sandbox, signing, starters, system, team, versions
+from dock import attachments, cases, files, folders, forms, judge, keys, kinds, limits, makers, making, newer, pages, programs, sandbox, signing, starters, system, team, versions
 from dock.agents import Agent, list_agents, load_agent
 from dock.apps import Apps
 from dock.bring import bring, found_folder
@@ -31,7 +31,7 @@ from dock.process import Inspector, Pool, forget_packages
 from dock.repositories import Repositories
 from dock.servers import OWN_SCREEN, Server, ServerProblem, Servers
 from dock.servers import read as read_servers
-from dock.trials import Trials, earlier, report
+from dock.trials import Job, Side, Trials, earlier, report, two_sides
 from dock.ways import Wrong, read_body
 
 log = logging.getLogger("dock")
@@ -40,7 +40,7 @@ MAX_BODY = 4 * 1024 * 1024
 ON_PAGE = "Changed on the page"
 RECENT = 50  # runs of all agents together
 SETTINGS = {"name": str, "description": str, "model": str, "models": list, "env": list, "input": str, "output": str,
-            "program": str, "folder": str, "account": str, "asks": str, "command": str, "build": str, "url": str, "token": str, "connection": str, "runs_in": str, "network": str | list, "shows": dict, "page_tools": dict, "limits": dict, "record": bool, "accepts": list, "takes": dict, "returns": dict}
+            "program": str, "folder": str, "account": str, "asks": str, "command": str, "build": str, "url": str, "token": str, "connection": str, "runs_in": str, "network": str | list, "shows": dict, "page_tools": dict, "limits": dict, "record": bool, "accepts": list, "takes": dict, "returns": dict, "judge": dict}
 CHECKS = {"limits": limits.read, "takes": lambda value: forms.read(value, "takes"), "returns": lambda value: forms.read(value, "returns"),
           "network": sandbox.read_network, "shows": pages.read, "page_tools": pages.read_tools}
 HIDDEN = shutil.ignore_patterns(".*", "__pycache__", "node_modules")
@@ -270,6 +270,11 @@ class Studio:
                     check(value or None)
                 except ValueError as problem:
                     raise FileProblem(str(problem)) from None
+            if name == "judge":
+                try:
+                    judge.read(value or None, agent.connection, agent.model)
+                except ValueError as problem:
+                    raise FileProblem(str(problem)) from None
             text = starters.with_setting(text, name, value)
         return await self.rewrite(agent, ON_PAGE, files.write, agent.directory, "agent.yaml", text, version)
 
@@ -349,21 +354,31 @@ class Studio:
         return {"trial": job.for_page() if job else None}
 
     async def start_trial(self, request: Request, body: dict) -> dict:
-        """Tries the message of a run, or all kept tests, with the agent as it is or with the change that is not saved yet."""
-        agent, changed, run, before, model, sent = self.agent_of(request), body.get("changed") is True, None, "", None, None
+        """Tries the message of a run, or all kept tests, with the agent as it is or with the change that is not saved yet. With `sides`, the tests on both of them."""
+        agent, changed, run = self.agent_of(request), body.get("changed") is True, None
         self.helper.must_have_code(agent)
         if body.get("tests") is True:
             found, _ = await asyncio.to_thread(cases.read, agent.directory)
             if not found:
                 raise FileProblem("This agent has no tests yet")
+            if body.get("sides") is not None:
+                sides = await self.change(two_sides, self.settings.state_dir, agent, body["sides"], self.unsaved, self.helper.copy_of(agent), self.trials.root)
+                return {"trial": self.trials.start(agent, Job.of(found, sides, tests=True)).for_page()}
         else:
             run, before = await self.run_of(agent, body.get("run"))
-            found, model, sent = [cases.Case(run["message"], before=before)], run["model"], await self.files_of(agent, run)
-        changes = (await self.change(self.helper.changes, agent))["changes"] if changed else None
-        if changes == []:
+            found, sent = [cases.Case(run["message"], before=before)], await self.files_of(agent, run)
+        changes = await self.change(self.unsaved, agent) if changed else []
+        if changed and not changes:
             raise FileProblem("Nothing is changed yet")
         version = await self.change(versions.note, self.settings.state_dir, agent)
-        return {"trial": self.trials.start(agent, found, changes, self.helper.copy_of(agent), run is None, version, run and run["id"], model, sent).for_page()}
+        job = Job.of(found, [Side(version, changed, tuple(changes), self.helper.copy_of(agent), run and run["model"])], tests=run is None, run=run and run["id"])
+        if run:
+            job.results[0].sent = sent
+        return {"trial": self.trials.start(agent, job).for_page()}
+
+    def unsaved(self, agent: Agent) -> list[dict]:
+        """What a coding agent changed and nobody saved yet."""
+        return self.helper.changes(agent)["changes"]
 
     async def trial_file(self, request: Request, agent: Agent, run: str, file: str) -> Response | None:
         found = (job := self.trials.jobs.get(agent.id)) and job.file(run, file)
@@ -374,11 +389,12 @@ class Studio:
         return {}
 
     async def tests(self, request: Request, agent: Agent) -> dict:
+        about = {"judge": agent.judge.for_page() if agent.judge else None}
         try:
             found, version = await asyncio.to_thread(cases.read, agent.directory)
-            return {"tests": [{"has": [], "lacks": [], **one.written()} for one in found], "version": version, "problem": None}
+            return {**about, "tests": [{"has": [], "lacks": [], **one.written()} for one in found], "version": version, "problem": None}
         except FileProblem as problem:
-            return {"tests": [], "version": None, "problem": str(problem)}
+            return {**about, "tests": [], "version": None, "problem": str(problem)}
 
     async def keep_test(self, request: Request, body: dict) -> dict:
         """Keeps the message of a run, or another one, as a test."""
@@ -387,7 +403,7 @@ class Studio:
         if (message := body.get("message")) is None:
             run, before = await self.run_of(agent, body.get("run"))
             message, sent = run["message"], await self.files_of(agent, run)
-        one = cases.case({"message": message, "has": body.get("has"), "lacks": body.get("lacks"), "before": before, "files": None if sent else body.get("files")})
+        one = cases.case({**{name: body.get(name) for name in cases.KNOWN}, "message": message, "before": before, "files": None if sent else body.get("files")})
         await self.change(cases.add, agent.directory, one, sent)
         return await self.tests(request, agent)
 
@@ -447,6 +463,8 @@ class Studio:
         for agent in list_agents(self.settings.agents_dir):
             for name in agent.variables:
                 users.setdefault(name, []).append({"id": agent.id, "name": agent.name, "for": agent.variables_for(name)})
+            if agent.judge and (name := agent.judge.connection.key) not in agent.variables:
+                users.setdefault(name, []).append({"id": agent.id, "name": agent.name, "for": []})
         return JSONResponse({"locked": keys.keys.locked, "makers": makers.listed(), "keys": [{"name": name, "maker": makers.maker_of(name), "from": keys.keys.origin(name), "agents": users[name]} for name in sorted(users)]})
 
     async def set_key(self, request: Request, body: dict) -> dict:
