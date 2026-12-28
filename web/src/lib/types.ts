@@ -69,6 +69,7 @@ export type Agent = {
   files: { any: boolean; text: boolean; types: string[] } | null // which it takes
   version: string
   warning: string | null // a limit that is reached, or nearly
+  app: "pages" | "api" | null // its web app, while it runs
   account: { program: string; account: string; signed_in: boolean } | null // of the person, when it uses one
 }
 export type OtherRun = {

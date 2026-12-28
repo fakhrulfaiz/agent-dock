@@ -16,18 +16,26 @@ MADE = re.compile(r"^(\w+)\s*=\s*(FastAPI|Flask)\(", re.MULTILINE)
 
 @dataclass(frozen=True)
 class Serve:
-    command: tuple[str, ...]  # `{port}` in a word becomes the port
+    command: tuple[str, ...] = ()  # `{port}` in a word becomes the port
     port_variable: str = "PORT"  # which gets the port too
+    folder: str | None = None  # instead of a command: pages that are only files
 
     def written(self) -> str:
+        if self.folder:
+            return f"{self.folder}/"
         return " ".join(f'"{word}"' if " " in word else word for word in self.command)
 
 
 def read(value) -> Serve | None:
     if value is None:
         return None
-    if not isinstance(value, dict) or set(value) - {"command", "port_variable"}:
-        raise ValueError("serve in agent.yaml takes command and port_variable")
+    if not isinstance(value, dict) or set(value) - {"command", "port_variable", "folder"}:
+        raise ValueError("serve in agent.yaml takes command and port_variable, or folder")
+    if "folder" in value:
+        folder = value["folder"]
+        if len(value) > 1 or not isinstance(folder, str) or not re.fullmatch(r"[\w-][\w.-]*(/[\w-][\w.-]*)*", folder):
+            raise ValueError("folder of serve in agent.yaml is a folder of the agent with an index.html, such as: ui")
+        return Serve(folder=folder)
     command, variable = value.get("command"), value.get("port_variable", "PORT")
     if isinstance(command, str):
         command = words(command)
@@ -66,4 +74,5 @@ def suggest(directory: Path) -> str | None:
             return "npm start"
     except (OSError, ValueError, AttributeError, TypeError):
         pass
-    return None
+    # With a package.json it still has to be built.
+    return "ui/" if (directory / "ui/index.html").is_file() and not (directory / "ui/package.json").exists() else None

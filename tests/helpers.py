@@ -84,7 +84,7 @@ class Server:
             s.bind(("127.0.0.1", 0))
             port = s.getsockname()[1]
         env = self.environment = {
-            **os.environ, "DOCK_TOKEN": TOKEN, "DOCK_PORT": str(port),
+            **os.environ, "DOCK_TOKEN": TOKEN, "DOCK_PORT": str(port), "DOCK_WEB_PORT": "0",
             "DOCK_AGENTS_DIR": str(self.root / "agents"), "DOCK_STATE_DIR": str(self.root / "state"), **self.extra,
         }
         with open(self.root / "server.log", "a") as log:

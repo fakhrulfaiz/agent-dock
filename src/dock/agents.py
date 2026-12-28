@@ -230,8 +230,8 @@ def load_agent(agents_dir: Path, agent_id: str) -> Agent | None:
         if data.get("connection") is not None and not agent.kind.connects:  # before it asks to install or sign in
             raise ValueError("This kind of agent cannot have a connection. It uses its own sign-in, or a key in env")
         agent.serve = read_serve(data.get("serve"))
-        if agent.serve and (not agent.kind.code or agent.in_sandbox):
-            raise ValueError("serve in agent.yaml works for an agent with code that runs on this computer")
+        if agent.serve and agent.serve.command and (not agent.kind.code or agent.in_sandbox):
+            raise ValueError("a command under serve in agent.yaml works for an agent with code that runs on this computer")
         agent.kind.check(agent)
         if agent.token and not any(one.split("=", 1)[0] == agent.token for one in agent.env):
             agent.env = [*agent.env, agent.token]

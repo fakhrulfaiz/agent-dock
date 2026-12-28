@@ -11,6 +11,7 @@ import { PageTools } from "@/components/page-settings"
 import { SiteList } from "@/components/site-list"
 import { ToolServers } from "@/components/tool-servers"
 import { Variables } from "@/components/variables"
+import { Skills } from "@/components/skills"
 import { WebServer } from "@/components/web-server"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -91,8 +92,7 @@ export function SettingsTab({ agent, part }: { agent: Agent; part?: string }) {
           open={part === "variables"}
         />
         {dock.kindOf(agent).code !== false &&
-          dock.kindOf(agent).here !== false &&
-          !loaded.inside.runs_in?.startsWith("sandbox") && (
+          dock.kindOf(agent).here !== false && (
             <WebServer
               key={`${agent.id} server`}
               id={agent.id}
@@ -112,6 +112,9 @@ export function SettingsTab({ agent, part }: { agent: Agent; part?: string }) {
             <ToolServers key={`${agent.id} mcp`} agent={agent} />
             <OtherAgents key={`${agent.id} mates`} agent={agent} />
           </>
+        )}
+        {dock.kindOf(agent).code !== false && (
+          <Skills id={agent.id} version={agent.version} />
         )}
         <Facts agent={loaded.agent} inside={loaded.inside} />
         {dock.canEdit && (

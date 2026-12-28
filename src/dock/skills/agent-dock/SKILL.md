@@ -20,7 +20,7 @@ env: [DEEPSEEK_API_KEY]     # the names of the variables it needs; NAME=OTHER gi
 # takes: {amount: number, currency: [USD, EUR], note: optional text}  # an app sends an object. Also whole number, yes or no, list, object
 # returns: {allowed: yes or no, reason: text}  # and gets one. A reply that does not fit fails
 # accepts: [image/*, application/pdf]  # files its model can see. Text files always work. A function or program takes every file without it
-# serve: {command: "python app.py --port {port}", port_variable: PORT}  # its web server, see below
+# serve: {command: "python app.py --port {port}", port_variable: PORT}  # its web app, see below. Or {folder: ui}: pages that are only files
 # record: true             # keeps what goes in and out of each step with the runs. It can be private: only when the person wants it
 # runs_in: sandbox          # in a sandbox, away from the person's files. Needs Agentry Sandbox. Also desktop: with a screen, and tools to see and use it (server screen). Needs a model that can see
 # network: [api.deepseek.com]  # only with runs_in: what it can reach. Or none. Packages are installed before. With a connection its model needs no entry
@@ -87,12 +87,32 @@ as a web app, is not needed, and the agent must load and answer without it. Add 
 An app gets its own token that opens only the chosen agents: **Connect other apps** on the page, or `uv run dock app add "Name" <id>`. Keep it on
 the app's server, never in a web page, and never `DOCK_TOKEN`. More: docs/use-from-your-app.md and docs/web-page.md of agent-dock.
 
-## A web server
+## A web app
 
 When the code brings one of its own, you may say how to start it under `serve`. The agent works without it. `{port}` in the command is the port that agent-dock
 chooses; the variable `port_variable` (usually PORT) has it too. It must listen on 127.0.0.1 only. It gets the variables of `env` and nothing else.
-The person starts it with **Start** under Settings; you never do. Python packages and the server itself (such as uvicorn) go in pyproject.toml.
+The person starts it with **Start** under Settings, Web app; you never do. Its pages and its API are then under
+`/<id>/app/` on a port of their own, where only the person comes in, and an app with a token. Say in one line what you found: pages, an API, or both.
+Take only the web app that belongs to this agent. The agent itself needs none of it. Python packages and the server itself (such as uvicorn) go in pyproject.toml.
 A database or another service that it needs is not started by agent-dock: say so.
+
+Its links: relative ones always work, and those that begin with `/` work for pages, files and `fetch`. A WebSocket needs a relative address:
+`new URL("live", location.href)`. When a framework has a setting for a prefix, it can read the header `X-Forwarded-Prefix`.
+
+Only when the person asks for a page, and the code has none: write `ui/index.html` with its own CSS and JavaScript in that folder, and set
+`serve: {folder: ui}`. It is shown as it is, without a build step. It can load nothing from other sites, so no CDN. It asks the agent with
+
+```js
+const conversation = crypto.randomUUID()   // the same one while the talk goes on
+const answer = await fetch(".dock/invoke", {
+  method: "POST",
+  headers: { "Content-Type": "application/json" },
+  body: JSON.stringify({ input: "text, or an object with `takes`", conversation }),
+})
+const { state, output, question, problem } = await answer.json()
+```
+
+and `.dock/ag-ui` word by word. These need no token: never put one in a page. Put what the agent answers in the page as text (`textContent`), not as HTML.
 
 ## Rules
 

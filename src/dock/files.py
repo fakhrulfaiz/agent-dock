@@ -8,6 +8,7 @@ from __future__ import annotations
 import contextlib
 import glob
 import hashlib
+import mimetypes
 import os
 import re
 import secrets
@@ -110,6 +111,15 @@ def picture(root: Path, path: str) -> tuple[str, str, bytes]:
         raise FileProblem("This is not a picture", 415)
     with folder(root, folders) as place:
         return name, kind, _read(place, name, MAX_PICTURE)[0]
+
+
+def page(root: Path, path: str) -> tuple[str, bytes]:
+    """A file of an agent's own pages, and its type."""
+    *folders, name = parts_of(path)
+    with folder(root, folders) as place:
+        data = _read(place, name, MAX_PICTURE)[0]
+    kind = mimetypes.guess_type(name)[0] or "application/octet-stream"
+    return f"{kind}; charset=utf-8" if kind.startswith("text/") or kind.endswith(("javascript", "json", "svg+xml")) else kind, data
 
 
 def write(root: Path, path: str, text: str, version: str | None) -> dict:

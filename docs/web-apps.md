@@ -1,0 +1,44 @@
+# Web apps of agents
+
+An agent answers through agent-dock: a chat, plain JSON, AG-UI and A2A. Many projects also bring pages or an API of their own. agent-dock can show those too:
+
+```
+http://127.0.0.1:8791/<agent>/app/         its pages
+http://127.0.0.1:8791/<agent>/app/api/     its API, wherever the code has it
+```
+
+Settings lists the pages and the addresses found in the code of Django, FastAPI, Flask, Express, Fastify, Hono and Next.js, each with a link to its line. Nothing runs for that, so an
+address that the code puts together while it runs is missing there; it works all the same.
+
+It is off until you press **Start** under **Settings**, **Web app**. How agent-dock starts it: [A web app](agent-yaml.md#a-web-app) in `agent.yaml`.
+
+## Who can open it
+
+- **You**, from the page of agent-dock: the **App** tab, or **Open**. This lasts 12 hours, or until agent-dock stops.
+- **An app** with a [token](use-from-your-app.md) for this agent: `Authorization: Bearer dock_app_…`. When the web app uses `Authorization` itself, send `X-Dock-Token` instead.
+- **Everybody**, when you turn on **Anyone with the address can use it**.
+
+A sign-in of the web app itself stays as it is, and comes after this one.
+
+## Links and cookies
+
+Relative links work, and so do those that begin with `/`, for pages, files and `fetch`. The app gets the prefix in `X-Forwarded-Prefix`. A WebSocket at a fixed address
+such as `/ws` does not work: it has to be relative.
+
+Cookies of the app are kept apart from those of other apps. One that a script sets in the page is not sent to the app.
+
+The app sees requests to `127.0.0.1`, so it needs no change in settings such as `ALLOWED_HOSTS` of Django.
+
+## A page without a server
+
+Ask the coding agent for a page, or write one: `ui/index.html`, with `serve: {folder: ui}` in `agent.yaml`. It talks with its agent at `.dock/invoke` and `.dock/ag-ui`, relative
+to the page and without a token. They take the same as [`/invoke` and `/ag-ui`](use-from-your-app.md). It cannot load anything from other sites. Each visitor has their own conversations.
+
+## From other devices
+
+Put a web server with HTTPS in front of the port, at an address of its own, and set `DOCK_WEB_URL` to it. With Tailscale:
+
+```sh
+tailscale serve --bg --https=8445 http://127.0.0.1:8791
+DOCK_WEB_URL=https://<your computer>.<your network>.ts.net:8445
+```
