@@ -106,7 +106,7 @@ export function Elsewhere(props: {
       {card && (
         <section
           aria-label="What it says about itself"
-          className="grid gap-2 rounded-lg border bg-card p-3"
+          className="grid gap-2 rounded-lg bg-well p-3"
         >
           <p className="text-sm font-medium wrap-anywhere">{card.name}</p>
           {card.description && (

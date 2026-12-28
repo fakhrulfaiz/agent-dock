@@ -138,7 +138,7 @@ function Found(props: { of: Looked; agent: NonNullable<Looked["agent"]> }) {
   return (
     <section
       aria-label="What is in it"
-      className="grid gap-4 rounded-lg border bg-card p-3"
+      className="grid gap-4 rounded-lg bg-well p-3"
     >
       <p className="text-sm">
         <span className="font-medium">{kind}</span>
@@ -173,7 +173,7 @@ function Found(props: { of: Looked; agent: NonNullable<Looked["agent"]> }) {
         <h4 className="mb-1.5 text-xs font-medium text-muted-foreground">
           Files
         </h4>
-        <ul className="max-h-96 divide-y overflow-y-auto rounded-lg border">
+        <ul className="max-h-96 divide-y overflow-y-auto rounded-lg bg-well">
           {of.files.map((file) => (
             <File
               key={`${of.looked}/${of.folder}/${file.path}`}

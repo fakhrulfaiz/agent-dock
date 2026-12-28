@@ -172,7 +172,7 @@ type Parts = {
   main: React.ReactNode
 }
 
-const PANEL = "overflow-hidden rounded-xl border bg-card shadow-sm"
+const PANEL = "overflow-hidden rounded-xl bg-card shadow-panel"
 
 function Wide({ agent, list, main }: Parts) {
   const { chatOpen } = useWatched(dock)

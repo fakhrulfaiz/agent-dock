@@ -7,7 +7,7 @@ import { Button } from "@/components/ui/button"
 export function Line({ text }: { text: string }) {
   const [copied, setCopied] = useState(false)
   return (
-    <div className="flex items-start gap-2 rounded-md border bg-card p-2">
+    <div className="flex items-start gap-2 rounded-md bg-field p-2">
       <pre className="min-w-0 flex-1 py-1 font-mono text-xs break-all whitespace-pre-wrap">
         {text}
       </pre>

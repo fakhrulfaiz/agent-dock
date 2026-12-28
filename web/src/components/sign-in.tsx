@@ -45,7 +45,7 @@ export function SignIn() {
         </div>
         <form
           className={cn(
-            "grid w-full gap-4 rounded-xl border bg-card p-6 shadow-md transition-[border-color,box-shadow] duration-200",
+            "grid w-full gap-4 rounded-xl border border-transparent bg-card p-6 shadow-panel transition-[border-color,box-shadow] duration-200",
             busy && "border-primary ring-3 ring-primary/25",
             wrong && "border-destructive ring-3 ring-destructive/15"
           )}
@@ -77,7 +77,7 @@ export function SignIn() {
             <label htmlFor="token" className="text-sm font-medium">
               Token
             </label>
-            <InputGroup className="h-10 bg-card">
+            <InputGroup className="h-10">
               <InputGroupInput
                 id="token"
                 type={shown ? "text" : "password"}
@@ -134,7 +134,7 @@ export function SignIn() {
             {AGENTS.map((Icon, i) => (
               <span
                 key={i}
-                className="grid size-10 place-items-center rounded-lg border bg-card text-muted-foreground shadow-xs"
+                className="grid size-10 place-items-center rounded-lg bg-card text-muted-foreground shadow-soft"
               >
                 <Icon className="size-4.5" />
               </span>

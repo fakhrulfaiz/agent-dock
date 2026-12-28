@@ -54,7 +54,7 @@ export function TryChange(props: {
   return (
     <section
       aria-label="Try the change"
-      className="grid grid-cols-[minmax(0,1fr)] gap-2.5 rounded-lg border bg-board p-3"
+      className="grid grid-cols-[minmax(0,1fr)] gap-2.5 rounded-lg bg-well p-3"
     >
       <h4 className="text-sm font-semibold">Try it before you save it</h4>
       <p className="text-xs text-muted-foreground">{REAL}</p>

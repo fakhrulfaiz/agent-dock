@@ -84,7 +84,7 @@ export function Connect() {
             {APPS.map((a) => (
               <label
                 key={a.id}
-                className="flex h-10 cursor-pointer items-center gap-2 rounded-lg border bg-card px-3 text-sm transition-colors hover:bg-muted has-checked:border-primary has-checked:bg-accent has-checked:font-medium has-focus-visible:ring-2 has-focus-visible:ring-ring"
+                className="flex h-10 cursor-pointer items-center gap-2 rounded-lg border border-transparent bg-well px-3 text-sm transition-colors hover:bg-muted has-checked:border-primary has-checked:bg-accent has-checked:font-medium has-focus-visible:ring-2 has-focus-visible:ring-ring"
               >
                 <input
                   type="radio"

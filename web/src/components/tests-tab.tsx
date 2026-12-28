@@ -50,7 +50,7 @@ function TestFiles(props: {
         return (
           <li
             key={`${path} ${at}`}
-            className="flex max-w-full min-w-0 items-center gap-2 rounded-lg border bg-background p-1.5 text-xs"
+            className="flex max-w-full min-w-0 items-center gap-2 rounded-lg bg-well p-1.5 text-xs"
           >
             <FileTextIcon className="size-4 shrink-0 text-muted-foreground" />
             <span className="min-w-0 truncate" title={path}>
@@ -221,7 +221,7 @@ export function TestsTab(props: { agent: Agent; chosen: string }) {
         {trial?.sides && (
           <section
             aria-label="Results"
-            className="rounded-xl border bg-board p-4"
+            className="rounded-xl bg-well p-4"
           >
             <SideResults agent={id} trial={trial} />
           </section>
@@ -229,7 +229,7 @@ export function TestsTab(props: { agent: Agent; chosen: string }) {
         {trial?.tests && (
           <section
             aria-label="Results"
-            className="rounded-xl border bg-board p-4"
+            className="rounded-xl bg-well p-4"
           >
             <TestResults agent={id} trial={trial} />
           </section>
@@ -269,14 +269,14 @@ export function TestsTab(props: { agent: Agent; chosen: string }) {
             <fieldset
               key={i}
               disabled={!canEdit}
-              className="grid gap-3 rounded-xl border bg-board p-4 sm:grid-cols-2"
+              className="grid gap-3 rounded-xl bg-well p-4 sm:grid-cols-2"
             >
               <legend className="sr-only">Test {i + 1}</legend>
               {agent.fields.length > 0 && !t.before ? (
                 <div
                   role="group"
                   aria-label="Message"
-                  className="rounded-lg border p-3 sm:col-span-2"
+                  className="rounded-lg bg-well p-3 sm:col-span-2"
                 >
                   <ObjectForm
                     fields={agent.fields}

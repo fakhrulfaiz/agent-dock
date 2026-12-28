@@ -56,7 +56,7 @@ export function Card(props: {
   return (
     <section
       aria-labelledby={id}
-      className="overflow-hidden rounded-xl border bg-board"
+      className="overflow-hidden rounded-xl bg-well"
     >
       <header className="border-b px-4 py-3">
         <h3 id={id} className="text-sm font-semibold">

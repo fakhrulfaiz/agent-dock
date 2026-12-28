@@ -25,7 +25,7 @@ export function Install(props: {
   const [busy, setBusy] = useState(false)
   const [problem, setProblem] = useState("")
   return (
-    <div className="grid gap-3 rounded-lg border bg-card p-3">
+    <div className="grid gap-3 rounded-lg bg-well p-3">
       <div>
         <p className="text-sm font-medium">
           {name} is not installed for agent-dock yet
@@ -96,7 +96,7 @@ export function Programs() {
     >
       <Problem>{problem}</Problem>
       {programs && (
-        <ul className="divide-y rounded-lg border">
+        <ul className="divide-y rounded-lg bg-well">
           {programs.map((p) => (
             <Row key={p.id} program={p} onChange={setPrograms} />
           ))}

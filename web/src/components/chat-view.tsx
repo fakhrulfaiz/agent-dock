@@ -225,7 +225,7 @@ export function ChatView(props: { agent: Agent; onHide?: () => void }) {
         {adding.picker}
         <InputGroup
           className={cn(
-            "rounded-xl bg-board shadow-xs dark:bg-board",
+            "rounded-xl shadow-soft",
             adding.over && "border-ring ring-3 ring-ring/50"
           )}
           {...adding.target}

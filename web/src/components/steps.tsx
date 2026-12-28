@@ -38,7 +38,7 @@ export function Diff({ change }: { change: Change }) {
           : "Only spaces at the end or line endings change"
         : null
   return (
-    <div className="overflow-hidden rounded-md border text-foreground">
+    <div className="overflow-hidden rounded-md bg-well text-foreground">
       <div className="flex items-center gap-2 border-b bg-muted px-2 py-1">
         <span className="min-w-0 truncate font-mono text-xs">
           {change.path}

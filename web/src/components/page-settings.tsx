@@ -39,7 +39,7 @@ export function PageTools(props: {
             key={i}
             role="group"
             aria-label={called}
-            className="grid gap-3 rounded-md border bg-card p-3"
+            className="grid gap-3 rounded-md bg-well p-3"
           >
             <div className="flex items-end gap-2">
               <Field label="Name" className="flex-1">

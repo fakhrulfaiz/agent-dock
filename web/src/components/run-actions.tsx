@@ -91,7 +91,7 @@ function Wrong(props: { agent: Agent; run: WholeRun; onDone: () => void }) {
   const [problem, setProblem] = useState("")
   return (
     <form
-      className="grid gap-2 rounded-lg border bg-board p-3"
+      className="grid gap-2 rounded-lg bg-well p-3"
       onSubmit={async (e) => {
         e.preventDefault()
         try {
@@ -145,7 +145,7 @@ export function KeepTest(props: { agent: Agent; run: { id: string } }) {
   return (
     <form
       autoComplete="off"
-      className="grid gap-3 rounded-lg border bg-board p-3 sm:grid-cols-2"
+      className="grid gap-3 rounded-lg bg-well p-3 sm:grid-cols-2"
       onSubmit={async (e) => {
         e.preventDefault()
         try {

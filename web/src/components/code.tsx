@@ -43,7 +43,7 @@ export function Listing(props: {
       aria-label="Source"
       tabIndex={0}
       className={cn(
-        "relative flex overflow-x-auto rounded-md border bg-board py-1",
+        "relative flex overflow-x-auto rounded-md bg-board py-1",
         FONT
       )}
     >

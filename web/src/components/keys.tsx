@@ -268,7 +268,7 @@ const Rows = (props: {
   onChange: () => Promise<void>
   choose?: (key: Key) => React.ReactNode
 }) => (
-  <ul className="divide-y rounded-lg border">
+  <ul className="divide-y rounded-lg bg-well">
     {props.keys.map((key) => (
       <Row
         key={key.name}

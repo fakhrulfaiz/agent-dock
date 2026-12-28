@@ -60,7 +60,7 @@ export function VersionsTab(props: { agent: Agent; chosen: string }) {
           version it used.
         </p>
         {origin && <NewerCode key={id} agent={agent} origin={origin} />}
-        <ol className="overflow-hidden rounded-xl border bg-board empty:hidden">
+        <ol className="overflow-hidden rounded-xl bg-well empty:hidden">
           {versions.map((v) => {
             const open = String(v.number) === chosen
             return (

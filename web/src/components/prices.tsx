@@ -45,7 +45,7 @@ export function Prices() {
     <Card title="Prices" note={NOTE}>
       <Problem>{problem}</Problem>
       {listed && (listed.prices.length > 0 || missing.length > 0) && (
-        <ul className="divide-y rounded-lg border">
+        <ul className="divide-y rounded-lg bg-well">
           {listed.prices.map((price) => (
             <li key={price.model} className="grid gap-2 px-3 py-2.5">
               <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
@@ -175,7 +175,7 @@ function PriceForm(props: {
   return (
     <form
       autoComplete="off"
-      className="grid gap-3 rounded-lg border bg-card p-3"
+      className="grid gap-3 rounded-lg bg-well p-3"
       onSubmit={async (e) => {
         e.preventDefault()
         setBusy(true)

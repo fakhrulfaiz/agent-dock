@@ -77,7 +77,7 @@ export function NewerCode({ agent, origin }: { agent: Agent; origin: Origin }) {
   return (
     <section
       aria-label="Where it came from"
-      className="grid grid-cols-[minmax(0,1fr)] gap-3 rounded-xl border bg-board p-4"
+      className="grid grid-cols-[minmax(0,1fr)] gap-3 rounded-xl bg-well p-4"
     >
       <div className="flex flex-wrap items-center gap-3">
         <p className="min-w-0 flex-1 basis-64 text-sm wrap-anywhere">

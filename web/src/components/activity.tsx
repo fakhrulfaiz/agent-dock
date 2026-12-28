@@ -95,7 +95,7 @@ export function Activity() {
           </p>
         </div>
         {questions.length > 0 && (
-          <section className="overflow-hidden rounded-xl border">
+          <section className="overflow-hidden rounded-xl bg-well">
             <h3 className="border-b px-4 py-3 text-sm font-semibold">
               Waiting for you
             </h3>
@@ -160,7 +160,7 @@ export function Activity() {
         )}
         <Problem>{problem}</Problem>
         {runs.length > 0 && (
-          <section className="overflow-hidden rounded-xl border">
+          <section className="overflow-hidden rounded-xl bg-well">
             <h3 className="border-b px-4 py-3 text-sm font-semibold">
               Running
             </h3>
@@ -206,7 +206,7 @@ export function Activity() {
             </Table>
           </section>
         )}
-        <section className="overflow-hidden rounded-xl border">
+        <section className="overflow-hidden rounded-xl bg-well">
           <div className="flex items-center gap-1 border-b px-4 py-2">
             <h3 className="flex-1 text-sm font-semibold">Recent messages</h3>
             {(
@@ -286,7 +286,7 @@ export function Activity() {
           )}
         </section>
         {others.length > 0 && (
-          <section className="overflow-hidden rounded-xl border">
+          <section className="overflow-hidden rounded-xl bg-well">
             <h3 className="border-b px-4 py-3 text-sm font-semibold">
               Other errors
             </h3>

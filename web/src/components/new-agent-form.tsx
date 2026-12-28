@@ -274,7 +274,7 @@ function Pick(props: {
   return (
     <label
       className={cn(
-        "flex cursor-pointer rounded-lg border bg-card transition-colors hover:border-input has-checked:border-primary has-checked:bg-accent has-focus-visible:ring-2 has-focus-visible:ring-ring",
+        "flex cursor-pointer rounded-lg border border-transparent bg-well transition-colors hover:border-input has-checked:border-primary has-checked:bg-accent has-focus-visible:ring-2 has-focus-visible:ring-ring",
         props.className
       )}
     >
@@ -833,7 +833,7 @@ function Rows<T extends { key: string }>(props: {
         {items.map((item, i) => (
           <li
             key={item.key}
-            className="grid gap-3 rounded-lg border bg-card p-3"
+            className="grid gap-3 rounded-lg bg-well p-3"
           >
             <div className="flex items-center gap-1">
               <h4 className="flex-1 text-sm font-medium">
