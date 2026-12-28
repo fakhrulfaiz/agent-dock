@@ -57,6 +57,7 @@
   --color-tile: var(--tile);
   --color-well: var(--well);
   --color-field: var(--field);
+  --color-field-edge: var(--field-edge);
   --color-secondary-hover: var(--secondary-hover);
   --color-strong-hover: var(--strong-hover);
   --color-scrim: var(--scrim);
@@ -79,7 +80,7 @@
 
 /*
  * The colours of Agentry. Surfaces are told apart by tone and soft shadow, and every grey has a
- * little of the brand blue in it. A field or a control has an edge of 3:1 (--input); what only
+ * little of the brand blue in it. A field is a filled surface (--field) with a quiet edge; other controls have one of 3:1 (--input); what only
  * divides has a quiet one (--border). Text and small text are WCAG AA on every surface.
  */
 :root {
@@ -90,7 +91,8 @@
   --card: #ffffff;
   --popover: #ffffff;
   --well: #f1f4fc;
-  --field: #f6f8fe;
+  --field: #eaeffb;
+  --field-edge: #d0daf1;
   --primary: #1f44b0;
   --primary-foreground: #ffffff;
   --secondary: #e6ebf9;
@@ -147,7 +149,8 @@
     --card: #131726;
     --popover: #1c2237;
     --well: #191e30;
-    --field: #0d101b;
+    --field: #222942;
+    --field-edge: #2d3658;
     --primary: #9db6ff;
     --primary-foreground: #0a0c14;
     --secondary: #252c46;
