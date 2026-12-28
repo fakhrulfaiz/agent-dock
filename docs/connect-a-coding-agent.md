@@ -103,7 +103,7 @@ These need no running service:
 
 | Command | What it does |
 |---|---|
-| `dock new langgraph my-agent` | Makes a small working agent to build on |
+| `dock new langgraph my-agent` | Makes a small working agent to build on. With `plan-execute-langgraph`, one that [plans and does the steps](admin-page.md#plan-and-execute) |
 | `dock bring ~/code/my-graph my-graph` | [Copies code that is already there](admin-page.md#code-you-already-have) |
 | `dock bring https://github.com/someone/agents talk --folder agents/talk` | The same from a Git address. It shows what is in it and asks first |
 | `dock check my-agent` | Loads it and says what is wrong |

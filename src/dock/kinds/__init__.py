@@ -1,6 +1,8 @@
 """The kinds of agents. No other code of the service or the page knows their names. See docs/design/contract.md."""
 
-from dock import fence
+from functools import partial
+
+from dock import fence, templates
 from dock.connections import PROVIDERS as CONNECTIONS
 from dock.files import FileProblem
 from dock.kinds import a2a, acp, adk, crewai, langgraph, openai_agents, program, pydantic_ai, python
@@ -14,8 +16,17 @@ KINDS: dict[str, Kind] = {
     "langgraph": langgraph.KIND, "crewai": crewai.KIND, "adk": adk.KIND, "pydantic-ai": pydantic_ai.KIND, "openai-agents": openai_agents.KIND, "python": python.KIND, "program": program.KIND, "acp": acp.KIND, "a2a": a2a.KIND,
 }
 DEFAULT = "langgraph"
+
+
+def template_starter(one: templates.Template, kind: Kind) -> Starter:
+    return Starter(one.id, one.name, partial(templates.make, one, kind.templates), form="template", about=one.about, pattern=one.pattern, fields=one.fields, tools=one.tools)
+
+
 # Forms first, then those that open in the editor.
-STARTERS: list[tuple[Starter, Kind]] = sorted(((s, kind) for kind in KINDS.values() for s in kind.starters), key=lambda one: one[0].blank)
+STARTERS: list[tuple[Starter, Kind]] = sorted([
+    *((s, kind) for kind in KINDS.values() for s in kind.starters),
+    *((template_starter(one, KINDS[one.kind]), KINDS[one.kind]) for one in templates.every()),
+], key=lambda one: one[0].blank)
 
 
 def files_for(starter: str, agent_id: str, data: dict) -> dict[str, str]:
@@ -35,7 +46,7 @@ def for_page() -> dict:
                   "settings": [{"name": s.name, "label": s.label, "hint": s.hint, "choices": s.choices, "folder": s.folder} for s in k.settings]} for key, k in KINDS.items()
         },
         "starters": [
-            {"id": s.id, "name": s.name, "blank": s.blank, "form": s.form, "checks": s.checks, "choices": s.choices, "about": s.about, "icon": s.icon or k.icon, "group": s.group or k.name,
+            {"id": s.id, "name": s.name, "pattern": s.pattern, "fields": list(s.fields), "tools": s.tools, "blank": s.blank, "form": s.form, "checks": s.checks, "choices": s.choices, "about": s.about, "icon": s.icon or k.icon, "group": s.group or k.name,
              "providers": [{"id": p, "name": PROVIDER_NAMES[p], "model": FIRST_MODELS[p][0], "key": FIRST_MODELS[p][1]} for p in s.providers]} for s, k in STARTERS
         ],
     }

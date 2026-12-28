@@ -10,6 +10,7 @@ from typing import TYPE_CHECKING
 
 from dock import fence
 from dock.starters import USUAL
+from dock.templates import Code
 
 if TYPE_CHECKING:
     from dock.agents import Agent
@@ -28,6 +29,9 @@ class Starter:
     providers: Sequence[str] = USUAL  # of models, when its form asks for one
     checks: bool = False  # its form can ask what must be right, and the agent then checks its answers and writes them again
     about: str = ""  # one sentence for a person who has to choose
+    pattern: str = ""  # the way the agent works, by its usual name
+    fields: Sequence[dict] = ()  # of a template's form, see dock.templates
+    tools: Sequence[str] | None = None  # ticked at first in a template's form; None when it takes no tools
     icon: str = ""  # when it is not that of its kind
     group: str = ""  # what it stands under for a person; empty for the name of its kind
 
@@ -71,6 +75,7 @@ class Kind:
     settings: tuple[Setting, ...] = ()
     input_label: str | None = None  # what `input` in agent.yaml names; None when it is not used
     output: bool = False  # whether `output` in agent.yaml is used
+    templates: Code | None = None  # how the code of its templates is written
     packages: tuple[str, ...] = ()  # what an agent of this kind always needs
     made_by: dict[str, tuple[str, ...]] = field(default_factory=dict)  # packages, and their names that make its entry, to recognise code from elsewhere
     docs: str = ""  # the list of pages (llms.txt) of its official documentation

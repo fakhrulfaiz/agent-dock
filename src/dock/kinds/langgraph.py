@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 
-from dock import starters
+from dock import starters, templates
 from dock.edit.langgraph import TOOL, Editor
 from dock.kinds.kind import Kind, Starter
 from dock.starters import CHECKER, TIME_ZONES, Model, check_field, literal, project, rounds_field, text_field, tools_field
@@ -111,6 +111,13 @@ def blank(agent_id: str, data: dict) -> dict[str, str]:
     }
 
 
+def chat_model(model: Model) -> tuple[str, str, str]:
+    """For a template: the import, the function that gives the model, and its package."""
+    about = model.about
+    function = f"def chat_model(name: str):\n    return {about['class']}(model=name, {model.arguments()}, stream_usage=True)"
+    return f"from {about['module']} import {about['class']}", function, about["package"]
+
+
 def elsewhere(agent) -> dict[str, str]:
     """For LangGraph's own server, and for Aegra, which reads the same file."""
     module, _, name = agent.entry.partition(":")
@@ -124,6 +131,7 @@ KIND = Kind(
     elsewhere=elsewhere,
     asks_note="On the picture, choose Add node, then Another agent. For a model that decides by itself, in code: [*mcp_tools(\"agents\")], from dock_tools.",
     tools_note="To let a model use them, choose Add node, then Tools for a model. In code: [*mcp_tools(\"github\")], from dock_tools.",
+    templates=templates.Code(chat_model, frozenset(one["package"] for one in starters.PROVIDERS.values() if one), TOOL),
     packages=tuple(PACKAGES), made_by={
         "langgraph": ("StateGraph", "create_react_agent"), "langchain.agents": ("create_agent",), "deepagents": ("create_deep_agent",),
     },
@@ -131,7 +139,7 @@ KIND = Kind(
     name="LangGraph", picture=True, editor=Editor, icon="langgraph", state=True, again=True, adapter="_dock_langgraph", file="graph.py", shared=True,
     input_label="Field the message goes in", output=True,
     starters=(
-        Starter("chat", "Chat agent", chat_agent, form="prompt", checks=True, about="A model with your prompt and a few tools. You describe it here, without code."),
+        Starter("chat", "Chat agent", chat_agent, form="prompt", checks=True, pattern="ReAct", about="A model with your prompt and a few tools. You describe it here, without code."),
         Starter("langgraph", "Blank LangGraph", blank, blank=True, about="A very small graph in Python that opens in Code."),
     ),
 )

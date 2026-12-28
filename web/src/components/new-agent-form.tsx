@@ -18,6 +18,7 @@ import { Naming } from "@/components/naming"
 import { SignInTo } from "@/components/account"
 import { Install } from "@/components/programs"
 import { Repository } from "@/components/repository"
+import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select"
@@ -121,6 +122,8 @@ export function NewAgentForm() {
             const first = next.providers[0]
             set({
               kind: next.id,
+              values: {},
+              ticked: null,
               ...(!same &&
                 first && {
                   provider: first.id,
@@ -201,6 +204,11 @@ export function NewAgentForm() {
         {starter?.form === "prompt" && (
           <Card title="Prompt, model and tools">
             <ChatPart form={form} starter={starter} set={set} />
+          </Card>
+        )}
+        {starter?.form === "template" && (
+          <Card title={starter.pattern}>
+            <TemplatePart form={form} starter={starter} set={set} />
           </Card>
         )}
         {starter?.form === "crew" && (
@@ -337,7 +345,11 @@ function Kinds(props: {
       {chosen && (
         <div
           key={chosen.group}
-          className={cn("grid gap-2", ways.length > 1 && "sm:grid-cols-2")}
+          className={cn(
+            "grid gap-2",
+            ways.length > 1 && "sm:grid-cols-2",
+            ways.length > 2 && "md:grid-cols-3"
+          )}
         >
           {ways.length > 1 ? (
             ways.map((s) => (
@@ -348,8 +360,15 @@ function Kinds(props: {
                 onChange={() => onChange(s)}
                 className="flex-col gap-0.5 p-3"
               >
-                <span className="text-sm font-medium">
-                  {s.blank ? "Begin with code" : "Fill in a form"}
+                <span className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm font-medium">
+                  {s.blank
+                    ? "Begin with code"
+                    : s.pattern
+                      ? s.name
+                      : "Fill in a form"}
+                  {s.pattern && !samely(s.pattern, s.name) && (
+                    <Badge variant="outline">{s.pattern}</Badge>
+                  )}
                 </span>
                 <span className="text-xs leading-relaxed text-muted-foreground">
                   {s.about}
@@ -362,6 +381,61 @@ function Kinds(props: {
         </div>
       )}
     </div>
+  )
+}
+
+/** Whether two names differ only in how they are written. */
+const samely = (one: string, other: string) =>
+  one.toLowerCase().replaceAll("-", " ") ===
+  other.toLowerCase().replaceAll("-", " ")
+
+function TemplatePart({ form, starter, set }: Part) {
+  const fill = (name: string, value: string) =>
+    set({ values: { ...form.values, [name]: value } })
+  const texts = starter.fields.filter((f) => f.type === "text")
+  const numbers = starter.fields.filter((f) => f.type === "number")
+  return (
+    <>
+      {texts.map((field) => (
+        <Field key={field.name} label={field.label}>
+          {(id) => (
+            <Textarea
+              id={id}
+              required
+              rows={5}
+              value={form.values[field.name] ?? field.value}
+              onChange={(e) => fill(field.name, e.target.value)}
+            />
+          )}
+        </Field>
+      ))}
+      <Engine form={form} starter={starter} set={set} />
+      {starter.tools && (
+        <Tools
+          value={form.ticked ?? starter.tools}
+          onChange={(ticked) => set({ ticked })}
+        />
+      )}
+      {!!numbers.length && (
+        <div className="grid gap-4 sm:grid-cols-3">
+          {numbers.map((field) => (
+            <Field key={field.name} label={field.label}>
+              {(id) => (
+                <Input
+                  id={id}
+                  required
+                  type="number"
+                  min={field.least}
+                  max={field.most}
+                  value={form.values[field.name] ?? field.value}
+                  onChange={(e) => fill(field.name, e.target.value)}
+                />
+              )}
+            </Field>
+          ))}
+        </div>
+      )}
+    </>
   )
 }
 
