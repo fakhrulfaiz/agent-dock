@@ -20,6 +20,7 @@ env: [DEEPSEEK_API_KEY]     # the names of the variables it needs; NAME=OTHER gi
 # takes: {amount: number, currency: [USD, EUR], note: optional text}  # an app sends an object. Also whole number, yes or no, list, object
 # returns: {allowed: yes or no, reason: text}  # and gets one. A reply that does not fit fails
 # accepts: [image/*, application/pdf]  # files its model can see. Text files always work. A function or program takes every file without it
+# serve: {command: "python app.py --port {port}", port_variable: PORT}  # its web server, see below
 # record: true             # keeps what goes in and out of each step with the runs. It can be private: only when the person wants it
 # runs_in: sandbox          # in a sandbox, away from the person's files. Needs Agentry Sandbox. Also desktop: with a screen, and tools to see and use it (server screen). Needs a model that can see
 # network: [api.deepseek.com]  # only with runs_in: what it can reach. Or none. Packages are installed before. With a connection its model needs no entry
@@ -71,11 +72,36 @@ page_tools:             # the page carries these out; the agent uses them like t
   show_map: {about: Shows a place on the map of the page, takes: {place: text}}
 ```
 
+## Ways in
+
+The agent is the graph, crew, function or program itself. agent-dock gives each one these ways in, so code around it that only offers it to people, such
+as a web app, is not needed, and the agent must load and answer without it. Add nothing to the code for them.
+
+| Way | For | Address |
+|---|---|---|
+| The chat on the page | trying it, and questions it asks a person | |
+| Plain JSON | most apps: one request, one answer | `POST /agents/<id>/invoke` with `{"input": "...", "conversation": "..."}` |
+| AG-UI | a chat on a web page, word by word | `POST /agents/<id>/ag-ui`; `examples/web-page` is a sample, `shows:` says what such a page sees |
+| A2A | programs that speak it, and other agents | `/agents/<id>/a2a` |
+
+An app gets its own token that opens only the chosen agents: **Connect other apps** on the page, or `uv run dock app add "Name" <id>`. Keep it on
+the app's server, never in a web page, and never `DOCK_TOKEN`. More: docs/use-from-your-app.md and docs/web-page.md of agent-dock.
+
+## A web server
+
+When the code brings one of its own, you may say how to start it under `serve`. The agent works without it. `{port}` in the command is the port that agent-dock
+chooses; the variable `port_variable` (usually PORT) has it too. It must listen on 127.0.0.1 only. It gets the variables of `env` and nothing else.
+The person starts it with **Start** under Settings; you never do. Python packages and the server itself (such as uvicorn) go in pyproject.toml.
+A database or another service that it needs is not started by agent-dock: say so.
+
 ## Rules
 
 - Imports start at the agent's folder: `from tools import search` finds tools.py beside agent.yaml.
 - Loading the entry must not start work, wait for input or call a model.
-- The agent sees only the variables listed in `env`. `.env` files are not read. Never write a key into a file.
+- The agent sees only the variables listed in `env`. `.env` files are not read. Never write a key into a file. List every variable that the code
+  reads and needs, also plain ones such as a host or a port: the person fills them in under Settings.
+- Importing must work without a database, a server or a network, and with made-up values: make a client or a connection when it is first used, and
+  read a number so that a missing value does not stop the import.
 - One message in, text out, or JSON with `takes` and `returns`. No terminal: `input()` and `print` reach nobody.
 - Files: those of a message have `name`, `type`, `size` and `path`. An agent gives a file from its folder or the temporary folder: `context.file(path)` in a function, `run.file(path)` in JavaScript, `run.File(path)` in Go, `await give_file(path)` from `dock_tools` in a framework (`give_file_and_wait` when it is not async). Write it to the temporary folder.
 - Let errors be raised. agent-dock shows the person one sentence, and the line.
@@ -84,6 +110,13 @@ page_tools:             # the page carries these out; the agent uses them like t
 
 Stay with the one the code uses, and with its language. Code with none of them, or whose parts cannot be handed over as the entry, gets a small new file with
 `framework: python` that wraps it. Prefer wrapping over rewriting: the original files stay as they are.
+
+## Finish the job
+
+Find the cause, repair it, check that it is repaired. Decide what you can: which file, which package version, how to wrap the code. A model that is
+shut down or has no key: take one whose key the agent already lists, or name the key that is needed. Ask one short question only when the answer
+changes what is built. Do not call a paid model or use a real key to check something; importing with made-up values is enough. End with what you
+changed, what you checked, and what the person still has to fill in.
 
 ## Repairing one that does not load
 

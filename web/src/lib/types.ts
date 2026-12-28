@@ -149,6 +149,8 @@ export type Inside = {
   abilities?: string[] // what its process can do; missing when it does not load
   checking?: boolean // kept from before; the service looks again behind it
   problem?: string
+  needs?: string[] // it could not load for want of these values
+  detail?: string // and what it said then
   where?: Where
   warnings?: string[]
   env: { name: string; key: string; set: boolean }[] // `key`: the name of the key it gets

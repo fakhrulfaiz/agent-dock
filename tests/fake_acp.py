@@ -75,6 +75,9 @@ def spend(session, amount):
 
 
 def prompt(number, session, text):
+    if "\n\nThe request:" in text:  # for a test that looks at what a coding agent is told first
+        with open("../told", "w", encoding="utf-8") as f:
+            f.write(text)
     text = text.rsplit("The request:", 1)[-1].strip()  # what the service says before it is not for this one
     with open("../lines", "a") as f:
         f.write(f"start {text}\n")

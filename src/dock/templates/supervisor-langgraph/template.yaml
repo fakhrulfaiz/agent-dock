@@ -3,7 +3,7 @@ name: Supervisor
 architecture: Supervisor
 order: 5
 kind: langgraph
-about: A supervisor gives tasks to workers that research, write and check. Good for larger work, and costs more.
+about: A supervisor gives tasks to workers.
 tools: [current_time, calculator]  # ticked at first; the form puts them into TOOLS
 fields:  # beside prompt, model and tools, which every template has. Each names a constant of the code
   MOST_ROUNDS: {label: Most tasks, least: 1, most: 10}

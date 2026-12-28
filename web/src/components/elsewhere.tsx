@@ -50,10 +50,7 @@ export function Elsewhere(props: {
   }
   return (
     <>
-      <Field
-        label="Address"
-        note="In another agent-dock: its address, then /agents/ and the name of the folder"
-      >
+      <Field label="Address" note="https://address/agents/name">
         {(id) => (
           <div className="flex gap-2">
             <Input
@@ -89,7 +86,7 @@ export function Elsewhere(props: {
       </Field>
       <Field
         label={card?.needs_key ? "Token" : "Token, if it needs one"}
-        note="Saved encrypted, and sent only to this address"
+        note="Sent only to this address"
       >
         {(id) => (
           <Input
@@ -127,8 +124,7 @@ export function Elsewhere(props: {
         </section>
       )}
       <p className="text-sm text-muted-foreground">
-        What you send to this agent goes to that address. It has its own model,
-        keys and tools there, so there is no code or graph to show here.
+        Your messages go to that address.
       </p>
     </>
   )

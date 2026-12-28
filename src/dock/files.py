@@ -18,6 +18,11 @@ from dock import system
 
 MAX_SIZE = 512 * 1024
 MAX_FILES = 500
+MAX_PICTURE = 20 * 1024 * 1024
+PICTURES = {
+    ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".gif": "image/gif", ".webp": "image/webp", ".avif": "image/avif",
+    ".bmp": "image/bmp", ".ico": "image/x-icon", ".svg": "image/svg+xml",
+}
 MAX_DEPTH = 8
 SKIPPED = {"__pycache__", "node_modules"}
 # Names starting with a dot are refused as well: .env, .venv, .git.
@@ -73,15 +78,15 @@ def folder(root: Path, parts: list[str], create: bool = False):
             current.close()
 
 
-def _read(place: system.Folder, name: str) -> tuple[bytes, int]:
+def _read(place: system.Folder, name: str, most: int = MAX_SIZE) -> tuple[bytes, int]:
     """What is in the file, and its mode."""
     with place.open(name) as opened:
         about = os.fstat(opened.fileno())
         if not stat.S_ISREG(about.st_mode):
             raise FileProblem("This file cannot be opened here", 403)
-        if about.st_size > MAX_SIZE:
+        if about.st_size > most:
             raise FileProblem("This file is too large to open here", 413)
-        return opened.read(MAX_SIZE + 1), stat.S_IMODE(about.st_mode)
+        return opened.read(most + 1), stat.S_IMODE(about.st_mode)
 
 
 def read(root: Path, path: str) -> dict:
@@ -95,6 +100,16 @@ def read(root: Path, path: str) -> dict:
     except ValueError:
         raise FileProblem("This is not a text file", 415) from None
     return {"path": path, "text": text, "version": version_of(data)}
+
+
+def picture(root: Path, path: str) -> tuple[str, str, bytes]:
+    """Its name, its type and what is in it. The type comes from the name: a file that is something else is a broken picture, never a page."""
+    *folders, name = parts_of(path)
+    kind = PICTURES.get(Path(name).suffix.lower())
+    if kind is None:
+        raise FileProblem("This is not a picture", 415)
+    with folder(root, folders) as place:
+        return name, kind, _read(place, name, MAX_PICTURE)[0]
 
 
 def write(root: Path, path: str, text: str, version: str | None) -> dict:
@@ -190,8 +205,8 @@ def leads_out(folder: str) -> bool:
         return True
 
 
-def listing(root: Path, largest: int = MAX_SIZE, most: int = MAX_FILES) -> list[dict]:
-    """The files that may be opened, sorted, agent.yaml first."""
+def listing(root: Path, largest: int = MAX_SIZE, most: int = MAX_FILES, pictures: int = 0) -> list[dict]:
+    """The files that may be opened, sorted, agent.yaml first. `pictures`: how large a picture may be, when that is more."""
     found = []
     for here, folders, names in os.walk(root):
         relative = Path(here).relative_to(root)
@@ -200,7 +215,7 @@ def listing(root: Path, largest: int = MAX_SIZE, most: int = MAX_FILES) -> list[
             if allowed(f) and len(relative.parts) < MAX_DEPTH - 1 and not made_by_tool(os.path.join(here, f)) and not leads_out(os.path.join(here, f)))
         for name in names:
             about = os.lstat(os.path.join(here, name))
-            if allowed(name) and name != "uv.lock" and stat.S_ISREG(about.st_mode) and about.st_size <= largest:
+            if allowed(name) and name != "uv.lock" and stat.S_ISREG(about.st_mode) and about.st_size <= (max(largest, pictures) if Path(name).suffix.lower() in PICTURES else largest):
                 found.append({"path": (relative / name).as_posix(), "size": about.st_size})
         if len(found) >= most:
             break

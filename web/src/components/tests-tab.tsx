@@ -186,7 +186,7 @@ export function TestsTab(props: { agent: Agent; chosen: string }) {
             {!trial?.running && dock.kindOf(agent).code !== false && (
               <Button
                 variant="outline"
-                title="A coding agent changes a copy until the tests pass. You save it, or not"
+                title="A coding agent changes a copy until the tests pass"
                 onClick={() => {
                   dock.improve(id).show(true)
                   dock.ask(id)
@@ -219,18 +219,12 @@ export function TestsTab(props: { agent: Agent; chosen: string }) {
         )}
         <Problem>{stuck}</Problem>
         {trial?.sides && (
-          <section
-            aria-label="Results"
-            className="rounded-xl bg-well p-4"
-          >
+          <section aria-label="Results" className="rounded-xl bg-well p-4">
             <SideResults agent={id} trial={trial} />
           </section>
         )}
         {trial?.tests && (
-          <section
-            aria-label="Results"
-            className="rounded-xl bg-well p-4"
-          >
+          <section aria-label="Results" className="rounded-xl bg-well p-4">
             <TestResults agent={id} trial={trial} />
           </section>
         )}
@@ -323,7 +317,7 @@ export function TestsTab(props: { agent: Agent; chosen: string }) {
               )}
               <Field
                 label="The reply must have"
-                note="Words, with commas in between. Empty: it only must not fail"
+                note="Commas in between. Empty: must not fail"
               >
                 {(at) => (
                   <Input
@@ -353,7 +347,7 @@ export function TestsTab(props: { agent: Agent; chosen: string }) {
                   checked={Boolean(t.kept_back)}
                   onChange={(kept_back) => change(i, { kept_back })}
                 >
-                  <span title="It shows whether a change helps for other messages too, not only for those the coding agent knows">
+                  <span title="The coding agent does not see this test">
                     Keep it back from coding agents
                   </span>
                 </Check>

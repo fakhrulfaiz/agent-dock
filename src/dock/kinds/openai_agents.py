@@ -65,7 +65,7 @@ KIND = Kind(
     name="OpenAI Agents SDK", picture=True, again=True, editor=Editor, icon="openai-agents", adapter="_dock_openai_agents", file="agent.py", shared=True, check=check, environment=environment,
     starters=(
         Starter("openai-agents-agent", "OpenAI Agents SDK agent", agent, form="prompt",
-                about="An agent with your instructions and tools. On its picture you can give it more agents to hand over to."),
-        Starter("openai-agents", "Blank OpenAI Agents SDK", blank, blank=True, about="A very small agent of the OpenAI Agents SDK in Python that opens in Code."),
+                about="Your instructions and tools."),
+        Starter("openai-agents", "Blank OpenAI Agents SDK", blank, blank=True, about="A small agent in Python."),
     ),
 )

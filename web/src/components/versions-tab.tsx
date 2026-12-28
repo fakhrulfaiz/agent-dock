@@ -46,12 +46,7 @@ export function VersionsTab(props: { agent: Agent; chosen: string }) {
     }
   }, [id, agent.version])
   if (!versions) return <Quiet>{problem || "Loading…"}</Quiet>
-  if (!versions.length && !origin)
-    return (
-      <Quiet>
-        No versions yet. The first one is kept with the next message or change.
-      </Quiet>
-    )
+  if (!versions.length && !origin) return <Quiet>No versions yet</Quiet>
   return (
     <div className="h-full overflow-y-auto">
       <div className="grid max-w-4xl gap-4 p-4">
@@ -147,9 +142,7 @@ function Back({ agent, number }: { agent: Agent; number: number }) {
       ))}
       <Problem>{problem}</Problem>
       {unsaved && (
-        <p className="text-sm text-warn">
-          Code has text that is not saved. Save it there first.
-        </p>
+        <p className="text-sm text-warn">Save your changes in Code first.</p>
       )}
       {dock.canEdit && found && found.changes.length > 0 && (
         <div className="flex flex-wrap gap-2">

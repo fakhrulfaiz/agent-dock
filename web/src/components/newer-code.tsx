@@ -25,9 +25,8 @@ type Found = {
 }
 const NOTES = {
   same: "",
-  merged: "You changed this file too. Both changes fit together.",
-  changed:
-    "You changed the same lines. Taking this file replaces your change, so it is not chosen.",
+  merged: "You changed this too. Both fit.",
+  changed: "You changed the same lines. Taking it replaces your change.",
 }
 
 export function NewerCode({ agent, origin }: { agent: Agent; origin: Origin }) {
@@ -107,7 +106,7 @@ export function NewerCode({ agent, origin }: { agent: Agent; origin: Origin }) {
         <>
           <p className="text-sm text-muted-foreground">
             {found.changes.length
-              ? `Commit ${found.commit.slice(0, 12)} changes these files. Choose which ones to take. Nothing is installed or run before you do.`
+              ? `Commit ${found.commit.slice(0, 12)} changes these files.`
               : `Commit ${found.commit.slice(0, 12)} is newer, but changes nothing that this agent uses.`}
           </p>
           {found.changes.map((c) => (
@@ -149,7 +148,7 @@ export function NewerCode({ agent, origin }: { agent: Agent; origin: Origin }) {
           )}
           {unsaved && (
             <p className="text-sm text-warn">
-              Code has text that is not saved. Save it there first.
+              Save your changes in Code first.
             </p>
           )}
           <Button

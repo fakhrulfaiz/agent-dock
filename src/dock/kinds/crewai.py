@@ -132,7 +132,7 @@ KIND = Kind(
     name="CrewAI", picture=True, again=True, editor=Editor, icon="crewai", adapter="_dock_crewai", file="crew.py", environment=environment,
     input_label="Placeholder the message fills",
     starters=(
-        Starter("crew", "Crew", crew, form="crew", checks=True, about="Several members who work through a list of tasks. You describe them here, without code."),
-        Starter("crewai", "Blank CrewAI", blank, blank=True, about="A very small crew in Python that opens in Code."),
+        Starter("crew", "Crew", crew, form="crew", checks=True, about="Members who work through a list of tasks."),
+        Starter("crewai", "Blank CrewAI", blank, blank=True, about="A small crew in Python."),
     ),
 )

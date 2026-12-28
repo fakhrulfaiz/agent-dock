@@ -44,14 +44,36 @@ class Group:
             await asyncio.wait([self.writing], timeout=1)
 
 
-async def start(*command: str, heard: Callable[[str], None] | None = None, private: bool = False, **options) -> tuple[asyncio.subprocess.Process, Group]:
-    """Starts a program in a group of its own. What it writes to stderr goes to the service log, and to `heard`; with `private` nowhere."""
-    errors = asyncio.subprocess.DEVNULL if private else asyncio.subprocess.PIPE if heard else sys.stderr
+async def start(*command: str, heard: Callable[[str], None] | None = None, private: bool = False, merged: bool = False, **options) -> tuple[asyncio.subprocess.Process, Group]:
+    """Starts a program in a group of its own. What it writes to stderr goes to the service log, and to `heard`; with `private` nowhere,
+    and with `merged` into its stdout."""
+    errors = asyncio.subprocess.STDOUT if merged else asyncio.subprocess.DEVNULL if private else asyncio.subprocess.PIPE if heard else sys.stderr
     process = await asyncio.create_subprocess_exec(*command, stderr=errors, start_new_session=True, **options)
     group = Group(process.pid)
     if heard and not private:
         group.writing = asyncio.create_task(to_log(process.stderr, heard))
     return process, group
+
+
+def tied(command: list[str]) -> list[str]:
+    """The command, so that it ends when we do, also when we are killed. It needs a pipe as its stdin, held open."""
+    return [sys.executable, "-I", str(Path(__file__).parents[1] / "worker" / "_dock_served.py"), *command]
+
+
+def listens_widely(port: int) -> bool:
+    """Whether something listens on this port for other computers too. False where that cannot be seen."""
+    for name in ("/proc/net/tcp", "/proc/net/tcp6"):
+        try:
+            lines = Path(name).read_text().splitlines()[1:]
+        except OSError:
+            continue
+        for line in lines:
+            local, _, state = line.split()[1:4]
+            address, _, found = local.partition(":")
+            loopback = address.endswith("7F") or address in ("00000000000000000000000001000000", "0000000000000000FFFF00000100007F")
+            if state == "0A" and int(found, 16) == port and not loopback:
+                return True
+    return False
 
 
 HANDS_OVER_LINKS = True

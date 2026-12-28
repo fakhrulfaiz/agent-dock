@@ -141,7 +141,7 @@ KIND = Kind(
     starters=(
         Starter("chat", "Chat agent", chat_agent, form="prompt", checks=True,
                 architecture="ReAct", picture=(("start", "model"), ("model", "tools"), ("tools", "model"), ("model", "end")),
-                about="A chat agent that uses its tools until it can answer."),
-        Starter("langgraph", "Blank LangGraph", blank, blank=True, about="A very small graph in Python that opens in Code."),
+                about="Uses its tools until it can answer."),
+        Starter("langgraph", "Blank LangGraph", blank, blank=True, about="A small graph in Python."),
     ),
 )

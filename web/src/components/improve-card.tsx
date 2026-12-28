@@ -136,7 +136,7 @@ export function ImproveCard(props: {
       ) : (
         <p>
           {tests.length
-            ? "All tests are kept back, so there is nothing to tell the coding agent."
+            ? "All tests are kept back."
             : "This agent has no tests yet."}
         </p>
       )}

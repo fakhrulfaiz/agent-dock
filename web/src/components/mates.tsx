@@ -72,10 +72,7 @@ export function OtherAgents({ agent }: { agent: Agent }) {
   const able = free.filter((o) => !o.circle)
   const note = dock.kindOf(agent).asks_note
   return (
-    <Card
-      title="Other agents"
-      note="It can ask them for help. Each answers in a new conversation, with its own model, tools and limits."
-    >
+    <Card title="Other agents" note="It can ask them for help">
       {!saved && !problem && (
         <p className="text-sm text-muted-foreground">Loading…</p>
       )}

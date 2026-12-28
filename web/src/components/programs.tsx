@@ -33,7 +33,7 @@ export function Install(props: {
         <p className="text-xs text-muted-foreground">
           {can_install
             ? "agent-dock gets it from npm and keeps it in its own folder. It can take 500 MB, and nothing else on the computer changes."
-            : "This needs Node.js on the computer that agent-dock runs on. Install it from nodejs.org, then start agent-dock again."}
+            : "Needs Node.js. Install it from nodejs.org, then start agent-dock again."}
         </p>
       </div>
       {can_install && (
@@ -90,10 +90,7 @@ export function Programs() {
     )
   }, [])
   return (
-    <Card
-      title="Coding agents"
-      note="They use your own account, signed in on this computer. agent-dock never sees your password."
-    >
+    <Card title="Coding agents">
       <Problem>{problem}</Problem>
       {programs && (
         <ul className="divide-y rounded-lg bg-well">

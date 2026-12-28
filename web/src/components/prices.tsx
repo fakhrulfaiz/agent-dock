@@ -17,8 +17,7 @@ type Price = {
 }
 type Listed = { prices: Price[]; unknown: string[] }
 
-const NOTE =
-  "US dollars for a million tokens, as on the price page of the provider. Limits in money and the costs in Runs are counted with them."
+const NOTE = "US dollars for a million tokens"
 
 export function Prices() {
   const [listed, setListed] = useState<Listed | null>(null)
@@ -125,9 +124,7 @@ export function Prices() {
         </ul>
       )}
       {listed && !listed.prices.length && !missing.length && (
-        <p className="text-sm text-muted-foreground">
-          No prices yet. A limit in money needs the price of the model.
-        </p>
+        <p className="text-sm text-muted-foreground">No prices yet</p>
       )}
       {dock.canEdit &&
         listed &&

@@ -85,7 +85,7 @@ KIND = Kind(
     docs="https://pydantic.dev/docs/ai/llms.txt",
     name="Pydantic AI", picture=True, again=True, editor=Editor, icon="pydantic-ai", adapter="_dock_pydantic_ai", file="agent.py", shared=True, check=check, environment=environment,
     starters=(
-        Starter("pydantic-ai-agent", "Pydantic AI agent", agent, form="prompt", checks=True, about="One agent with your instructions and tools, in very little code."),
-        Starter("pydantic-ai", "Blank Pydantic AI", blank, blank=True, about="A very small Pydantic AI agent in Python that opens in Code."),
+        Starter("pydantic-ai-agent", "Pydantic AI agent", agent, form="prompt", checks=True, about="Your instructions and tools."),
+        Starter("pydantic-ai", "Blank Pydantic AI", blank, blank=True, about="A small agent in Python."),
     ),
 )

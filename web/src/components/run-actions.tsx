@@ -75,7 +75,7 @@ function RepairButton({ agent, run }: { agent: Agent; run: WholeRun }) {
       <Problem>{problem}</Problem>
       <Button
         size="sm"
-        title="A coding agent looks for the reason in a copy of this agent. You read the request before it is sent"
+        title="Ask a coding agent for the reason"
         onClick={() =>
           repair(agent, run).catch((e) => setProblem(messageOf(e)))
         }
@@ -162,7 +162,7 @@ export function KeepTest(props: { agent: Agent; run: { id: string } }) {
     >
       <Field
         label="The reply must have"
-        note="Words, with commas in between. Empty: it only must not fail"
+        note="Commas in between. Empty: must not fail"
       >
         {(at) => (
           <Input

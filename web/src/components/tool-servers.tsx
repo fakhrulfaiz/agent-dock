@@ -107,10 +107,7 @@ export function ToolServers({ agent }: { agent: Agent }) {
   const note = dock.kindOf(agent).tools_note
 
   return (
-    <Card
-      title="MCP servers"
-      note="Tools from other programs. agent-dock connects to them, so the agent never gets the token."
-    >
+    <Card title="MCP servers">
       {!saved && !problem && (
         <p className="text-sm text-muted-foreground">Loading…</p>
       )}
@@ -412,19 +409,14 @@ function Add(props: {
       <div className="grid gap-4 sm:grid-cols-2">
         {field("name", "Name", "github", "Small letters and numbers", true)}
         {local
-          ? field(
-              "env",
-              "Key variables",
-              "SHOP_KEY",
-              "Names it gets, with commas in between. Not the keys"
-            )
+          ? field("env", "Key variables", "SHOP_KEY", "Commas in between")
           : field(
               "token",
               "Token variable",
               firecrawl ? "FIRECRAWL_API_KEY" : "GITHUB_TOKEN",
               firecrawl
-                ? "Empty: free, with a daily limit. With a key of yours, write FIRECRAWL_API_KEY and set it under Keys"
-                : "The name of an environment variable, not the token. Empty: none"
+                ? "Empty: free, with a daily limit"
+                : "Name of the variable, not the token"
             )}
       </div>
       {local
@@ -432,15 +424,14 @@ function Add(props: {
             "command",
             "Command",
             "npx -y @modelcontextprotocol/server-filesystem /home/me/notes",
-            "It runs as you, in the folder of the agent. Only use programs you trust.",
+            "Runs as you. Only use programs you trust.",
             true
           )
         : !firecrawl &&
           field("url", "Address", "https://example.com/mcp", undefined, true)}
       {firecrawl && (
         <p className="text-sm text-muted-foreground">
-          What the agent searches for and the pages it opens go to Firecrawl, a
-          service on the internet.
+          Searches and pages go to Firecrawl.
         </p>
       )}
       <Problem>{problem}</Problem>

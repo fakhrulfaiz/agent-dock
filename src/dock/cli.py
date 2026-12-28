@@ -59,7 +59,7 @@ async def check(settings: Settings, agent: Agent) -> int:
             await worker.stop()
             await through.close()
     if missing:
-        print(f"Problem: {agent.name} needs {missing}")
+        print(f"Problem: {agent.needs()}")
         return 1
     print("OK")
     return 0
@@ -94,8 +94,8 @@ async def run(settings: Settings, agent: Agent, message: str, model: str | None,
     if model is not None and not agent.offers(model):
         print(f"{agent.name} does not offer the model '{model}'", file=sys.stderr)
         return 1
-    if missing := agent.missing_variable():
-        print(f"{agent.name} needs {missing}", file=sys.stderr)
+    if needs := agent.needs():
+        print(needs, file=sys.stderr)
         return 1
     try:
         files = opened(paths)

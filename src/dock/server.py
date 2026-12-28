@@ -371,6 +371,7 @@ def create_app(settings: Settings, token: str):
             for entry in hosted.values():
                 await entry.close()
             await studio.sign_ins.close()
+            await studio.web.close()
             await studio.trials.close()
             await studio.inspector.close()
             await pool.close()

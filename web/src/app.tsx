@@ -131,11 +131,11 @@ export function App() {
   ) : (
     <p className="p-4 text-sm text-muted-foreground">
       {gone && agents.length
-        ? "This agent is not here. It may have another name now. Choose one from the list."
+        ? "This agent is not here."
         : loaded
           ? canEdit
             ? "No agents yet. Make one with New."
-            : "No agents yet. Put a folder with an agent.yaml in the agents folder."
+            : "No agents yet."
           : lost || "Loading…"}
     </p>
   )
@@ -402,7 +402,8 @@ function Main(props: {
     : (tabs.find(([name]) => name === props.tab)?.[0] ?? first[0])
   const look = dock.look(id)
   const inside = look?.inside
-  const missing = (!look?.busy && inside?.missing) || []
+  // Those for which it could not load, or else those it needs for a message.
+  const missing = (!look?.busy && (inside?.needs ?? inside?.missing)) || []
   const asks = dock.canEdit && dock.kindOf(agent).code !== false
   const asking = dock.isAsking(agent)
   // Then nothing else can be wrong with it yet: the account is named in agent.yaml, and is not there.
@@ -492,7 +493,6 @@ function Main(props: {
             variant="outline"
             size="sm"
             title="Reads its files again and tries to load it"
-            disabled={look?.busy}
             onClick={() => void dock.open(id, true)}
           >
             <RefreshCwIcon
@@ -540,7 +540,7 @@ function Main(props: {
       )}
       {look?.problem && <Strip bad>{look.problem}</Strip>}
       {agent.warning && <Strip>{agent.warning}</Strip>}
-      {inside && !inside.ok && !signsIn && (
+      {inside && !inside.ok && !inside.needs && !signsIn && (
         <Strip bad>
           {inside.problem}{" "}
           {place && (
@@ -572,16 +572,39 @@ function Main(props: {
       )}
       {missing.length > 0 && (
         <Strip>
-          Needs {missing.join(", ")}.{" "}
+          Needs values: {missing.join(", ")}.{" "}
           {dock.canEdit ? (
             <a
               className="font-medium underline underline-offset-3"
-              href={linkTo(id, "settings")}
+              href={linkTo(id, "settings", "variables")}
             >
-              Set {missing.length > 1 ? "them" : "it"} in Settings
+              Fill in
             </a>
           ) : (
-            `Set ${missing.length > 1 ? "them" : "it"} where you start agent-dock, then start it again.`
+            "Set them where you start Agent dock, then start it again."
+          )}
+          {!look?.busy && inside?.detail && (
+            <details className="mt-1">
+              <summary className="cursor-pointer">What happened</summary>
+              {inside.detail}
+              {asks && !asking && (
+                <>
+                  {" "}
+                  <button
+                    type="button"
+                    className="font-medium underline underline-offset-3"
+                    onClick={() =>
+                      dock.ask(
+                        id,
+                        `This agent does not load: ${inside.detail}. Repair it, so that it loads without real values.`
+                      )
+                    }
+                  >
+                    Ask a coding agent to repair it
+                  </button>
+                </>
+              )}
+            </details>
           )}
         </Strip>
       )}
@@ -596,7 +619,7 @@ function Main(props: {
           {tab === "runs" && <RunsTab key={id} agent={agent} chosen={rest} />}
           {tab === "tests" && <TestsTab agent={agent} chosen={rest} />}
           {tab === "versions" && <VersionsTab agent={agent} chosen={rest} />}
-          {tab === "settings" && <SettingsTab agent={agent} />}
+          {tab === "settings" && <SettingsTab agent={agent} part={rest} />}
           {tab === "publish" && <Publish agent={agent} />}
         </div>
         {asking && props.small && (

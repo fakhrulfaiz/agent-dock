@@ -5,7 +5,10 @@ import shutil
 import sys
 from pathlib import Path
 
+import pytest
 from helpers import EXAMPLES, link, reply_of, said, state_of, write_agent, write_crew
+
+from dock import files
 
 GRAPH = """
 from typing import TypedDict
@@ -585,3 +588,20 @@ def test_a_node_that_asks_another_agent(server, tmp_path):
     assert {c["path"] for c in changes} == {"agent.yaml", "graph.py"}
     assert "agents: [poet]" in (folder / "agent.yaml").read_text(encoding="utf-8")
     assert reply_of(dock.send("one", "c", "hi")) == "a poem about HI!"
+
+
+def test_a_picture_is_shown_and_nothing_else_by_that_way(tmp_path):
+    root = tmp_path / "agent"
+    (root / "ui").mkdir(parents=True)
+    (root / "ui/a.png").write_bytes(b"\x89PNG" + b"0" * files.MAX_SIZE)
+    (root / "big.txt").write_bytes(b"0" * (files.MAX_SIZE + 1))
+    (root / ".env.png").write_text("KEY=1")
+    (tmp_path / "out.png").write_text("outside")
+    (root / "link.png").symlink_to(tmp_path / "out.png")
+    assert [f["path"] for f in files.listing(root, pictures=files.MAX_PICTURE)] == ["ui/a.png"] and not files.listing(root)
+    name, kind, data = files.picture(root, "ui/a.png")
+    assert (name, kind, data[:4]) == ("a.png", "image/png", b"\x89PNG")
+    for path, status in (("big.txt", 415), (".env.png", None), ("link.png", None), ("../out.png", None), ("none.png", 404)):
+        with pytest.raises(files.FileProblem) as refused:
+            files.picture(root, path)
+        assert status in (None, refused.value.status), path

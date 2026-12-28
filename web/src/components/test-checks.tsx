@@ -123,7 +123,7 @@ export function MoreChecks(props: {
                 <>
                   {judge
                     ? `${judge.model} of ${judge.provider} reads the reply each time, which costs money.`
-                    : "No model can judge it. Name one under judge in agent.yaml."}
+                    : "Name a judge in agent.yaml."}
                   {judge?.missing && (
                     <span className="text-warn">
                       {" "}

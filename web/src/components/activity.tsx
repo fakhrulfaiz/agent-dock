@@ -88,11 +88,9 @@ export function Activity() {
       <div className="grid gap-4 p-6">
         <div>
           <h2 className="text-xl font-semibold tracking-tight">Activity</h2>
-          <p className="text-sm text-muted-foreground">
-            {runs.length
-              ? "What your agents do now, and what they did last."
-              : "Nothing is running now. This is what your agents did last."}
-          </p>
+          {!runs.length && (
+            <p className="text-sm text-muted-foreground">Nothing is running</p>
+          )}
         </div>
         {questions.length > 0 && (
           <section className="overflow-hidden rounded-xl bg-well">
@@ -281,7 +279,7 @@ export function Activity() {
                 ? "Loading…"
                 : failed && ended?.length
                   ? "None of the recent messages failed"
-                  : "No messages yet. Open an agent and write to it."}
+                  : "No messages yet"}
             </Quiet>
           )}
         </section>

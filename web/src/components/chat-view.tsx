@@ -138,13 +138,7 @@ export function ChatView(props: { agent: Agent; onHide?: () => void }) {
               )}
               {!chat.turns.length && !chat.problem && (
                 <p className="text-sm text-muted-foreground">
-                  {chat.loading
-                    ? "Loading…"
-                    : `Send a message to try ${agent.name}. ${
-                        dock.hasPicture(agent)
-                          ? "Its steps light up on the graph."
-                          : "Its steps show under Work."
-                      }`}
+                  {chat.loading ? "Loading…" : `Try ${agent.name}`}
                 </p>
               )}
               {chat.turns.flatMap((turn) => [

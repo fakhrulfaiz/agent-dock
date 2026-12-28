@@ -19,6 +19,11 @@ Things that work for one and not yet for the others. A line goes away when it wo
 
 | What | Works for | Still to do | Size |
 |---|---|---|---|
+| **Ask decides itself** | Claude and Codex with their own judge; OpenCode and Gemini CLI with agent-dock's rules | With the rules a script or a test run is still asked, so OpenCode and Gemini CLI ask to check their work, and Gemini CLI asks every command. Windows: no sandbox of Claude. None of this was tried with a real program | M |
+| **Ask behind agent-dock's own fence** | An agent of the person with `runs_in: fence` | The programs as they are: first try sign-in renewal inside it with each | M |
+| **The web server of an agent** | Agents with code on this computer and in a fence | Agents in a sandbox. Starting a database from a compose file. It is not in the plugin, MCP or the terminal, as only a person starts it | M |
+| **The web server, tried on Windows** | Linux | Windows: the job object ends it, and `netstat` finds one that listens for others | S |
+| **A value for one agent only** | Set under **Settings** of the agent | Not in the terminal. MCP servers, connections, judges and sandboxes take shared values only. `dock export` and `dock build` do not carry values | S |
 | **An agent that checks its answer** (New agent) | LangGraph, Pydantic AI, CrewAI | OpenAI Agents SDK: its guardrails can only stop an answer, so it needs a loop of our own. Google ADK: its loop agent is being replaced by graph workflows, so it waits for those. Adding it to an agent that is already there, from the picture. A check by code instead of a model | S each |
 | **A result that is checked, on the picture** | CrewAI (**Check** on a task) | Pydantic AI: an `output_validator` that asks a model. OpenAI Agents SDK: its guardrails stop a run and do not try again, so only good for what must never leave. Google ADK: a callback after the agent | S each |
 | **An agent as a tool, on the picture** | Google ADK, OpenAI Agents SDK, only to add one | Changing and removing it there. Pydantic AI, CrewAI | S each |

@@ -66,7 +66,7 @@ export function useTrial(id: string, other?: unknown) {
 }
 
 export const REAL =
-  "A try is real: it asks the model, and what the agent's code sends or changes elsewhere happens again. Tools that ask you first are left out."
+  "A try is real: it costs tokens, and tools run again, except those that ask first."
 
 export const StopTrial = ({ onStop }: { onStop: () => void }) => (
   <Button type="button" variant="outline" size="sm" onClick={onStop}>

@@ -51,9 +51,7 @@ export function StatePanel(props: {
       <header className="flex items-start gap-2 border-b p-3">
         <div className="min-w-0 flex-1">
           <h3 className="text-sm font-semibold">State</h3>
-          <p className="text-xs text-muted-foreground">
-            What the nodes share. Each one can read from it and write to it.
-          </p>
+          <p className="text-xs text-muted-foreground">Shared by all nodes</p>
         </div>
         <Button
           variant="ghost"

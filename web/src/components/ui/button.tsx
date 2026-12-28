@@ -7,7 +7,7 @@ import { cn } from "cn"
  * the page has a line around it), `secondary` is that surface switched on, `ghost` is quiet.
  */
 const buttonVariants = cva(
-  "group/button inline-flex shrink-0 items-center justify-center rounded-lg text-sm font-medium whitespace-nowrap transition-[background-color,color,box-shadow,opacity,scale] duration-150 ease-out-expo outline-none select-none focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring motion-safe:active:not-aria-[haspopup]:scale-[0.97] disabled:pointer-events-none disabled:opacity-45 disabled:shadow-none aria-disabled:cursor-progress aria-disabled:opacity-70 aria-invalid:outline-solid aria-invalid:outline-2 aria-invalid:outline-destructive [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
+  "group/button inline-flex shrink-0 items-center justify-center rounded-lg text-sm font-medium whitespace-nowrap transition-[background-color,color,box-shadow,opacity,scale] duration-150 ease-out-expo outline-none select-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring focus-visible:outline-solid disabled:pointer-events-none disabled:opacity-45 disabled:shadow-none aria-disabled:cursor-progress aria-disabled:opacity-70 aria-invalid:outline-2 aria-invalid:outline-destructive aria-invalid:outline-solid motion-safe:active:not-aria-[haspopup]:scale-[0.97] [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
   {
     variants: {
       variant: {

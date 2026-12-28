@@ -48,10 +48,7 @@ export function Repository(props: {
   }
   return (
     <>
-      <Field
-        label="Address"
-        note="Also of a folder in it. Write #name after it for a branch, tag or commit"
-      >
+      <Field label="Address" note="#name for a branch, tag or commit">
         {(id) => (
           <div className="flex gap-2">
             <Input
@@ -159,12 +156,7 @@ function Found(props: { of: Looked; agent: NonNullable<Looked["agent"]> }) {
         {agent.env.map((e) => `${e.name}${e.set ? "" : " (not set yet)"}`)}
       </Facts>
       {agent.may_need.length > 0 && (
-        <Facts
-          title="Keys its example also names"
-          note="Maybe not all are needed. You can add them later under Settings."
-        >
-          {agent.may_need}
-        </Facts>
+        <Facts title="Keys its example also names">{agent.may_need}</Facts>
       )}
       {agent.runs.length > 0 && (
         <Facts title="Commands it runs">{agent.runs}</Facts>

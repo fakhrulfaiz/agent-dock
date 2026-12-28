@@ -89,8 +89,7 @@ export function SignInButton(props: {
     return (
       <div className="grid gap-2">
         <p className="text-muted-foreground">
-          Your browser is on another computer than agent-dock, so the sign-in
-          cannot start here. Run this once in a terminal over there:
+          Run once in a terminal on the computer of agent-dock:
         </p>
         <Line text={command} />
       </div>
@@ -103,7 +102,7 @@ export function SignInButton(props: {
             <LoaderCircleIcon className="size-4 shrink-0 animate-spin motion-reduce:animate-none" />
             {link
               ? "Finish signing in, in the tab that opened."
-              : "Finish signing in, in the browser window that opened."}
+              : "Finish in the browser window."}
           </p>
           <div className="flex flex-wrap items-center gap-3">
             {link && (
@@ -129,9 +128,7 @@ export function SignInButton(props: {
       ) : (
         <>
           {tried && !busy && !program.finished && (
-            <p className="text-warn">
-              The sign-in ended before it was finished. Try again.
-            </p>
+            <p className="text-warn">Not finished. Try again.</p>
           )}
           <Button type="button" disabled={busy} onClick={() => void start()}>
             {busy ? (

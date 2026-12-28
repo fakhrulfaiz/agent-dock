@@ -151,8 +151,8 @@ async def attempt(agent: Agent, result: Result, place: Path, servers: Servers | 
     minutes, case, run, seen, model = most.minutes or MINUTES, result.case, result.run, result.seen, result.side.model or agent.model
     if names := (*case.uses, *case.avoids, *(agent.check.names if agent.check else ())):  # so that tools of its own are told too, which are no steps for some kinds
         agent = replace(agent, shows=replace(agent.shows, tools=(*agent.shows.tools, *names)))
-    if variable := agent.missing_variable():
-        raise AgentError(f"{agent.name} needs {variable}")
+    if needs := agent.needs():
+        raise AgentError(needs)
     if problem := agent.budget.problem():
         raise AgentError(problem)
     try:
