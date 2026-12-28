@@ -442,16 +442,57 @@ export function Answer(props: {
             )}
           </p>
         )}
-        <p className="text-xs text-muted-foreground tabular-nums">
-          {turn.state === "cancelled" && "Stopped · "}
-          {duration(took)}
-          {usage && ` · ${tokens(usage)}`}
-          {spent?.cost && ` · ${money(spent.cost)}`}
-          {spent?.context &&
-            ` · context ${Math.min(100, Math.round((100 * spent.context.used) / spent.context.size))}% full`}
-        </p>
+        <Spent
+          words={[
+            turn.state === "cancelled" && "Stopped",
+            duration(took),
+            spent?.cost && money(spent.cost),
+          ]}
+          full={
+            spent?.context
+              ? Math.min(
+                  100,
+                  Math.round((100 * spent.context.used) / spent.context.size)
+                )
+              : null
+          }
+          more={usage ? tokens(usage) : ""}
+        />
       </MessageContent>
     </Message>
+  )
+}
+
+/** What a reply took, in a few words. The tokens show on a press: most are the same text, read again at each step. */
+function Spent(props: {
+  words: (string | false | null | undefined)[]
+  full: number | null // of its conversation, in percent
+  more: string
+}) {
+  const { full, more } = props
+  const line = (
+    <>
+      {props.words.filter(Boolean).join(" · ")}
+      {full !== null && (
+        <span className={cn(full >= 80 && "text-warn")}>
+          {" "}
+          · context {full}%
+        </span>
+      )}
+    </>
+  )
+  const look = "text-xs text-muted-foreground tabular-nums"
+  if (!more) return <p className={look}>{line}</p>
+  return (
+    <details className={look}>
+      <summary
+        title="Tokens"
+        className="w-fit cursor-pointer list-none rounded-sm outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring [&::-webkit-details-marker]:hidden"
+      >
+        {line}
+      </summary>
+      {more}
+    </details>
   )
 }
 
