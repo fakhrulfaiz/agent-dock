@@ -20,6 +20,9 @@ export interface AgentRow {
   pictures: boolean
 }
 
+/** A program with more models than this, such as OpenCode with hundreds, would bury every other model in Agentry's list. */
+const MOST_OFFERS = 40
+
 /** Checks rows from the service or the cache file; drops what cannot be listed. */
 export function agentRows(value: unknown): AgentRow[] {
   if (!Array.isArray(value)) throw new Error('not an agent list')
@@ -32,7 +35,7 @@ export function agentRows(value: unknown): AgentRow[] {
       id: row.id,
       name: typeof row.name === 'string' && row.name !== '' ? row.name : row.id,
       description: typeof row.description === 'string' ? row.description : '',
-      models: models.length > 0 ? models : offers.map(m => m.id),
+      models: models.length > 0 ? models : offers.length > MOST_OFFERS ? [] : offers.map(m => m.id),
       names: offers.length > 0 ? Object.fromEntries(offers.map(m => [m.id, m.name])) : (row.names ?? {}), // as the saved list has them
       framework: typeof row.framework === 'string' ? row.framework : '',
       model: typeof row.model === 'string' ? row.model : '',

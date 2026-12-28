@@ -132,7 +132,7 @@ The agent gets the path of each [file](files.md) you send, and reads it there. S
 The chat has a list of the models the program knows, with a search. Until you choose one, the program's own choice is used, or
 **Default model** from Settings (`model` in `agent.yaml`).
 
-- To offer only a few, write them in `models`, for example `models: [deepseek/deepseek-flash]`. The same list is in Agentry, and in **Ask**, where **Set up** uses it too.
+- To offer only a few, write them in `models`, for example `models: [deepseek/deepseek-flash]`. The same list is in **Ask**, where **Set up** uses it too, and in Agentry when it has at most 40 models; for more, write the ones you want in `models`.
 - Claude keeps to the model that is chosen: its advisor, which may ask a stronger one by itself, is off.
 - After you sign in to another provider, press **Load again** to read the list again.
 - Gemini CLI does not tell its models, so there is no list for it, and its model is chosen in its own settings.
