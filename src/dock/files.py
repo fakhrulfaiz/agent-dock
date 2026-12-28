@@ -113,6 +113,13 @@ def picture(root: Path, path: str) -> tuple[str, str, bytes]:
         return name, kind, _read(place, name, MAX_PICTURE)[0]
 
 
+def data(root: Path, path: str, most: int) -> bytes:
+    """What is in one file, also when it is larger than what the page opens."""
+    *folders, name = parts_of(path)
+    with folder(root, folders) as place:
+        return _read(place, name, most)[0]
+
+
 def page(root: Path, path: str) -> tuple[str, bytes]:
     """A file of an agent's own pages, and its type."""
     *folders, name = parts_of(path)

@@ -176,6 +176,9 @@ setup: python manage.py migrate --noinput
 Stay with the one the code uses, and with its language. Code with none of them, or whose parts cannot be handed over as the entry, gets a small new file with
 `framework: python` that wraps it. Prefer wrapping over rewriting: the original files stay as they are.
 
+When `agent.py` was made from a notebook (its first line says so), lines marked `# Left out` are not run. Read the notebook for what they did and what its text says,
+when something is missing. Never copy a key from it.
+
 ## Finish the job
 
 Find the cause, repair it, check that it is repaired. Decide what you can: which file, which package version, how to wrap the code. A model that is

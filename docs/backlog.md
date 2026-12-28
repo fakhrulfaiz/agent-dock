@@ -19,6 +19,7 @@ Things that work for one and not yet for the others. A line goes away when it wo
 
 | What | Works for | Still to do | Size |
 |---|---|---|---|
+| **An agent from a notebook** | Python notebooks, from a folder or a Git address: one file, made without a model | A notebook in a subfolder that imports the files beside it. A file of `%%writefile` is taken as it is, also when it runs the agent at its top. Packages that no `pip` line names are found by **Set up** only. Lines that call a model in another way than running the agent, such as making embeddings, stay. Tried with notebooks written for the tests, not yet with many public ones | S each |
 | **Ask decides itself** | Claude and Codex with their own judge; OpenCode and Gemini CLI with agent-dock's rules | OpenCode works behind a fence on Linux and asks nothing (tried with the real program and a stand-in for the model). Gemini CLI could too: find the sites of its sign-in. Without a fence both still ask for a script or a test run. Windows: no sandbox of Claude. None of this was tried with a real program | M |
 | **Ask behind agent-dock's own fence** | An agent of the person with `runs_in: fence` | The programs as they are: first try sign-in renewal inside it with each | M |
 | **The web server of an agent** | Agents with code on this computer and in a fence | Agents in a sandbox. Starting a database from a compose file. It is not in the plugin, MCP or the terminal, as only a person starts it | M |
