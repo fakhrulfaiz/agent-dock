@@ -2,15 +2,18 @@
 
 from __future__ import annotations
 
+import ast
 import os
 import re
 import shutil
 import time
+import tomllib
 from pathlib import Path
 from urllib.parse import urlencode, urlsplit
 
 import httpx
 
+from dock import files
 from dock.files import FileProblem
 from dock.kinds import KINDS
 
@@ -27,8 +30,44 @@ def guide(framework: str | None = None) -> str:
     """The skills as one text: the general one, then that of the framework, else of all."""
     if framework is not None and not (SKILLS / f"agent-dock-{framework}").is_dir():
         raise FileProblem(f"There is no guide for '{framework}'. Choose one of {', '.join(frameworks())}")
-    parts = ["agent-dock", *(f"agent-dock-{one}" for one in ([framework] if framework else frameworks()))]
-    return "\n\n".join((SKILLS / part / "SKILL.md").read_text(encoding="utf-8").split("---\n", 2)[2].strip() for part in parts)
+    return "\n\n".join(map(skill, ["", *([framework] if framework else frameworks())]))
+
+
+def skill(framework: str) -> str:
+    """The text of one skill, without its header. `""`: the general one."""
+    folder = f"agent-dock-{framework}" if framework else "agent-dock"
+    return (SKILLS / folder / "SKILL.md").read_text(encoding="utf-8").split("---\n", 2)[2].strip()
+
+
+def used_by(directory: Path, declared: str) -> list[str]:
+    """The frameworks an agent really uses, as its imports show, else its packages. agent.yaml may say another, and a wrapper uses two."""
+    paths = [one["path"] for one in files.listing(directory)]
+    own = {path.split("/")[0].removesuffix(".py") for path in paths}  # a folder `agents` of the agent is not the package of that name
+    imported: set[str] = set()
+    for path in paths:
+        if not path.endswith(".py") or re.search(r"(^|/)(tests?/|test_|conftest\.py)", path):
+            continue
+        try:
+            tree = ast.parse(files.read(directory, path)["text"])
+        except (SyntaxError, ValueError, RecursionError, FileProblem):
+            continue
+        for node in ast.walk(tree):
+            if isinstance(node, ast.ImportFrom) and not node.level:
+                imported.add(node.module or "")
+            elif isinstance(node, ast.Import):
+                imported.update(alias.name for alias in node.names)
+    found = [key for key in frameworks() if any(
+        package.split(".")[0] not in own and any(name == package or name.startswith(f"{package}.") for name in imported) for package in KINDS[key].made_by)]
+    if not found:
+        try:
+            listed = tomllib.loads(files.read(directory, "pyproject.toml")["text"])["project"]["dependencies"]
+            names = {re.split(r"[^A-Za-z0-9_.-]", one.strip(), maxsplit=1)[0].lower().replace("_", "-") for one in listed}
+        except (FileProblem, tomllib.TOMLDecodeError, KeyError, TypeError, AttributeError):
+            names = set()
+        found = [key for key in frameworks() if ("google-adk" if key == "adk" else key) in names]
+    if declared in frameworks() and (not found or declared in ("python", "program")):
+        found = [declared, *(one for one in found if one != declared)]
+    return found
 
 
 def frameworks() -> list[str]:

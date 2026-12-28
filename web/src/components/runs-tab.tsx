@@ -350,7 +350,7 @@ function Run(props: {
               variant="outline"
               size="sm"
               disabled={held}
-              title="Opens its messages in the chat, to go on from there"
+              title="Go on in the chat"
               onClick={() => dock.resume(agent.id, found.context)}
             >
               {waits ? "Answer" : "Open conversation"}
@@ -582,7 +582,7 @@ function Bar(props: {
               variant="ghost"
               size="icon-xs"
               aria-label={`Run again from ${step.name}`}
-              title="Runs this step and those after it again, in a new conversation. The steps before it do not run"
+              title="Runs from this step, in a new conversation"
               disabled={props.held}
               onClick={props.onAgain}
             >

@@ -54,5 +54,5 @@ KIND = Kind(
     name="Somewhere else", icon="a2a", files="path", adapter="_dock_a2a", file="agent.yaml", check=check, shared=True, stops=True, code=False, connects=False, here=False,
     settings=(Setting("url", "Address", "https://agents.example.com/writer"), Setting("token", "Key variable for its token", "Empty when it needs none")),
     options=lambda agent: {"url": agent.url, "token": agent.token or ""},
-    starters=(Starter("a2a", "Somewhere else", new, form="address", about="An agent that already runs, here or on another computer, and speaks A2A. You need its address."),),
+    starters=(Starter("a2a", "Somewhere else", new, form="address", about="An agent that already runs and speaks A2A."),),
 )

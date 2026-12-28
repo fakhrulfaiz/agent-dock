@@ -44,10 +44,7 @@ export function AppTokens() {
   }
   const nameOf = (id: string) => dock.agent(id)?.name ?? id
   return (
-    <Card
-      title="Your own app"
-      note="A token that can only send messages to the agents you choose, and see only the conversations it began. For your website, a script or a bot."
-    >
+    <Card title="Your own app" note="For your website, a script or a bot">
       {apps && apps.length > 0 && (
         <ul className="grid gap-1">
           {apps.map((app) => (

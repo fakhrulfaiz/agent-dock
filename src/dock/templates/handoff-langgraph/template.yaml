@@ -3,7 +3,7 @@ name: Hand-off
 architecture: Hand-off
 order: 6
 kind: langgraph
-about: Agents pass the whole conversation to each other, and whoever has it answers. Good for a talk that changes topic.
+about: Agents pass the talk to each other.
 tools: [current_time, calculator]  # ticked at first; the form puts them into TOOLS
 fields:  # beside prompt, model and tools, which every template has. Each names a constant of the code
   MOST_HANDOFFS: {label: Most hand-overs for a message, least: 0, most: 6}

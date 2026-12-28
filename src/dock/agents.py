@@ -17,6 +17,8 @@ from dock.kinds import DEFAULT, KINDS, Kind
 from dock.prices import prices
 from dock.servers import OWN_SCREEN, Server, Tool
 from dock.servers import read as read_servers
+from dock.web import Serve
+from dock.web import read as read_serve
 
 ID_PATTERN = re.compile(r"[a-z0-9][a-z0-9-]{0,62}")
 SKIPPED = {"__pycache__", "node_modules"}  # and those with a dot in front, and what a tool marks as its own
@@ -53,6 +55,7 @@ class Agent:
     limits: limits.Limits = limits.Limits()
     judge: judge.Judge | None = None  # the model that judges replies for tests and for its check; None when it has none
     check: checks.Check | None = None  # of each answer before anybody gets it
+    serve: Serve | None = None  # its web server, which only a person starts
     takes: dict | None = None  # JSON Schemas of what goes in and comes out, see dock.forms; None is text
     returns: dict | None = None
     accepts: list[str] = field(default_factory=list)  # types of files, see dock.attachments
@@ -64,9 +67,12 @@ class Agent:
     # Only for a coding agent that changes a copy of another agent (dock.helper), never from agent.yaml.
     packages: Path | None = None  # the folder of the agent whose packages it uses, for a copy (dock.trials)
     counted_as: str = ""  # whose tokens it uses, when they are not those of the agent `id`
+    keys_of: str = ""  # whose own values of variables it gets, when those are not of `counted_as` or `id`
     rules: str = ""  # said before the first message of a conversation
     edits: bool = False  # it may change files in its folder without asking, as nothing there counts until it is saved
     trimmed: bool = False  # it starts without the person's own skills, plugins and connected tools
+    decides: bool = False  # it goes on without asking for ordinary work
+    agents_dir: Path | None = None  # where the agents are, which its commands need not read
 
     @property
     def fenced(self) -> bool:
@@ -108,8 +114,23 @@ class Agent:
         """Its MCP servers, and its screen when it has one. A server of that name in agent.yaml takes its place."""
         return [*self.mcp, *([OWN_SCREEN] if self.runs_in == "desktop" and all(s.name != OWN_SCREEN.name for s in self.mcp) else [])]
 
+    def value_of(self, key: str) -> str | None:
+        """What it gets for a variable of env: the value that is for it only, else the shared one."""
+        return keys.keys.own(self.keys_of or self.counted_as or self.id, key) or keys.value(key)
+
+    def missing(self) -> list[str]:
+        """The keys it needs and does not have, by their names in dock.keys."""
+        theirs = {name for server in self.mcp for name in server.variables}  # MCP servers get shared values only
+        own = set(map(self.key_for, self.env)) - theirs
+        return [v for v in self.variables if not (self.value_of(v) if v in own else keys.value(v))]
+
     def missing_variable(self) -> str | None:
-        return next((v for v in self.variables if not keys.value(v)), None)
+        return next(iter(self.missing()), None)
+
+    def needs(self) -> str | None:
+        """One sentence for a person, when it cannot start for want of values."""
+        missing = self.missing()
+        return f"{self.name} needs {', '.join(missing)}" if missing else None
 
     def key_for(self, variable: str) -> str:
         return self.other_keys.get(variable, variable)
@@ -208,6 +229,9 @@ def load_agent(agents_dir: Path, agent_id: str) -> Agent | None:
             agent.shows = replace(agent.shows, state=tuple(dict.fromkeys((*agent.shows.state, *forms.names(agent.page_state)))))  # a page keeps only what it is shown
         if data.get("connection") is not None and not agent.kind.connects:  # before it asks to install or sign in
             raise ValueError("This kind of agent cannot have a connection. It uses its own sign-in, or a key in env")
+        agent.serve = read_serve(data.get("serve"))
+        if agent.serve and (not agent.kind.code or agent.in_sandbox):
+            raise ValueError("serve in agent.yaml works for an agent with code that runs on this computer")
         agent.kind.check(agent)
         if agent.token and not any(one.split("=", 1)[0] == agent.token for one in agent.env):
             agent.env = [*agent.env, agent.token]
@@ -257,8 +281,8 @@ def known_problem(state_dir: Path, agent: Agent) -> str | None:
 def status_of(state_dir: Path, agent: Agent) -> tuple[str, str | None]:
     if agent.problem:
         return "failed", agent.problem
-    if variable := agent.missing_variable():
-        return "needs_key", f"{agent.name} needs {variable}"
+    if needs := agent.needs():
+        return "needs_key", needs
     if agent.fenced and (problem := fence.unavailable()):
         return "failed", f"{agent.name} cannot start: {problem}"
     if problem := known_problem(state_dir, agent):

@@ -10,6 +10,8 @@ import { OtherAgents } from "@/components/mates"
 import { PageTools } from "@/components/page-settings"
 import { SiteList } from "@/components/site-list"
 import { ToolServers } from "@/components/tool-servers"
+import { Variables } from "@/components/variables"
+import { WebServer } from "@/components/web-server"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select"
@@ -46,20 +48,29 @@ const listOf = (text: string) =>
 const connectionOf = (c: Inside["connection"]) =>
   !c ? "" : c.key === c.variable ? c.id : `${c.id}=${c.key}`
 
-export function SettingsTab({ agent }: { agent: Agent }) {
+export function SettingsTab({ agent, part }: { agent: Agent; part?: string }) {
   useWatched(dock)
   const look = dock.look(agent.id)
-  const inside = look?.busy ? null : look?.inside
+  const full = look?.busy ? null : look?.inside
   const [fresh, setLoaded] = useState<Loaded | null>(null)
   const [problem, setProblem] = useState("")
   // What a person is typing is not taken away, also not by a look at another part.
   const typed = dock.forms.get(agent.id)
   const loaded = typed?.loaded ?? fresh
   useEffect(() => {
-    if (!inside) return
     let current = true
-    get<{ version: string }>(filePath(agent.id, "agent.yaml")).then(
-      ({ version }) => current && setLoaded({ agent, inside, version }),
+    // What agent.yaml says comes at once, also while the agent installs, loads or cannot load.
+    Promise.all([
+      get<Inside>(of(agent.id, "/inside?about=1")),
+      get<{ version: string }>(filePath(agent.id, "agent.yaml")),
+    ]).then(
+      ([about, { version }]) =>
+        current &&
+        setLoaded({
+          agent,
+          inside: { ...full, ...about, ok: full?.ok ?? about.ok },
+          version,
+        }),
       (error) => current && setProblem(messageOf(error))
     )
     return () => {
@@ -67,12 +78,27 @@ export function SettingsTab({ agent }: { agent: Agent }) {
     }
     // `agent` is a new object every two seconds; its version says when it changed.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [agent.id, agent.version, inside])
+  }, [agent.id, agent.version, full])
 
-  if (!loaded) return <Quiet>{problem || look?.problem || "Loading…"}</Quiet>
+  if (!loaded) return <Quiet>{problem || "Loading…"}</Quiet>
   return (
     <div className="h-full overflow-y-auto">
       <div className="grid max-w-4xl gap-4 p-4">
+        <Variables
+          key={`${agent.id} env`}
+          id={agent.id}
+          version={agent.version}
+          open={part === "variables"}
+        />
+        {dock.kindOf(agent).code !== false &&
+          dock.kindOf(agent).here !== false &&
+          !loaded.inside.runs_in?.startsWith("sandbox") && (
+            <WebServer
+              key={`${agent.id} server`}
+              id={agent.id}
+              version={agent.version}
+            />
+          )}
         <Settings key={loaded.version} {...loaded} />
         <AgentKeys
           key={`${agent.id} keys`}
@@ -335,7 +361,7 @@ function Settings(loaded: Loaded) {
               (fenced
                 ? null
                 : values.runs_in
-                  ? "It cannot reach your files. It needs Agentry Sandbox and its key"
+                  ? null
                   : "It can do whatever you can")
             }
           >
@@ -374,7 +400,7 @@ function Settings(loaded: Loaded) {
               fenced
                 ? null
                 : values.network
-                  ? "Its packages are still installed from the internet before it starts. Tools of MCP servers and a connection keep working"
+                  ? null
                   : "Never this computer or your own network"
             }
           >
@@ -482,22 +508,11 @@ function Settings(loaded: Loaded) {
             text("model", "Default model")
           )}
           {text("models", "Models to choose from", {
-            note: program
-              ? "Empty: all that the program has"
-              : "With commas in between",
+            note: program ? "Empty: all" : "Commas in between",
           })}
-          {text("env", "Key variables", {
-            note: "Names of environment variables, not the keys",
-          })}
+          {text("env", "Variable names", { placeholder: "OPENAI_API_KEY" })}
           {kind.connects && (
-            <Field
-              label="Connection"
-              note={
-                connected
-                  ? "agent-dock keeps the key, passes on what the agent asks its model, and counts the tokens"
-                  : "The agent gets its keys and asks its model itself"
-              }
-            >
+            <Field label="Connection">
               {(id) => (
                 <NativeSelect
                   id={id}
@@ -518,18 +533,18 @@ function Settings(loaded: Loaded) {
           )}
         </Group>
       )}
-      <Group title="Limits">
+      <Group title="Limits" folds>
         <Most
           name="minutes"
-          label="Minutes for one message"
+          label="Minutes per message"
           value={values.minutes}
           usual={inside.limits.usual.minutes}
-          note="After that it is stopped. The time it waits for you does not count"
+
           onChange={set}
         />
         <Most
           name="tokens"
-          label="Tokens for one day"
+          label="Tokens per day"
           value={values.tokens}
           usual={inside.limits.usual.tokens}
           note={<Used id={agent.id} connects={!!kind.connects} />}
@@ -537,7 +552,7 @@ function Settings(loaded: Loaded) {
         />
         <Most
           name="money"
-          label="US dollars for one month"
+          label="US dollars per month"
           value={values.money}
           usual={inside.limits.usual.money}
           note={<Paid id={agent.id} />}
@@ -548,7 +563,7 @@ function Settings(loaded: Loaded) {
           label="Messages at once"
           value={values.at_once}
           usual={inside.limits.usual.at_once}
-          note="More messages wait for their turn"
+
           onChange={set}
         />
         <Most
@@ -556,18 +571,18 @@ function Settings(loaded: Loaded) {
           label="Messages that may wait"
           value={values.waiting}
           usual={null}
-          note="More are refused. 0: none may wait"
+
           onChange={set}
         />
       </Group>
-      <Group title="Check each answer">
+      <Group title="Check each answer" folds>
         <div className="text-sm sm:col-span-2">
           <Check
             checked={Boolean(values.check_on)}
             disabled={!canEdit || inside.takes.fields.length > 0}
             onChange={(yes) => set("check_on", yes ? "yes" : "")}
           >
-            An answer that is not right goes back to the agent
+            Send a wrong answer back
           </Check>
         </div>
         {values.check_on && (
@@ -577,10 +592,10 @@ function Settings(loaded: Loaded) {
               className="sm:col-span-2"
               note={
                 !inside.judge
-                  ? "No model can judge it. Give the agent a connection and a model, or name them under judge in agent.yaml"
+                  ? "Needs a connection and a model"
                   : inside.judge.missing
                     ? `It needs ${inside.judge.missing}`
-                    : `${inside.judge.model} of ${inside.judge.provider} reads each answer, which costs money`
+                    : `${inside.judge.model} of ${inside.judge.provider} reads each answer. This costs money`
               }
             >
               {(id) => (
@@ -593,10 +608,7 @@ function Settings(loaded: Loaded) {
                 />
               )}
             </Field>
-            <Field
-              label="Answers at most"
-              note="Tools that send or order something may run again"
-            >
+            <Field label="Answers at most" note="Tools may run again">
               {(id) => (
                 <NativeSelect
                   id={id}
@@ -630,7 +642,7 @@ function Settings(loaded: Loaded) {
         )}
       </Group>
       {kind.input_label && (
-        <Group title="Messages">
+        <Group title="Messages" folds>
           {text("input", kind.input_label, { placeholder: inside.input })}
           {text("output", "Field the reply comes from", {
             placeholder: inside.output,
@@ -639,35 +651,30 @@ function Settings(loaded: Loaded) {
         </Group>
       )}
       {kind.code && (
-        <Group title="What goes in and out">
-          {objects("takes", "Fields of a message", "It takes text.")}
-          {objects("returns", "Fields of the reply", "It returns text.")}
+        <Group title="Input and output" folds>
+          {objects("takes", "Fields of a message", "Text")}
+          {objects("returns", "Fields of the reply", "Text")}
         </Group>
       )}
       {kind.here !== false && (
-        <Group title="On a web page">
+        <Group title="Web page" folds>
           {kind.state &&
-            text("shows_state", "Values that the page sees", {
+            text("shows_state", "Values it sees", {
               placeholder: "plan, sources",
-              note: "Names of fields, with commas in between. The page always gets the reply and the steps",
+              note: "Commas in between",
             })}
-          {text("shows_tools", "Tools that the page sees", {
+          {text("shows_tools", "Tools it sees", {
             placeholder: "search",
-            note: "What they are given and what they answer. Without a name here, neither leaves the agent",
+            note: "Commas in between",
           })}
-          {kind.state &&
-            objects(
-              "page_state",
-              "Values that the page can change",
-              "It can change none."
-            )}
+          {kind.state && objects("page_state", "Values it can change", "None")}
           <div className="text-sm sm:col-span-2">
             <Check
               checked={Boolean(values.shows_reasoning)}
               disabled={!canEdit}
               onChange={(yes) => set("shows_reasoning", yes ? "yes" : "")}
             >
-              The page sees what the model thinks before it answers
+              Show what the model thinks
             </Check>
           </div>
           <PageTools
@@ -679,11 +686,10 @@ function Settings(loaded: Loaded) {
         </Group>
       )}
       {kind.sees && kind.sees.length > 0 && (
-        <Group title="Files">
+        <Group title="Files" folds>
           <fieldset className="grid gap-2 text-sm sm:col-span-2">
             <legend className="mb-2 text-xs text-muted-foreground">
-              Text files always work, as they become part of the message. What
-              follows needs a model that can see
+              Needs a model that can see
             </legend>
             {SEEN.filter((one) => kind.sees?.includes(one.type)).map((one) => {
               const now = listOf(values.accepts)
@@ -710,14 +716,10 @@ function Settings(loaded: Loaded) {
         </Group>
       )}
       {kind.code && (
-        <Group title="Runs">
+        <Group title="Runs" folds>
           <Field
-            label="What goes in and out of each step"
-            note={
-              values.record
-                ? "Shown under Runs, and in a repair. It can hold private things people wrote"
-                : "Only names and times of steps are kept"
-            }
+            label="Input and output of each step"
+            note={values.record ? "Can hold private messages" : null}
           >
             {(id) => (
               <NativeSelect
@@ -829,7 +831,7 @@ const Most = (props: {
   label: string
   value: string
   usual: number | null
-  note: React.ReactNode
+  note?: React.ReactNode
   onChange: (name: string, value: string) => void
 }) => (
   <Field label={props.label} note={props.note}>
@@ -898,8 +900,12 @@ function Used({ id, connects }: { id: string; connects: boolean }) {
   }[limits.checked]
 }
 
-const Group = (props: { title: string; children: React.ReactNode }) => (
-  <Card title={props.title} className="sm:grid-cols-2">
+const Group = (props: {
+  title: string
+  folds?: boolean
+  children: React.ReactNode
+}) => (
+  <Card title={props.title} folds={props.folds} className="sm:grid-cols-2">
     {props.children}
   </Card>
 )
@@ -985,10 +991,7 @@ function Delete({ agent }: { agent: Agent }) {
           }
         }}
       >
-        <Field
-          label={`Type ${agent.name}`}
-          note="The folder and its conversations move to the trash folder in the state folder."
-        >
+        <Field label={`Type ${agent.name}`} note="Moves to the trash folder">
           {(id) => (
             <Input
               id={id}

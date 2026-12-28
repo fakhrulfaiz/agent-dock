@@ -102,10 +102,6 @@ export function NewAgentForm() {
       >
         <div>
           <h2 className="text-xl font-semibold tracking-tight">New agent</h2>
-          <p className="text-sm text-muted-foreground">
-            Choose what to start from. It becomes ordinary files that you can
-            change.
-          </p>
         </div>
         <Kinds
           starters={starters}
@@ -151,7 +147,7 @@ export function NewAgentForm() {
         {form.kind === FOLDER && (
           <Card
             title="Your code"
-            note="Create also loads it, which runs its code as you. Only bring in code you trust."
+            note="Create runs its code as you. Only bring in code you trust."
           >
             <fieldset>
               <legend className="mb-1.5 text-xs font-medium text-muted-foreground">
@@ -188,16 +184,13 @@ export function NewAgentForm() {
                     required
                     value={form.source}
                     onChange={(source) => set({ source })}
-                    empty="Choose the folder with your code, or type its full path."
+                    empty="Choose a folder or type its path."
                   />
                 )}
               </Field>
             )}
             <p className="text-sm text-muted-foreground">
-              Its files are copied; the original stays as it is. Keys, .env
-              files and hidden files are left out. agent-dock then guesses the
-              framework from the code. If the agent does not load, you can ask a
-              coding agent to repair it.
+              Copied without keys, .env and hidden files.
             </p>
           </Card>
         )}
@@ -274,7 +267,7 @@ function Pick(props: {
   return (
     <label
       className={cn(
-        "flex cursor-pointer rounded-lg border bg-card transition-colors hover:border-input has-checked:border-primary has-checked:bg-accent has-focus-visible:ring-2 has-focus-visible:ring-ring",
+        "flex cursor-pointer rounded-lg border border-transparent bg-well transition-colors hover:border-input has-checked:border-primary has-checked:bg-accent has-focus-visible:ring-2 has-focus-visible:ring-ring",
         props.className
       )}
     >
@@ -576,7 +569,7 @@ function Engine({ form, starter, set }: Part) {
               id={id}
               required={!other}
               pattern="[A-Za-z_][A-Za-z0-9_]*"
-              title="The name of an environment variable, not the key itself"
+              title="Name of the variable, not the key"
               className="font-mono text-xs"
               value={form.key}
               onChange={(e) => set({ key: e.target.value })}
@@ -613,9 +606,7 @@ function Examples(props: {
   const [before, setBefore] = useState<Partial<NewAgent> | null>(null)
   return (
     <div role="group" aria-label="Examples" className="grid gap-1.5">
-      <p className="text-xs text-muted-foreground">
-        Begin with an example, and change it as you like
-      </p>
+      <p className="text-xs text-muted-foreground">Examples</p>
       <div className="flex flex-wrap gap-2">
         {templates.map((t) => (
           <Button
@@ -670,7 +661,7 @@ function Rounds({ form, set }: Pick<Part, "form" | "set">) {
   return (
     <Field
       label="Most rounds"
-      note="Each draft and each check asks the model once"
+      note="Each draft and check costs one request"
       className="max-w-60"
     >
       {(id) => (
@@ -688,7 +679,7 @@ function Rounds({ form, set }: Pick<Part, "form" | "set">) {
   )
 }
 
-const RIGHT = "Such as: at most five sentences, and every price has a currency"
+const RIGHT = "At most five sentences"
 
 function ChatPart({ form, starter, set }: Part) {
   return (
@@ -710,7 +701,7 @@ function ChatPart({ form, starter, set }: Part) {
       {starter.checks && (
         <Field
           label="What must be right (optional)"
-          note="A second look at each answer. What is wrong goes back, and it is written again"
+          note="What is wrong is written again"
         >
           {(id) => (
             <Textarea
@@ -793,8 +784,7 @@ function CodingPart(
       </Field>
       {program?.asks && (
         <Check checked={form.edits} onChange={(edits) => set({ edits })}>
-          Change files in this folder without asking me. It still asks before
-          commands
+          Change files without asking. Commands still ask
         </Check>
       )}
       {program && !program.asks && (
@@ -831,10 +821,7 @@ function Rows<T extends { key: string }>(props: {
       <h3 className="text-sm font-semibold">{label}s</h3>
       <ol className="grid gap-3">
         {items.map((item, i) => (
-          <li
-            key={item.key}
-            className="grid gap-3 rounded-lg border bg-card p-3"
-          >
+          <li key={item.key} className="grid gap-3 rounded-lg bg-well p-3">
             <div className="flex items-center gap-1">
               <h4 className="flex-1 text-sm font-medium">
                 {label} {i + 1}

@@ -66,7 +66,7 @@ export function useTrial(id: string, other?: unknown) {
 }
 
 export const REAL =
-  "A try is real: it asks the model, and what the agent's code sends or changes elsewhere happens again. Tools that ask you first are left out."
+  "A try is real: it costs tokens, and tools run again, except those that ask first."
 
 export const StopTrial = ({ onStop }: { onStop: () => void }) => (
   <Button type="button" variant="outline" size="sm" onClick={onStop}>
@@ -85,7 +85,7 @@ function Outcome(props: {
 }) {
   const { state, output } = props
   return (
-    <section className="grid min-w-0 content-start gap-1.5 rounded-md border bg-card p-2.5">
+    <section className="grid min-w-0 content-start gap-1.5 rounded-md bg-well p-2.5">
       <h4 className="flex flex-wrap items-center gap-x-2 text-xs font-medium text-muted-foreground">
         {props.title} <State state={state} />
       </h4>
@@ -209,7 +209,7 @@ export function Findings(props: { agent: string; result: TrialResult }) {
               {over.map((r, i) => (
                 <li
                   key={i}
-                  className="grid min-w-0 gap-1 rounded-md border bg-card p-2.5"
+                  className="grid min-w-0 gap-1 rounded-md bg-well p-2.5"
                 >
                   <p className="flex flex-wrap items-center gap-x-2 text-xs text-muted-foreground tabular-nums">
                     {tries.length > 0 && <State state={stateOf(r)} />}

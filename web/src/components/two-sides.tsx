@@ -120,7 +120,7 @@ export function ChooseSides(props: {
     })),
   ]
   const choose = (title: string, value: Chosen, set: (to: Chosen) => void) => (
-    <fieldset className="grid min-w-0 content-start gap-3 rounded-lg border bg-card p-3">
+    <fieldset className="grid min-w-0 content-start gap-3 rounded-lg bg-well p-3">
       <legend className="px-1 text-xs font-medium">{title}</legend>
       <Field label="Version">
         {(at) => (
@@ -172,7 +172,7 @@ export function ChooseSides(props: {
   return (
     <section
       aria-label="Compare two sides"
-      className="grid gap-3 rounded-xl border bg-board p-4"
+      className="grid gap-3 rounded-xl bg-well p-4"
     >
       <div className="flex items-center justify-between">
         <h3 className="text-sm font-semibold">Compare</h3>
@@ -188,7 +188,7 @@ export function ChooseSides(props: {
         </Button>
       </div>
       {mates.length > 0 && (
-        <fieldset className="grid gap-2 rounded-lg border bg-card p-3 text-sm">
+        <fieldset className="grid gap-2 rounded-lg bg-well p-3 text-sm">
           <legend className="px-1 text-xs font-medium">
             {agent.name} with other agents
           </legend>
@@ -213,9 +213,7 @@ export function ChooseSides(props: {
         </fieldset>
       )}
       {choices.length < 2 && models.length < 2 && !checked && !others.length ? (
-        <p className="text-sm">
-          There is only one version and one model, so nothing to compare yet.
-        </p>
+        <p className="text-sm">Nothing to compare yet.</p>
       ) : (
         <>
           {!others.length && (
@@ -372,7 +370,7 @@ export function SideResults(props: { agent: string; trial: Trial }) {
         hidden={sides.some((s) => s.agent)}
       >
         {sides.map((side, at) => (
-          <div key={at} className="rounded-lg border bg-card px-3 py-2">
+          <div key={at} className="rounded-lg bg-well px-3 py-2">
             <p className="text-xs font-medium text-muted-foreground">
               {nameOf(side)}
             </p>

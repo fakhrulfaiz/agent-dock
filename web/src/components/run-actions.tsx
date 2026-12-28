@@ -75,7 +75,7 @@ function RepairButton({ agent, run }: { agent: Agent; run: WholeRun }) {
       <Problem>{problem}</Problem>
       <Button
         size="sm"
-        title="A coding agent looks for the reason in a copy of this agent. You read the request before it is sent"
+        title="Ask a coding agent for the reason"
         onClick={() =>
           repair(agent, run).catch((e) => setProblem(messageOf(e)))
         }
@@ -91,7 +91,7 @@ function Wrong(props: { agent: Agent; run: WholeRun; onDone: () => void }) {
   const [problem, setProblem] = useState("")
   return (
     <form
-      className="grid gap-2 rounded-lg border bg-board p-3"
+      className="grid gap-2 rounded-lg bg-well p-3"
       onSubmit={async (e) => {
         e.preventDefault()
         try {
@@ -145,7 +145,7 @@ export function KeepTest(props: { agent: Agent; run: { id: string } }) {
   return (
     <form
       autoComplete="off"
-      className="grid gap-3 rounded-lg border bg-board p-3 sm:grid-cols-2"
+      className="grid gap-3 rounded-lg bg-well p-3 sm:grid-cols-2"
       onSubmit={async (e) => {
         e.preventDefault()
         try {
@@ -162,7 +162,7 @@ export function KeepTest(props: { agent: Agent; run: { id: string } }) {
     >
       <Field
         label="The reply must have"
-        note="Words, with commas in between. Empty: it only must not fail"
+        note="Commas in between. Empty: must not fail"
       >
         {(at) => (
           <Input

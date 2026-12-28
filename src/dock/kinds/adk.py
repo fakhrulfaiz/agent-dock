@@ -71,7 +71,7 @@ KIND = Kind(
     name="Google ADK", picture=True, again=True, editor=Editor, icon="adk", state=True, adapter="_dock_adk", file="agent.py", shared=True, check=check, environment=environment,
     starters=(
         Starter("adk-agent", "Google ADK agent", agent, form="prompt", providers=PROVIDERS,
-                about="An agent with your instructions and tools. On its picture you can give it more agents to hand over to."),
-        Starter("adk", "Blank Google ADK", blank, blank=True, about="A very small ADK agent in Python that opens in Code."),
+                about="Your instructions and tools."),
+        Starter("adk", "Blank Google ADK", blank, blank=True, about="A small agent in Python."),
     ),
 )

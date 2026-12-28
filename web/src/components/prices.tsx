@@ -17,8 +17,7 @@ type Price = {
 }
 type Listed = { prices: Price[]; unknown: string[] }
 
-const NOTE =
-  "US dollars for a million tokens, as on the price page of the provider. Limits in money and the costs in Runs are counted with them."
+const NOTE = "US dollars for a million tokens"
 
 export function Prices() {
   const [listed, setListed] = useState<Listed | null>(null)
@@ -45,7 +44,7 @@ export function Prices() {
     <Card title="Prices" note={NOTE}>
       <Problem>{problem}</Problem>
       {listed && (listed.prices.length > 0 || missing.length > 0) && (
-        <ul className="divide-y rounded-lg border">
+        <ul className="divide-y rounded-lg bg-well">
           {listed.prices.map((price) => (
             <li key={price.model} className="grid gap-2 px-3 py-2.5">
               <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
@@ -125,9 +124,7 @@ export function Prices() {
         </ul>
       )}
       {listed && !listed.prices.length && !missing.length && (
-        <p className="text-sm text-muted-foreground">
-          No prices yet. A limit in money needs the price of the model.
-        </p>
+        <p className="text-sm text-muted-foreground">No prices yet</p>
       )}
       {dock.canEdit &&
         listed &&
@@ -175,7 +172,7 @@ function PriceForm(props: {
   return (
     <form
       autoComplete="off"
-      className="grid gap-3 rounded-lg border bg-card p-3"
+      className="grid gap-3 rounded-lg bg-well p-3"
       onSubmit={async (e) => {
         e.preventDefault()
         setBusy(true)

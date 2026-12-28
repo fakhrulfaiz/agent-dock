@@ -19,6 +19,7 @@ import sys
 import tempfile
 from pathlib import Path
 
+import _dock_ask
 import dock_tools
 
 LIMIT = 64 * 1024 * 1024  # one line of the program
@@ -252,6 +253,8 @@ class Adapter:
         self.name, self.sign_in, self.folder = options["name"], options["sign_in"], options["folder"]
         self.mode, self.rules = options["mode"], options["rules"]
         self.edits = options.get("edits")
+        # In Ask with "Decides itself": its own mode that judges each action, and what agent-dock answers with yes by itself.
+        self.judging, self.allow = options.get("judging"), options.get("allow")
         self.meta = {"_meta": options["meta"]} if options.get("meta") else {}  # with every session, also one that goes on
         self.db = sqlite3.connect(config["checkpoint"], isolation_level=None)
         prepare(self.db)
@@ -428,6 +431,37 @@ class Adapter:
             if changed.get("configOptions"):
                 self.open[session]["configOptions"] = changed["configOptions"]
 
+    async def let_it_judge(self, session: str) -> bool:
+        """Its careful mode, where it judges each action itself. False when it does not have it, also not for this model."""
+        if self.judging is None:
+            return False
+        modes = self.open[session].get("modes") or {}
+        try:
+            if option := self.option(session, "mode"):
+                offered = [v["value"] for v in self.values(option)]
+                if offered and self.judging not in offered:
+                    return False
+                if option.get("currentValue") != self.judging:
+                    await self.set_option(session, option, self.judging)
+                    if self.option(session, "mode") is option:  # it did not say what the mode is now
+                        option["currentValue"] = self.judging
+                return self.option(session, "mode").get("currentValue") == self.judging
+            if modes.get("currentModeId") != self.judging:
+                await self.ask("session/set_mode", {"sessionId": session, "modeId": self.judging})
+                self.open[session]["modes"] = modes | {"currentModeId": self.judging}
+        except Refused as error:
+            print(f"{self.name}: {error}", file=sys.stderr)
+            return False
+        return True
+
+    def by_itself(self, tool: dict) -> bool:
+        """Whether the person need not be asked."""
+        if not self.allow:
+            return False
+        if self.allow.get("all"):  # behind a fence: it cannot reach more than the copy, and the fence asks about sites itself
+            return tool.get("kind") != "switch_mode"
+        return _dock_ask.harmless(tool, self.allow["places"])
+
     async def make_it_ask(self, session: str) -> None:
         """Most programs start in a mode that decides for the person. Without the mode that asks, nothing is run."""
         if self.mode is None:
@@ -473,7 +507,10 @@ class Adapter:
                     self.step(turn, key, turn.tools[key].get("title"), emit)
             else:
                 session, new = await self.session(request["context"])
-                await self.make_it_ask(session)
+                if self.judging and request.get("model"):  # whether it can judge depends on the model
+                    await self.choose_model(session, request["model"])
+                if not await self.let_it_judge(session):
+                    await self.make_it_ask(session)
                 if request.get("model"):
                     await self.choose_model(session, request["model"])
                 if new and request.get("history"):
@@ -549,6 +586,10 @@ class Adapter:
                 elif kind == "permission":
                     tool = self.tool(turn, data[1])
                     if ours(data[1], tool) and (yes := next((o for o in data[1]["options"] if o.get("kind") == "allow_once"), None)):
+                        self.answer(data[0], yes)
+                        continue
+                    if self.by_itself(tool) and (yes := next((o for o in data[1]["options"] if o.get("kind") == "allow_once"), None)):
+                        self.step(turn, tool.get("toolCallId") or "permission", tool.get("title"), emit)  # it stays to be seen
                         self.answer(data[0], yes)
                         continue
                     turn.asked = data

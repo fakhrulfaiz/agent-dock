@@ -5,7 +5,8 @@ An agent that asks a model, or uses an [MCP server](mcp-servers.md), needs a key
 
 ## On the page
 
-Open the agent, then **Settings**, **Keys**, **Set**. It works from the next message on, without a restart.
+Open the agent, then **Settings**. Fill in the value under **Environment variables**, or **Set** it under **Keys**, which sets the key for all
+agents that name it. It works from the next message on, without a restart.
 
 **Keys and accounts**, below the list of agents, has all keys and says which agents use them:
 
@@ -21,6 +22,12 @@ Good to know:
 - **Replace** and **Remove** work the same way. Messages that are being answered finish with the key they started with.
 - A key set here is used before one with the same name from the terminal.
 - It needs [`DOCK_EDIT=1`](settings.md). Without it the page shows the names only.
+
+## A value for one agent
+
+In **Settings** of an agent, **Environment variables** sets the value of each name in `env`. What is not a key of a known provider, such as
+`POSTGRES_HOST` or a password, is saved for that agent only: another agent that lists the same name does not get it. It counts before a shared value
+of the same name. It goes when the agent is deleted. Values for one agent do not reach its MCP servers, connection or judge.
 
 ## Different keys for different agents
 

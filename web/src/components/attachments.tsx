@@ -21,7 +21,7 @@ function useAddress(blob: Blob | null) {
 }
 
 const chip =
-  "flex min-w-0 max-w-full items-center gap-2 rounded-lg border bg-background p-1.5 text-xs text-foreground"
+  "flex min-w-0 max-w-full items-center gap-2 rounded-lg bg-well p-1.5 text-xs text-foreground"
 
 /** What will be sent, each with a cross to take it away. */
 export function Attached(props: {
@@ -120,7 +120,7 @@ function Given({ agent, file }: { agent: string; file: RunFile }) {
   return (
     <figure className="grid max-w-full gap-1.5">
       {shown && !problem && (
-        <div className="flex min-h-24 min-w-24 items-center overflow-hidden rounded-lg border bg-background">
+        <div className="flex min-h-24 min-w-24 items-center overflow-hidden rounded-lg bg-well">
           {address && (
             <img
               src={address}

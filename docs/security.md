@@ -73,7 +73,12 @@ A server given as a command is a program that runs as you, without a sandbox, wi
 ## Asking a coding agent
 
 **Ask** gives a coding agent a copy of the agent's files, without keys and `.env`. The program sends what it reads to its own model service, under your
-account. It starts in the copy, but there is no sandbox: when you allow a command, that command can do whatever you can.
+account. It starts in the copy, but agent-dock puts no sandbox around it: a command that runs can do whatever you can, unless the program's own
+sandbox holds it.
+
+With **Decides itself**, which is the usual, not every command is asked. Claude and Codex judge actions with a model of their own, which can be wrong.
+For OpenCode and Gemini CLI agent-dock allows only reading and a few simple commands in the copy. Choose **Asks me** to see every command, and do so
+for code from somebody you do not trust: a file or a web page can try to talk the coding agent into something.
 
 ## Other programs
 

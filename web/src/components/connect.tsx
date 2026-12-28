@@ -16,7 +16,7 @@ type App = {
   line: (address: string) => string
   skills?: string // where it looks for them
 }
-const TERMINAL = "Run this once in a terminal where DOCK_TOKEN is set."
+const TERMINAL = "Run once in a terminal where DOCK_TOKEN is set"
 const APPS: App[] = [
   {
     id: "claude",
@@ -29,7 +29,7 @@ const APPS: App[] = [
   {
     id: "codex",
     name: "Codex",
-    note: "Run this once in a terminal. DOCK_TOKEN must be set each time you start Codex.",
+    note: "Run once in a terminal. Codex needs DOCK_TOKEN each time",
     line: (to) =>
       `codex mcp add agent-dock --url ${to} --bearer-token-env-var DOCK_TOKEN`,
     skills: "~/.agents/skills",
@@ -84,7 +84,7 @@ export function Connect() {
             {APPS.map((a) => (
               <label
                 key={a.id}
-                className="flex h-10 cursor-pointer items-center gap-2 rounded-lg border bg-card px-3 text-sm transition-colors hover:bg-muted has-checked:border-primary has-checked:bg-accent has-checked:font-medium has-focus-visible:ring-2 has-focus-visible:ring-ring"
+                className="flex h-10 cursor-pointer items-center gap-2 rounded-lg border border-transparent bg-well px-3 text-sm transition-colors hover:bg-muted has-checked:border-primary has-checked:bg-accent has-checked:font-medium has-focus-visible:ring-2 has-focus-visible:ring-ring"
               >
                 <input
                   type="radio"
@@ -114,7 +114,7 @@ export function Connect() {
           <Card
             key={`${app.id} skills`}
             title={`Teach ${app.name} how agents are made`}
-            note="Optional. Run this in the agent-dock folder, and again after an update of agent-dock."
+            note="Optional. Run in the agent-dock folder, again after each update"
           >
             <Line text={`uv run dock skills ${app.skills}`} />
           </Card>

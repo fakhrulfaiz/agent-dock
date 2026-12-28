@@ -206,7 +206,7 @@ export function FieldTable(props: {
             key={i}
             role="group"
             aria-label={called}
-            className="grid gap-2 rounded-md border bg-card p-2"
+            className="grid gap-2 rounded-md bg-well p-2"
           >
             <div className="flex gap-2">
               <Input

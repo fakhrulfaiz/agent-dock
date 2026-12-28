@@ -1,5 +1,11 @@
-import { useId } from "react"
+import { ChevronRightIcon } from "lucide-react"
+import { useId, useState } from "react"
 
+import {
+  Collapsible,
+  CollapsibleContent,
+  CollapsibleTrigger,
+} from "@/components/ui/collapsible"
 import { cn } from "@/lib/utils"
 
 /** A label over its control. The control gets the id to belong to it. */
@@ -45,18 +51,42 @@ export function Check(props: {
   )
 }
 
-/** A part of a page, on its own ground. */
+/** A part of a page, on its own ground. One that `folds` is shut until it is pressed. */
 export function Card(props: {
   title: string
   note?: string
+  folds?: boolean
   className?: string
   children: React.ReactNode
 }) {
   const id = useId()
+  const [open, setOpen] = useState(false)
+  const body = cn("grid gap-4 p-4", props.className)
+  if (props.folds)
+    return (
+      <Collapsible
+        open={open}
+        onOpenChange={setOpen}
+        className="overflow-hidden rounded-xl bg-well"
+      >
+        <h3>
+          <CollapsibleTrigger className="flex w-full items-center gap-2 px-4 py-3 text-left text-sm font-semibold outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset">
+            <ChevronRightIcon
+              aria-hidden
+              className={cn("size-4 transition-transform", open && "rotate-90")}
+            />
+            {props.title}
+          </CollapsibleTrigger>
+        </h3>
+        <CollapsibleContent className={cn("border-t", body)}>
+          {props.children}
+        </CollapsibleContent>
+      </Collapsible>
+    )
   return (
     <section
       aria-labelledby={id}
-      className="overflow-hidden rounded-xl border bg-board"
+      className="overflow-hidden rounded-xl bg-well"
     >
       <header className="border-b px-4 py-3">
         <h3 id={id} className="text-sm font-semibold">
@@ -66,9 +96,7 @@ export function Card(props: {
           <p className="text-xs text-muted-foreground">{props.note}</p>
         )}
       </header>
-      <div className={cn("grid gap-4 p-4", props.className)}>
-        {props.children}
-      </div>
+      <div className={body}>{props.children}</div>
     </section>
   )
 }

@@ -72,10 +72,7 @@ export function OtherAgents({ agent }: { agent: Agent }) {
   const able = free.filter((o) => !o.circle)
   const note = dock.kindOf(agent).asks_note
   return (
-    <Card
-      title="Other agents"
-      note="It can ask them for help. Each answers in a new conversation, with its own model, tools and limits."
-    >
+    <Card title="Other agents" note="It can ask them for help">
       {!saved && !problem && (
         <p className="text-sm text-muted-foreground">Loading…</p>
       )}
@@ -94,7 +91,7 @@ export function OtherAgents({ agent }: { agent: Agent }) {
           <section
             key={id}
             aria-label={other?.name ?? id}
-            className="grid gap-3 rounded-lg border p-3 sm:grid-cols-[minmax(0,1fr)_10rem]"
+            className="grid gap-3 rounded-lg bg-well p-3 sm:grid-cols-[minmax(0,1fr)_10rem]"
           >
             <header className="flex items-center gap-2 sm:col-span-2">
               {other && <BrandIcon name={other.icon || other.framework} />}

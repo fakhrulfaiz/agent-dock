@@ -3,7 +3,7 @@ name: Router
 architecture: Router
 order: 2
 kind: langgraph
-about: Sends each message to one of three specialists. Good when messages are of different sorts, and cheap.
+about: Sends each message to one specialist.
 tools: [current_time, calculator]  # ticked at first; the form puts them into TOOLS
 fields:  # beside prompt, model and tools, which every template has. Each names a constant of the code
   MOST_TOOL_ROUNDS: {label: Most uses of tools for a message, least: 0, most: 10}

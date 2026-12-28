@@ -1,9 +1,17 @@
-import { DiffIcon, FilePlusIcon, PanelLeftIcon, Trash2Icon } from "lucide-react"
+import {
+  CodeIcon,
+  DiffIcon,
+  FilePlusIcon,
+  ImageIcon,
+  PanelLeftIcon,
+  Trash2Icon,
+} from "lucide-react"
 import { useCallback, useEffect, useMemo, useState } from "react"
 
 import { Editor } from "@/components/code-editor"
 import { FileTree } from "@/components/file-tree"
 import { Quiet } from "@/components/form"
+import { PictureView } from "@/components/picture-view"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { ApiError, filePath, get, messageOf, of, send } from "@/lib/api"
@@ -14,6 +22,7 @@ import { askAbout, knownOf, marksOf, spotsOf } from "@/lib/insight"
 import type { Agent } from "@/lib/types"
 import { useWatched } from "@/lib/watched"
 
+const PICTURE = /\.(png|jpe?g|gif|webp|avif|bmp|ico|svg)$/i
 const MAC = /Mac|iPhone|iPad/.test(navigator.platform)
 
 const filesOf = async (id: string) =>
@@ -159,9 +168,7 @@ function NewFile(props: {
           if (e.key === "Escape") setPath(null)
         }}
       />
-      <p className="mt-1 text-xs text-muted-foreground">
-        Enter makes it. A / puts it in a folder.
-      </p>
+
       {problem && (
         <p role="alert" className="mt-1 text-xs text-destructive">
           {problem}
@@ -189,6 +196,10 @@ function File(props: {
   const { id } = agent
   const key = `${id} ${path}`
   const { canEdit, drafts } = dock
+  const picture = PICTURE.test(path)
+  const drawn = /\.svg$/i.test(path) // a picture that is text too
+  const text = !picture || drawn
+  const [seen, setSeen] = useState(picture && !(drawn && props.line))
   const draft = drafts.get(key)
   const [note, setNote] = useState<Note | null>(null)
   const [saving, setSaving] = useState(false)
@@ -204,6 +215,7 @@ function File(props: {
   )
   // Asked again when the files change outside this page, unless something is typed here.
   useEffect(() => {
+    if (!text) return
     const typed = () => {
       const known = drafts.get(key)
       return known && known.text !== known.saved
@@ -215,7 +227,7 @@ function File(props: {
       },
       (error) => setNote({ kind: "problem", words: messageOf(error) })
     )
-  }, [drafts, id, path, key, agent.version])
+  }, [drafts, id, path, key, text, agent.version])
 
   // What the picture and the last run say about this file.
   useEffect(() => {
@@ -288,10 +300,21 @@ function File(props: {
             Saved
           </span>
         )}
+        {drawn && (
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            aria-label={seen ? "Show the code" : "Show the picture"}
+            title={seen ? "Show the code" : "Show the picture"}
+            onClick={() => setSeen(!seen)}
+          >
+            {seen ? <CodeIcon /> : <ImageIcon />}
+          </Button>
+        )}
         {!canEdit && (
           <span className="text-xs text-muted-foreground">Read only</span>
         )}
-        {canEdit && draft && (
+        {canEdit && draft && !seen && (
           <Button
             variant={comparing ? "secondary" : "ghost"}
             size="icon-sm"
@@ -315,7 +338,7 @@ function File(props: {
             <Trash2Icon />
           </Button>
         )}
-        {canEdit && (
+        {canEdit && text && (
           <Button
             size="sm"
             disabled={!changed || saving}
@@ -373,7 +396,9 @@ function File(props: {
           )}
         </div>
       )}
-      {draft ? (
+      {seen ? (
+        <PictureView id={id} path={path} version={agent.version} />
+      ) : draft ? (
         <Editor
           path={path}
           text={draft.text}

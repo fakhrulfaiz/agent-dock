@@ -42,9 +42,7 @@ export function RunTotals({ sums, time }: { sums: Totals; time?: string }) {
             name="Cost"
             unknown={paid ? all.worked - paid : 0}
             title={
-              paid < all.worked
-                ? "A cost is known when the model had a price, or the agent said it"
-                : undefined
+              paid < all.worked ? "Only runs with a known price" : undefined
             }
           >
             {paid ? all.costs.map((c) => money(c)).join(" + ") : "Not known"}

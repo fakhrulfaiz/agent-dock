@@ -88,14 +88,12 @@ export function Activity() {
       <div className="grid gap-4 p-6">
         <div>
           <h2 className="text-xl font-semibold tracking-tight">Activity</h2>
-          <p className="text-sm text-muted-foreground">
-            {runs.length
-              ? "What your agents do now, and what they did last."
-              : "Nothing is running now. This is what your agents did last."}
-          </p>
+          {!runs.length && (
+            <p className="text-sm text-muted-foreground">Nothing is running</p>
+          )}
         </div>
         {questions.length > 0 && (
-          <section className="overflow-hidden rounded-xl border">
+          <section className="overflow-hidden rounded-xl bg-well">
             <h3 className="border-b px-4 py-3 text-sm font-semibold">
               Waiting for you
             </h3>
@@ -160,7 +158,7 @@ export function Activity() {
         )}
         <Problem>{problem}</Problem>
         {runs.length > 0 && (
-          <section className="overflow-hidden rounded-xl border">
+          <section className="overflow-hidden rounded-xl bg-well">
             <h3 className="border-b px-4 py-3 text-sm font-semibold">
               Running
             </h3>
@@ -206,7 +204,7 @@ export function Activity() {
             </Table>
           </section>
         )}
-        <section className="overflow-hidden rounded-xl border">
+        <section className="overflow-hidden rounded-xl bg-well">
           <div className="flex items-center gap-1 border-b px-4 py-2">
             <h3 className="flex-1 text-sm font-semibold">Recent messages</h3>
             {(
@@ -281,12 +279,12 @@ export function Activity() {
                 ? "Loading…"
                 : failed && ended?.length
                   ? "None of the recent messages failed"
-                  : "No messages yet. Open an agent and write to it."}
+                  : "No messages yet"}
             </Quiet>
           )}
         </section>
         {others.length > 0 && (
-          <section className="overflow-hidden rounded-xl border">
+          <section className="overflow-hidden rounded-xl bg-well">
             <h3 className="border-b px-4 py-3 text-sm font-semibold">
               Other errors
             </h3>

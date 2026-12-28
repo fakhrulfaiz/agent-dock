@@ -40,7 +40,7 @@ export function ImproveCard(props: {
   return (
     <section
       aria-label="Improve until the tests pass"
-      className="grid gap-2.5 rounded-lg border bg-board p-3 text-sm"
+      className="grid gap-2.5 rounded-lg bg-well p-3 text-sm"
     >
       <div className="flex items-center gap-2">
         <h4 className="flex-1 font-semibold">Improve until the tests pass</h4>
@@ -136,7 +136,7 @@ export function ImproveCard(props: {
       ) : (
         <p>
           {tests.length
-            ? "All tests are kept back, so there is nothing to tell the coding agent."
+            ? "All tests are kept back."
             : "This agent has no tests yet."}
         </p>
       )}

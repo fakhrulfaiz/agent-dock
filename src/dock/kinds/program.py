@@ -123,8 +123,8 @@ KIND = Kind(
     tools_note="Your program uses them with run.use(\"github_search\", { query: \"…\" }) in JavaScript, and run.Use in Go. run.tools lists them.",
     starters=(
         Starter("javascript", "JavaScript", javascript, blank=True, icon="javascript", group="JavaScript",
-                about="A program for Node.js with a small helper file, and no packages. It opens in Code."),
+                about="A Node.js program without packages."),
         Starter("go", "Go", go, blank=True, icon="go", group="Go",
-                about="A program in Go with a small helper file, built when its code changes. Go has to be installed. It opens in Code."),
+                about="A Go program. Needs Go."),
     ),
 )

@@ -51,9 +51,7 @@ export function StatePanel(props: {
       <header className="flex items-start gap-2 border-b p-3">
         <div className="min-w-0 flex-1">
           <h3 className="text-sm font-semibold">State</h3>
-          <p className="text-xs text-muted-foreground">
-            What the nodes share. Each one can read from it and write to it.
-          </p>
+          <p className="text-xs text-muted-foreground">Shared by all nodes</p>
         </div>
         <Button
           variant="ghost"
@@ -65,7 +63,7 @@ export function StatePanel(props: {
         </Button>
       </header>
       <div className="grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)] content-start gap-3 overflow-y-auto p-3">
-        <ul className="grid divide-y rounded-lg border">
+        <ul className="grid divide-y rounded-lg bg-well">
           {fields.map((f) => (
             <li key={f.at} className="flex items-start gap-1 py-2 pr-1.5 pl-3">
               <div className="min-w-0 flex-1">

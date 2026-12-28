@@ -140,7 +140,7 @@ export function AgentList(props: { open?: string; page: string }) {
       <div className="flex h-12 shrink-0 items-center gap-2 px-2">
         <span
           aria-hidden
-          className="grid size-7 place-items-center rounded-lg bg-strong text-white"
+          className="grid size-7 place-items-center rounded-lg bg-strong text-white shadow-raise"
         >
           <WorkflowIcon className="size-4" />
         </span>
@@ -160,7 +160,7 @@ export function AgentList(props: { open?: string; page: string }) {
       </div>
 
       <div className="grid shrink-0 gap-2 px-2 pt-1 pb-2">
-        <InputGroup className="bg-card dark:bg-card">
+        <InputGroup>
           <InputGroupAddon>
             <SearchIcon />
           </InputGroupAddon>
@@ -197,7 +197,7 @@ export function AgentList(props: { open?: string; page: string }) {
                 aria-pressed={k.id === only}
                 aria-label={`${k.name}, ${k.count}`}
                 title={k.name}
-                className="flex h-7 items-center gap-1.5 rounded-md border border-transparent px-1.5 text-xs text-muted-foreground tabular-nums transition-colors outline-none hover:bg-sidebar-accent focus-visible:ring-2 focus-visible:ring-ring aria-pressed:border-primary aria-pressed:bg-accent aria-pressed:text-accent-foreground"
+                className="flex h-7 items-center gap-1.5 rounded-md border border-transparent px-1.5 text-xs text-muted-foreground tabular-nums transition-colors outline-none hover:bg-sidebar-accent focus-visible:ring-2 focus-visible:ring-ring aria-pressed:border-primary/50 aria-pressed:bg-accent aria-pressed:text-accent-foreground"
                 onClick={() => setKind(k.id === only ? "" : k.id)}
               >
                 <span
@@ -219,7 +219,7 @@ export function AgentList(props: { open?: string; page: string }) {
         <div className="relative isolate grid grid-cols-[minmax(0,1fr)] gap-1.5">
           <Glider
             to={shown.some((a) => a.id === open) ? open! : ""}
-            className="-z-10 rounded-lg border bg-sidebar-accent shadow-xs"
+            className="-z-10 rounded-lg bg-sidebar-accent shadow-soft"
           />
           {groups.map((g) => (
             <Section

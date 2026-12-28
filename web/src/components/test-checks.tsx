@@ -78,7 +78,7 @@ export function MoreChecks(props: {
             </div>
           )}
           {(fields.length > 0 || test.returns) && (
-            <fieldset className="grid gap-2 rounded-lg border p-3">
+            <fieldset className="grid gap-2 rounded-lg bg-well p-3">
               <legend className="px-1 text-xs font-medium text-muted-foreground">
                 Fields the reply must have
               </legend>
@@ -123,7 +123,7 @@ export function MoreChecks(props: {
                 <>
                   {judge
                     ? `${judge.model} of ${judge.provider} reads the reply each time, which costs money.`
-                    : "No model can judge it. Name one under judge in agent.yaml."}
+                    : "Name a judge in agent.yaml."}
                   {judge?.missing && (
                     <span className="text-warn">
                       {" "}

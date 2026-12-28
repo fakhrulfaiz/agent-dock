@@ -20,10 +20,8 @@ const FROM = {
   page: "Set here",
   start: "Set where agent-dock was started",
 }
-const NOTE =
-  "Saved encrypted on the computer agent-dock runs on, and never shown again."
-const LOCKED =
-  "The saved keys were made with another DOCK_TOKEN and cannot be read. Set them again."
+const NOTE = "Saved encrypted, never shown again."
+const LOCKED = "DOCK_TOKEN changed. Set the keys again."
 
 function useKeys(version: string) {
   const [listed, setListed] = useState<Listed | null>(null)
@@ -59,7 +57,15 @@ export function AgentKeys(props: {
     await dock.refresh()
     await dock.open(id, true)
   }
-  const mine = listed?.keys.filter((k) => k.agents.some((a) => a.id === id))
+  // Plain values such as a host are only under Environment variables.
+  const mine = listed?.keys.filter(
+    (k) =>
+      k.agents.some((a) => a.id === id) &&
+      (k.maker ||
+        /KEY|TOKEN/.test(k.name) ||
+        !props.env.some((e) => e.key === k.name))
+  )
+  if (listed && !mine?.length && !problem) return null
   return (
     <Card title="Keys" note={NOTE}>
       <Problem>{problem || (listed?.locked ? LOCKED : "")}</Problem>
@@ -86,13 +92,7 @@ export function AgentKeys(props: {
             )
           }}
         />
-      ) : (
-        listed && (
-          <p className="text-sm text-muted-foreground">
-            This agent needs none. Name one in Key variables first.
-          </p>
-        )
-      )}
+      ) : null}
     </Card>
   )
 }
@@ -223,9 +223,6 @@ export function KeysPage() {
             <h2 className="text-xl font-semibold tracking-tight">
               Keys and accounts
             </h2>
-            <p className="text-sm text-muted-foreground">
-              What your agents need to use a model or a service.
-            </p>
           </div>
           {dock.canEdit && !adding && (
             <Button onClick={() => setAdding(true)}>
@@ -249,10 +246,7 @@ export function KeysPage() {
           {listed.keys.length ? (
             <Rows keys={listed.keys} onChange={again} />
           ) : (
-            <p className="text-sm text-muted-foreground">
-              No keys yet. Add one here, or let an agent name the keys it needs
-              in its Settings.
-            </p>
+            <p className="text-sm text-muted-foreground">No keys yet</p>
           )}
         </Card>
         <Programs />
@@ -268,7 +262,7 @@ const Rows = (props: {
   onChange: () => Promise<void>
   choose?: (key: Key) => React.ReactNode
 }) => (
-  <ul className="divide-y rounded-lg border">
+  <ul className="divide-y rounded-lg bg-well">
     {props.keys.map((key) => (
       <Row
         key={key.name}
@@ -375,7 +369,7 @@ function Row(props: {
                 size="sm"
                 disabled={busy}
                 aria-label={`Check ${name}`}
-                title="Asks the provider for its list of models. It costs nothing"
+                title="Free"
                 onClick={() => void attempt()}
               >
                 {busy ? "Checking…" : "Check"}

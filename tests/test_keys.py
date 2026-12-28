@@ -29,7 +29,7 @@ def test_a_key_works_at_once_and_is_never_shown(server, tmp_path):
     write(tmp_path / "agents")
     dock = server({"DOCK_EDIT": "1"})
     put = lambda name, value: dock.http.put(f"/keys/{name}", json={"value": value})
-    assert said(dock.send("shop", "c", "hi")) == "Shop needs SHOP_API_KEY"
+    assert said(dock.send("shop", "c", "hi")) == "Shop needs SHOP_API_KEY, SHOP_KEY"
     assert dock.http.get("/agents/shop/inside").json()["missing"] == ["SHOP_API_KEY", "SHOP_KEY"]
     assert put("SHOP_API_KEY", " first-secret\n").status_code == put("SHOP_KEY", "second-secret").status_code == 200
     assert reply_of(dock.send("shop", "c", "hi")) == "terces-tsrif"

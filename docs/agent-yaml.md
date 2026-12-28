@@ -30,6 +30,7 @@ env: [DEEPSEEK_API_KEY]
 | `page_tools` | none | Tools that [a web page carries out](web-page.md#tools-that-your-page-carries-out) for the agent |
 | `model` | none | The model used when the caller does not choose one |
 | `models` | none | The models a caller may choose. A [coding agent](coding-agents.md#models) without it offers all its program has |
+| `serve` | none | Its [web server](#a-web-server) |
 | `env` | none | Environment variables the agent may see. `NAME=OTHER` gives it the [key](keys.md#different-keys-for-different-agents) `OTHER` as `NAME` |
 | `connection` | none | `deepseek`, `openai` or `gemini`: agent-dock [keeps the key and asks the model](keys.md#keep-a-key-away-from-the-agent) for the agent. `deepseek=OTHER` uses the key `OTHER`. Not for a coding agent |
 | `judge` | the agent's `connection` and `model` | Which model [judges replies](tests.md#let-a-model-judge) in tests that ask for it: `{connection: deepseek, model: deepseek-flash}`. Not for a coding agent |
@@ -126,6 +127,25 @@ uv run dock serve
 
 Every variable you list must have a value. Until then, the page shows **Needs a key** and the agent
 does not run. Names that start with `DOCK_` are not allowed. `.env` files are not read.
+
+To draw the graph before the values are there, agent-dock loads the code with made-up ones (`not-set`, `1` for a port or a number). When the code
+cannot load with them, the page says **Needs values** with their names. Code is easier to work with when importing it needs no server and no real
+value.
+
+## A web server
+
+For code that also has a web server:
+
+```yaml
+serve:
+  command: python manage.py runserver 127.0.0.1:{port} --noreload
+  port_variable: PORT        # optional: the variable that gets the port too
+```
+
+A person starts it under **Settings**, **Server**; nothing else does. agent-dock chooses a free port and puts it in place of `{port}`. The server
+must listen on `127.0.0.1` only; on Linux and Windows one that listens for other computers is stopped. It gets the variables in `env` and nothing
+else of yours, runs with the packages of the agent, and in the [fence](fence.md) when the agent does. It is not started for an agent in a sandbox.
+A database that it needs is not started for you.
 
 ## Packages
 

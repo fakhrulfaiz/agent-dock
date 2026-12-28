@@ -222,7 +222,7 @@ function Chooser(props: {
           )}
           {place?.more && (
             <p className="p-2 text-sm text-muted-foreground">
-              There are more. Type the path of one that is not shown.
+              There are more. Type the path.
             </p>
           )}
         </div>

@@ -26,12 +26,7 @@ export function PageTools(props: {
       <legend className="mb-1.5 text-xs font-medium text-muted-foreground">
         Tools that the page carries out
       </legend>
-      {!tools.length && (
-        <p className="text-sm">
-          None. With one, the agent can ask your page to do something, such as
-          to show a map.
-        </p>
-      )}
+      {!tools.length && <p className="text-sm">None</p>}
       {tools.map((tool, i) => {
         const called = tool.name || `tool ${i + 1}`
         return (
@@ -39,7 +34,7 @@ export function PageTools(props: {
             key={i}
             role="group"
             aria-label={called}
-            className="grid gap-3 rounded-md border bg-card p-3"
+            className="grid gap-3 rounded-md bg-well p-3"
           >
             <div className="flex items-end gap-2">
               <Field label="Name" className="flex-1">

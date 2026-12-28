@@ -3,7 +3,7 @@ name: Parallel workers
 architecture: Parallel workers
 order: 4
 kind: langgraph
-about: Splits the work into parts, does them at the same time and joins them. Good for several questions in one.
+about: Does the parts at the same time.
 tools: [current_time, calculator]  # ticked at first; the form puts them into TOOLS
 fields:  # beside prompt, model and tools, which every template has. Each names a constant of the code
   MOST_PARTS: {label: Most parts, least: 1, most: 8}

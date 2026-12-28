@@ -9,8 +9,8 @@ For people who build agent-dock. What a person can do is in [the web page](../ad
   differences. Only what `files.py` lets through is copied, so no keys, `.env` or hidden files.
 - It is an ordinary coding agent: the same adapter, executor, ledger and pool, with a second `Settings` (`state/ask`, `state/ask-state`).
   The executor gets the agent from `Helper.load` instead of from an `agent.yaml`. Its runs are therefore not among the agent's own.
-- In the copy it may edit without asking, where its program can tell that apart (OpenCode). Commands and other folders still need a yes. Programs that never
-  ask, such as Pi, are not offered.
+- In the copy it may edit without asking. What else goes without asking is in [Decides itself](#decides-itself). Programs that never ask, such as Pi,
+  are not offered.
 - `about.json` holds the version each file had when it was copied. Before each message, files nobody changed are brought up to date. A file
   that both sides changed is a clash: nothing is saved until the person starts over.
 - `POST /agents/<id>/ask/save` takes the versions that were shown, before and after. Anything else answers 409.
@@ -20,6 +20,39 @@ For people who build agent-dock. What a person can do is in [the web page](../ad
   conversation, and a question of the coding agent waits for the person. The service only remembers the best copy (`Helper.mark`) and goes back to it (`Helper.back`).
 - A round counts by the number of tests that pass, then by the number of tries. The coding agent never decides whether it helped.
 - What a kept-back test says goes to no coding agent: not in a request, not from `connect.py`.
+
+## Decides itself
+
+A person who must answer for every `cat` stops reading the questions. So Ask starts with **Decides itself**; **Asks me** is the way it was before,
+where every command and web page is asked. The choice is kept per agent in `about.json` (`asks_me`). Each program gets the most careful automatic way it
+has, and never one that skips all checks without walls (`bypassPermissions`, `--yolo`, `danger-full-access`).
+
+| Program | What it gets | What then asks |
+|---|---|---|
+| Claude | its mode `auto`, where a model of its own judges each action (else `acceptEdits`, when the model or the account has no `auto`), and its own sandbox around commands (Linux with bubblewrap and socat, macOS): writes only the copy and the scratch folder, no reading of keys and sign-ins, only package sites on the network. `ask` rules for sudo, git push, publishing, `gh` and reading `.env` | What its judge finds risky, what has to leave the sandbox, the rules |
+| Codex | its mode `agent` (**Auto review**): its sandbox for the workspace without network, and a reviewer of its own for what goes beyond (else `workspace-write`) | What the reviewer does not let through |
+| OpenCode | edits without asking, and agent-dock's rules below | All that the rules do not call harmless |
+| Gemini CLI | `autoEdit`, and the same rules. It does not send the command itself, only a title, so commands and web pages stay asked; reading and searching do not | Commands, web pages |
+| Pi | not offered, as it never asks | |
+| an agent of the person with `runs_in: fence` | every request is answered with yes: the fence is the wall, and it asks about sites itself | A change of mode, sites |
+
+The rules (`worker/_dock_ask.py`) answer with yes once, never "don't ask again": reading and searching in the copy, the scratch folder and libraries;
+edits there; public web pages with a short address; lines made only of a few commands that read, or that write inside those two folders. A file whose
+name says that it holds keys, a variable or `$(…)`, a heredoc, another program, or a script that runs is asked. A script or a test run can do
+anything, and only walls can judge that. What goes by itself still shows as a step in the chat.
+
+The scratch folder is `state/ask/<id>/scratch` (`DOCK_SCRATCH`; uv's cache and environment are set to it).
+
+Not done: putting every coding agent behind our own fence. It would give one rule for all of them, but its sign-in file is mounted alone and a renewal
+may fail, which would sign the person out; it loses the person's own setup; and there is no fence on Windows. It waits until each program is tried there.
+
+## What it is told
+
+The prompt has our rules, the general skill, and in full the skills of the agent frameworks that the code really uses (`knowledge.used_by`: imports,
+else the packages of pyproject.toml). agent.yaml may name another, and an agent that does not load still needs the right one. Two or more are given only
+when the code uses two, such as a Python function around a graph. The other skills are files in the scratch folder, named in the prompt, so it stays
+small. There is no skill for web frameworks: the agent is the graph, and agent-dock is what offers it. The prompt goes with the first message, the same
+to every program and also without the person's own setup. It also says where the installed packages are, to search there instead of guessing.
 
 ## Outside: MCP
 

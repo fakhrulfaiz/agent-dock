@@ -35,6 +35,8 @@ class Program:
     editing: dict[str, str] | None = None
     trusting: tuple[str, ...] = ()  # and to do so in a folder it was never told to trust; only for a copy, which has no settings of the program
     trim: Callable[[Path, Path], trimming.Trimmed] | None = None  # starts it without what the person added to it
+    judging: str | None = None  # its mode that judges each action itself and asks only about some, for Ask with "Decides itself"
+    walls: Callable[[Path, list[Path]], dict] | None = None  # the same, but walls of its own around its commands, as `_meta` of a session
     packages: tuple[str, ...] = ()  # of npm, with their exact versions
     scripts: tuple[str, ...] = ()  # those that have to run something when they are installed
     key: str = ""  # the variable of its API key, when that is all it needs
@@ -73,13 +75,40 @@ def opencode(rules: list[dict]) -> dict[str, str]:
 OPENCODE = opencode(RULES)
 EDITING = opencode([RULES[0], {"action": "edit", "resource": "*", "effect": "allow"}, *RULES[1:]])  # outside its folder it still asks
 PI = "npm install -g @earendil-works/pi-coding-agent"
+# What Claude still asks about in a mode that decides much by itself.
+CLAUDE_ASKS = ["Bash(sudo:*)", "Bash(git push:*)", "Bash(npm publish:*)", "Bash(uv publish:*)", "Bash(docker push:*)", "Bash(gh:*)",
+               "Read(~/.ssh/**)", "Read(~/.aws/**)", "Read(~/.gnupg/**)", "Read(**/.env)", "Read(**/.env.local)"]
+# Where keys and sign-ins are, below the home folder. Its commands must not read them.
+SECRET_PLACES = (".ssh", ".aws", ".azure", ".gnupg", ".netrc", ".npmrc", ".pypirc", ".git-credentials", ".docker", ".kube", ".config/agent-dock",
+                 ".config/gh", ".claude/.credentials.json", ".codex/auth.json", ".gemini/oauth_creds.json", ".pi/agent/auth.json")
+
+
+def claude_walls(scratch: Path, hidden: list[Path]) -> dict:
+    """The sandbox of Claude Code itself: a command in it writes only the copy and `scratch`, and needs no question. Where this computer cannot
+    make one (Windows, or without bubblewrap and socat), it goes on without, and asks as before."""
+    return {"claudeCode": {"options": {
+        "settings": {"permissions": {"ask": CLAUDE_ASKS}},
+        "sandbox": {
+            "enabled": True, "failIfUnavailable": False, "autoAllowBashIfSandboxed": True,
+            "filesystem": {"allowWrite": [str(scratch)], "denyRead": [*(str(Path.home() / one) for one in SECRET_PLACES), *map(str, hidden)]},
+            "network": {"allowedDomains": list(fence.REGISTRIES)},
+        },
+    }}}
+
+
+def merged(one: dict | None, other: dict) -> dict:
+    """Both, level by level."""
+    found = dict(one or {})
+    for name, value in other.items():
+        found[name] = merged(found.get(name), value) if isinstance(value, dict) else value
+    return found
 PROGRAMS = {
     "opencode": Program("OpenCode", ("opencode", "acp"), (("opencode", "curl -fsSL https://opencode.ai/install | bash"),), "opencode auth login", "build", OPENCODE, editing=EDITING, trim=trimming.opencode,
                         packages=("@opencode/cli@2.2.6",), scripts=("@opencode/cli",),
                         signin=("opencode/auth.json", ".local/share/opencode/auth.json")),
-    "codex": Program("Codex", ("codex-acp",), (("codex-acp", "npm install -g @agentclientprotocol/codex-acp"),), "codex login", "read-only", editing_mode="workspace-write", trim=trimming.codex, place=("CODEX_HOME", ".codex", "auth.json"),
+    "codex": Program("Codex", ("codex-acp",), (("codex-acp", "npm install -g @agentclientprotocol/codex-acp"),), "codex login", "read-only", editing_mode="workspace-write", judging="agent", trim=trimming.codex, place=("CODEX_HOME", ".codex", "auth.json"),
                      packages=("@agentclientprotocol/codex-acp@2.16.1",), signin=("auth.json", ".codex/auth.json"), home_variables=(("CODEX_HOME", ".codex"),)),
-    "claude": Program("Claude Agent", ("claude-agent-acp",), (("claude-agent-acp", "npm install -g @agentclientprotocol/claude-agent-acp"),), "claude auth login", "default", editing_mode="acceptEdits", trim=trimming.claude, place=("CLAUDE_CONFIG_DIR", ".claude", ".credentials.json"),
+    "claude": Program("Claude Agent", ("claude-agent-acp",), (("claude-agent-acp", "npm install -g @agentclientprotocol/claude-agent-acp"),), "claude auth login", "default", editing_mode="acceptEdits", judging="auto", walls=claude_walls, trim=trimming.claude, place=("CLAUDE_CONFIG_DIR", ".claude", ".credentials.json"),
                       packages=("@agentclientprotocol/claude-agent-acp@0.119.1",), key="ANTHROPIC_API_KEY", key_page="https://platform.claude.com/settings/keys", account="Claude Code", login_with=("claude-agent-acp", "--cli", "auth", "login"),
                       signin=(".credentials.json", ".claude/.credentials.json"), home_variables=(("CLAUDE_CONFIG_DIR", ".claude"),)),
     "gemini": Program("Gemini CLI", ("gemini", "--acp"), (("gemini", "npm install -g @google/gemini-cli"),), "gemini", "default", editing_mode="autoEdit", trusting=("--skip-trust",), trim=trimming.gemini,
@@ -259,10 +288,19 @@ def options(agent) -> dict:
         home = account_folder(program, agent.account) if program.place else trimming.opencode_home()
         less = program.trim(home, state_dir() / "ask-state" / "without-setup")
         env, args, meta = trimming.together(env, less.env), (*args, *less.args), less.meta
+    more = {}
+    if agent.decides:
+        scratch = agent.directory / "scratch"  # beside the copy
+        scratch.mkdir(exist_ok=True)
+        env = env | {"DOCK_SCRATCH": str(scratch), "UV_CACHE_DIR": str(scratch / "uv-cache"), "UV_PROJECT_ENVIRONMENT": str(scratch / "venv")}
+        more = {"judging": program.judging, "allow": {"all": True} if agent.fenced else {"places": [str(folder), str(scratch)]}}
+        if program.walls and not agent.fenced:
+            hidden = [state_dir() / ".keys.json", *([agent.agents_dir] if agent.agents_dir else [])]
+            meta = merged(meta, program.walls(scratch, hidden))
     return {
         "name": program.name, "sign_in": how_to_sign_in(agent.program, agent.account), "folder": str(folder), "warnings": warnings,
         "mode": program.editing_mode or program.mode if edits else program.mode, "env": env, "rules": agent.rules, "meta": meta, "edits": edits, "gives": program.mcp,
-        "command": [found(program.command[0], agent.program), *args],
+        "command": [found(program.command[0], agent.program), *args], **more,
     }
 
 
@@ -333,7 +371,7 @@ def helpers(agents: list) -> list[dict]:
     ]
 
 
-def helper(choice: str, agents: list, agent_id: str, directory: Path, rules: str, trimmed: bool):
+def helper(choice: str, agents: list, agent_id: str, directory: Path, rules: str, trimmed: bool, decides: bool, agents_dir: Path):
     """The coding agent `choice`, set to work in `directory`/work."""
     from dock.agents import Agent
 
@@ -344,7 +382,8 @@ def helper(choice: str, agents: list, agent_id: str, directory: Path, rules: str
     program = own.program if own else name
     return Agent(
         id=agent_id, directory=directory, name=own.name if own else PROGRAMS[program].name, framework="acp", program=program,
-        model=own.model if own else None, models=own.models if own else [], env=own.env if own else [], other_keys=own.other_keys if own else {}, account=own.account if own else None, rules=rules, edits=True, trimmed=trimmed,
+        model=own.model if own else None, models=own.models if own else [], keys_of=own.id if own else "-", env=own.env if own else [], other_keys=own.other_keys if own else {}, account=own.account if own else None, rules=rules, edits=True, trimmed=trimmed,
+        decides=decides, agents_dir=agents_dir,
         runs_in=own.runs_in if own and own.fenced else None, network=own.network if own and own.fenced else None,
         limits=Limits(own.limits.minutes if own else None, own.limits.tokens if own else None), counted_as=f"{agent_id}/ask",
     )
@@ -383,5 +422,5 @@ KIND = Kind(
     processes=1, waits=True, stops=True, own_models=True, code=False, connects=False,
     settings=(Setting("program", "Program", choices=[{"id": key, "name": p.name} for key, p in PROGRAMS.items()]), Setting("folder", "Folder it works in", "work", folder=True), Setting("account", "Account", "the usual one, or a name such as work"), Setting("asks", "Asks you", choices=[{"id": "", "name": "Before each change and command"}, {"id": COMMANDS, "name": "Only before commands"}, {"id": "never", "name": "Never (only Pi)"}])),
     starters=(Starter("coding", "Coding agent", coding, form="coding", choices=[{"id": key, "name": p.name, "asks": p.asks} for key, p in PROGRAMS.items()],
-                      about="A program such as OpenCode that changes files and runs commands in a folder. If it is not on this computer yet, agent-dock can install it."),),
+                      about="Changes files and runs commands in a folder."),),
 )

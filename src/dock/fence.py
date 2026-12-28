@@ -31,6 +31,7 @@ NAME = "This computer, fenced"
 WORKER = Path(__file__).parent / "worker"
 LAUNCHER = WORKER / "_dock_fenced.py"
 SOCKETS = "/run/dock-fence"
+INBOUND = "/run/dock-in"  # where the socket of a server inside is made
 PROXY_PORT = 3129  # inside, where nothing else listens
 SYSTEM = ("/usr", "/bin", "/sbin", "/lib", "/lib32", "/lib64", "/libx32", "/etc", "/opt", "/nix")
 # Where installs may go beside the list of the agent. An install is inside the fence, as it can run code of the agent.
@@ -127,8 +128,9 @@ class Fence:
     """For one process. `open` it, start `command(...)`, and `close` it when the process is gone."""
 
     def __init__(self, walls: Walls, needs: Needs | None = None, *, nests: bool = False, installs: bool = False, ports: Iterable[int] = (),
-                 ask: Callable[[str, int], Awaitable[bool]] | None = None, note: Callable[[str], None] | None = None) -> None:
+                 ask: Callable[[str, int], Awaitable[bool]] | None = None, note: Callable[[str], None] | None = None, inbound: int | None = None) -> None:
         self.walls, self.needs, self.nests = walls, needs or Needs(), nests
+        self.inbound = inbound  # a port that a server inside listens on; `way_in` leads to it
         self.ask, self.note = ask, note
         self.sites = tuple(walls.network or ())
         if installs:
@@ -161,11 +163,17 @@ class Fence:
         self.place = Path(tempfile.mkdtemp(prefix="dock-fence-")).resolve()
         (self.place / "tmp").mkdir()
         (self.place / "sockets").mkdir()
+        (self.place / "in").mkdir()
         (self.place / "empty").touch()
         self.servers.append(await asyncio.start_unix_server(self._proxy, self.place / "sockets/proxy", limit=MOST_HEAD))
         for one in self.ports:
             self.servers.append(await asyncio.start_unix_server(self._forward(one), self.place / f"sockets/{one}"))
         return self
+
+    @property
+    def way_in(self) -> Path:
+        """The socket that leads to the port `inbound` inside, once the process has started."""
+        return self.place / "in/serve.sock"
 
     def close(self) -> None:
         for server in self.servers:
@@ -196,6 +204,8 @@ class Fence:
         if found is None:
             raise FileNotFoundError(f"There is no program {program}")
         links = [f"{one}={SOCKETS}/{one}" for one in self.ports]
+        if self.inbound:
+            links.append(f"in:{self.inbound}={INBOUND}/serve.sock")
         return [
             *system.fence_command(nests=self.nests), *self.mounts(command), "--remount-ro", "/", "--chdir", str(cwd), "--",
             sys.executable, "-I", str(LAUNCHER), f"{PROXY_PORT}={SOCKETS}/proxy", *links, "--", *command,
@@ -248,6 +258,8 @@ class Fence:
 
         add("--bind", "/tmp", self.tmp)
         add("--ro-bind", SOCKETS, self.place / "sockets")
+        if self.inbound:
+            add("--bind", INBOUND, self.place / "in")
         args = ["--proc", "/proc", "--dev", "/dev"]
         for place, target in links.items():
             if not any(Path(place).is_relative_to(one) for one in made):

@@ -289,7 +289,7 @@ function Control(props: {
     return (
       <div role="group" aria-label={label} className="grid gap-1.5">
         <p className="text-xs font-medium text-muted-foreground">{label}</p>
-        <div className="flex h-64 resize-y overflow-hidden rounded-md border">
+        <div className="flex h-64 resize-y overflow-hidden rounded-md bg-well">
           <Editor
             path="new.py"
             text={value}
@@ -379,7 +379,7 @@ function Ways(props: {
             key={i}
             role="group"
             aria-label={called}
-            className="grid gap-2 rounded-md border bg-board p-2"
+            className="grid gap-2 rounded-md bg-well p-2"
           >
             <div className="flex gap-2">
               <Input
@@ -482,7 +482,7 @@ function Few(props: {
         {props.choices.map(([value, name]) => (
           <label
             key={value}
-            className="flex min-h-8 cursor-pointer items-center gap-2 rounded-md border px-2.5 text-sm transition-colors hover:border-input has-checked:border-primary has-checked:bg-accent has-focus-visible:ring-2 has-focus-visible:ring-ring"
+            className="flex min-h-8 cursor-pointer items-center gap-2 rounded-md border border-transparent bg-well px-2.5 text-sm transition-colors hover:border-input has-checked:border-primary has-checked:bg-accent has-focus-visible:ring-2 has-focus-visible:ring-ring"
           >
             <input
               type="radio"

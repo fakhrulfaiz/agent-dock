@@ -3,7 +3,7 @@ name: Reflection
 architecture: Reflection
 order: 1
 kind: langgraph
-about: Writes an answer, reviews it and writes it again until it is right. Good when the answer must meet rules.
+about: Reviews its answer until it is right.
 tools: [current_time, calculator]  # ticked at first; the form puts them into TOOLS
 fields:  # beside prompt, model and tools, which every template has. Each names a constant of the code
   CRITERIA: {label: What a good answer must have}

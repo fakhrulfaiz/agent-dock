@@ -1,6 +1,7 @@
 """The keys of agents: those set on the page, else those agent-dock was started with. See docs/keys.md.
 
 Saved ones are encrypted with a key made from DOCK_TOKEN, so the file alone is of no use. Their values never go to the page or the log.
+A value can also be for one agent only, saved as `<agent id>/<name>`; no other agent gets it (dock.variables has what may be shown).
 """
 
 from __future__ import annotations
@@ -70,14 +71,25 @@ class Keys:
     def origin(self, name: str) -> str | None:
         return "page" if self.saved.get(name) else "start" if os.environ.get(name) else None
 
-    def put(self, name: str, value) -> None:
+    def own(self, agent_id: str, name: str) -> str | None:
+        """The value for this agent only."""
+        return self.saved.get(f"{agent_id}/{name}") or None
+
+    def put(self, name: str, value, agent_id: str = "") -> None:
+        """`agent_id`: for that agent only."""
         if not allowed_variable(name) or name.upper() in {n.upper() for n in PASSED_ON} or name.upper().startswith("LC_"):
             raise FileProblem(f"{name[:100]} cannot be set here")
         if not isinstance(value, str) or not value.strip() or "\0" in value or len(value) > MAX_VALUE:
             raise FileProblem("The key is empty" if isinstance(value, str) and not value.strip() else "This cannot be a key")
-        self._write({**self.saved, name: value.strip()})
+        self._write({**self.saved, f"{agent_id}/{name}" if agent_id else name: value.strip()})
 
-    def remove(self, name: str) -> None:
+    def forget(self, agent_id: str) -> None:
+        """What was for this agent only, when it is deleted."""
+        if any(key.startswith(f"{agent_id}/") for key in self.saved):
+            self._write({key: value for key, value in self.saved.items() if not key.startswith(f"{agent_id}/")})
+
+    def remove(self, name: str, agent_id: str = "") -> None:
+        name = f"{agent_id}/{name}" if agent_id else name
         if name not in self.saved:
             raise FileProblem("This key was not set on the page", 404)
         self._write({key: value for key, value in self.saved.items() if key != name})

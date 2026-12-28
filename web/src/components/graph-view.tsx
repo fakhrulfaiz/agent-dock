@@ -165,10 +165,10 @@ function Box({ data, selected }: NodeProps<BoxNode>) {
       data-path={path}
       data-state={lit?.state}
       className={cn(
-        "flex size-full gap-2.5 rounded-[10px] border border-edge/45 bg-card px-2.5 text-card-foreground transition-[border-color,box-shadow,color,background-color] duration-200",
+        "flex size-full gap-2.5 rounded-[10px] border border-edge/45 bg-tile px-2.5 text-card-foreground transition-[border-color,box-shadow,color,background-color] duration-200",
         fresh.has(path) && "arrives",
         group
-          ? "h-full items-start border-dashed bg-card/40 pt-2"
+          ? "h-full items-start border-dashed bg-tile/40 pt-2"
           : "items-center shadow-node hover:border-primary/60",
         lit && RING[lit.state],
         lights.used &&

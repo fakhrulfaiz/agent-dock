@@ -73,7 +73,7 @@ export function Publish({ agent }: { agent: Agent }) {
           <>
             <Card
               title="1. Make the image"
-              note="In the agent-dock folder, on a computer with Docker. The first time takes some minutes."
+              note="Run in the agent-dock folder. Needs Docker."
             >
               <Line text={plan.build} />
               {plan.with.length > 0 && (
@@ -99,7 +99,7 @@ export function Publish({ agent }: { agent: Agent }) {
               title="2. Start it"
               note={
                 plan.keys.length
-                  ? `Set ${plan.keys.join(", ")} in that terminal first. The keys you saved here do not come along.`
+                  ? `Set ${plan.keys.join(", ")} in that terminal first. Saved keys do not come along.`
                   : undefined
               }
             >
@@ -107,7 +107,7 @@ export function Publish({ agent }: { agent: Agent }) {
             </Card>
             <Card
               title="3. Use it"
-              note="With the header Authorization: Bearer and DOCK_TOKEN. On a server, put its own address in front."
+              note="Header: Authorization: Bearer DOCK_TOKEN"
             >
               {WAYS.map(([way, path, use]) => (
                 <div key={way} className="grid gap-1">
@@ -119,8 +119,7 @@ export function Publish({ agent }: { agent: Agent }) {
                 </div>
               ))}
               <p className="text-sm text-warn">
-                DOCK_TOKEN opens every agent in the image. Keep it on your
-                server, not in a web page.
+                DOCK_TOKEN opens every agent. Never put it in a web page.
               </p>
             </Card>
           </>
@@ -128,7 +127,7 @@ export function Publish({ agent }: { agent: Agent }) {
         {plan.export && (
           <Card
             title="Or only the code, for LangGraph's own server"
-            note="Without agent-dock, so AG-UI and A2A from here do not come along."
+            note="Without AG-UI and A2A"
           >
             <Line text={plan.export} />
           </Card>
