@@ -23,8 +23,33 @@ export interface Timing {
 
 const TIMING: Timing = { refusedMs: 5000, refusedStepMs: 500, pollMs: 1000, recoverMs: 60_000, cancelMs: 3000 }
 
+/** A piece of work of an agent: when it begins, and again when it is over. */
+export interface Step {
+  /** Told only by a service that says what runs inside; without it there is a name alone. */
+  id?: string
+  name?: string
+  /** The step it is a part of. */
+  parent?: string
+  isOver: boolean
+  seconds?: number
+}
+
+/** `node` has all of a step; `name` is what every service tells when one begins. */
+function stepOf(node: any, name: unknown): Step | undefined {
+  if (typeof node?.id !== 'string') return typeof name === 'string' ? { name, isOver: false } : undefined
+  const text = node.name ?? name
+  return {
+    id: node.id,
+    ...(typeof text === 'string' ? { name: text } : {}),
+    ...(typeof node.parent === 'string' ? { parent: node.parent } : {}),
+    isOver: node.state !== 'running',
+    ...(typeof node.seconds === 'number' ? { seconds: node.seconds } : {}),
+  }
+}
+
 export type RunEvent =
-  | { kind: 'step'; name: string }
+  | { kind: 'step'; step: Step }
+  | { kind: 'thought'; text: string }
   | { kind: 'text'; text: string; append: boolean }
   | { kind: 'file'; file: GivenFile }
   | { kind: 'end'; state: 'completed' | 'question'; question: string; usage?: unknown }
@@ -304,8 +329,10 @@ export class Run {
             if (again && state === 'TASK_STATE_REJECTED' && textOf(statusUpdate.status.message) === BUSY) return false
             this.saw(id)
             if (state === 'TASK_STATE_WORKING') {
-              const name = statusUpdate.metadata?.step
-              if (typeof name === 'string') this.push({ kind: 'step', name })
+              const { step, node, thought } = statusUpdate.metadata ?? {}
+              const told = stepOf(node, step)
+              if (told) this.push({ kind: 'step', step: told })
+              if (typeof thought === 'string' && thought !== '') this.push({ kind: 'thought', text: thought })
             } else if (this.finish(statusUpdate.status, statusUpdate.metadata?.usage)) {
               return true
             }
