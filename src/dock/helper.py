@@ -38,7 +38,8 @@ push or deploy anything. You need not ask before you change files here. What you
 elsewhere on this computer.
 
 Do not guess. Before you use a name, an import, an entry point or a version, find it in the code here, in uv.lock or in the installed packages. When
-the first line of agent.yaml names the Git address the code came from, you may read that repository.
+the first line of agent.yaml names the Git address the code came from, you may read that repository. How a project starts is in its README, AGENTS.md,
+Dockerfile and scripts: read those before you try something.
 
 Code from a repository: the agent is its graph, crew or function, taken out of the program around it, and agent-dock gives it its ways in (chat page,
 JSON, AG-UI, A2A). So it must load and answer with no web server running, and importing it must need no database, server or network: make a connection
@@ -57,6 +58,10 @@ The request:"""
 DECIDES = """Check your work: install the packages into your scratch folder (the variable DOCK_SCRATCH; uv is set to use it), import the graph,
 run a small script. Reading, searching and simple commands go by themselves; anything else may need a yes of the person, so do not try what you
 know will be refused."""
+
+BOXED = """Check your work: install the packages into your scratch folder (the variable DOCK_SCRATCH; uv is set to use it), import the graph,
+run a small script. Every command runs without a question, as you are in a box: you can write only this folder, the scratch folder and /tmp, and reach
+only the sites of packages, of documentation and GitHub. What the box refuses stays refused, so do not look for a way around it."""
 
 ASKS = """Every command has to be allowed by the person, so run one only when the request cannot be done without it. The person has a button that
 loads the agent, and a chat to try it."""
@@ -167,8 +172,11 @@ class Helper:
             raise FileProblem("There is no coding agent on this computer. Add one under New agent first")
         self.renew(agent)
         decides = not chosen["asks_me"]
-        rules = RULES.format(commands=DECIDES if decides else ASKS, rules=self.guide(agent, self.place(agent) / "scratch" / "guides"))
-        return kinds.helper(choice, list_agents(self.agents_dir), agent.id, self.place(agent), rules, not chosen["own_setup"], decides, self.agents_dir.resolve())
+        agents = list_agents(self.agents_dir)
+        box = kinds.boxes(choice, agents, not chosen["own_setup"], decides)
+        rules = RULES.format(commands=BOXED if box else DECIDES if decides else ASKS, rules=self.guide(agent, self.place(agent) / "scratch" / "guides"))
+        return kinds.helper(choice, agents, agent.id, self.place(agent), rules, not chosen["own_setup"], decides, self.agents_dir.resolve(),
+                            packages if (packages := environment_of(agent)).is_dir() else None)
 
     @staticmethod
     def guide(agent: Agent, folder: Path) -> str:

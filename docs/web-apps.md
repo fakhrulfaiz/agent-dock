@@ -10,6 +10,8 @@ http://127.0.0.1:8791/<agent>/app/api/     its API, wherever the code has it
 Settings lists the pages and the addresses found in the code of Django, FastAPI, Flask, Express, Fastify, Hono and Next.js, each with a link to its line. Nothing runs for that, so an
 address that the code puts together while it runs is missing there; it works all the same.
 
+agent-dock also knows how to start Streamlit. The web app gets the same variables as the agent, and its model through the same connection, with the same limits.
+
 It is off until you press **Start** under **Settings**, **Web app**. How agent-dock starts it: [A web app](agent-yaml.md#a-web-app) in `agent.yaml`.
 
 ## Who can open it

@@ -105,6 +105,7 @@ class Dock extends Watched {
   loaded = false
   lost = "" // why the service cannot be reached
   refused = "" // why the token was not accepted
+  justSetUp = new Set<string>() // here, on this page
   private benches = new Map<string, Bench>()
   private looks = new Map<string, Look>()
   asking = new Map<string, string>() // agents with the panel of the coding agent open, and what the request is about
@@ -154,6 +155,8 @@ class Dock extends Watched {
     if (own === "running" && !runs.length) return "running"
     if (runs.length) return this.paceOf(runs[0])
     const look = this.looks.get(agent.id)
+    if (agent.state === "new")
+      return look?.busy ? "starting" : look?.inside?.problem ? "failed" : "new"
     const broken = look?.version === agent.version && look.inside?.ok === false
     return broken ? "failed" : agent.state
   }
@@ -261,6 +264,10 @@ class Dock extends Watched {
     look.busy = false
     if (fresh) look.checked = Date.now() / 1000
     if (this.looks.get(id) !== look) return
+    if (this.agent(id)?.state === "new") {
+      await this.refresh() // it may be set up now
+      if (fresh && this.agent(id)?.state !== "new") this.justSetUp.add(id)
+    }
     this.changed()
     if (!look.inside) return
     const { checking, ...shown } = look.inside

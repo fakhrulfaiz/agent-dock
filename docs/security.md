@@ -84,11 +84,13 @@ A server given as a command is a program that runs as you, without a sandbox, wi
 ## Asking a coding agent
 
 **Ask** gives a coding agent a copy of the agent's files, without keys and `.env`. The program sends what it reads to its own model service, under your
-account. It starts in the copy, but agent-dock puts no sandbox around it: a command that runs can do whatever you can, unless the program's own
+account. It starts in the copy, and only OpenCode gets a fence from agent-dock: a command of the others that runs can do whatever you can, unless the program's own
 sandbox holds it.
 
 With **Decides itself**, which is the usual, not every command is asked. Claude and Codex judge actions with a model of their own, which can be wrong.
-For OpenCode and Gemini CLI agent-dock allows only reading and a few simple commands in the copy. Choose **Asks me** to see every command, and do so
+OpenCode works behind [a fence](fence.md) on Linux with `bwrap`: it runs every command, but can write only the copy, a scratch folder and a home of its own, does not see
+your files or the keys of agent-dock, and reaches only the sites of its models, packages, documentation and GitHub. Its own sign-in is in there with it. Without a fence,
+and for Gemini CLI, agent-dock allows only reading and a few simple commands in the copy. Choose **Asks me** to see every command, and do so
 for code from somebody you do not trust: a file or a web page can try to talk the coding agent into something.
 
 ## Other programs
@@ -150,8 +152,8 @@ anything else on the server.
   address of the page, not your words. With `DOCK_CONTEXT7=1`, Context7 receives the questions that are asked with it.
 - Finished runs go to [another tool for traces](traces.md) only when `DOCK_TRACES_URL` is set, and what people wrote only with `DOCK_TRACES_TEXT=1`.
 - An agent that [runs somewhere else](agents-elsewhere.md) gets your messages and files at its address. Its token goes to no other address.
-- **A Git address** under **New** is opened when you press **Look at it**, by the Git of this computer with the sign-in it has there. Nothing in it is run before you press
-  **Create**. After that the code runs as you, like any other agent.
+- **A Git address** under **New** is opened when you press **Look at it**, by the Git of this computer with the sign-in it has there. Nothing in it is installed or run before you press
+  **Set up** on the page of the new agent. After that the code runs as you, like any other agent.
 - **Check** beside a key sends that key to its own provider, to ask whether it is accepted. This happens only when you press it.
 - An MCP server gets what the agent passes to its tools. agent-dock connects to it when the agent works or you open its settings.
 - A [check of each answer](check-answers.md) with `judge` does the same for every message that people send: the message, the reply and your sentence go to the provider of the judge.

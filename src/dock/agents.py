@@ -10,7 +10,7 @@ from pathlib import Path
 
 import yaml
 
-from dock import attachments, checks, connections, fence, forms, judge, keys, limits, needs, pages, sandbox, team, variables
+from dock import attachments, checks, connections, fence, forms, judge, keys, limits, needs, pages, sandbox, team, variables, waiting
 from dock.config import allowed_variable, words
 from dock.files import TEST_FILES, TESTS, leads_out, made_by_tool
 from dock.kinds import DEFAULT, KINDS, Kind
@@ -76,6 +76,7 @@ class Agent:
     setup: str | None = None  # a command that makes its tables, each time before they are used
     trimmed: bool = False  # it starts without the person's own skills, plugins and connected tools
     decides: bool = False  # it goes on without asking for ordinary work
+    boxed: bool = False  # and behind a fence, where every command may run, as it changes only the copy
     agents_dir: Path | None = None  # where the agents are, which its commands need not read
 
     @property
@@ -89,7 +90,8 @@ class Agent:
 
     @property
     def walls(self) -> fence.Walls:
-        return fence.Walls.of(self.directory, self.id, self.network)
+        walls = fence.Walls.of(self.directory, self.id, self.network)
+        return replace(walls, data=walls.directory / "box") if self.boxed else walls  # not that of the agent it changes
 
     @property
     def kind(self) -> Kind:
@@ -311,6 +313,8 @@ def known_problem(state_dir: Path, agent: Agent) -> str | None:
 def status_of(state_dir: Path, agent: Agent) -> tuple[str, str | None]:
     if agent.problem:
         return "failed", agent.problem
+    if held := waiting.held(state_dir, agent.id):
+        return "new", held["problem"] or None
     if needs := agent.needs():
         return "needs_key", needs
     if agent.fenced and (problem := fence.unavailable()):

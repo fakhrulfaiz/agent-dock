@@ -6,6 +6,7 @@ import sys
 import pytest
 
 from dock import fence, web
+from fake_provider import KEY, Provider
 from helpers import running, wait_until, write_agent
 from test_variables import CODE
 
@@ -77,3 +78,44 @@ def test_a_command_is_suggested(tmp_path):
     assert web.suggest(tmp_path) == "uvicorn app.main:api --host 127.0.0.1 --port {port}"
     (tmp_path / "manage.py").touch()
     assert web.suggest(tmp_path).startswith("python manage.py runserver 127.0.0.1:{port}")
+
+
+def test_streamlit_is_suggested(tmp_path):
+    for name in ("app.py", "other.py"):
+        (tmp_path / name).write_text("import os\nimport streamlit as st\n", encoding="utf-8")
+    assert web.suggest(tmp_path).startswith("streamlit run app.py --server.port {port} --server.address 127.0.0.1 ")
+
+
+ASKS = '''
+import http.server, json, os, urllib.request
+
+class Page(http.server.BaseHTTPRequestHandler):
+    def do_GET(self):
+        self.send_response(200)
+        self.end_headers()
+        body = json.dumps({"model": "m", "messages": [{"role": "user", "content": "hi"}]}).encode()
+        headers = {"Authorization": f"Bearer {os.environ['DEEPSEEK_API_KEY']}", "Content-Type": "application/json"}
+        said = b"" if self.path == "/" else urllib.request.urlopen(urllib.request.Request(os.environ["DEEPSEEK_BASE_URL"] + "/chat/completions", body, headers)).read()
+        self.wfile.write(json.dumps({"said": said.decode(), "key": os.environ["DEEPSEEK_API_KEY"]}).encode())
+
+print("key", os.environ["DEEPSEEK_API_KEY"], flush=True)
+http.server.ThreadingHTTPServer(("127.0.0.1", int(os.environ["PORT"])), Page).serve_forever()
+'''
+
+
+@pytest.mark.parametrize("extra", PLACES)
+def test_it_reaches_the_model_of_its_agent(server, tmp_path, extra):
+    import httpx
+
+    provider = Provider()
+    try:
+        folder = write_agent(tmp_path / "agents", "shop", "def run(message, context):\n    return message\n", f"connection: deepseek\nserve:\n  command: ['{sys.executable.replace(chr(92), '/')}', site.py]\n{extra}")
+        (folder / "site.py").write_text(ASKS, encoding="utf-8")
+        dock = server({"DOCK_EDIT": "1", "DEEPSEEK_API_KEY": KEY, "DOCK_DEEPSEEK_URL": provider.url})
+        assert dock.http.post("/agents/shop/server", json={}).status_code == 200
+        port = wait_until(lambda: (now := state(dock))["state"] == "running" and now, 30)["port"]
+        seen = httpx.get(f"http://127.0.0.1:{port}/ask", timeout=10).json()
+        assert "Hello there" in seen["said"] and seen["key"] != KEY and provider.asked[-1]["key"] == KEY
+        assert "key ***" in state(dock)["log"] and seen["key"] not in str(state(dock)["log"])
+    finally:
+        provider.close()

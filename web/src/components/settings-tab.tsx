@@ -104,6 +104,7 @@ export function SettingsTab({ agent, part }: { agent: Agent; part?: string }) {
               <WebServer
                 key={`${agent.id} server`}
                 id={agent.id}
+                shown={part === "app"}
                 version={agent.version}
               />
             </>

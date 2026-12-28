@@ -9,6 +9,7 @@ import shutil
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
+from urllib.parse import urlsplit
 
 from dock import fence, starters, system
 from dock.config import allowed_variable, state_dir
@@ -50,6 +51,7 @@ class Program:
     # Behind a fence it gets a home of its own, and of the person's only the file of its sign-in: (where it is, where it is in that home).
     signin: tuple[str, str] = ("", "")
     home_variables: tuple[tuple[str, str], ...] = ()  # that name folders in that home
+    boxes: Callable[[object], list[str] | None] | None = None  # it cannot judge, so for Ask it goes behind a fence; the sites it needs, None when they are not known
 
     @property
     def asks(self) -> bool:
@@ -70,6 +72,37 @@ RULES = [
 
 def opencode(rules: list[dict]) -> dict[str, str]:
     return {"OPENCODE_CONFIG_CONTENT": json.dumps({"permissions": rules, "agents": {"build": {"permissions": rules}}})}
+
+
+# Where OpenCode finds the providers it calls by these names.
+PROVIDERS = {
+    "anthropic": ("api.anthropic.com",), "deepseek": ("api.deepseek.com",), "google": ("generativelanguage.googleapis.com",), "groq": ("api.groq.com",),
+    "mistral": ("api.mistral.ai",), "moonshotai": ("api.moonshot.ai",), "openai": ("api.openai.com", "auth.openai.com", "chatgpt.com"), "opencode": ("opencode.ai",),
+    "openrouter": ("openrouter.ai",), "xai": ("api.x.ai",), "zai": ("api.z.ai",),
+}
+READS = ("github.com", "api.github.com", "raw.githubusercontent.com", "codeload.github.com")  # the repository an agent came from
+
+
+def opencode_sites(own) -> list[str] | None:
+    """The sites OpenCode needs to change an agent: its models, packages, and pages to read. None when a provider of the person is not known here."""
+    from dock import knowledge
+
+    home = Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local/share") / "opencode/auth.json"
+    try:
+        names = set(json.loads(trimming.text_of(home) or "{}"))
+    except ValueError:
+        return None
+    if own is not None:
+        names |= {one.split("=", 1)[0].removesuffix("_API_KEY").lower() for one in own.env}
+    # An address in its settings is that of a provider, as it starts with nothing else of them.
+    settings = [trimming.text_of(trimming.opencode_home() / name) for name in ("config.json", "opencode.json", "opencode.jsonc")]
+    written = [urlsplit(one) for text in settings for one in re.findall(r'"(?:baseURL|url)"\s*:\s*"(https?://[^"\s]+)"', text)]
+    if not written and not names <= PROVIDERS.keys():
+        return None
+    sites = ["opencode.ai", "*.opencode.ai", "models.dev", *READS, *fence.REGISTRIES, *(urlsplit(one).hostname for one in knowledge.sources().values())]
+    sites += [site for name in sorted(names & PROVIDERS.keys()) for site in PROVIDERS[name]]
+    sites += [f"{one.hostname}:{one.port}" if one.port else one.hostname for one in written if one.hostname]
+    return list(dict.fromkeys(sites))
 
 
 OPENCODE = opencode(RULES)
@@ -103,7 +136,7 @@ def merged(one: dict | None, other: dict) -> dict:
         found[name] = merged(found.get(name), value) if isinstance(value, dict) else value
     return found
 PROGRAMS = {
-    "opencode": Program("OpenCode", ("opencode", "acp"), (("opencode", "curl -fsSL https://opencode.ai/install | bash"),), "opencode auth login", "build", OPENCODE, editing=EDITING, trim=trimming.opencode,
+    "opencode": Program("OpenCode", ("opencode", "acp"), (("opencode", "curl -fsSL https://opencode.ai/install | bash"),), "opencode auth login", "build", OPENCODE, editing=EDITING, trim=trimming.opencode, boxes=opencode_sites,
                         packages=("@opencode/cli@2.2.6",), scripts=("@opencode/cli",),
                         signin=("opencode/auth.json", ".local/share/opencode/auth.json")),
     "codex": Program("Codex", ("codex-acp",), (("codex-acp", "npm install -g @agentclientprotocol/codex-acp"),), "codex login", "read-only", editing_mode="workspace-write", judging="agent", trim=trimming.codex, place=("CODEX_HOME", ".codex", "auth.json"),
@@ -286,7 +319,7 @@ def options(agent) -> dict:
         args = (*args, *program.trusting)
     if agent.trimmed and program.trim:
         home = account_folder(program, agent.account) if program.place else trimming.opencode_home()
-        less = program.trim(home, state_dir() / "ask-state" / "without-setup")
+        less = program.trim(home, agent.walls.home / ".without-setup" if agent.boxed else state_dir() / "ask-state" / "without-setup")
         env, args, meta = trimming.together(env, less.env), (*args, *less.args), less.meta
     more = {}
     if agent.decides:
@@ -355,7 +388,7 @@ def needs(agent) -> fence.Needs:
     program, folder = PROGRAMS[agent.program], folder_of(agent)
     folder.mkdir(exist_ok=True)
     return fence.Needs(
-        write=[folder], read=[home(agent.program)] if bin_of(agent.program).is_dir() else [],
+        write=[folder], read=[*([home(agent.program)] if bin_of(agent.program).is_dir() else []), *([agent.packages] if agent.boxed and agent.packages else [])],
         files=[] if agent.env else [(signin_file(agent), agent.walls.home / program.signin[1])],
         tools=["node", "git", *(found(name, agent.program) or name for name, _ in program.needs)],
     )
@@ -371,20 +404,33 @@ def helpers(agents: list) -> list[dict]:
     ]
 
 
-def helper(choice: str, agents: list, agent_id: str, directory: Path, rules: str, trimmed: bool, decides: bool, agents_dir: Path):
-    """The coding agent `choice`, set to work in `directory`/work."""
+def chosen(choice: str, agents: list) -> tuple:
+    """The agent of the person it is, if any, and its program."""
+    kind, _, name = choice.partition(":")
+    own = next((a for a in agents if kind == "agent" and a.id == name), None)
+    return own, own.program if own else name
+
+
+def boxes(choice: str, agents: list, trimmed: bool, decides: bool) -> bool:
+    """Whether it gets a fence, so that it need not ask. Not with the person's own setup, which is not there behind one."""
+    own, program = chosen(choice, agents)
+    return bool(decides and trimmed and PROGRAMS[program].boxes) and not (own and own.fenced) and fence.unavailable() is None
+
+
+def helper(choice: str, agents: list, agent_id: str, directory: Path, rules: str, trimmed: bool, decides: bool, agents_dir: Path, packages: Path | None = None):
+    """The coding agent `choice`, set to work in `directory`/work. `packages` are those of the agent it changes, to read."""
     from dock.agents import Agent
 
     if choice not in [one["id"] for one in helpers(agents)]:
         raise FileProblem("Choose a coding agent")
-    kind, _, name = choice.partition(":")
-    own = next((a for a in agents if kind == "agent" and a.id == name), None)
-    program = own.program if own else name
+    own, program = chosen(choice, agents)
+    box = boxes(choice, agents, trimmed, decides)
+    fenced = own is not None and own.fenced
     return Agent(
         id=agent_id, directory=directory, name=own.name if own else PROGRAMS[program].name, framework="acp", program=program,
         model=own.model if own else None, models=own.models if own else [], keys_of=own.id if own else "-", env=own.env if own else [], other_keys=own.other_keys if own else {}, account=own.account if own else None, rules=rules, edits=True, trimmed=trimmed,
         decides=decides, agents_dir=agents_dir,
-        runs_in=own.runs_in if own and own.fenced else None, network=own.network if own and own.fenced else None,
+        boxed=box, packages=packages if box else None, runs_in=fence.PLACE if box or fenced else None, network=own.network if fenced else PROGRAMS[program].boxes(own) if box else None,
         limits=Limits(own.limits.minutes if own else None, own.limits.tokens if own else None), counted_as=f"{agent_id}/ask",
     )
 

@@ -19,7 +19,7 @@ Things that work for one and not yet for the others. A line goes away when it wo
 
 | What | Works for | Still to do | Size |
 |---|---|---|---|
-| **Ask decides itself** | Claude and Codex with their own judge; OpenCode and Gemini CLI with agent-dock's rules | With the rules a script or a test run is still asked, so OpenCode and Gemini CLI ask to check their work, and Gemini CLI asks every command. Windows: no sandbox of Claude. None of this was tried with a real program | M |
+| **Ask decides itself** | Claude and Codex with their own judge; OpenCode and Gemini CLI with agent-dock's rules | OpenCode works behind a fence on Linux and asks nothing (tried with the real program and a stand-in for the model). Gemini CLI could too: find the sites of its sign-in. Without a fence both still ask for a script or a test run. Windows: no sandbox of Claude. None of this was tried with a real program | M |
 | **Ask behind agent-dock's own fence** | An agent of the person with `runs_in: fence` | The programs as they are: first try sign-in renewal inside it with each | M |
 | **The web server of an agent** | Agents with code on this computer and in a fence | Agents in a sandbox. Starting a database from a compose file. It is not in the plugin, MCP or the terminal, as only a person starts it | M |
 | **The web server, tried on Windows** | Linux | Windows: the job object ends it, and `netstat` finds one that listens for others | S |

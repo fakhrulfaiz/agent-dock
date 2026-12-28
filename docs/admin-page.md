@@ -299,11 +299,14 @@ Choose **Code I have**, then where the code is:
 
 - **A folder here**: press **Choose…** and open the folder, or type its full path.
 - **A Git address**, such as `https://github.com/someone/agents`: press **Look at it**. agent-dock gets the code and shows its files, the packages it installs,
-  the keys it gets and the commands it runs. Click a file to read it. Nothing of it is installed or run before you press **Create**. When there are several agents
+  the keys it gets and the commands it runs. Click a file to read it. Nothing of it is installed or run before you press **Set up** later. When there are several agents
   in it, choose the folder of one.
 
-agent-dock copies the files into `agents`. The original stays as it is. **Create** then loads the agent, which installs its packages and runs its code as you, so only
-bring in code you trust. `.env` files, keys, databases and hidden files are left out.
+agent-dock copies the files into `agents`. The original stays as it is. **Set up** installs its packages and runs its code as you, so do that only
+with code you trust. `.env` files, keys, databases and hidden files are left out.
+
+The new agent is **Not set up**: you can read its code and settings, and nothing of it is installed or run. **Set up** installs its packages and loads it. When that
+fails you see why, with **Repair** (your coding agent changes a copy, which you save) and **Try again**. When it brings a web app, a link to start that follows.
 
 About Git addresses:
 
@@ -332,11 +335,10 @@ It changes files in the copy without asking, because you look at them before you
 
 - **Decides itself** (the usual): it reads, searches, reads web pages and checks its work without asking. It still asks for what matters, such as
   writing outside its copy, keys and passwords, `sudo`, `git push` or sending something out. What it may do by itself is not the same for every
-  program: Claude and Codex judge each action themselves; OpenCode asks more often, for example before it runs a script, and Gemini CLI asks before every
-  command. What went by itself shows as steps in the chat.
+  program: Claude and Codex judge each action themselves; OpenCode works in a box on Linux and asks nothing; Gemini CLI asks before every command. What went by itself shows as steps in the chat.
 - **Asks me**: it asks before each command and web page.
 
-There is no wall around it unless the program has a sandbox of its own, so read what it asks. See [Security](security.md#asking-a-coding-agent).
+OpenCode is in the box when `bwrap` is installed and it starts without your own setup. Otherwise there is no wall unless the program has a sandbox of its own, so read what it asks. See [Security](security.md#asking-a-coding-agent).
 
 It starts without the skills, plugins, connected tools and instructions that you added to the program. It then reads far fewer tokens. Your sign-in and
 your model stay the same. Turn on **With my own skills, plugins and tools** when a change needs them, or when you sign in through the settings of the

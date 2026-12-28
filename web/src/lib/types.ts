@@ -60,7 +60,7 @@ export type Agent = {
   description: string
   framework: string
   icon: string
-  state: "ready" | "needs_key" | "failed"
+  state: "ready" | "needs_key" | "failed" | "new" // new: nothing of it runs before a person sets it up
   model: string | null
   models: string[]
   takes: string[] // the fields of the JSON it takes; none when it takes text

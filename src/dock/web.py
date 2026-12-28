@@ -12,6 +12,8 @@ from dock.config import allowed_variable, words
 from dock.files import leads_out, made_by_tool
 
 MADE = re.compile(r"^(\w+)\s*=\s*(FastAPI|Flask)\(", re.MULTILINE)
+STREAMLIT = re.compile(r"^(?:import streamlit\b|from streamlit\b)", re.MULTILINE)
+MAIN = ("streamlit_app.py", "app.py", "main.py")  # its first page, when several files use it
 
 
 @dataclass(frozen=True)
@@ -47,10 +49,10 @@ def read(value) -> Serve | None:
 
 
 def suggest(directory: Path) -> str | None:
-    """Django, FastAPI, Flask or a start script of Node, when the files say so."""
+    """Django, FastAPI, Flask, Streamlit or a start script of Node, when the files say so."""
     if (directory / "manage.py").is_file():
         return "python manage.py runserver 127.0.0.1:{port} --noreload"
-    seen = 0
+    seen, pages = 0, []
     for root, folders, names in os.walk(directory):
         deep = len(Path(root).relative_to(directory).parts)
         folders[:] = sorted(f for f in folders if deep < 2 and f[0] != "." and f not in ("node_modules", "tests", "venv") and not made_by_tool(os.path.join(root, f))
@@ -61,14 +63,20 @@ def suggest(directory: Path) -> str | None:
                 continue
             try:
                 with open(path, encoding="utf-8", errors="replace") as opened:
-                    found = MADE.search(opened.read(200_000))
+                    text = opened.read(200_000)
             except OSError:
                 continue
+            found = MADE.search(text)
+            if STREAMLIT.search(text):
+                pages.append(Path(path).relative_to(directory).as_posix())
             if found:
                 module = ".".join(Path(path).relative_to(directory).with_suffix("").parts)
                 if found[2] == "Flask":
                     return f"flask --app {module}:{found[1]} run --host 127.0.0.1 --port {{port}}"
                 return f"uvicorn {module}:{found[1]} --host 127.0.0.1 --port {{port}}"
+    if first := next((page for name in MAIN for page in pages if page.rsplit("/", 1)[-1] == name), pages[0] if len(pages) == 1 else None):
+        page = f'"{first}"' if " " in first else first
+        return f"streamlit run {page} --server.port {{port}} --server.address 127.0.0.1 --server.headless true --browser.gatherUsageStats false"
     try:
         if "start" in json.loads((directory / "package.json").read_text(encoding="utf-8")).get("scripts", {}):
             return "npm start"

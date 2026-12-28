@@ -14,12 +14,13 @@ from pathlib import Path
 
 import httpx
 
-from dock import fence, system
+from dock import fence, system, waiting
 from dock.agents import Agent
 from dock.config import words
+from dock.connections import through
 from dock.files import FileProblem
 from dock.needs import Services
-from dock.process import AgentError, agent_env, environment_of, interpreter
+from dock.process import AgentError, agent_env, connected, environment_of, interpreter
 from dock.variables import may_be_secret, stand_in
 
 log = logging.getLogger("dock")
@@ -61,7 +62,8 @@ async def set_up(agent: Agent, state_dir: Path, say: Callable[[str], None]) -> N
     if not agent.setup:
         return
     # A key of a model is not needed for tables, but the code may ask for it as it loads.
-    env = {name: stand_in(name) for name in agent.unfilled()} | await surroundings(agent, state_dir, say)
+    names = [*agent.unfilled(), *([agent.connection.provider.variable] if agent.connection else [])]
+    env = {name: stand_in(name) for name in names} | await surroundings(agent, state_dir, say)
     command = words(agent.setup)
     if (found := shutil.which(command[0], path=env.get("PATH"))) is None:
         raise AgentError(f"There is no program {command[0]}")
@@ -126,6 +128,8 @@ class WebServers:
             one = self.running[agent.id] = Running(None)
             one.folder, one.pages, one.state = (agent.directory, agent.serve.folder), True, "running"
             return
+        if waiting.held(self.state_dir, agent.id):
+            raise FileProblem(waiting.WORDS)
         if missing := agent.unfilled():
             raise FileProblem(f"Needs values: {', '.join(missing)}")
         if agent.fenced and (problem := fence.unavailable()):
@@ -151,24 +155,29 @@ class WebServers:
         await asyncio.gather(*(self.stop(agent_id) for agent_id in list(self.running)))
 
     async def _run(self, agent: Agent, one: Running) -> None:
-        around = process = group = way = None
+        around = process = group = way = access = None
         try:
             if not (agent.requires and await self.services.ready(agent, one.lines.append)):
                 await set_up(agent, self.state_dir, one.lines.append)
             env = await surroundings(agent, self.state_dir, one.lines.append)
+            if agent.connection:  # the same as its agent: a token for its model, and its limits
+                access = await through.open(agent.connection, agent.budget)
+                access.asked = deque(maxlen=1)  # there are no runs to count for
+                env = connected(access, env)
             env[agent.serve.port_variable] = str(one.port)
             command = [word.replace("{port}", str(one.port)) for word in agent.serve.command]
             if (found := shutil.which(command[0], path=env.get("PATH"))) is None:
                 raise AgentError(f"There is no program {command[0]}")
             command[0] = found
             if agent.fenced:
-                around = fence.Fence(agent.walls, agent.kind.needs(agent), inbound=one.port, note=one.lines.append)
+                around = fence.Fence(agent.walls, agent.kind.needs(agent), inbound=one.port, ports=[access.port] if access else [], note=one.lines.append)
                 await around.open()
                 command, env = around.command(command, agent.directory), around.environment(env)
                 way = await asyncio.start_server(self._inwards(around), "127.0.0.1", one.port)
             process, group = await system.start(*system.tied(command), merged=True, env=env, cwd=agent.directory,
                                                 stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE)
             secrets = [value for name in agent.env if may_be_secret(name) and name not in agent.values and len(value := agent.value_of(agent.key_for(name)) or "") >= 6]
+            secrets += [value for value in (access.key, access.token) if value] if access else []
             reading = asyncio.create_task(self._read(process.stdout, one, secrets))
             watching = asyncio.create_task(self._watch(one, group, around))
             try:
@@ -192,6 +201,8 @@ class WebServers:
                 await process.wait()
             if around is not None:
                 around.close()
+            if access is not None:
+                through.shut(access)
             one.state = "ended"
 
     @staticmethod

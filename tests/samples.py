@@ -7,6 +7,7 @@ process, `give` gives the file chart.png. It notes `start <message>` in the file
 from __future__ import annotations
 
 import os
+import shutil
 import sys
 import textwrap
 from pathlib import Path
@@ -231,6 +232,10 @@ def fake_programs(folder: Path, *names: str, script: str = "fake_acp.py") -> dic
     """Puts stand-ins for coding agents on the PATH; returns the variables for the service."""
     folder.mkdir(exist_ok=True)
     fake = Path(__file__).with_name(script)
+    if sys.platform != "win32" and folder.name != ".bin" and script == "fake_acp.py":  # as real ones are, so that a fence finds all of it
+        folder = folder / "node_modules/.bin"
+        folder.mkdir(parents=True, exist_ok=True)
+        fake = Path(shutil.copy(fake, folder.parent))
     for name in names:
         if sys.platform == "win32":
             (folder / f"{name}.cmd").write_text(f'@"{sys.executable}" "{fake}" %*\n', encoding="utf-8")
