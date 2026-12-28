@@ -60,7 +60,12 @@ export function AskPanel({ agent }: { agent: Agent }) {
   const rounds = improve.rounds.length + (improve.running ? 0.5 : 0)
   const [who, setWho] = useState<Choices | null>(null)
   const [found, setFound] = useState<Found>({ changes: [], clash: null })
-  const [looking, setLooking] = useState(false)
+  const [opened, setOpened] = useState(false)
+  const looking = opened || dock.seeing.has(id)
+  const setLooking = (open: boolean) => {
+    setOpened(open)
+    if (!open) dock.seeChanges(id, false)
+  }
   const [checked, setChecked] = useState<Checked | null>(null)
   const [saved, setSaved] = useState<Edited | null>(null)
   const [doing, setDoing] = useState("") // what is under way, in one word
