@@ -47,6 +47,7 @@ dependencies = [
     { name = "sse-starlette" },
     { name = "starlette" },
     { name = "uvicorn" },
+    { name = "websockets" },
 ]
 
 [package.dev-dependencies]
@@ -71,6 +72,7 @@ requires-dist = [
     { name = "sse-starlette", specifier = "==4.0.1" },
     { name = "starlette", specifier = "==1.11.2" },
     { name = "uvicorn", specifier = "==0.58.0" },
+    { name = "websockets", specifier = "==17.4" },
 ]
 
 [package.metadata.requires-dev]

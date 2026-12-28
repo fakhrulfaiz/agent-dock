@@ -1,4 +1,5 @@
 import {
+  AppWindowIcon,
   CodeXmlIcon,
   FlaskConicalIcon,
   GitCommitVerticalIcon,
@@ -28,6 +29,7 @@ import { NewAgentForm } from "@/components/new-agent-form"
 import { Publish } from "@/components/publish"
 import { RunsTab } from "@/components/runs-tab"
 import { SettingsTab } from "@/components/settings-tab"
+import { AppTab } from "@/components/web-server"
 import { SignIn } from "@/components/sign-in"
 import { NotSignedIn } from "@/components/sign-in-button"
 import { State } from "@/components/state"
@@ -370,6 +372,10 @@ function Elsewhere({ agent }: { agent: Agent }) {
   )
 }
 
+/** The chosen tab, when there are more than fit. */
+const inView = (shown: HTMLElement | null) =>
+  shown?.scrollIntoView({ block: "nearest", inline: "nearest" })
+
 function Main(props: {
   agent: Agent
   tab: string
@@ -387,6 +393,9 @@ function Main(props: {
   const tabs: Part[] = [
     first,
     ["code", "Code", CodeXmlIcon],
+    ...(agent.app === "pages"
+      ? ([["app", "App", AppWindowIcon]] as Part[])
+      : []),
     ["runs", "Runs", HistoryIcon],
     ...(dock.kindOf(agent).code === false
       ? []
@@ -505,31 +514,34 @@ function Main(props: {
             </span>
           </Button>
         </div>
-        <nav
-          aria-label="Agent"
-          className="relative mt-2 -mb-px flex gap-1 overflow-x-auto max-[560px]:gap-0"
-        >
-          <Glider to={tab} className="border-b-2 border-primary" />
-          {tabs.map(([name, label, Icon]) => (
-            <a
-              key={name}
-              href={linkTo(id, name)}
-              aria-current={name === tab ? "page" : undefined}
-              className={cn(
-                "flex h-9 items-center gap-1.5 rounded-md px-2.5 text-sm text-muted-foreground transition-colors outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring max-[560px]:px-1.5",
-                name === tab && "font-medium text-primary hover:text-primary"
-              )}
-            >
-              <Icon aria-hidden className="size-4 max-[560px]:hidden" />
-              {label}
-              {(name === "code"
-                ? dock.unsaved(id)
-                : name === "settings" && dock.forms.has(id)) && (
-                <span className="text-xs text-warn">unsaved</span>
-              )}
-            </a>
-          ))}
-        </nav>
+        <div className="@container">
+          <nav
+            aria-label="Agent"
+            className="relative mt-2 -mb-px flex gap-1 overflow-x-auto max-[560px]:gap-0"
+          >
+            <Glider to={tab} className="border-b-2 border-primary" />
+            {tabs.map(([name, label, Icon]) => (
+              <a
+                key={name}
+                ref={name === tab ? inView : undefined}
+                href={linkTo(id, name)}
+                aria-current={name === tab ? "page" : undefined}
+                className={cn(
+                  "flex h-9 items-center gap-1.5 rounded-md px-2.5 text-sm text-muted-foreground transition-colors outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring @max-2xl:px-1.5",
+                  name === tab && "font-medium text-primary hover:text-primary"
+                )}
+              >
+                <Icon aria-hidden className="size-4 @max-2xl:hidden" />
+                {label}
+                {(name === "code"
+                  ? dock.unsaved(id)
+                  : name === "settings" && dock.forms.has(id)) && (
+                  <span className="text-xs text-warn">unsaved</span>
+                )}
+              </a>
+            ))}
+          </nav>
+        </div>
       </header>
       {agent.account && dock.canEdit && (signedOut || refused) && (
         <NotSignedIn
@@ -616,6 +628,7 @@ function Main(props: {
           {tab === "graph" && <GraphView agent={agent} />}
           {tab === "work" && <WorkView agent={agent} />}
           {tab === "code" && <CodeTab agent={agent} rest={rest} />}
+          {tab === "app" && <AppTab key={id} id={id} name={agent.name} />}
           {tab === "runs" && <RunsTab key={id} agent={agent} chosen={rest} />}
           {tab === "tests" && <TestsTab agent={agent} chosen={rest} />}
           {tab === "versions" && <VersionsTab agent={agent} chosen={rest} />}

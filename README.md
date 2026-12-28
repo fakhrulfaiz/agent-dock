@@ -136,6 +136,7 @@ Read [what that allows](docs/security.md#editing-on-the-page) first.
 | [Connect a coding agent](docs/connect-a-coding-agent.md) | Claude Code, OpenCode or Agentry builds your agents: MCP, skills, commands |
 | [Agents that ask other agents](docs/other-agents.md) | One agent uses another as a tool or as a node of its graph |
 | [Files and pictures](docs/files.md) | What each kind of agent takes, and how to give a file back |
+| [Web apps](docs/web-apps.md) | The pages and the API that an agent's code brings, and who may open them |
 | [MCP servers](docs/mcp-servers.md) | Tools of other programs for your agents, and which ask you first |
 | [Run with a fence](docs/fence.md) | An agent on this computer that sees only its own folder and the sites you allow (Linux) |
 | [Run in a sandbox](docs/sandbox.md) | An agent that cannot reach your files, on this computer or another one |

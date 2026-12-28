@@ -4,6 +4,7 @@ export type Tab =
   | "graph"
   | "work"
   | "code"
+  | "app"
   | "runs"
   | "tests"
   | "versions"

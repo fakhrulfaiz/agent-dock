@@ -82,6 +82,7 @@ def page_time() -> int:
         return 0
 
 
+NOWHERE = "'none'"
 OPEN_PATHS = {"/healthz", *PAGE_PATHS}
 
 # A resumed task has to lead its stream again; the SDK calls that an error.
@@ -174,8 +175,8 @@ async def not_its_own(request: Request, ledger: Ledger, app: str) -> Response | 
     return None
 
 
-def page_file(path: Path) -> Response:
-    """Only the page's own files may run in it."""
+def page_file(path: Path, apps: str | None = None) -> Response:
+    """Only the page's own files may run in it. `apps`: where the web apps of agents are, which it may show in a frame."""
     return Response(path.read_bytes(), media_type=TYPES[path.suffix], headers={
         "Cache-Control": "no-store",
         "X-Frame-Options": "DENY",
@@ -183,7 +184,7 @@ def page_file(path: Path) -> Response:
         "Referrer-Policy": "no-referrer",
         "Content-Security-Policy": (
             "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; font-src 'self'; img-src data: blob:; "
-            "base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+            f"frame-src {apps or NOWHERE}; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
         ),
     })
 
@@ -286,7 +287,7 @@ def create_app(settings: Settings, token: str):
     servers.team = Team(servers.load, host, ways)
 
     async def page(request):
-        return page_file(PAGE_PATHS[request.url.path])
+        return page_file(PAGE_PATHS[request.url.path], studio.front.base(request))
 
     async def runs(request):
         rows = [
@@ -318,6 +319,7 @@ def create_app(settings: Settings, token: str):
                 "warning": agent.warning if agent.framework in KINDS and not agent.problem else None,
                 "model": agent.model, "models": agent.models, "version": agent.fingerprint(), "takes": forms.names(agent.takes), "returns": forms.names(agent.returns), "fields": forms.fields(agent.takes),
                 "files": attachments.offer(agent) if agent.framework in KINDS else None,
+                "app": studio.web.about(agent.id)["state"] == "running" and ("pages" if studio.web.about(agent.id)["pages"] else "api") or None,
                 "account": KINDS[agent.framework].own_account(agent) if agent.framework in KINDS else None,
             })
         return JSONResponse({"agents": rows, "edit": settings.edit, "agents_dir": str(settings.agents_dir.resolve()), "updated": page_time() != started_with, "file_bytes": settings.file_bytes, **for_page()})
@@ -359,6 +361,7 @@ def create_app(settings: Settings, token: str):
         if traces:
             reapers.append(asyncio.create_task(traces.send_forever()))
         reapers.append(asyncio.create_task(tells.forever()))
+        reapers.append(asyncio.create_task(studio.start_chosen()))
         try:
             async with connection.run(app):
                 yield
@@ -371,6 +374,7 @@ def create_app(settings: Settings, token: str):
             for entry in hosted.values():
                 await entry.close()
             await studio.sign_ins.close()
+            await studio.front.close()
             await studio.web.close()
             await studio.trials.close()
             await studio.inspector.close()
@@ -398,4 +402,5 @@ def create_app(settings: Settings, token: str):
         ],
         lifespan=lifespan,
     )
+    studio.front.inner = app
     return TokenAuth(app, token, Apps(settings.state_dir))

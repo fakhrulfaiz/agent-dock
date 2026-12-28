@@ -62,6 +62,12 @@ Opening an agent on the page loads its code, just like `dock check` does.
 - Saving needs a moment in which no other program has the file open. Otherwise it is refused and nothing changes.
 - A copy of an agent leaves out links.
 
+## Web apps of agents
+
+The [web app of an agent](web-apps.md) is code like the agent itself. Its pages are on another port, so for a browser they are another site: they cannot read
+the page of agent-dock, its token or your agents. You come in from the page of agent-dock; anybody else needs the token of an app. **Anyone with the address can use it** removes that check, and
+what they ask can cost money: set [limits](limits.md) first. The app gets only its own cookies, and none of the tokens that let somebody in.
+
 ## MCP servers
 
 agent-dock connects to the [MCP servers](mcp-servers.md) of an agent and keeps the token to itself. The agent can only use the tools you turned on, and
@@ -125,6 +131,8 @@ agents.example.com {
 	reverse_proxy 127.0.0.1:8790
 }
 ```
+
+For the [web apps of agents](web-apps.md), give their port an address of its own as well, never a path under this one.
 
 With another web server, switch off buffering for this site, or replies arrive in one piece, and pass on
 the `Host` and `X-Forwarded-Proto` headers. Run agent-dock as a user of its own that has no access to

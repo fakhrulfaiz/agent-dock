@@ -48,6 +48,14 @@ def state_dir() -> Path:
     return Path(os.environ.get("DOCK_STATE_DIR", "state")).resolve()
 
 
+def web_url() -> str:
+    """Only an origin: it also goes into a header that says what the page may show in a frame."""
+    value = os.environ.get("DOCK_WEB_URL", "").strip().rstrip("/")
+    if value and not re.fullmatch(r"https?://(?:[A-Za-z0-9.-]+|\[[0-9A-Fa-f:]+\])(?::\d{1,5})?", value):
+        raise SystemExit(f"DOCK_WEB_URL must be like https://apps.example.com, not '{value}'")
+    return value
+
+
 def file_bytes() -> int:
     """The largest file of a message."""
     return max(1, int(number("DOCK_FILE_MB", "10", float) * 1024 * 1024))
@@ -67,6 +75,8 @@ class Settings:
     trash_days: float = 0  # how long the trash and the copies from before updates are kept; 0 is for ever
     file_bytes: int = 10 * 1024 * 1024  # the largest file; a message may have twice as much
     tell_hosts: tuple[str, ...] = ()  # that may be told when a message is done
+    web_port: int = 0  # for the web apps of agents; 0 is any free one
+    web_url: str = ""  # where people reach that port, when a web server with HTTPS stands in front
     edit: bool = False  # the page may write agents, which is running code as this user
 
     @classmethod
@@ -88,6 +98,8 @@ class Settings:
             trash_days=number("DOCK_TRASH_DAYS", "0", float),
             file_bytes=file_bytes(),
             tell_hosts=tuple(host.strip().lower() for host in os.environ.get("DOCK_TELL_HOSTS", "").split(",") if host.strip()),
+            web_port=number("DOCK_WEB_PORT", str(port() + 1)),
+            web_url=web_url(),
             edit=os.environ.get("DOCK_EDIT") == "1",
         )
 

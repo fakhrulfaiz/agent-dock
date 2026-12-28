@@ -12,6 +12,8 @@ agent-dock is set up with environment variables. Only `DOCK_TOKEN` is required, 
 | `DOCK_STATE_DIR` | `./state` | Where conversations are saved |
 | `DOCK_PACKAGES_DIR` | in each agent's folder | Where the packages of agents go. For a [container](docker.md), which cannot use those of another system |
 | `DOCK_EDIT` | off | `1` lets the page make, change and delete agents. Read [Security](security.md#editing-on-the-page) first |
+| `DOCK_WEB_PORT` | one above `DOCK_PORT` | The port for the [web apps of agents](web-apps.md). It opens when the first one starts |
+| `DOCK_WEB_URL` | none | Where people reach that port through a web server with HTTPS, such as `https://apps.example.com` |
 | `DOCK_IDLE_MINUTES` | `15` | How long an unused agent keeps its process before it is closed. The next message starts it again |
 | `DOCK_CREW_PROCESSES` | `4` | How many messages one CrewAI agent, Python function or program works on at once. More messages wait. Each takes memory. `at_once` in its [limits](limits.md) comes first |
 | `DOCK_RUN_MINUTES` | no limit | How long an agent without a [limit](limits.md) of its own may work on one message |

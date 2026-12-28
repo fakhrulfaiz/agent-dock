@@ -91,8 +91,7 @@ export function SettingsTab({ agent, part }: { agent: Agent; part?: string }) {
           open={part === "variables"}
         />
         {dock.kindOf(agent).code !== false &&
-          dock.kindOf(agent).here !== false &&
-          !loaded.inside.runs_in?.startsWith("sandbox") && (
+          dock.kindOf(agent).here !== false && (
             <WebServer
               key={`${agent.id} server`}
               id={agent.id}

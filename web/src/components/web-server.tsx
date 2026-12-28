@@ -1,11 +1,13 @@
 import { ExternalLinkIcon, PlayIcon, SquareIcon } from "lucide-react"
 import { useCallback, useEffect, useState } from "react"
 
-import { Card, Problem } from "@/components/form"
+import { Line } from "@/components/copy-line"
+import { Card, Check, Problem, Quiet } from "@/components/form"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { filePath, get, messageOf, of, send } from "@/lib/api"
 import { dock } from "@/lib/dock"
+import { linkTo } from "@/lib/route"
 
 type State = {
   command: string | null // what agent.yaml says
@@ -14,7 +16,64 @@ type State = {
   state: "stopped" | "starting" | "running" | "ended"
   port: number | null
   problem: string
+  pages: boolean
+  address: string | null
+  public: boolean
+  web_port: number | null
   log: string[]
+}
+
+/** `ui/` is a folder with pages, everything else a command. */
+const serveOf = (typed: string, port_variable: string) =>
+  !typed
+    ? {}
+    : /^\S+\/$/.test(typed)
+      ? { folder: typed.replace(/\/+$/, "") }
+      : { command: typed, port_variable }
+
+/** Lets the person in once: the app is on another port, which has no sign-in of its own. */
+const enter = async (id: string) =>
+  (await send<{ url: string }>("POST", of(id, "/server/open"), {})).url
+
+type Place = { path: string; file: string; line: number }
+type Has = { made_with: string; pages: Place[]; api: Place[] }
+
+const FEW = 8
+
+/** Pages or addresses of the API, each a link to its line in the code. */
+function Places(props: { id: string; title: string; places: Place[] }) {
+  const [all, setAll] = useState(false)
+  const { id, title, places } = props
+  if (!places.length) return null
+  return (
+    <div className="grid grid-cols-[4rem_1fr] items-baseline gap-2">
+      <span className="text-sm text-muted-foreground">{title}</span>
+      <ul className="flex min-w-0 flex-wrap gap-1.5">
+        {(all ? places : places.slice(0, FEW)).map((one) => (
+          <li key={one.path} className="max-w-full">
+            <a
+              href={linkTo(id, "code", `${one.file}:${one.line}`)}
+              title={`${one.file}, line ${one.line}`}
+              className="block rounded-md bg-field px-2 py-0.5 font-mono text-xs break-all hover:text-foreground hover:underline"
+            >
+              {one.path}
+            </a>
+          </li>
+        ))}
+        {places.length > FEW && !all && (
+          <li>
+            <button
+              type="button"
+              className="rounded-md px-2 py-0.5 text-xs text-muted-foreground hover:text-foreground"
+              onClick={() => setAll(true)}
+            >
+              {places.length - FEW} more
+            </button>
+          </li>
+        )}
+      </ul>
+    </div>
+  )
 }
 
 const WORDS = {
@@ -23,12 +82,43 @@ const WORDS = {
   running: "Running",
   ended: "Stopped",
 }
-/** A link to 127.0.0.1 works only where Agent dock runs, not from another device through a proxy. */
-const HERE = ["localhost", "127.0.0.1", "[::1]"].includes(location.hostname)
 
-/** The web server of an agent: its command, Start and Stop, the port and the last lines of its log. */
+/** The app of an agent in the page. It is another origin, so it cannot reach this page or its token. */
+export function AppTab({ id, name }: { id: string; name: string }) {
+  const [url, setUrl] = useState("")
+  const [problem, setProblem] = useState("")
+  useEffect(() => {
+    let current = true
+    enter(id).then(
+      (found) => current && setUrl(found),
+      (error) => current && setProblem(messageOf(error))
+    )
+    return () => {
+      current = false
+    }
+  }, [id])
+  if (problem)
+    return (
+      <div className="p-4">
+        <Problem>{problem}</Problem>
+      </div>
+    )
+  return url ? (
+    <iframe
+      title={name}
+      src={url}
+      sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-modals allow-downloads"
+      className="size-full border-0 bg-white"
+    />
+  ) : (
+    <Quiet>Loading…</Quiet>
+  )
+}
+
+/** The web app that an agent's code brings: its command, Start and Stop, its address, who may open it, and its log. */
 export function WebServer({ id, version }: { id: string; version: string }) {
   const [found, setFound] = useState<State | null>(null)
+  const [has, setHas] = useState<Has | null>(null)
   const [typed, setTyped] = useState<string | null>(null)
   const [problem, setProblem] = useState("")
   const [busy, setBusy] = useState(false)
@@ -41,8 +131,13 @@ export function WebServer({ id, version }: { id: string; version: string }) {
   )
   useEffect(() => {
     void load()
-  }, [load, version])
+    get<Has>(of(id, "/server/has")).then(setHas, () => setHas(null))
+  }, [load, id, version])
   const goes = found?.state === "starting" || found?.state === "running"
+  const running = found?.state === "running"
+  useEffect(() => {
+    if (running) void dock.refresh()
+  }, [running])
   useEffect(() => {
     if (!goes) return
     const timer = setInterval(() => !document.hidden && void load(), 1000)
@@ -57,11 +152,7 @@ export function WebServer({ id, version }: { id: string; version: string }) {
     )
     await send("PUT", of(id, "/settings"), {
       version,
-      values: {
-        serve: command.trim()
-          ? { command: command.trim(), port_variable: found.port_variable }
-          : {},
-      },
+      values: { serve: serveOf(command.trim(), found.port_variable) },
     })
     await dock.refresh()
   }
@@ -74,12 +165,28 @@ export function WebServer({ id, version }: { id: string; version: string }) {
       setProblem(messageOf(error))
     }
     await load()
+    void dock.refresh() // the App tab comes and goes with it
     setTyped(null)
     setBusy(false)
   }
   return (
-    <Card title="Server" folds={!found.command && !goes}>
+    <Card title="Web app" folds={!found.command && !found.suggested && !goes}>
       <Problem>{problem || found.problem}</Problem>
+      {has?.made_with && (
+        <>
+          <p className="text-sm">
+            {has.made_with}
+            <span className="text-muted-foreground">
+              {" · "}
+              {[has.pages.length && "pages", has.api.length && "API"]
+                .filter(Boolean)
+                .join(" and ") || "nothing found to open"}
+            </span>
+          </p>
+          <Places id={id} title="Pages" places={has.pages} />
+          <Places id={id} title="API" places={has.api} />
+        </>
+      )}
       <form
         autoComplete="off"
         className="flex flex-wrap items-center gap-2"
@@ -126,27 +233,60 @@ export function WebServer({ id, version }: { id: string; version: string }) {
           </Button>
         )}
       </form>
-      <p role="status" className="flex flex-wrap items-center gap-x-3 text-sm">
-        {found.state !== "stopped" && (
-          <span className="font-medium">{WORDS[found.state]}</span>
-        )}
-        {goes && (
-          <span className="text-muted-foreground">
-            Port {found.port}
-            {!HERE && " on the computer where Agent dock runs"}
-          </span>
-        )}
-        {found.state === "running" && HERE && (
-          <a
-            className="flex items-center gap-1 underline underline-offset-3"
-            href={`http://127.0.0.1:${found.port}/`}
-            target="_blank"
-            rel="noreferrer"
+      {found.state !== "stopped" && (
+        <p role="status" className="text-sm font-medium">
+          {WORDS[found.state]}
+        </p>
+      )}
+      {found.state === "running" && (
+        <>
+          {found.address ? (
+            <div className="flex items-center gap-2">
+              <div className="min-w-0 flex-1">
+                <Line text={found.address} />
+              </div>
+              {found.pages && (
+                <Button
+                  variant="outline"
+                  onClick={() => {
+                    // Opened at once, or the browser takes it for a pop-up.
+                    const page = window.open("", "_blank")
+                    void act(async () => {
+                      try {
+                        const url = await enter(id)
+                        if (page) {
+                          page.opener = null
+                          page.location.href = url
+                        }
+                      } catch (error) {
+                        page?.close()
+                        throw error
+                      }
+                    })
+                  }}
+                >
+                  <ExternalLinkIcon /> Open
+                </Button>
+              )}
+            </div>
+          ) : (
+            <p className="text-sm text-warn">
+              Set DOCK_WEB_URL to the address of port {found.web_port}
+            </p>
+          )}
+          <Check
+            checked={found.public}
+            disabled={!dock.canEdit || busy}
+            onChange={(yes) =>
+              void act(() =>
+                send("PUT", of(id, "/server/share"), { public: yes })
+              )
+            }
           >
-            Open <ExternalLinkIcon aria-hidden className="size-3.5" />
-          </a>
-        )}
-      </p>
+            Anyone with the address can use it
+          </Check>
+        </>
+      )}
       {found.log.length > 0 && (
         <pre
           tabIndex={0}

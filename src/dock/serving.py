@@ -11,6 +11,8 @@ import socket
 from collections import deque
 from pathlib import Path
 
+import httpx
+
 from dock import fence, system
 from dock.agents import Agent
 from dock.files import FileProblem
@@ -28,11 +30,23 @@ def free_port() -> int:
         return one.getsockname()[1]
 
 
+async def has_pages(port: int) -> bool:
+    """Whether its first address shows a page, or leads to one, such as a sign-in."""
+    try:
+        async with httpx.AsyncClient(trust_env=False, timeout=10) as client:
+            async with client.stream("GET", f"http://127.0.0.1:{port}/", headers={"Accept": "text/html"}) as answer:
+                return 300 <= answer.status_code < 400 or (answer.is_success or answer.status_code == 401) and "html" in answer.headers.get("content-type", "")
+    except httpx.HTTPError:
+        return False
+
+
 class Running:
-    def __init__(self, port: int) -> None:
+    def __init__(self, port: int | None) -> None:
+        self.folder: tuple[Path, str] | None = None  # the agent and the folder in it, of pages that are only files; then there is no process and no port
         self.port = port
         self.state = "starting"  # running, ended
         self.problem = ""
+        self.pages = False  # whether it has pages to look at, or only an API
         self.lines: deque[str] = deque(maxlen=LINES)
         self.task: asyncio.Task | None = None
 
@@ -45,20 +59,35 @@ class WebServers:
     def about(self, agent_id: str) -> dict:
         one = self.running.get(agent_id)
         if one is None:
-            return {"state": "stopped", "port": None, "problem": "", "log": []}
-        return {"state": one.state, "port": one.port, "problem": one.problem, "log": list(one.lines)}
+            return {"state": "stopped", "port": None, "problem": "", "pages": False, "log": []}
+        return {"state": one.state, "port": one.port, "problem": one.problem, "pages": one.pages, "log": list(one.lines)}
 
     async def start(self, agent: Agent) -> None:
         if (one := self.running.get(agent.id)) and one.state != "ended":
             raise FileProblem("Its server is running already", 409)
         if agent.serve is None:
             raise FileProblem("agent.yaml says nothing about a server. Give a command first")
+        if agent.serve.folder:
+            folder = agent.directory / agent.serve.folder
+            if not (folder / "index.html").is_file():
+                raise FileProblem(f"There is no {agent.serve.folder}/index.html", 404)
+            one = self.running[agent.id] = Running(None)
+            one.folder, one.pages, one.state = (agent.directory, agent.serve.folder), True, "running"
+            return
         if missing := [name for name in agent.env if not agent.value_of(agent.key_for(name))]:
             raise FileProblem(f"Needs values: {', '.join(missing)}")
         if agent.fenced and (problem := fence.unavailable()):
             raise FileProblem(f"{agent.name} cannot start: {problem}")
         one = self.running[agent.id] = Running(free_port())
         one.task = asyncio.create_task(self._run(agent, one))
+
+    def port_of(self, agent_id: str) -> int | None:
+        one = self.running.get(agent_id)
+        return one.port if one is not None and one.state == "running" else None
+
+    def folder_of(self, agent_id: str) -> tuple[Path, str] | None:
+        one = self.running.get(agent_id)
+        return one.folder if one is not None else None
 
     async def stop(self, agent_id: str) -> None:
         one = self.running.pop(agent_id, None)
@@ -141,6 +170,7 @@ class WebServers:
                 one.problem = "It listened for other computers, so it was stopped. Give it 127.0.0.1 in its command"
                 group.kill()
                 return
+            one.pages = await has_pages(one.port)
             one.state = "running"
             return
 

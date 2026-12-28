@@ -36,7 +36,7 @@ the first line of agent.yaml names the Git address the code came from, you may r
 
 Code from a repository: the agent is its graph, crew or function, taken out of the program around it, and agent-dock gives it its ways in (chat page,
 JSON, AG-UI, A2A). So it must load and answer with no web server running, and importing it must need no database, server or network: make a connection
-when it is first used. List every variable the code reads in `env` of agent.yaml. If it has a web server, describe it under `serve` in agent.yaml.
+when it is first used. List every variable the code reads in `env` of agent.yaml. If it has a web app or an API of its own, describe it under `serve` in agent.yaml.
 
 The person may have tests. They are not in this folder, so that a change is not made only to fit them: repair the cause, for every message of
 that kind. End with a short list: what you changed, what you checked and confirmed, and what the person still has to fill in.

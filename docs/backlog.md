@@ -177,6 +177,9 @@ It is there for every kind of agent, see [sandbox.md](sandbox.md). What is left:
 | Scheduled messages from Agentry arrive with extra text around them | S | The plugin sends only what the person wrote |
 | Runs are not counted in Agentry's usage | M | Needs a change in Agentry too |
 | On Windows, new packages for an agent wait for its running work, and the message fails after a minute | M | A second environment beside the old one |
+| A web app that opens a WebSocket at a fixed address (`/ws`) cannot reach it under `/<agent>/app/` | M | A port of its own for that app |
+| A web app of an agent in a sandbox cannot be started | M | Start it in the sandbox and pass on through Agentry Sandbox |
+| A cookie that a script of a web app sets itself does not reach its server | S | Pass on cookies that only the browser made, without those of other programs on the host |
 | Agents cannot take Kanban cards in Agentry | L | Needs a change in Agentry too |
 
 ## Not planned

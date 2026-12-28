@@ -19,13 +19,14 @@ from starlette.requests import Request
 from starlette.responses import JSONResponse, Response
 from starlette.routing import Route
 
-from dock import attachments, cases, checks, files, folders, forms, judge, keys, kinds, limits, makers, making, newer, packing, pages, past, programs, sandbox, signing, starters, system, team, variables, versions, web
+from dock import attachments, cases, checks, files, folders, forms, judge, keys, kinds, limits, makers, making, newer, packing, pages, past, programs, routes, sandbox, signing, starters, system, team, variables, versions, web
 from dock.agents import Agent, list_agents, load_agent
 from dock.apps import Apps
 from dock.bring import bring, found_folder
 from dock.config import Settings
 from dock.edit import Project
 from dock.files import FileProblem
+from dock.front import TICKET, Front
 from dock.helper import Helper
 from dock.prices import prices
 from dock.process import Inspector, Pool, forget_packages
@@ -84,6 +85,7 @@ class Studio:
         self.trials = Trials(settings.state_dir, servers)
         self.apps = Apps(settings.state_dir)
         self.web = WebServers(settings.state_dir)
+        self.front = Front(settings, self.web.port_of, self.web.folder_of)
         self.repositories = Repositories(settings.state_dir / "brought")
 
     # ---------- what every route does ----------
@@ -282,20 +284,58 @@ class Studio:
 
     async def server_state(self, request: Request, agent: Agent) -> dict:
         serve = agent.serve
-        suggested = None if serve or not agent.kind.code or agent.in_sandbox else await asyncio.to_thread(web.suggest, agent.directory)
-        return {"command": serve.written() if serve else None, "suggested": suggested, "port_variable": serve.port_variable if serve else "PORT", **self.web.about(agent.id)}
+        suggested = None if serve else await asyncio.to_thread(web.suggest, agent.directory)
+        if suggested and not suggested.endswith("/") and (not agent.kind.code or agent.in_sandbox):
+            suggested = None
+        return {"command": serve.written() if serve else None, "suggested": suggested, "port_variable": serve.port_variable if serve else "PORT", **self.web.about(agent.id),
+                "address": self.front.address(request, agent.id), "public": self.front.choices.of(agent.id)["public"], "web_port": self.front.port}
+
+    async def server_has(self, request: Request, agent: Agent) -> dict:
+        """What it would show, before anybody starts it."""
+        return await asyncio.to_thread(routes.of, agent.directory)
 
     async def start_server(self, request: Request, body: dict) -> dict:
         agent = self.agent_of(request)
         if agent.problem:
             raise FileProblem(agent.problem, 422)
+        await self.front.listen()
         await self.web.start(agent)
+        self.front.choices.set(agent.id, on=True)
         return await self.server_state(request, agent)
 
     async def stop_server(self, request: Request, body: dict) -> dict:
         agent = self.agent_of(request)
         await self.web.stop(agent.id)
+        self.front.doors.shut(agent.id)
+        self.front.choices.set(agent.id, on=False)
         return await self.server_state(request, agent)
+
+    async def share_server(self, request: Request, body: dict) -> dict:
+        """Whether anybody who reaches the address may use it, or only who is signed in here."""
+        agent = self.agent_of(request)
+        if not isinstance(body.get("public"), bool):
+            raise FileProblem("Send public as true or false")
+        self.front.choices.set(agent.id, public=body["public"])
+        return await self.server_state(request, agent)
+
+    async def open_server(self, request: Request, agent: Agent) -> dict:
+        """An address that lets the person in once, for a new window or the frame of this page."""
+        address = self.front.address(request, agent.id)
+        if address is None:
+            raise FileProblem("Set DOCK_WEB_URL to the address of the port for apps", 409)
+        return {"url": f"{address}?{TICKET}={self.front.doors.ticket(agent.id, request.headers.get('origin'))}"}
+
+    async def start_chosen(self) -> None:
+        """The apps that were on when agent-dock ended."""
+        for agent_id, one in self.front.choices.all().items():
+            agent = load_agent(self.settings.agents_dir, agent_id) if one.get("on") is True else None
+            if agent is None or agent.problem or agent.serve is None:
+                continue
+            try:
+                await self.front.listen()
+                await self.web.start(agent)
+            except FileProblem as problem:
+                log.error("The app of agent %s could not start: %s", agent_id, problem)
 
     # ---------- changing ----------
 
@@ -859,6 +899,8 @@ class Studio:
             await self.trials.stop(agent.id)
             await self.web.stop(agent.id)
             self.trials.forget(agent.id)
+            self.front.doors.shut(agent.id)
+            self.front.choices.forget(agent.id)
             await self.helper.discard(agent)
             await self.pool.settled(agent.id)
             await self.servers.leave(agent.directory)
@@ -913,6 +955,9 @@ class Studio:
             Route(f"{one}/server", self.reads(self.server_state), methods=["GET"]),
             Route(f"{one}/server", self.writes(self.start_server), methods=["POST"]),
             Route(f"{one}/server", self.writes(self.stop_server), methods=["DELETE"]),
+            Route(f"{one}/server/has", self.reads(self.server_has), methods=["GET"]),
+            Route(f"{one}/server/share", self.writes(self.share_server), methods=["PUT"]),
+            Route(f"{one}/server/open", self.reads(self.open_server), methods=["POST"]),
             Route("/recent", self.recent),
             Route("/folders", self.list_folders, methods=["GET"]),
             Route("/programs", self.list_programs, methods=["GET"]),

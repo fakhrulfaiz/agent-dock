@@ -30,7 +30,7 @@ env: [DEEPSEEK_API_KEY]
 | `page_tools` | none | Tools that [a web page carries out](web-page.md#tools-that-your-page-carries-out) for the agent |
 | `model` | none | The model used when the caller does not choose one |
 | `models` | none | The models a caller may choose. A [coding agent](coding-agents.md#models) without it offers all its program has |
-| `serve` | none | Its [web server](#a-web-server) |
+| `serve` | none | Its [web app](#a-web-app) |
 | `env` | none | Environment variables the agent may see. `NAME=OTHER` gives it the [key](keys.md#different-keys-for-different-agents) `OTHER` as `NAME` |
 | `connection` | none | `deepseek`, `openai` or `gemini`: agent-dock [keeps the key and asks the model](keys.md#keep-a-key-away-from-the-agent) for the agent. `deepseek=OTHER` uses the key `OTHER`. Not for a coding agent |
 | `judge` | the agent's `connection` and `model` | Which model [judges replies](tests.md#let-a-model-judge) in tests that ask for it: `{connection: deepseek, model: deepseek-flash}`. Not for a coding agent |
@@ -132,9 +132,9 @@ To draw the graph before the values are there, agent-dock loads the code with ma
 cannot load with them, the page says **Needs values** with their names. Code is easier to work with when importing it needs no server and no real
 value.
 
-## A web server
+## A web app
 
-For code that also has a web server:
+For code that also has pages or an API:
 
 ```yaml
 serve:
@@ -142,10 +142,19 @@ serve:
   port_variable: PORT        # optional: the variable that gets the port too
 ```
 
-A person starts it under **Settings**, **Server**; nothing else does. agent-dock chooses a free port and puts it in place of `{port}`. The server
+A person starts it under **Settings**, **Web app**. It stays on until you stop it, also when agent-dock starts again. agent-dock chooses a free port and puts it in place of `{port}`. The server
 must listen on `127.0.0.1` only; on Linux and Windows one that listens for other computers is stopped. It gets the variables in `env` and nothing
 else of yours, runs with the packages of the agent, and in the [fence](fence.md) when the agent does. It is not started for an agent in a sandbox.
 A database that it needs is not started for you.
+
+Pages that are only files need no command. This shows `ui/index.html`:
+
+```yaml
+serve:
+  folder: ui
+```
+
+Who can open it, its address and its links: [Web apps of agents](web-apps.md).
 
 ## Packages
 

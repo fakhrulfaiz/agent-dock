@@ -172,9 +172,8 @@ The fields of [`agent.yaml`](agent-yaml.md) and the packages.
 is never shown again; a plain value such as a host or a port is. A key of a known provider such as DeepSeek is shared by all agents; every other value
 is for this agent only. **In the code** lists names that the code reads and `env` does not have, each with a button that adds it.
 
-**Server** starts the [web server of the agent](agent-yaml.md#a-web-server), when it has one. Enter the command, or keep the one suggested, and press
-**Start**. It shows the port and the last lines of its log. It listens only on the computer where agent-dock runs, so from another device the page
-shows the port and no link. It stops when agent-dock stops.
+**Web app** starts the [pages or the API](web-apps.md) that the agent's code brings. It lists what it found in the code before anything runs: what it is made with, the pages, and the addresses of the API. Enter the command, or keep the one suggested, and press **Start**. It shows
+the address, the last lines of its log, and a switch that lets anyone with the address use it. With pages, the agent also gets an **App** tab.
 
 **Keys** shows which keys the agent uses, lets you give it another key for a name, and checks keys of providers. See [Keys](keys.md).
 
