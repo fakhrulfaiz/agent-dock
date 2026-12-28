@@ -152,8 +152,8 @@ anything else on the server.
   address of the page, not your words. With `DOCK_CONTEXT7=1`, Context7 receives the questions that are asked with it.
 - Finished runs go to [another tool for traces](traces.md) only when `DOCK_TRACES_URL` is set, and what people wrote only with `DOCK_TRACES_TEXT=1`.
 - An agent that [runs somewhere else](agents-elsewhere.md) gets your messages and files at its address. Its token goes to no other address.
-- **A Git address** under **New** is opened when you press **Look at it**, by the Git of this computer with the sign-in it has there. Nothing in it is run before you press
-  **Create**. After that the code runs as you, like any other agent.
+- **A Git address** under **New** is opened when you press **Look at it**, by the Git of this computer with the sign-in it has there. Nothing in it is installed or run before you press
+  **Set up** on the page of the new agent. After that the code runs as you, like any other agent.
 - **Check** beside a key sends that key to its own provider, to ask whether it is accepted. This happens only when you press it.
 - An MCP server gets what the agent passes to its tools. agent-dock connects to it when the agent works or you open its settings.
 - A [check of each answer](check-answers.md) with `judge` does the same for every message that people send: the message, the reply and your sentence go to the provider of the judge.

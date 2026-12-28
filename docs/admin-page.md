@@ -305,6 +305,9 @@ Choose **Code I have**, then where the code is:
 agent-dock copies the files into `agents`. The original stays as it is. **Create** then loads the agent, which installs its packages and runs its code as you, so only
 bring in code you trust. `.env` files, keys, databases and hidden files are left out.
 
+The new agent is **Not set up**: you can read its code and settings, and nothing of it is installed or run. **Set up** installs its packages and loads it. When that
+fails you see why, with **Repair** (your coding agent changes a copy, which you save) and **Try again**. When it brings a web app, a link to start that follows.
+
 About Git addresses:
 
 - The address of a folder on GitHub, GitLab or Bitbucket works too. For a branch, tag or commit write its name after `#`: `https://github.com/someone/agents#v2`.

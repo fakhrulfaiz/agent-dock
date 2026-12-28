@@ -1,5 +1,10 @@
-import { ExternalLinkIcon, PlayIcon, SquareIcon } from "lucide-react"
-import { useCallback, useEffect, useState } from "react"
+import {
+  ExternalLinkIcon,
+  PlayIcon,
+  SquareIcon,
+  WrenchIcon,
+} from "lucide-react"
+import { useCallback, useEffect, useRef, useState } from "react"
 
 import { Line } from "@/components/copy-line"
 import { Card, Check, Problem, Quiet } from "@/components/form"
@@ -115,8 +120,35 @@ export function AppTab({ id, name }: { id: string; name: string }) {
   )
 }
 
+/** After Set up: the way to a web app that the code brings, when agent-dock knows how to start it. */
+export function BringsApp({ id }: { id: string }) {
+  const [found, setFound] = useState<State | null>(null)
+  useEffect(() => {
+    get<State>(of(id, "/server")).then(setFound, () => {})
+  }, [id])
+  if (!found || found.state !== "stopped") return null
+  if (!found.command && !found.suggested) return null
+  return (
+    <p className="border-b px-4 py-2 text-sm">
+      It also has a web app.{" "}
+      <a
+        className="font-medium text-primary underline underline-offset-3"
+        href={linkTo(id, "settings", "app")}
+      >
+        Start it
+      </a>
+    </p>
+  )
+}
+
 /** The web app that an agent's code brings: its command, Start and Stop, its address, who may open it, and its log. */
-export function WebServer({ id, version }: { id: string; version: string }) {
+export function WebServer(props: {
+  id: string
+  version: string
+  shown?: boolean // somebody came for it
+}) {
+  const { id, version, shown } = props
+  const card = useRef<HTMLDivElement>(null)
   const [found, setFound] = useState<State | null>(null)
   const [has, setHas] = useState<Has | null>(null)
   const [typed, setTyped] = useState<string | null>(null)
@@ -133,6 +165,10 @@ export function WebServer({ id, version }: { id: string; version: string }) {
     void load()
     get<Has>(of(id, "/server/has")).then(setHas, () => setHas(null))
   }, [load, id, version])
+  const there = !!found
+  useEffect(() => {
+    if (shown && there) card.current?.scrollIntoView({ block: "start" })
+  }, [shown, there])
   const goes = found?.state === "starting" || found?.state === "running"
   const running = found?.state === "running"
   useEffect(() => {
@@ -170,132 +206,148 @@ export function WebServer({ id, version }: { id: string; version: string }) {
     setBusy(false)
   }
   return (
-    <Card title="Web app" folds={!found.command && !found.suggested && !goes}>
-      <Problem>{problem || found.problem}</Problem>
-      {has?.made_with && (
-        <>
-          <p className="text-sm">
-            {has.made_with}
-            <span className="text-muted-foreground">
-              {" · "}
-              {[has.pages.length && "pages", has.api.length && "API"]
-                .filter(Boolean)
-                .join(" and ") || "nothing found to open"}
-            </span>
-          </p>
-          <Places id={id} title="Pages" places={has.pages} />
-          <Places id={id} title="API" places={has.api} />
-        </>
-      )}
-      <form
-        autoComplete="off"
-        className="flex flex-wrap items-center gap-2"
-        onSubmit={(e) => {
-          e.preventDefault()
-          void act(async () => {
-            await save()
-            if (command.trim()) await send("POST", of(id, "/server"), {})
-          })
-        }}
-      >
-        <Input
-          aria-label="Command that starts the server"
-          title="{port} becomes the port. It also gets the port as PORT"
-          placeholder="python app.py"
-          className="min-w-0 flex-1 basis-60 font-mono text-xs"
-          value={command}
-          disabled={!dock.canEdit || goes}
-          onChange={(e) => setTyped(e.target.value)}
-        />
-        {dock.canEdit &&
-          (goes ? (
-            <Button
-              variant="outline"
-              disabled={busy}
-              onClick={() =>
-                void act(() => send("DELETE", of(id, "/server"), {}))
-              }
-            >
-              <SquareIcon /> Stop
-            </Button>
-          ) : (
-            <Button type="submit" disabled={busy || !command.trim()}>
-              <PlayIcon /> Start
-            </Button>
-          ))}
-        {dock.canEdit && !goes && typed !== null && (
+    <div ref={card} className="scroll-mt-4">
+      <Card title="Web app" folds={!found.command && !found.suggested && !goes}>
+        <Problem>{problem || found.problem}</Problem>
+        {found.problem && !problem && !goes && dock.canEdit && (
           <Button
-            variant="ghost"
-            disabled={busy}
-            onClick={() => void act(save)}
-          >
-            Save
-          </Button>
-        )}
-      </form>
-      {found.state !== "stopped" && (
-        <p role="status" className="text-sm font-medium">
-          {WORDS[found.state]}
-        </p>
-      )}
-      {found.state === "running" && (
-        <>
-          {found.address ? (
-            <div className="flex items-center gap-2">
-              <div className="min-w-0 flex-1">
-                <Line text={found.address} />
-              </div>
-              {found.pages && (
-                <Button
-                  variant="outline"
-                  onClick={() => {
-                    // Opened at once, or the browser takes it for a pop-up.
-                    const page = window.open("", "_blank")
-                    void act(async () => {
-                      try {
-                        const url = await enter(id)
-                        if (page) {
-                          page.opener = null
-                          page.location.href = url
-                        }
-                      } catch (error) {
-                        page?.close()
-                        throw error
-                      }
-                    })
-                  }}
-                >
-                  <ExternalLinkIcon /> Open
-                </Button>
-              )}
-            </div>
-          ) : (
-            <p className="text-sm text-warn">
-              Set DOCK_WEB_URL to the address of port {found.web_port}
-            </p>
-          )}
-          <Check
-            checked={found.public}
-            disabled={!dock.canEdit || busy}
-            onChange={(yes) =>
-              void act(() =>
-                send("PUT", of(id, "/server/share"), { public: yes })
+            variant="outline"
+            className="justify-self-start"
+            onClick={() =>
+              dock.ask(
+                id,
+                `The web app of this agent does not start: ${found.problem}. Its command is: ${command}. The end of its log:\n${found.log.slice(-15).join("\n")}\nRepair it.`
               )
             }
           >
-            Anyone with the address can use it
-          </Check>
-        </>
-      )}
-      {found.log.length > 0 && (
-        <pre
-          tabIndex={0}
-          aria-label="Log of the server"
-          className="max-h-60 overflow-auto rounded-md bg-muted p-2 text-xs wrap-anywhere whitespace-pre-wrap"
+            <WrenchIcon /> Repair
+          </Button>
+        )}
+        {has?.made_with && (
+          <>
+            <p className="text-sm">
+              {has.made_with}
+              <span className="text-muted-foreground">
+                {" · "}
+                {[has.pages.length && "pages", has.api.length && "API"]
+                  .filter(Boolean)
+                  .join(" and ") || "nothing found to open"}
+              </span>
+            </p>
+            <Places id={id} title="Pages" places={has.pages} />
+            <Places id={id} title="API" places={has.api} />
+          </>
+        )}
+        <form
+          autoComplete="off"
+          className="flex flex-wrap items-center gap-2"
+          onSubmit={(e) => {
+            e.preventDefault()
+            void act(async () => {
+              await save()
+              if (command.trim()) await send("POST", of(id, "/server"), {})
+            })
+          }}
         >
-          {found.log.slice(-40).join("\n")}
-        </pre>
-      )}
-    </Card>
+          <Input
+            aria-label="Command that starts the server"
+            title="{port} becomes the port. It also gets the port as PORT"
+            placeholder="python app.py"
+            className="min-w-0 flex-1 basis-60 font-mono text-xs"
+            value={command}
+            disabled={!dock.canEdit || goes}
+            onChange={(e) => setTyped(e.target.value)}
+          />
+          {dock.canEdit &&
+            (goes ? (
+              <Button
+                variant="outline"
+                disabled={busy}
+                onClick={() =>
+                  void act(() => send("DELETE", of(id, "/server"), {}))
+                }
+              >
+                <SquareIcon /> Stop
+              </Button>
+            ) : (
+              <Button type="submit" disabled={busy || !command.trim()}>
+                <PlayIcon /> Start
+              </Button>
+            ))}
+          {dock.canEdit && !goes && typed !== null && (
+            <Button
+              variant="ghost"
+              disabled={busy}
+              onClick={() => void act(save)}
+            >
+              Save
+            </Button>
+          )}
+        </form>
+        {found.state !== "stopped" && (
+          <p role="status" className="text-sm font-medium">
+            {WORDS[found.state]}
+          </p>
+        )}
+        {found.state === "running" && (
+          <>
+            {found.address ? (
+              <div className="flex items-center gap-2">
+                <div className="min-w-0 flex-1">
+                  <Line text={found.address} />
+                </div>
+                {found.pages && (
+                  <Button
+                    variant="outline"
+                    onClick={() => {
+                      // Opened at once, or the browser takes it for a pop-up.
+                      const page = window.open("", "_blank")
+                      void act(async () => {
+                        try {
+                          const url = await enter(id)
+                          if (page) {
+                            page.opener = null
+                            page.location.href = url
+                          }
+                        } catch (error) {
+                          page?.close()
+                          throw error
+                        }
+                      })
+                    }}
+                  >
+                    <ExternalLinkIcon /> Open
+                  </Button>
+                )}
+              </div>
+            ) : (
+              <p className="text-sm text-warn">
+                Set DOCK_WEB_URL to the address of port {found.web_port}
+              </p>
+            )}
+            <Check
+              checked={found.public}
+              disabled={!dock.canEdit || busy}
+              onChange={(yes) =>
+                void act(() =>
+                  send("PUT", of(id, "/server/share"), { public: yes })
+                )
+              }
+            >
+              Anyone with the address can use it
+            </Check>
+          </>
+        )}
+        {found.log.length > 0 && (
+          <pre
+            tabIndex={0}
+            aria-label="Log of the server"
+            className="max-h-60 overflow-auto rounded-md bg-muted p-2 text-xs wrap-anywhere whitespace-pre-wrap"
+          >
+            {found.log.slice(-40).join("\n")}
+          </pre>
+        )}
+      </Card>
+    </div>
   )
 }

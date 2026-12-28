@@ -30,7 +30,7 @@ import { Publish } from "@/components/publish"
 import { RunsTab } from "@/components/runs-tab"
 import { SetUp } from "@/components/set-up"
 import { SettingsTab } from "@/components/settings-tab"
-import { AppTab } from "@/components/web-server"
+import { AppTab, BringsApp } from "@/components/web-server"
 import { SignIn } from "@/components/sign-in"
 import { NotSignedIn } from "@/components/sign-in-button"
 import { State } from "@/components/state"
@@ -626,6 +626,9 @@ function Main(props: {
       )}
       {(tab === first[0] || tab === "code" || tab === "settings") &&
         inside?.warnings?.map((words) => <Strip key={words}>{words}</Strip>)}
+      {dock.justSetUp.has(id) && !isNew && !agent.app && tab === first[0] && (
+        <BringsApp key={id} id={id} />
+      )}
       <Elsewhere agent={agent} />
       <div className="relative flex min-h-0 flex-1">
         <div className="min-w-0 flex-1">
