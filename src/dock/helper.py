@@ -13,7 +13,7 @@ from dock import files, kinds, knowledge, system
 from dock.agents import TEST_FILES, TESTS, Agent, list_agents, load_agent
 from dock.config import Settings
 from dock.files import FileProblem
-from dock.process import Pool, forget_packages, inspect
+from dock.process import Pool, environment_of, forget_packages, inspect
 from dock.servers import Servers
 
 MARK = "best.json"  # the texts of the copy, to go back to
@@ -31,11 +31,15 @@ Never call a paid model, and never use or ask for a real key or password: give a
 push or deploy anything. You need not ask before you change files here. What you have to know about agent-dock is below, so do not look for it
 elsewhere on this computer.
 
-Code from a repository: importing it must not need a database, a server or a network, so make a connection when it is first used. List every
-variable the code reads in `env` of agent.yaml. If it has a web server, describe it under `serve` in agent.yaml.
+Do not guess. Before you use a name, an import, an entry point or a version, find it in the code here, in uv.lock or in the installed packages. When
+the first line of agent.yaml names the Git address the code came from, you may read that repository.
+
+Code from a repository: the agent is its graph, crew or function, taken out of the program around it, and agent-dock gives it its ways in (chat page,
+JSON, AG-UI, A2A). So it must load and answer with no web server running, and importing it must need no database, server or network: make a connection
+when it is first used. List every variable the code reads in `env` of agent.yaml. If it has a web server, describe it under `serve` in agent.yaml.
 
 The person may have tests. They are not in this folder, so that a change is not made only to fit them: repair the cause, for every message of
-that kind. End with a short list: what you changed, what you checked, and what the person still has to fill in.
+that kind. End with a short list: what you changed, what you checked and confirmed, and what the person still has to fill in.
 
 {rules}
 
@@ -154,14 +158,24 @@ class Helper:
             raise FileProblem("There is no coding agent on this computer. Add one under New agent first")
         self.renew(agent)
         decides = not chosen["asks_me"]
-        rules = RULES.format(commands=DECIDES if decides else ASKS, rules=self.guide(agent))
+        rules = RULES.format(commands=DECIDES if decides else ASKS, rules=self.guide(agent, self.place(agent) / "scratch" / "guides"))
         return kinds.helper(choice, list_agents(self.agents_dir), agent.id, self.place(agent), rules, not chosen["own_setup"], decides, self.agents_dir.resolve())
 
     @staticmethod
-    def guide(agent: Agent) -> str:
-        """What it has to know. An agent that does not load may need another framework than it says."""
-        text = knowledge.guide(agent.framework if not agent.problem and agent.framework in knowledge.frameworks() else None)
-        return f"{text}\n\nLists of the official pages, if you can read the web:\n" + "\n".join(f"- {name}: {address}" for name, address in knowledge.sources().items())
+    def guide(agent: Agent, folder: Path) -> str:
+        """What it has to know: in full the general skill and those of the frameworks its code uses. The others it can read in `folder`."""
+        used = knowledge.used_by(agent.directory, agent.framework)
+        folder.mkdir(parents=True, exist_ok=True)
+        others = [one for one in knowledge.frameworks() if one not in used]
+        for one in others:
+            (folder / f"{one}.md").write_text(knowledge.skill(one), encoding="utf-8")
+        parts = [*map(knowledge.skill, ["", *used])]
+        if others:
+            parts.append(f"Guides of the other frameworks, to read when you need one, are in {folder}: {', '.join(f'{one}.md' for one in others)}.")
+        if (packages := environment_of(agent)).is_dir():
+            parts.append(f"The installed packages of the agent are in {packages}. Read and search them to see how a library really works.")
+        parts.append("Lists of the official pages, if you can read the web:\n" + "\n".join(f"- {name}: {address}" for name, address in knowledge.sources().items()))
+        return "\n\n".join(parts)
 
     def repair(self, agent: Agent, run_id: str) -> None:
         """Remembers which run the request is about, to try its message again after the change."""

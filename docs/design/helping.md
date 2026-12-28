@@ -46,6 +46,14 @@ The scratch folder is `state/ask/<id>/scratch` (`DOCK_SCRATCH`; uv's cache and e
 Not done: putting every coding agent behind our own fence. It would give one rule for all of them, but its sign-in file is mounted alone and a renewal
 may fail, which would sign the person out; it loses the person's own setup; and there is no fence on Windows. It waits until each program is tried there.
 
+## What it is told
+
+The prompt has our rules, the general skill, and in full the skills of the agent frameworks that the code really uses (`knowledge.used_by`: imports,
+else the packages of pyproject.toml). agent.yaml may name another, and an agent that does not load still needs the right one. Two or more are given only
+when the code uses two, such as a Python function around a graph. The other skills are files in the scratch folder, named in the prompt, so it stays
+small. There is no skill for web frameworks: the agent is the graph, and agent-dock is what offers it. The prompt goes with the first message, the same
+to every program and also without the person's own setup. It also says where the installed packages are, to search there instead of guessing.
+
 ## Outside: MCP
 
 - `connect.py` calls the service's own routes in the same process. It has no other way to an agent, so every rule of the page holds.

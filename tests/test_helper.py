@@ -287,3 +287,35 @@ def test_it_goes_on_by_itself(helped):
     assert state_of(done) == "COMPLETED", done
     [run] = dock.http.get("/agents/talk/ask/conversations/c").json()["runs"]
     assert any(step["name"] == "Run a command" for step in run["steps"]), "what was allowed stays visible"
+
+
+def test_the_skills_of_what_the_code_uses(tmp_path):
+    from dock import knowledge
+
+    (tmp_path / "web").mkdir()
+    (tmp_path / "web/views.py").write_text("import django\nfrom graph import builder\n", encoding="utf-8")
+    (tmp_path / "graph.py").write_text("from langgraph.graph import StateGraph\n", encoding="utf-8")
+    assert knowledge.used_by(tmp_path, "crewai") == ["langgraph"]  # agent.yaml is wrong
+    assert knowledge.used_by(tmp_path, "python") == ["python", "langgraph"]  # a wrapper
+    (tmp_path / "team.py").write_text("from crewai import Crew\n", encoding="utf-8")
+    assert knowledge.used_by(tmp_path, "langgraph") == ["langgraph", "crewai"]
+    (tmp_path / "team.py").unlink()
+    (tmp_path / "graph.py").write_text("def broken(\n", encoding="utf-8")
+    (tmp_path / "pyproject.toml").write_text('[project]\ndependencies = ["google-adk==1.0"]\n', encoding="utf-8")
+    assert knowledge.used_by(tmp_path, "python")[-1] == "adk"
+
+
+@pytest.mark.parametrize("own_setup", [False, True])
+def test_the_skills_reach_each_program(server, tmp_path, own_setup):
+    write_agent(tmp_path / "agents", "talk", TALK)
+    names = ["claude-agent-acp", "codex-acp", "opencode", "gemini"]
+    env = fake_programs(tmp_path / "bin", *names) | {"DOCK_EDIT": "1", "HOME": str(tmp_path / "home"), "USERPROFILE": str(tmp_path / "home")}
+    (tmp_path / "home").mkdir()
+    dock = server(env)
+    for program in ("claude", "codex", "opencode", "gemini"):
+        dock.http.post("/agents/talk/ask", json={"choice": f"program:{program}", "own_setup": own_setup})
+        dock.http.post("/agents/talk/ask/a2a", json=dock.body("SendMessage", dock.params(program, f"told {program}")))
+        said = (tmp_path / "state/ask/talk/told").read_text(encoding="utf-8")
+        assert "# Agents for agent-dock" in said and "LangGraph" in said and said.rstrip().endswith(f"told {program}"), program
+        assert "crewai.md" in said and (tmp_path / "state/ask/talk/scratch/guides/crewai.md").is_file()
+        (tmp_path / "state/ask/talk/told").unlink()
