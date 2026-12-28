@@ -98,7 +98,7 @@ describe('what is sent', () => {
 describe('against a real service', () => {
   it('streams steps and text, and keeps one conversation per session', async () => {
     const first = await call(adapter(), request('echo', 's1', [user('u1', 'hello there')]))
-    expect(first.steps).toBe('think\nanswer')
+    expect(first.steps).toBe('▸ think\n▸ answer')
     expect(first.text).toBe('Message 1: hello there')
     expect(first.chunks.filter(c => c.type === 'text-delta').length).toBeGreaterThan(1)
     const fork = await call(adapter(), request('echo', 's2', [user('u1', 'hello there'), reply('x', true), user('u9', 'again')]))
@@ -107,7 +107,7 @@ describe('against a real service', () => {
 
   it('tells the parts of a step, and how long each took', async () => {
     const { steps } = await call(adapter(), request('nested', 'n1', [user('u1', 'go')]))
-    expect(steps).toBe('plan\nresearch\nresearch › search · 1s\nresearch › read\nresearch done · 1s')
+    expect(steps).toBe('▸ plan\n▸ research\n▸ research › search · 1s\n▸ research › read\n▸ research done · 1s')
   }, 30_000)
 
   it('cancels a stop made before the task id is known, then answers the next message', async () => {

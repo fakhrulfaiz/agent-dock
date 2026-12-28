@@ -185,6 +185,8 @@ export class DockAdapter extends LlmAdapter {
 }
 
 const THOUGHT = 'thought'
+/** Before each step, so that Agentry can tell steps from thoughts and say which one runs now. */
+const STEP = '▸ '
 
 /** The blocks of a reply: the steps as reasoning, then the answer, then its pictures. */
 class Reply {
@@ -215,7 +217,7 @@ class Reply {
       const time = seconds !== undefined && seconds >= 1 ? ` · ${Math.round(seconds)}s` : ''
       if (known === undefined || time === '') return
       if (this.at === id) yield* this.told(time)
-      else yield* this.told(`${this.lineEnd()}${known} done${time}`)
+      else yield* this.told(`${this.lineEnd()}${STEP}${known} done${time}`)
       this.at = undefined
       return
     }
@@ -224,7 +226,7 @@ class Reply {
     const label = above === undefined ? name : `${above} › ${name}`
     if (id !== undefined) this.labels.set(id, label)
     this.at = id
-    yield* this.told(`${this.lineEnd()}${label}`)
+    yield* this.told(`${this.lineEnd()}${STEP}${label}`)
   }
 
   /** What the agent thinks, as it comes. */
