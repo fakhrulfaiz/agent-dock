@@ -1,0 +1,18 @@
+# A template: the files beside this one are an ordinary agent. See docs/design/templates.md.
+name: Hand-off
+architecture: Hand-off
+order: 6
+kind: langgraph
+about: Agents pass the whole conversation to each other, and whoever has it answers. Good for a talk that changes topic.
+tools: [current_time, calculator]  # ticked at first; the form puts them into TOOLS
+fields:  # beside prompt, model and tools, which every template has. Each names a constant of the code
+  MOST_HANDOFFS: {label: Most hand-overs for a message, least: 0, most: 6}
+  MOST_TOOL_ROUNDS: {label: Most uses of tools for a message, least: 0, most: 10}
+picture:  # the graph of the code, for its card on the page: paths from node to node
+  - start front facts front
+  - start facts writer facts
+  - start writer front writer
+  - front end
+  - facts end
+  - writer end
+  - facts tools facts

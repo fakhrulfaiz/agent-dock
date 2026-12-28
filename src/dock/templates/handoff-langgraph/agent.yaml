@@ -1,0 +1,6 @@
+name: Hand-off
+description: Agents pass the conversation to each other, and the one who has it answers
+framework: langgraph
+entry: graph:builder
+model: deepseek-flash
+env: [DEEPSEEK_API_KEY]

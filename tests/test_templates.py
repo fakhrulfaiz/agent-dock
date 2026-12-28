@@ -175,6 +175,27 @@ def test_supervisor_gives_tasks_to_workers_who_see_only_those_and_stops_at_the_m
     assert len(workers) == 3 and all("SECRET" not in str(a["messages"]) for a in workers)
 
 
+def test_hand_off_gives_the_conversation_away_keeps_it_there_and_stops_at_the_most_hand_overs(agent):
+    def say(asked):
+        other = {"FACTS": "writer", "WRITER": "facts", "FRONT": "writer"}["FACTS" if "You handle questions of fact" in system(asked) else "WRITER" if "You write and improve" in system(asked) else "FRONT"]
+        if "For ever" in str(asked["messages"]) and "Hello" != last(asked):
+            return (f"hand_to_{other}",) if f"hand_to_{other}" in offered(asked) else f"{other} must answer itself"
+        if f"hand_to_writer" in offered(asked) and "You are the first" in system(asked):
+            return ("hand_to_writer",)
+        return system(asked).split("\n\n")[1]
+
+    service = agent("handoff-langgraph", say, fields={"MOST_HANDOFFS": 2})
+    assert reply_of(service.send("one", "c", "A note, please")) == "You write and improve texts."
+    assert steps_of(service) == ["front", "writer"]
+    assert reply_of(service.send("one", "c", "Shorter")) == "You write and improve texts."
+    assert steps_of(service) == ["writer"]
+    assert "must answer itself" in reply_of(service.send("one", "c", "For ever"))
+    assert steps_of(service) == ["writer", "facts", "writer"]
+    # Each call of a tool has its result, or a provider would refuse the conversation.
+    sent = Model.asked[-1]["messages"]
+    assert [c["id"] for m in sent for c in m.get("tool_calls") or []] == [m["tool_call_id"] for m in sent if m["role"] == "tool"]
+
+
 def test_plan_and_execute_plans_changes_the_plan_and_stops_at_its_limits(agent):
     plan, looks = ["1. add\n2. guess"], []
 
