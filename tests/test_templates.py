@@ -78,7 +78,10 @@ def agent(server, tmp_path):
         assert inside["ok"], inside
         picture = {s["id"]: s for s in service.http.get("/agents").json()["starters"]}[kind]["picture"]
         named = lambda end: {"__start__": "start", "__end__": "end"}.get(end, end.split(".")[0])  # noqa: E731
-        assert {(named(e["from"]), named(e["to"])) for e in inside["graph"]["edges"]} == {(named(a), named(b)) for a, b in picture}
+        real, drawn = {(named(e["from"]), named(e["to"])) for e in inside["graph"]["edges"]}, {(named(a), named(b)) for a, b in picture}
+        assert {end for line in real for end in line} == {end for line in drawn for end in line}
+        # Of Hand-off the card leaves out lines, as all of them together cannot be told apart at its size.
+        assert drawn <= real if kind == "handoff-langgraph" else drawn == real
         return service
 
     yield make

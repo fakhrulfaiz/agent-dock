@@ -8,11 +8,8 @@ tools: [current_time, calculator]  # ticked at first; the form puts them into TO
 fields:  # beside prompt, model and tools, which every template has. Each names a constant of the code
   MOST_HANDOFFS: {label: Most hand-overs for a message, least: 0, most: 6}
   MOST_TOOL_ROUNDS: {label: Most uses of tools for a message, least: 0, most: 10}
-picture:  # the graph of the code, for its card on the page: paths from node to node
-  - start front facts front
-  - start facts writer facts
-  - start writer front writer
-  - front end
-  - facts end
-  - writer end
+picture:  # for its card: the lines of passing on, without those from the start and to the end that each agent has too
+  - start front facts writer end
+  - writer facts front
+  - front writer
   - facts tools facts
