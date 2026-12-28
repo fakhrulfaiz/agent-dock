@@ -120,6 +120,25 @@ def test_reflection_writes_again_with_the_faults_until_the_most_drafts(agent):
     assert "No sum." not in str(Model.asked[-1]["messages"]) and "draft 1" in str(Model.asked[-1]["messages"])
 
 
+def test_router_sends_each_message_to_one_specialist(agent):
+    ways = ["facts", "Writing.", "no idea"]
+
+    def say(asked):
+        if "Which specialist" in system(asked):
+            return ways.pop(0)
+        if offered(asked):
+            return ("calculator",)
+        return system(asked)
+
+    service = agent("router-langgraph", say, fields={"MOST_TOOL_ROUNDS": 1})
+    assert "work out sums" in reply_of(service.send("one", "c", "6 times 7?"))
+    assert steps_of(service) == ["route", "facts", "tools", "facts"]
+    assert "write and improve" in reply_of(service.send("one", "c", "A note, please"))
+    assert steps_of(service) == ["route", "writing"]
+    assert "warm and short" in reply_of(service.send("one", "c", "Hmm"))
+    assert steps_of(service) == ["route", "talk"]
+
+
 def test_plan_and_execute_plans_changes_the_plan_and_stops_at_its_limits(agent):
     plan, looks = ["1. add\n2. guess"], []
 

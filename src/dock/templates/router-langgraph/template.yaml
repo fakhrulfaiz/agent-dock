@@ -1,0 +1,14 @@
+# A template: the files beside this one are an ordinary agent. See docs/design/templates.md.
+name: Router
+architecture: Router
+order: 2
+kind: langgraph
+about: Sends each message to one of three specialists. Good when messages are of different sorts, and cheap.
+tools: [current_time, calculator]  # ticked at first; the form puts them into TOOLS
+fields:  # beside prompt, model and tools, which every template has. Each names a constant of the code
+  MOST_TOOL_ROUNDS: {label: Most uses of tools for a message, least: 0, most: 10}
+picture:  # the graph of the code, for its card on the page: paths from node to node
+  - start route facts end
+  - route writing end
+  - route talk end
+  - facts tools facts
