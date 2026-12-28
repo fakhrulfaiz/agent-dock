@@ -110,7 +110,7 @@ Read [what that allows](docs/security.md#editing-on-the-page) first.
 - A web page that draws each agent's graph or crew, and lights it up while it works
 - Prompts, tools and code of every agent, one click away
 - Nodes, crew members and agents that you add, connect and remove on the picture. You see the code before it is saved
-- New agents from a form, also one that [plans its work step by step](docs/admin-page.md#plan-and-execute), and an editor for their files
+- New agents from a form, also in [seven architectures](docs/admin-page.md#architectures), from a tool loop to several agents, and an editor for their files
 - Tools of MCP servers for every agent, each off, allowed, or asking you first
 - A history of runs with steps, times and tokens, and a Stop button
 - Conversations that survive a restart, and agents that ask a question and wait for the answer

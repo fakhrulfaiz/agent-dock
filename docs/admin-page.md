@@ -216,8 +216,7 @@ Read [Security](security.md#editing-on-the-page) first. Whoever has the token ca
 Choose what it is made with. LangGraph, CrewAI, Google ADK, Pydantic AI and the OpenAI Agents SDK can start from a form or from a little code:
 
 - **LangGraph**, **Google ADK**, **Pydantic AI** and **OpenAI Agents SDK**: a prompt, a model and tools.
-  For LangGraph you choose the **architecture**, the way the agent works: **ReAct**, where the model uses tools until it can answer,
-  or [**Plan-and-execute**](#plan-and-execute).
+  For LangGraph you choose the **architecture**, the way the agent works: one of seven [architectures](#architectures).
 - **CrewAI**: members and tasks. Write `{message}` where the person's message belongs.
 - **Coding agent**: a [program](coding-agents.md) such as OpenCode, and the folder it works in.
 - [**Python**](python-agents.md): one small function that opens in Code.
@@ -236,18 +235,31 @@ your own computer.
 There are three tools to start with: the current time, a calculator, and one that fetches a web page.
 That last one refuses addresses on your computer and your local network.
 
-#### Plan-and-execute
+#### Architectures
 
-For work with several parts. The agent writes a list of steps, does one step at a time with the tools you tick, and after each step
-looks at the list again: it stops, keeps the rest, or changes it. Then it answers from what the steps found.
+With LangGraph you choose the way the agent works. They go from simple to complex, and more steps mean more calls to the model.
 
-The **Prompt** says who the agent is; left empty, it is a plain one. **Most steps** and **Most changes of the plan** end the work when a plan grows or keeps changing;
-the answer then says what was not done. They are at the top of the code as `PROMPT`, `MOST_STEPS` and `MOST_REPLANS`.
-One step can use tools 5 times (`MOST_TOOL_ROUNDS`).
+| Architecture | What it does | Good for | Calls of the model for one message |
+| --- | --- | --- | --- |
+| **ReAct** | The model uses tools until it can answer | Most agents | 1, and 1 more for each round of tools |
+| **Reflection** | Writes, reviews, and writes again until the review passes | Answers that must meet rules | 2, and 2 more for each new draft |
+| **Router** | One of three specialists answers: facts, writing or talk | Messages of different sorts | 2, and tools |
+| **Plan-and-execute** | Lists the steps, does one at a time, and changes the list | Long tasks | 2 for each step, and 2 |
+| **Parallel workers** | Splits the work, does the parts at the same time, and joins them | Several questions in one | 2, and 1 or more for each part |
+| **Supervisor** | Gives tasks to workers that research, write and check | Larger work of several sorts | 1 for a simple message, else 2 or more for each task |
+| **Hand-off** | Agents pass the conversation on, and the one who has it answers, also next time | A talk that changes topic | 1, and 1 more for each hand-over |
 
-Each step asks the model at least twice, once to do it and once to look at the list, so it costs more than a plain chat.
+The **Prompt** says who the agent is; left empty, it is a plain one. Under the tools are the limits, so that no loop goes on for ever.
+In the code they are the names in capitals at the top of `graph.py`, and each specialist or worker has its own prompt there too.
 
-The new agent has two tests under **Tests**. From the terminal: `uv run dock new plan-execute-langgraph my-agent`.
+- **Reflection:** **What a good answer must have** is what the review looks at. After **Most drafts** you get the last one, reviewed or not.
+- **Router:** only the facts specialist has the tools. A message it cannot place goes to talk.
+- **Parallel workers:** a part that fails is named in the answer and the others stay. The graph shows no node for the tools, as each worker calls them itself.
+- **Supervisor:** the workers see only their task and the reports, not the conversation. Only research has the tools.
+- **Hand-off:** only facts has the tools. The graph has many lines, as every agent can pass to every other.
+
+Each new agent has two tests under **Tests**. From the terminal: `uv run dock new reflection-langgraph my-agent`, and the same with
+`router`, `plan-execute`, `parallel`, `supervisor` and `handoff`.
 
 #### An agent that checks its answer
 
@@ -258,6 +270,9 @@ each answer again as a checker. When something is wrong, the answer goes back wi
 asks the model once, so three rounds can cost six times as much as one answer.
 
 The points and the number are at the top of the code as `POINTS` and `MOST_ROUNDS`. In a crew the points are with the task.
+
+With LangGraph, the **Reflection** architecture does much the same. It differs in that the review sees the whole conversation, only the answer is
+kept in it, and a last draft that did not pass comes without a note.
 
 The checker is a model too, and can be wrong. When your own code can tell what is right, such as a sum or a date, use a **router** with your own function
 [on the picture](#change-the-picture) instead.

@@ -1,0 +1,6 @@
+name: Router
+description: Sends each message to the specialist for facts, writing or talk
+framework: langgraph
+entry: graph:builder
+model: deepseek-flash
+env: [DEEPSEEK_API_KEY]

@@ -1,0 +1,5 @@
+- message: A shop sells 17 boxes a day. How many is that in 23 days, and how many are left of 500 boxes after that?
+  has: ["391", "109"]
+  uses: [write, review]
+- message: Write a short note that asks a neighbour to water the plants next week.
+  uses: [write, review]

@@ -74,11 +74,12 @@ async def plan(state: State, config: RunnableConfig):
 async def execute(state: State, config: RunnableConfig):
     """One call of the model for the first step of the list. It may ask for tools first."""
     llm = model_of(config)
-    if TOOLS and sum(bool(getattr(m, "tool_calls", None)) for m in state["work"]) < MOST_TOOL_ROUNDS:
+    may_use = bool(TOOLS) and sum(bool(getattr(m, "tool_calls", None)) for m in state["work"]) < MOST_TOOL_ROUNDS
+    if may_use:
         llm = llm.bind_tools(TOOLS)
     asked = f"The message of the person:\n{task_of(state)}\n\n{so_far(state)}\n\nYour step:\n{state['todo'][0]}"
     reply = await llm.ainvoke([SystemMessage(f"{PROMPT}\n\n{EXECUTE}"), HumanMessage(asked), *state["work"]])
-    if reply.tool_calls:
+    if may_use and reply.tool_calls:
         return {"work": [reply]}
     return {
         "todo": state["todo"][1:], "done": [*state["done"], {"step": state["todo"][0], "result": reply.text}],

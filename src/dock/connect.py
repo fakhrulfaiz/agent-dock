@@ -206,7 +206,7 @@ class Connection:
 
     async def create_agent(
         self, id: Annotated[str, Field(description="Its folder: lower case letters, digits and -")], name: str,
-        framework: Annotated[str, Field(description="langgraph, crewai, adk, pydantic-ai, openai-agents, python, javascript or go. Or the template plan-execute-langgraph: a LangGraph agent that plans, does each step, and changes the plan")], description: str = "",
+        framework: Annotated[str, Field(description="langgraph, crewai, adk, pydantic-ai, openai-agents, python, javascript or go. Or a template for a LangGraph agent with one architecture: reflection-langgraph, router-langgraph, plan-execute-langgraph, parallel-langgraph, supervisor-langgraph, handoff-langgraph")], description: str = "",
     ) -> dict:
         """Makes a working agent to build on: a small one of a framework, or a template. Then read its files and change them."""
         return await self.ask("POST", "/agents", {"kind": framework, "id": id, "name": name, "description": description})
