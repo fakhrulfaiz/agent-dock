@@ -8,7 +8,8 @@ An agent in Agentry can also build and repair agents here. For that, add agent-d
 
 ## What works today
 
-- **Chats.** Replies stream, steps show as thinking, Stop stops the agent, and a question from the agent
+- **Chats.** Replies stream. Steps show as thinking, with the parts inside a step and how long each took; with `shows: reasoning`, also
+  what the agent thinks. Stop stops the agent, and a question from the agent
   is answered with your next message.
 - **Bots** that answer with your agent.
 - **Schedules** that send your agent a message at set times.
