@@ -98,11 +98,16 @@ describe('what is sent', () => {
 describe('against a real service', () => {
   it('streams steps and text, and keeps one conversation per session', async () => {
     const first = await call(adapter(), request('echo', 's1', [user('u1', 'hello there')]))
-    expect(first.steps).toBe('think\nanswer\n')
+    expect(first.steps).toBe('think\nanswer')
     expect(first.text).toBe('Message 1: hello there')
     expect(first.chunks.filter(c => c.type === 'text-delta').length).toBeGreaterThan(1)
     const fork = await call(adapter(), request('echo', 's2', [user('u1', 'hello there'), reply('x', true), user('u9', 'again')]))
     expect(fork.text).toMatch(/^Message 1: Earlier in this conversation:\nUser: hello there/)
+  }, 30_000)
+
+  it('tells the parts of a step, and how long each took', async () => {
+    const { steps } = await call(adapter(), request('nested', 'n1', [user('u1', 'go')]))
+    expect(steps).toBe('plan\nresearch\nresearch › search · 1s\nresearch › read\nresearch done · 1s')
   }, 30_000)
 
   it('cancels a stop made before the task id is known, then answers the next message', async () => {
@@ -141,7 +146,7 @@ describe('against a real service', () => {
     const client = new DockClient('http://127.0.0.1:1', TOKEN, timing)
     const away = new Catalog(client, file, events)
     const offline = await away.list()
-    expect(offline.map(a => a.id)).toEqual(['echo', 'failing', 'painter', 'slow', 'writer'])
+    expect(offline.map(a => a.id)).toEqual(['echo', 'failing', 'nested', 'painter', 'slow', 'writer'])
     await away.refresh()
     expect((await new DockAdapter(client, away).listModels('dock'))[0]).toMatchObject({ id: 'dock/echo', badge: { text: 'Agent dock is not reachable', tone: 'warning' } })
   }, 30_000)

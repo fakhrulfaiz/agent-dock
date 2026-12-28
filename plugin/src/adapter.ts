@@ -5,7 +5,7 @@ import type {
   GenerateOptions, LlmModelInfo, LlmProviderInfo, LlmResolvedModelInfo, ResolvedRetryPolicy, StreamChunk, TokenUsage,
 } from '@deepseek-ai/dsh-llm'
 import type { Catalog } from './catalog.ts'
-import type { DockClient, GivenFile, Sending } from './client.ts'
+import type { DockClient, GivenFile, Sending, Step } from './client.ts'
 import type { AgentPage } from './inside.ts'
 import { outgoing, titleFrom, type Picture } from './messages.ts'
 
@@ -156,7 +156,9 @@ export class DockAdapter extends LlmAdapter {
     const given: GivenFile[] = []
     for await (const event of run.events(signal)) {
       if (event.kind === 'step') {
-        yield* reply.step(event.name)
+        yield* reply.step(event.step)
+      } else if (event.kind === 'thought') {
+        yield* reply.think(event.text)
       } else if (event.kind === 'text') {
         yield* event.append ? reply.append(event.text) : reply.replace(event.text)
       } else if (event.kind === 'file') {
@@ -182,19 +184,54 @@ export class DockAdapter extends LlmAdapter {
   }
 }
 
+const THOUGHT = 'thought'
+
 /** The blocks of a reply: the steps as reasoning, then the answer, then its pictures. */
 class Reply {
   private steps = ''
+  /** The steps that began, by id, with how each is written. */
+  private readonly labels = new Map<string, string>()
+  /** The step whose line is the last one, so that its time can follow. */
+  private at: string | undefined
   private sent = ''
   /** The answer as it should be kept. It differs from `sent` after the agent replaced streamed text. */
   private text = ''
   private started = false;
 
-  *step(name: string): Generator<StreamChunk> {
+  private *told(text: string): Generator<StreamChunk> {
     if (this.steps === '') yield { type: 'block-start', index: 0, blockType: 'reasoning' }
-    const line = `${name}\n`
-    this.steps += line
-    yield { type: 'reasoning-delta', index: 0, text: line }
+    this.steps += text
+    yield { type: 'reasoning-delta', index: 0, text }
+  }
+
+  private lineEnd(): string {
+    return this.steps === '' || this.steps.endsWith('\n') ? '' : '\n'
+  }
+
+  /** "planner · 5s", and "executor › tools · 6s" for a part of a step. What is written cannot change, so the time comes after it. */
+  *step({ id, name, parent, isOver, seconds }: Step): Generator<StreamChunk> {
+    const known = id === undefined ? undefined : this.labels.get(id)
+    if (isOver) {
+      const time = seconds !== undefined && seconds >= 1 ? ` · ${Math.round(seconds)}s` : ''
+      if (known === undefined || time === '') return
+      if (this.at === id) yield* this.told(time)
+      else yield* this.told(`${this.lineEnd()}${known} done${time}`)
+      this.at = undefined
+      return
+    }
+    if (name === undefined || known !== undefined) return
+    const above = parent === undefined ? undefined : this.labels.get(parent)
+    const label = above === undefined ? name : `${above} › ${name}`
+    if (id !== undefined) this.labels.set(id, label)
+    this.at = id
+    yield* this.told(`${this.lineEnd()}${label}`)
+  }
+
+  /** What the agent thinks, as it comes. */
+  *think(text: string): Generator<StreamChunk> {
+    const goesOn = this.at === THOUGHT
+    this.at = THOUGHT
+    yield* this.told(goesOn ? text : `${this.lineEnd()}${text}`)
   }
 
   private *delta(text: string): Generator<StreamChunk> {
