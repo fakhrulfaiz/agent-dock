@@ -42,7 +42,7 @@ AgentId = Annotated[str, Field(description="The id of the agent, as list_agents 
 Framework = Annotated[str, Field(description="langgraph, crewai, adk, pydantic-ai, openai-agents, python, or program for any other language")]
 Source = Annotated[str, Field(description="A name that list_docs gives, such as langgraph")]
 BASE: ContextVar[str] = ContextVar("base")  # the address this service was asked under
-SideOf = Annotated[dict[str, Any], Field(description="version: the number of one, or changed: true for the change in Ask that is not saved, or neither for the agent as it is. And model, when it is another one")]
+SideOf = Annotated[dict[str, Any], Field(description="version: the number of one, or changed: true for the change in Ask that is not saved, or neither for the agent as it is. And model, when it is another one, and unchecked: true to leave out the check of its answers")]
 Conversation = Annotated[str, Field(description="The id that send_message returned")]
 
 
@@ -62,7 +62,7 @@ class Connection:
                      self.send_message, self.get_reply, self.stop, self.recent_problems, self.list_versions, self.compare_version):
             self.server.add_tool(tool)
         if settings.edit:
-            for tool in (self.write_file, self.delete_file, self.what_can_change, self.change_picture, self.create_agent, self.bring_folder, self.look_at_repository, self.read_from_repository, self.bring_repository, self.look_for_newer_code, self.take_newer_code, self.keep_test, self.run_tests, self.compare_tests, self.test_results, self.go_back):
+            for tool in (self.write_file, self.delete_file, self.what_can_change, self.change_picture, self.create_agent, self.bring_folder, self.look_at_repository, self.read_from_repository, self.bring_repository, self.look_for_newer_code, self.take_newer_code, self.keep_test, self.run_tests, self.compare_tests, self.compare_agents, self.test_results, self.go_back):
                 self.server.add_tool(tool)
         if knowledge.context7_on():
             self.server.add_tool(self.ask_context7)
@@ -270,6 +270,11 @@ class Connection:
     async def compare_tests(self, agent: AgentId, first: SideOf, second: SideOf) -> dict:
         """Sends an agent all its tests on two sides, one after the other, to see which does better. That is twice the messages, so ask the person first. Then as run_tests."""
         await self.ask("POST", self.of(agent, "/trial"), {"tests": True, "sides": [first, second]})
+        return await self.test_results(agent)
+
+    async def compare_agents(self, agent: AgentId, others: Annotated[list[str], Field(description="ids of the agents that get the tests of the first one too")]) -> dict:
+        """Sends the tests of one agent to other agents as well, to see which does best: right answers, calls to the model, tokens, cost and time. Each test goes to each agent, so ask the person first. Then as run_tests."""
+        await self.ask("POST", self.of(agent, "/trial"), {"tests": True, "agents": others})
         return await self.test_results(agent)
 
     async def test_results(self, agent: AgentId) -> dict:

@@ -14,8 +14,11 @@ class Provider:
     def __init__(self) -> None:
         self.asked: list[dict] = []
         self.judges = '{"answer": "yes", "reason": "It greets"}'  # what it says about a reply
+        self.first: list[str] = []  # and before that, one after the other
         self.gone = threading.Event()  # somebody closed a stream that hangs
         provider = self
+
+        self.verdict = lambda: self.first.pop(0) if self.first else self.judges
 
         class Handler(BaseHTTPRequestHandler):
             protocol_version = "HTTP/1.1"
@@ -54,10 +57,10 @@ class Provider:
                 if key != KEY:
                     return self.answer(401, {"error": {"message": f"wrong key {key}"}})
                 if "generateContent" in self.path or "streamGenerateContent" in self.path:
-                    return self.gemini(provider.judges if "What a good reply does" in str(body.get("contents")) else "Hello there")
+                    return self.gemini(provider.verdict() if "What a good reply does" in str(body.get("contents")) else "Hello there")
                 text = str(body["messages"][-1]["content"])
                 if text.startswith("What a good reply does"):
-                    return self.answer(200, {"choices": [{"index": 0, "finish_reason": "stop", "message": {"role": "assistant", "content": provider.judges}}], "usage": USAGE})
+                    return self.answer(200, {"choices": [{"index": 0, "finish_reason": "stop", "message": {"role": "assistant", "content": provider.verdict()}}], "usage": USAGE})
                 if "refuse" in text:
                     return self.answer(400, {"error": {"message": f"no, {KEY}"}})
                 if "secretly" in text:

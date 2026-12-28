@@ -9,7 +9,7 @@ import re
 import time
 import uuid
 from collections.abc import Awaitable, Callable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 from a2a.server.agent_execution import AgentExecutor, RequestContext
 from a2a.server.context import ServerCallContext
@@ -32,6 +32,7 @@ from google.protobuf.struct_pb2 import Value
 
 from dock import attachments, forms
 from dock.agents import Agent, load_agent
+from dock.checks import Checking
 from dock.config import Settings
 from dock.ledger import Ledger
 from dock.limits import cost_of, too_long
@@ -49,6 +50,7 @@ MAX_STEPS = 500  # kept of one run
 MAX_SHOWN = 4000  # characters of what a tool would get, in a question
 MAX_KEPT = 20_000  # characters of what went in or out of one step
 MAX_WORK = 1_000_000  # characters kept of what the steps of one run did
+MAX_PAUSED = 1000  # conversations whose check waits for the answer of a person
 
 
 ENDING: set[asyncio.Task] = set()  # what is being stopped, so that it is not forgotten meanwhile
@@ -81,6 +83,10 @@ class Work:
 
     def __init__(self, run_id: str, events: asyncio.Queue, message: str) -> None:
         self.id, self.events, self.message = run_id, events, message
+        self.run = run_id  # it stays the same when a check asks for another answer, which has an id of its own in the process
+        self.checking: Checking | None = None
+        self.sent: list[dict] = []  # the files of its message, as the process gets them
+        self.earlier: list[dict] = []  # what was said before in its conversation, when that is kept here
         self.asks: list[dict] = []  # tools it wants to use, that a person has to allow
         self.calls: set[asyncio.Task] = set()  # tools it is using
         self.said = ""  # all of the reply so far
@@ -146,8 +152,11 @@ class Run:
         self.attended = False  # a person waits, so the fence may ask
         self.blocked: list[str] = []  # what the fence refused
         self.work: Work | None = None
-        self.spent: dict | None = None  # what it cost so far, when the agent says so
+        self.spent: dict | None = None  # what this answer cost so far, when the agent says so
+        self.over: list[tuple[dict | None, dict | None]] = []  # tokens and cost of what came to its end: answers, and a judge
+        self.closed = False  # the answer under way is among them
         self.cancelled = False
+        self.stopping = asyncio.Event()
         self.cancel_sent = asyncio.Event()
         self.released = asyncio.Event()
 
@@ -155,12 +164,15 @@ class Run:
     def state(self) -> str:
         return "stopping" if self.cancelled else "running" if self.accepted else "waiting"
 
+    def keep(self, step: str, **kept: str) -> None:
+        kept = {k: text if len(text) <= MAX_KEPT else f"{text[:MAX_KEPT]}\n… (the rest was not kept)" for k, text in kept.items()}
+        self.kept[step] = self.kept.get(step, {}) | kept
+
     def note(self, event: dict) -> dict:
         """Takes in the start or the end of a step; returns it as clients see it."""
         now = time.time()
         if self.record and len(self.steps) < MAX_STEPS and (kept := {k: event[k] for k in ("got", "gave") if event.get(k)}):
-            kept = {k: text if len(text) <= MAX_KEPT else f"{text[:MAX_KEPT]}\n… (the rest was not kept)" for k, text in kept.items()}
-            self.kept[event["id"]] = self.kept.get(event["id"], {}) | kept
+            self.keep(event["id"], **kept)
         step, work = self.steps.get(event["id"]), {k: event[k] for k in ("work", "about", "parent", "tries") if event.get(k)}
         if isinstance(event.get("again"), bool):
             work["again"] = event["again"]
@@ -181,8 +193,33 @@ class Run:
             cost = {**cost, "amount": round(cost["amount"] - before["amount"], 9)}
         self.spent = {"cost": cost, "context": event.get("context")}
 
+    def close(self, usage: dict | None, cost: dict | None) -> None:
+        """An answer is there, or a judge has said something."""
+        self.over.append((usage, cost))
+        self.closed = True
+        if self.spent:
+            self.spent = {**self.spent, "cost": None}
+
+    def usage(self, now: dict | None = None) -> dict | None:
+        """The tokens of all of it. `now`: those of an answer that is not there yet. None when nobody knows a part, rather than a number that is too low."""
+        found = [usage for usage, _ in self.over] + ([] if self.closed or self.over and now is None else [now])
+        if len(found) < 2 or None in found:
+            return found[0] if len(found) == 1 else None
+        return {name: sum(one.get(name) or 0 for one in found) for name in dict.fromkeys(name for one in found for name in one)}
+
+    @property
+    def whole(self) -> dict | None:
+        """The same of what it cost."""
+        spent = self.spent or {}
+        found = [cost for _, cost in self.over] + ([spent["cost"]] if spent.get("cost") else [])
+        if len(found) > 1:
+            known = None not in found and len({one["currency"] for one in found}) == 1
+            found = [{"amount": round(sum(one["amount"] for one in found), 9), "currency": found[0]["currency"]}] if known else [None]
+        cost, context = found[0] if found else None, spent.get("context")
+        return {"cost": cost, "context": context} if cost or context else None
+
     def costs(self) -> dict:
-        return {"spent": self.spent} if self.spent else {}
+        return {"spent": self.whole} if self.whole else {}
 
     def spend_rest(self) -> None:
         """What was told and nobody has read yet."""
@@ -306,6 +343,7 @@ class DockExecutor(AgentExecutor):
         self.runs: dict[str, Run] = {}  # task id -> run, those waiting for an earlier one to stop included
         self.busy: dict[str, Run] = {}  # context id -> its one run
         self.questions: dict[str, Question] = {}  # by context id
+        self.paused: dict[str, Checking] = {}  # by context id, while the agent waits for the answer to its question
         self.allowed: set[tuple[str, str]] = set()  # (context id, tool) a person allowed for a whole conversation
 
     async def execute(self, context: RequestContext, event_queue: EventQueue) -> None:
@@ -425,7 +463,7 @@ class DockExecutor(AgentExecutor):
     async def _fail(self, run: Run, reply: Reply, text: str, where: dict | None = None) -> None:
         if run.accepted:
             self._pay(run)
-            self.ledger.finish(run.id, "failed", text, run.worker.counted() if run.worker else None, steps=run.end_steps("failed"), where=where, spent=run.spent)
+            self.ledger.finish(run.id, "failed", text, run.usage(run.worker.counted() if run.worker else None), steps=run.end_steps("failed"), where=where, spent=run.whole)
         elif run.message:
             self.ledger.refuse(run.id, run.context_id, run.task_id, run.message, text, where, run.caller, run.source)
         log.warning("Message to %s failed: %s", self.agent_id, text)
@@ -485,7 +523,8 @@ class DockExecutor(AgentExecutor):
             raise AgentError(problem)
 
         question = self._held(run.context_id)
-        run.worker = question.worker if question else await self.pool.acquire(agent)
+        told = replace(agent, shows=replace(agent.shows, tools=(*agent.shows.tools, *agent.check.names))) if agent.check and agent.check.names else agent
+        run.worker = question.worker if question else await self.pool.acquire(told)
         if question and question.work:
             run.work = question.work
         elif run.cancelled:  # stopped while the agent was starting
@@ -507,14 +546,22 @@ class DockExecutor(AgentExecutor):
             await self._answered(run, reply, run.message)
         elif kept_here and history and not known:
             self.ledger.remember(run.context_id, "user", f"Earlier in this conversation:\n{history}")
+        earlier_said = self.ledger.conversation(run.context_id) if kept_here and not run.work else []
         run.work = run.work or Work(run.id, run.worker.run(
             run.id, context=run.context_id, messages=new, model=model or agent.model, attended=run.attended,
             resume=bool(known and known["waiting_task"]), history=None if known else history, **data,
             **({"again": {"context": origin["context"], "step": again[1]}} if origin else {}),
             **({"page": run.page["state"]} if run.page and run.page["state"] and not origin else {}),
-            **({"earlier": self.ledger.conversation(run.context_id)} if kept_here else {}),
+            **({"earlier": earlier_said} if kept_here else {}),
         ), run.message)
         work, worker = run.work, run.worker
+        paused = self.paused.pop(run.context_id, None)
+        if not question:
+            work.sent, work.earlier = new[-1].get("files") or [], earlier_said
+            if known and known["waiting_task"] and paused:
+                paused.asked(known["question"] or "", run.message)
+            work.checking = paused if known and known["waiting_task"] and paused else Checking.of(agent, run.message)
+        checking = work.checking
         work.attended = worker.attended[work.id] = run.attended
         work.files += [{**entry, "path": self.files / run.id / entry["stored"]} for entry in run.files]
         work.shows = agent.shows.tools
@@ -551,6 +598,8 @@ class DockExecutor(AgentExecutor):
                 await run.cancel_sent.wait()  # the conversation stays busy until the work has stopped
                 return
             kind = event["type"]
+            if checking:
+                checking.note(event)
             if kind == "step":
                 run.step = event["node"]
                 await reply.status(
@@ -579,29 +628,44 @@ class DockExecutor(AgentExecutor):
                     about = {name: event[name] for name in ("name", "arguments", "result") if name in event}
                     await reply.status(TaskState.TASK_STATE_WORKING, metadata={"tool": {"id": f"{work.id[:8]}-{event['id']}", **about}})
             elif kind == "token":
-                work.said += event["text"]
-                await reply.chunk(event["text"])
+                if checking is None:  # else nobody gets it before it is looked at
+                    work.said += event["text"]
+                    await reply.chunk(event["text"])
             elif kind == "error":
                 access, text, where = worker.access, event["message"], event.get("where")
                 if access and access.refused and (not agent.kind.shared or access.refused in text):  # said in the words of its library
                     text, where = access.refused, None
-                await self._fail(run, reply, f"{text}. {run.blocked[0]}" if run.blocked else text, where)
-                return
-            else:
+                text = f"{text}. {run.blocked[0]}" if run.blocked else text
+                if checking is None or checking.answer is None:
+                    await self._fail(run, reply, text, where)
+                    return
+                # There is an answer already, which is better than none.
+                self._pay(run)
+                run.close(worker.counted(), (run.spent or {}).get("cost") or worker.paid())
+                checking.stop(text)
+                kind = "done"
                 break
+            else:
+                self._count(run, event, model or agent.model)
+                if kind == "interrupt" or checking is None:
+                    break
+                await self._check(run, reply, event["reply"], until)
+                if run.cancelled:
+                    await run.cancel_sent.wait()
+                    return
+                if not checking.goes_on:
+                    break
+                self._another(run, model or agent.model)
 
-        event["usage"] = event.get("usage") or run.worker.counted()
-        told, model = (run.spent or {}).get("cost"), model or agent.model
-        if worker.access is None:
-            cost = agent.budget.count(event["usage"], model, told)
-        else:  # it was counted with each request
-            cost = worker.paid() or cost_of(event["usage"], model)
-        if cost and not told:
-            run.spent = {"context": None, **(run.spent or {}), "cost": cost}
-        metadata = {**({"usage": event["usage"]} if event.get("usage") else {}), **run.costs()} or None
+        usage = run.usage()
+        metadata = {**({"usage": usage} if usage else {}), **run.costs(), **({"check": checking.about()} if checking and kind == "done" else {})} or None
         if kind == "interrupt":
+            if checking:
+                self.paused[run.context_id] = checking
+                if len(self.paused) > MAX_PAUSED:
+                    del self.paused[next(iter(self.paused))]
             self.ledger.finish(
-                run.id, "input_required", event["question"], event.get("usage"), run.end_steps("waiting"), ask=event.get("ask"), spent=run.spent,
+                run.id, "input_required", event["question"], usage, run.end_steps("waiting"), ask=event.get("ask"), spent=run.whole,
                 said=(work.message, event["question"]) if kept_here else None,
             )
             if run.worker.agent.kind.waits:
@@ -610,7 +674,8 @@ class DockExecutor(AgentExecutor):
             ask = {"ask": event["ask"]} if event.get("ask") else {}
             await reply.status(TaskState.TASK_STATE_INPUT_REQUIRED, event["question"], {**(metadata or {}), **ask} or None)
             return
-        text, streamed = event["reply"], event["streamed"]
+        text, streamed = (checking.answer, None) if checking else (event["reply"], event["streamed"])
+        answer = text
         try:
             value = forms.returned(agent, text)
         except ValueError as problem:
@@ -618,9 +683,11 @@ class DockExecutor(AgentExecutor):
             return
         if value is not None:
             text = json.dumps(value, ensure_ascii=False)
+        elif checking:
+            text = checking.told(text)
         if work.told and text.startswith(work.said[:work.told]):  # the rest was in the reply to an earlier message
             text, streamed = text[work.told:].lstrip("\n"), streamed[work.told:].lstrip("\n")
-        self.ledger.finish(run.id, "completed", text, event.get("usage"), run.end_steps("done"), (work.message, event["reply"]) if kept_here else None, spent=run.spent)
+        self.ledger.finish(run.id, "completed", text, usage, run.end_steps("done"), (work.message, answer) if kept_here else None, spent=run.whole)
         self._release(run)
         given = any(entry["by"] == "agent" for entry in run.files)  # then the whole reply comes last, for clients that show only the latest artifact
         if reply.started and streamed == text and not work.told and not given:
@@ -629,6 +696,48 @@ class DockExecutor(AgentExecutor):
             # Not streamed, or what streamed differs from the reply: this replaces it.
             await reply.text(text, append=False, last=True, data=value)
         await reply.status(TaskState.TASK_STATE_COMPLETED, metadata=metadata)
+
+    @staticmethod
+    def _count(run: Run, event: dict, model: str | None) -> None:
+        """What an answer used, or a question."""
+        worker, told = run.worker, (run.spent or {}).get("cost")
+        usage = event.get("usage") or worker.counted()
+        if worker.access is None:
+            cost = worker.agent.budget.count(usage, model, told)
+        else:  # it was counted with each request
+            cost = told or worker.paid() or cost_of(usage, model)
+        run.close(usage, cost)
+
+    async def _check(self, run: Run, reply: Reply, answer: str, until: float | None) -> None:
+        """Looks at an answer. What comes of it is in the `checking` of its work."""
+        checking = run.work.checking
+        step = checking.begins(run)
+        run.step = step["name"]
+        await reply.status(TaskState.TASK_STATE_WORKING, step["name"], {"step": step["name"], "node": dict(step)})
+        looking = asyncio.create_task(checking.look(run.worker.agent, run.worker, answer))
+        stopped = asyncio.create_task(run.stopping.wait())
+        try:
+            await asyncio.wait([looking, stopped], timeout=until and max(0, until - time.monotonic()), return_when=asyncio.FIRST_COMPLETED)
+            if looking.done():
+                for usage, cost in looking.result():
+                    run.close(usage, cost)
+            elif not run.cancelled:
+                checking.why = f"This answer could not be checked: {too_long(run.worker.agent.name, run.worker.agent.limits.effective().minutes)}"
+        finally:
+            looking.cancel()
+            stopped.cancel()
+        if not run.cancelled:
+            await reply.status(TaskState.TASK_STATE_WORKING, metadata={"node": dict(checking.ends(run))})
+
+    @staticmethod
+    def _another(run: Run, model: str | None) -> None:
+        """Asks for another answer, in the same conversation and the same process."""
+        work, worker = run.work, run.worker
+        text = work.checking.again()
+        worker.forget(work.id)
+        work.id, work.cost, run.closed, run.spent = str(uuid.uuid4()), None, False, {**run.spent, "cost": None} if run.spent else None
+        message = {"id": work.id, "text": text, **({"files": work.sent} if work.sent and "keeps" not in worker.info["abilities"] else {})}
+        work.events = worker.run(work.id, context=run.context_id, messages=[message], model=model, attended=run.attended, resume=False, history=None, **({"earlier": work.earlier} if work.earlier else {}))
 
     def _origin(self, run: Run, again: tuple[str, str]) -> tuple[dict, str]:
         """The run and the step that a message goes on from, and the message that run began with."""
@@ -721,6 +830,8 @@ class DockExecutor(AgentExecutor):
 
     def _use(self, worker: Worker, work: Work, event: dict, said: str | None = None) -> None:
         """`said` is the person's answer to a question of the agent that is asked."""
+        if work.checking:
+            work.checking.use(event["name"], worker.tools[event["name"]].original)
         if said is None and event["name"] in work.shows:
             work.events.put_nowait({"type": "used", "id": event["id"], "name": event["name"], "arguments": event["arguments"]})
 
@@ -758,7 +869,7 @@ class DockExecutor(AgentExecutor):
             self._answer(worker, work, event, False, str(problem))
             return
         below = work.below.setdefault(key, Below(tool.original, f"asked-{uuid.uuid4()}"))
-        caller = {"agent": self.agent_id, "name": worker.agent.name, "context": work.context, "run": work.id, "trace": work.trace}
+        caller = {"agent": self.agent_id, "name": worker.agent.name, "context": work.context, "run": work.run, "trace": work.trace}
         end = await work.team.ask(below, said, work.chain, caller, files, work.attended)
         if end["state"] == "input_required":
             work.asks.append({**event, "question": end["question"], "choices": end["choices"], "of": other.name})
@@ -812,7 +923,7 @@ class DockExecutor(AgentExecutor):
             before = work.cost["amount"] if work.cost and work.cost["currency"] == cost["currency"] else 0
             work.cost = {**cost, "amount": round(before + cost["amount"], 9)}
         self._pay(run)
-        self.ledger.finish(run.id, "input_required", question, None, run.end_steps("waiting"), ask=ask, spent=run.spent)
+        self.ledger.finish(run.id, "input_required", question, run.usage() if run.over else None, run.end_steps("waiting"), ask=ask, spent=run.whole)
         self._hold(run, question, work)
         self._release(run)
         await reply.status(TaskState.TASK_STATE_INPUT_REQUIRED, question, {**run.costs(), "ask": ask})
@@ -886,13 +997,14 @@ class DockExecutor(AgentExecutor):
             await reply.status(TaskState.TASK_STATE_CANCELED)
             return
         run.cancelled = True
+        run.stopping.set()
         try:
             if run.accepted:
                 await run.work.ended()
                 await run.worker.cancel(run.work.id)
                 run.spend_rest()
                 self._pay(run)
-                self.ledger.finish(run.id, "cancelled", usage=run.worker.counted(), steps=run.end_steps("stopped"), spent=run.spent)
+                self.ledger.finish(run.id, "cancelled", usage=run.usage(run.worker.counted()), steps=run.end_steps("stopped"), spent=run.whole)
             self._release(run)
             await reply.status(TaskState.TASK_STATE_CANCELED)
         finally:

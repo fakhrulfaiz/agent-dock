@@ -59,6 +59,7 @@ export function useTrial(id: string, other?: unknown) {
       tests?: boolean
       changed?: boolean
       sides?: Partial<Side>[]
+      agents?: string[]
     }) => act("POST", what),
     stop: () => act("DELETE", {}),
   }

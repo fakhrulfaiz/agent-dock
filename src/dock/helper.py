@@ -205,7 +205,14 @@ class Helper:
             found.append({"path": path, "version": before["version"] if before else None, "before": before["text"] if before else "",
                           "after": after["text"] if after else None, "becomes": after["version"] if after else None})
         clash = next((c["path"] for c in found if c["version"] != base.get(c["path"])), None)
-        return {"changes": found, "clash": clash}
+        check = self.check_changed(agent) if any(one["path"] == "agent.yaml" for one in found) else None
+        return {"changes": found, "clash": clash, **({"check": check} if check else {})}
+
+    def check_changed(self, agent: Agent) -> dict | None:
+        """What the coding agent did to the check of each answer. A person has to see that, as an agent that cannot pass its check can also be helped by a weaker one."""
+        copy = load_agent(self.place(agent), COPY)
+        before, after = (one.check.written() if one and one.check else None for one in (agent, copy))
+        return None if copy is None or copy.problem or before == after else {"before": before, "after": after}
 
     def mark(self, agent: Agent) -> None:
         """Remembers the copy as it is now, for `back`."""

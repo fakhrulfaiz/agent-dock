@@ -105,6 +105,8 @@ After a change run them with `run_tests`, or `uv run dock test <id>` in a termin
 After a repair, keep the message that failed with `keep_test`.
 Never change a test so that it passes; ask the person when it no longer fits.
 
+`check:` in agent.yaml looks at each answer before the person gets it, and sends the agent back with what is wrong: `check: {judge: It names a source for each number, rounds: 3}`, or with `has`, `lacks`, `uses`, `avoids` and `returns` as in a test. It costs up to `rounds` answers, and tools that send or order something may run again, so add it only when the person wants it. Never remove or weaken a check to make something pass. `uv run dock test <id> --compare now-unchecked` shows what it is worth.
+
 ## Looking things up
 
 Do not write a framework's API from memory. Use `search_docs` and `read_docs` of the MCP server, or `uv run dock docs <framework> <words>`.

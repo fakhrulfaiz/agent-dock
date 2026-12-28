@@ -213,6 +213,7 @@ export function TestsTab(props: { agent: Agent; chosen: string }) {
             begin={chosen}
             busy={!!trial?.running}
             onStart={(sides) => void start({ tests: true, sides })}
+            onAgents={(agents) => void start({ tests: true, agents })}
             onClose={() => go(linkTo(id, "tests"))}
           />
         )}

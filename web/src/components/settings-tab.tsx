@@ -35,6 +35,7 @@ const LISTS = ["models", "env", "accepts"]
 const LIMITS = ["minutes", "tokens", "money", "at_once", "waiting"]
 const OBJECTS = ["takes", "returns", "page_state"] as const
 const NETWORK = ["network", "sites"]
+const CHECK = ["check_on", "check_judge", "check_rounds"]
 const SHOWS = ["shows_state", "shows_tools", "shows_reasoning"]
 const listOf = (text: string) =>
   text
@@ -126,6 +127,9 @@ function Settings(loaded: Loaded) {
     at_once: String(inside.limits.at_once ?? ""),
     waiting: String(inside.limits.waiting ?? ""),
     record: inside.record ? "yes" : "",
+    check_on: inside.check ? "yes" : "",
+    check_judge: inside.check?.judge ?? "",
+    check_rounds: String(inside.check?.rounds ?? 3),
     accepts: inside.accepts.join(", "),
     takes: JSON.stringify(rowsOf(inside.takes.fields)),
     returns: JSON.stringify(rowsOf(inside.returns.fields)),
@@ -250,6 +254,24 @@ function Settings(loaded: Loaded) {
                     ? sites
                     : ""
           }
+          if (changed.some((k) => CHECK.includes(k))) {
+            // What only agent.yaml can say stays.
+            const more = Object.fromEntries(
+              Object.entries(inside.check ?? {}).filter(
+                ([name]) => !["judge", "rounds"].includes(name)
+              )
+            )
+            const judge = values.check_judge.trim()
+            if (values.check_on && !judge && !Object.keys(more).length)
+              throw new Error("Say what a right answer does")
+            wanted.check = values.check_on
+              ? {
+                  ...(judge ? { judge } : {}),
+                  ...more,
+                  rounds: Number(values.check_rounds),
+                }
+              : {}
+          }
           if (changed.some((k) => SHOWS.includes(k))) {
             const state = listOf(values.shows_state)
             const tools = listOf(values.shows_tools)
@@ -268,7 +290,8 @@ function Settings(loaded: Loaded) {
           changed
             .filter(
               (k) =>
-                ![...LIMITS, ...NETWORK, ...SHOWS].includes(k) && !(k in wanted)
+                ![...LIMITS, ...NETWORK, ...SHOWS, ...CHECK].includes(k) &&
+                !(k in wanted)
             )
             .map((k) => [
               k,
@@ -536,6 +559,75 @@ function Settings(loaded: Loaded) {
           note="More are refused. 0: none may wait"
           onChange={set}
         />
+      </Group>
+      <Group title="Check each answer">
+        <div className="text-sm sm:col-span-2">
+          <Check
+            checked={Boolean(values.check_on)}
+            disabled={!canEdit || inside.takes.fields.length > 0}
+            onChange={(yes) => set("check_on", yes ? "yes" : "")}
+          >
+            An answer that is not right goes back to the agent
+          </Check>
+        </div>
+        {values.check_on && (
+          <>
+            <Field
+              label="What a right answer does"
+              className="sm:col-span-2"
+              note={
+                !inside.judge
+                  ? "No model can judge it. Give the agent a connection and a model, or name them under judge in agent.yaml"
+                  : inside.judge.missing
+                    ? `It needs ${inside.judge.missing}`
+                    : `${inside.judge.model} of ${inside.judge.provider} reads each answer, which costs money`
+              }
+            >
+              {(id) => (
+                <Input
+                  id={id}
+                  value={values.check_judge}
+                  placeholder="It names a source for every number"
+                  disabled={!canEdit}
+                  onChange={(e) => set("check_judge", e.target.value)}
+                />
+              )}
+            </Field>
+            <Field
+              label="Answers at most"
+              note="Tools that send or order something may run again"
+            >
+              {(id) => (
+                <NativeSelect
+                  id={id}
+                  className="w-full"
+                  value={values.check_rounds}
+                  disabled={!canEdit}
+                  onChange={(e) => set("check_rounds", e.target.value)}
+                >
+                  {[2, 3, 4, 5].map((n) => (
+                    <NativeSelectOption key={n} value={String(n)}>
+                      {n}
+                    </NativeSelectOption>
+                  ))}
+                </NativeSelect>
+              )}
+            </Field>
+            {Object.keys(inside.check ?? {}).some(
+              (k) => !["judge", "rounds"].includes(k)
+            ) && (
+              <p className="self-center text-xs text-muted-foreground">
+                More of it is in{" "}
+                <a
+                  className="underline underline-offset-3"
+                  href={linkTo(agent.id, "code", "agent.yaml")}
+                >
+                  agent.yaml
+                </a>
+              </p>
+            )}
+          </>
+        )}
       </Group>
       {kind.input_label && (
         <Group title="Messages">
