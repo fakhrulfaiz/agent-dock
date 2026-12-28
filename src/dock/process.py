@@ -684,6 +684,19 @@ async def inspect(agent: Agent, state_dir: Path, servers: Servers | None = None)
             await worker.stop()
 
 
+def offered(state_dir: Path, agent: Agent) -> list[dict]:
+    """The models one may choose for an agent whose program knows them: those of agent.yaml, else what the program told when it was last looked at."""
+    if agent.problem or not agent.kind.own_models:
+        return []
+    if agent.models:
+        return [{"id": one, "name": one} for one in dict.fromkeys(filter(None, (agent.model, *agent.models)))]
+    try:
+        found = json.loads((state_dir / f"{agent.id}.look.json").read_text(encoding="utf-8"))["found"]["models"]
+        return [{"id": one["id"], "name": one["name"]} for one in found]
+    except (OSError, ValueError, KeyError, TypeError):
+        return []
+
+
 def made_by() -> int:
     """Changes when agent-dock may describe an agent in another way."""
     return max(path.stat().st_mtime_ns for path in WORKER.parent.glob("*.py"))

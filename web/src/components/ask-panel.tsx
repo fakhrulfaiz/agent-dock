@@ -15,6 +15,7 @@ import { Attached } from "@/components/attachments"
 import { Answer, Sent } from "@/components/chat-view"
 import { Check, Problem } from "@/components/form"
 import { ImproveCard } from "@/components/improve-card"
+import { ModelPicker } from "@/components/model-picker"
 import { Diff } from "@/components/steps"
 import { TryChange } from "@/components/try-change"
 import { Bubble, BubbleContent } from "@/components/ui/bubble"
@@ -26,13 +27,16 @@ import { ApiError, get, messageOf, of, send } from "@/lib/api"
 import { changeOf } from "@/lib/diff"
 import { dock } from "@/lib/dock"
 import { takeBack, type Edited, type FileChange } from "@/lib/edits"
-import type { Agent, Where } from "@/lib/types"
+import type { Agent, Model, Where } from "@/lib/types"
 import { cn } from "@/lib/utils"
 import { useWatched } from "@/lib/watched"
 
 type Choices = {
   choices: { id: string; name: string; program: string; needs: string | null }[]
   choice: string | null
+  models: Model[] // of the chosen coding agent; empty when it does not tell them
+  model: string | null // chosen here; null is its usual one
+  usual: string | null
   own_setup: boolean
   asks_me: boolean // it asks before each command; else it decides itself
   run: string | null // the run that the last repair was about
@@ -459,6 +463,22 @@ export function AskPanel({ agent }: { agent: Agent }) {
                     With my own skills, plugins and tools
                   </span>
                 </Check>
+              )}
+              {program && who!.models.length > 1 && (
+                <div className="-ml-2 flex">
+                  <ModelPicker
+                    models={who!.models}
+                    value={who!.model ?? who!.usual ?? ""}
+                    disabled={chat.busy || Boolean(doing)}
+                    onChange={(model) =>
+                      void act("choose", async () =>
+                        setWho(
+                          await send<Choices>("POST", of(id, "/ask"), { model })
+                        )
+                      )
+                    }
+                  />
+                </div>
               )}
               <div className="flex items-center gap-2">
                 {takes && (

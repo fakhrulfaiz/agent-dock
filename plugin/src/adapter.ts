@@ -77,7 +77,7 @@ export class DockAdapter extends LlmAdapter {
         models.set(id, { provider, id, name, ...(agent.description === '' ? {} : { description: agent.description }), inputModalities: this.takes(agent), ...(problem ? { badge: { text: problem, tone: 'warning' } } : {}) })
       }
       row(`${MODEL_PREFIX}${agent.id}`, agent.name)
-      for (const model of agent.models) row(`${MODEL_PREFIX}${agent.id}@${model}`, `${agent.name} (${model})`)
+      for (const model of agent.models) row(`${MODEL_PREFIX}${agent.id}@${model}`, `${agent.name} (${agent.names?.[model] ?? model})`)
     }
     return [...models.values()]
   }

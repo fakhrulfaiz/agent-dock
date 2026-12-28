@@ -56,7 +56,7 @@ from dock.helper import Helper
 from dock.kinds import KINDS, for_page
 from dock.ledger import CUT_OFF, Ledger, forget_old
 from dock.prices import prices
-from dock.process import AgentError, Pool
+from dock.process import AgentError, Pool, offered
 from dock.servers import Servers
 from dock.serving import set_up
 from dock.past import SOURCE, came_from
@@ -330,7 +330,7 @@ def create_app(settings: Settings, token: str):
                 "id": agent.id, "name": agent.name, "description": agent.description,
                 "framework": agent.framework, "icon": agent.icon, "state": state, "problem": problem,
                 "warning": agent.warning if agent.framework in KINDS and not agent.problem else None,
-                "model": agent.model, "models": agent.models, "version": agent.fingerprint(), "takes": forms.names(agent.takes), "returns": forms.names(agent.returns), "fields": forms.fields(agent.takes),
+                "model": agent.model, "models": agent.models, "offers": offered(settings.state_dir, agent), "version": agent.fingerprint(), "takes": forms.names(agent.takes), "returns": forms.names(agent.returns), "fields": forms.fields(agent.takes),
                 "files": attachments.offer(agent) if agent.framework in KINDS else None,
                 "app": studio.web.about(agent.id)["state"] == "running" and ("pages" if studio.web.about(agent.id)["pages"] else "api") or None,
                 "account": KINDS[agent.framework].own_account(agent) if agent.framework in KINDS else None,

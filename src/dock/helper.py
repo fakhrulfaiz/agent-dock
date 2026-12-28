@@ -14,7 +14,7 @@ from dock.agents import TEST_FILES, TESTS, Agent, list_agents, load_agent
 from dock.config import Settings
 from dock.files import FileProblem
 from dock.makers import MAKERS
-from dock.process import Pool, environment_of, forget_packages, inspect
+from dock.process import Pool, environment_of, forget_packages, inspect, offered
 from dock.servers import Servers
 
 MARK = "best.json"  # the texts of the copy, to go back to
@@ -101,7 +101,7 @@ def texts(root: Path) -> dict[str, dict]:
 class Helper:
     def __init__(self, settings: Settings, hosted: Callable, on_error: Callable, servers: Servers) -> None:
         self.servers = servers
-        self.agents_dir = settings.agents_dir
+        self.agents_dir, self.state_dir = settings.agents_dir, settings.state_dir
         # Beside the agents' own conversations, so an agent and its helper are never mixed up.
         self.settings = replace(settings, agents_dir=settings.state_dir / "ask", state_dir=settings.state_dir / "ask-state")
         self.pool = Pool(self.settings.state_dir, settings.idle_seconds, 1)
@@ -139,9 +139,15 @@ class Helper:
 
     def state(self, agent: Agent) -> dict:
         self.must_have_code(agent)
-        choices = kinds.helpers(list_agents(self.agents_dir))
+        agents = list_agents(self.agents_dir)
+        choices = kinds.helpers(agents)
         chosen = self.note(agent).get("choice")
-        return {"choices": choices, "choice": chosen if chosen in [c["id"] for c in choices] else choices[0]["id"] if choices else None,
+        choice = chosen if chosen in [c["id"] for c in choices] else choices[0]["id"] if choices else None
+        own = next((a for a in agents if f"agent:{a.id}" == choice), None)
+        models = offered(self.state_dir, own) if own else []
+        wanted = self.note(agent).get("model")
+        return {"choices": choices, "choice": choice, "models": models, "usual": own.model if own else None,
+                "model": wanted if wanted in [m["id"] for m in models] else None,
                 "own_setup": self.note(agent).get("own_setup") is True, "asks_me": self.note(agent).get("asks_me") is True, "run": self.note(agent).get("run")}
 
     @staticmethod
@@ -149,15 +155,19 @@ class Helper:
         if agent.framework in kinds.KINDS and not agent.kind.code:
             raise FileProblem("This agent has no code of its own to change", 422)
 
-    async def choose(self, agent: Agent, choice: str | None, own_setup: bool | None, asks_me: bool | None = None) -> None:
-        """Which coding agent, whether it starts with the skills, plugins and tools that the person added to it, and whether it asks
+    async def choose(self, agent: Agent, choice: str | None, own_setup: bool | None, asks_me: bool | None = None, model: str | None = None) -> None:
+        """Which coding agent and `model` of it ("" is its usual one), whether it starts with the skills, plugins and tools that the person added to it, and whether it asks
         before each command (`asks_me`) or decides itself."""
         self.must_have_code(agent)
         if choice is not None and choice not in [c["id"] for c in kinds.helpers(list_agents(self.agents_dir))]:
             raise FileProblem("Choose a coding agent")
         if self.busy(agent):
             raise FileProblem("The coding agent is working. Stop it first", 409)
-        given = {"choice": choice, "own_setup": own_setup, "asks_me": asks_me}
+        if model and model not in [m["id"] for m in self.state(agent)["models"]]:
+            raise FileProblem("Choose a model that the coding agent has")
+        if choice is not None and choice != self.state(agent)["choice"]:
+            model = model or ""  # another program has other models
+        given = {"choice": choice, "own_setup": own_setup, "asks_me": asks_me, "model": model}
         self.keep(agent, **{name: value for name, value in given.items() if value is not None})
         self.pool.retire(agent.id)
 
@@ -175,8 +185,9 @@ class Helper:
         agents = list_agents(self.agents_dir)
         box = kinds.boxes(choice, agents, not chosen["own_setup"], decides)
         rules = RULES.format(commands=BOXED if box else DECIDES if decides else ASKS, rules=self.guide(agent, self.place(agent) / "scratch" / "guides"))
-        return kinds.helper(choice, agents, agent.id, self.place(agent), rules, not chosen["own_setup"], decides, self.agents_dir.resolve(),
-                            packages if (packages := environment_of(agent)).is_dir() else None)
+        coding = kinds.helper(choice, agents, agent.id, self.place(agent), rules, not chosen["own_setup"], decides, self.agents_dir.resolve(),
+                              packages if (packages := environment_of(agent)).is_dir() else None)
+        return replace(coding, model=chosen["model"]) if chosen["model"] else coding
 
     @staticmethod
     def guide(agent: Agent, folder: Path) -> str:

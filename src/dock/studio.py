@@ -927,11 +927,11 @@ class Studio:
 
     async def ask_choose(self, request: Request, body: dict) -> dict:
         agent = self.agent_of(request)
-        choice, own_setup, asks_me = body.get("choice"), body.get("own_setup"), body.get("asks_me")
-        if (not isinstance(choice, str | None) or not isinstance(own_setup, bool | None) or not isinstance(asks_me, bool | None)
-                or choice is None and own_setup is None and asks_me is None):
-            raise FileProblem("Choose a coding agent, or own_setup or asks_me as true or false")
-        await self.helper.choose(agent, choice, own_setup, asks_me)
+        choice, own_setup, asks_me, model = body.get("choice"), body.get("own_setup"), body.get("asks_me"), body.get("model")
+        if (not isinstance(choice, str | None) or not isinstance(own_setup, bool | None) or not isinstance(asks_me, bool | None) or not isinstance(model, str | None)
+                or choice is None and own_setup is None and asks_me is None and model is None):
+            raise FileProblem("Choose a coding agent, a model of it, or own_setup or asks_me as true or false")
+        await self.helper.choose(agent, choice, own_setup, asks_me, model)
         return await asyncio.to_thread(self.helper.state, agent)
 
     async def ask_message(self, request: Request):

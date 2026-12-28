@@ -141,6 +141,23 @@ def test_files_to_it_and_back(helped):
     assert dock.http.get(file["parts"][0]["url"], headers={"Authorization": f"Bearer {app}"}).status_code == 403
 
 
+def test_a_model_can_be_chosen_for_it(helped, tmp_path):
+    dock, _, ask = helped
+    post = lambda **body: dock.http.post("/agents/talk/ask", json=body)  # noqa: E731
+    assert dock.http.get("/agents/talk/ask").json()["models"] == [] and post(model="big").status_code == 400  # the program has not told its models
+    mine = tmp_path / "agents/mine"
+    mine.mkdir()
+    (mine / "agent.yaml").write_text("name: Mine\nframework: acp\nprogram: opencode\nmodel: small\n")
+    assert dock.http.get("/agents/mine/inside").status_code == 200
+    about = post(choice="agent:mine").json()
+    assert (about["model"], about["usual"], [m["id"] for m in about["models"]]) == (None, "small", ["small", "big"])
+    assert next(a for a in dock.http.get("/agents").json()["agents"] if a["id"] == "mine")["offers"] == about["models"]
+    assert post(model="big").json()["model"] == "big" and post(model="huge").status_code == 400
+    assert reply_of(ask("model")) == "big"
+    assert post(model="").json()["model"] is None
+    assert post(model="big", asks_me=True).json()["model"] == "big"
+
+
 def test_it_still_asks_before_a_command(helped):
     dock, _, ask = helped
     assert dock.http.post("/agents/talk/ask", json={"asks_me": True}).json()["asks_me"] is True
@@ -227,6 +244,7 @@ def test_it_starts_without_what_a_person_added(server, tmp_path):
     less = {name: started(name, False) for name in names}
     options = less["claude"]["meta"]["claudeCode"]["options"]
     assert options["settingSources"] == [] and options["strictMcpConfig"] and options["model"] == "sonnet"
+    assert less["claude"]["env"]["CLAUDE_CODE_DISABLE_ADVISOR_TOOL"] == "1"  # the chosen model, and no dearer one that it asks by itself
     config = json.loads(less["codex"]["env"]["CODEX_CONFIG"])
     assert config["mcp_servers"] == {"notes": {"enabled": False}} and config["features"]["plugins"] is False
     config = json.loads(less["opencode"]["env"]["OPENCODE_CONFIG_CONTENT"])

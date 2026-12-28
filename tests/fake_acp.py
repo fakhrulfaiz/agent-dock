@@ -98,7 +98,9 @@ def prompt(number, session, text):
     if text.startswith("signed out"):
         return send(id=number, error={"code": -32000, "message": "Authentication required"})
     if text == "started":
-        say(session, json.dumps({"args": sys.argv[1:], "meta": META, "env": {k: v for k, v in os.environ.items() if k.startswith(("OPENCODE_", "CODEX_", "ENABLE_"))}, "mode": OPTIONS[1]["currentValue"]}))
+        say(session, json.dumps({"args": sys.argv[1:], "meta": META, "env": {k: v for k, v in os.environ.items() if k.startswith(("OPENCODE_", "CODEX_", "ENABLE_", "CLAUDE_CODE_DISABLE"))}, "mode": OPTIONS[1]["currentValue"]}))
+    elif text == "model":
+        say(session, OPTIONS[0]["currentValue"])
     elif text == "think":
         update(session, "agent_thought_chunk", content={"type": "text", "text": "Hm, tea"})
         say(session, "Green")

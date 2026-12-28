@@ -8,6 +8,8 @@ export interface AgentRow {
   name: string
   description: string
   models: string[]
+  /** The name of each model, when its program tells one. */
+  names: Record<string, string>
   /** What it is written with, such as `langgraph`; empty when not said. */
   framework: string
   /** Its model when none is chosen; empty when not said. */
@@ -23,11 +25,15 @@ export function agentRows(value: unknown): AgentRow[] {
   if (!Array.isArray(value)) throw new Error('not an agent list')
   return value.flatMap((row) => {
     if (typeof row?.id !== 'string' || !/^[a-z0-9][a-z0-9-]*$/.test(row.id)) return []
+    // `offers` has what the program itself can use, when agent.yaml names no models.
+    const offers: { id: string; name: string }[] = Array.isArray(row.offers) ? row.offers.filter((m: any) => typeof m?.id === 'string' && m.id !== '' && typeof m.name === 'string') : []
+    const models: string[] = Array.isArray(row.models) ? row.models.filter((m: unknown): m is string => typeof m === 'string' && m !== '') : []
     return [{
       id: row.id,
       name: typeof row.name === 'string' && row.name !== '' ? row.name : row.id,
       description: typeof row.description === 'string' ? row.description : '',
-      models: Array.isArray(row.models) ? row.models.filter((m: unknown): m is string => typeof m === 'string' && m !== '') : [],
+      models: models.length > 0 ? models : offers.map(m => m.id),
+      names: offers.length > 0 ? Object.fromEntries(offers.map(m => [m.id, m.name])) : (row.names ?? {}), // as the saved list has them
       framework: typeof row.framework === 'string' ? row.framework : '',
       model: typeof row.model === 'string' ? row.model : '',
       problem: typeof row.problem === 'string' ? row.problem : '',
