@@ -175,6 +175,8 @@ is for this agent only. **In the code** lists names that the code reads and `env
 **Web app** starts the [pages or the API](web-apps.md) that the agent's code brings. It lists what it found in the code before anything runs: what it is made with, the pages, and the addresses of the API. Enter the command, or keep the one suggested, and press **Start**. It shows
 the address, the last lines of its log, and a switch that lets anyone with the address use it. With pages, the agent also gets an **App** tab.
 
+**Skills** lists everything agent-dock teaches a coding agent about making agents. Open one to read it. Those marked **Used here** go along when you ask one to change this agent.
+
 **Keys** shows which keys the agent uses, lets you give it another key for a name, and checks keys of providers. See [Keys](keys.md).
 
 **Limits** says how long the agent may work, and how many tokens and how much money it may use. See [Limits](limits.md).

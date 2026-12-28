@@ -5,6 +5,7 @@ import { useState } from "react"
 import { BrandIcon } from "@/components/brand-icon"
 import { AppTokens } from "@/components/app-tokens"
 import { Line } from "@/components/copy-line"
+import { Skills } from "@/components/skills"
 import { Card } from "@/components/form"
 import { dock } from "@/lib/dock"
 import { useWatched } from "@/lib/watched"
@@ -119,6 +120,7 @@ export function Connect() {
             <Line text={`uv run dock skills ${app.skills}`} />
           </Card>
         )}
+        <Skills />
         <p className="text-sm text-muted-foreground">
           Whoever has DOCK_TOKEN can use every agent
           {canEdit && ", and can write code that runs as you"}. Keep it to

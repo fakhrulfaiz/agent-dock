@@ -12,6 +12,7 @@ from pathlib import Path
 from urllib.parse import urlencode, urlsplit
 
 import httpx
+import yaml
 
 from dock import files
 from dock.files import FileProblem
@@ -37,6 +38,16 @@ def skill(framework: str) -> str:
     """The text of one skill, without its header. `""`: the general one."""
     folder = f"agent-dock-{framework}" if framework else "agent-dock"
     return (SKILLS / folder / "SKILL.md").read_text(encoding="utf-8").split("---\n", 2)[2].strip()
+
+
+def every(used: list[str] | None = None) -> list[dict]:
+    """All skills for the page. `used`: the frameworks of an agent, whose skills a coding agent gets for it, with the general one."""
+    found = []
+    for key in ("", *frameworks()):
+        head = (SKILLS / (f"agent-dock-{key}" if key else "agent-dock") / "SKILL.md").read_text(encoding="utf-8").split("---\n", 2)[1]
+        found.append({"id": key, "title": KINDS[key].name if key else "Agents for Agent dock", "about": yaml.safe_load(head)["description"], "text": skill(key),
+                      "used": used is not None and (not key or key in used)})
+    return sorted(found, key=lambda one: not one["used"])
 
 
 def used_by(directory: Path, declared: str) -> list[str]:

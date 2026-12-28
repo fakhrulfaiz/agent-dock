@@ -7,6 +7,7 @@ import textwrap
 import httpx
 import pytest
 
+from dock import knowledge
 from dock.front import cookies_of, under
 from helpers import wait_until, write_agent
 
@@ -204,6 +205,12 @@ def test_it_comes_back_with_agent_dock(shop):
     shop.start()
     wait_until(lambda: shop.http.get("/agents/shop/server").json()["state"] == "running", 30)
     assert shop.http.get("/agents/other/server").json()["state"] == "stopped"
+
+
+def test_the_page_lists_every_skill(shop):
+    every = shop.http.get("/skills").json()["skills"]
+    assert len(every) == len(list(knowledge.SKILLS.iterdir())) and not any(one["used"] for one in every) and all(one["about"] and one["text"] for one in every)
+    assert [one["id"] for one in shop.http.get("/agents/shop/skills").json()["skills"] if one["used"]] == ["", "langgraph"]
 
 
 def test_cookies_and_addresses():

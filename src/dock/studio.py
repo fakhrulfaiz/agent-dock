@@ -19,7 +19,7 @@ from starlette.requests import Request
 from starlette.responses import JSONResponse, Response
 from starlette.routing import Route
 
-from dock import attachments, cases, checks, files, folders, forms, judge, keys, kinds, limits, makers, making, newer, packing, pages, past, programs, routes, sandbox, signing, starters, system, team, variables, versions, web
+from dock import attachments, cases, checks, files, folders, forms, judge, keys, kinds, knowledge, limits, makers, making, newer, packing, pages, past, programs, routes, sandbox, signing, starters, system, team, variables, versions, web
 from dock.agents import Agent, list_agents, load_agent
 from dock.apps import Apps
 from dock.bring import bring, found_folder
@@ -542,6 +542,12 @@ class Studio:
 
     # ---------- tokens for apps ----------
 
+    async def list_skills(self, request: Request) -> JSONResponse:
+        return JSONResponse({"skills": await asyncio.to_thread(knowledge.every)})
+
+    async def skills_for(self, request: Request, agent: Agent) -> dict:
+        return {"skills": await asyncio.to_thread(lambda: knowledge.every(knowledge.used_by(agent.directory, agent.framework)))}
+
     async def list_apps(self, request: Request) -> JSONResponse:
         return JSONResponse({"apps": self.apps.listed()})
 
@@ -939,6 +945,8 @@ class Studio:
         one = "/agents/{agent_id}"
         return [
             Route("/agents", self.writes(self.create), methods=["POST"]),
+            Route("/skills", self.list_skills, methods=["GET"]),
+            Route(f"{one}/skills", self.reads(self.skills_for), methods=["GET"]),
             Route("/apps", self.list_apps, methods=["GET"]),
             Route("/apps", self.writes(self.add_app), methods=["POST"]),
             Route("/apps/{app}", self.writes(self.remove_app), methods=["DELETE"]),
