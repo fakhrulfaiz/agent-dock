@@ -98,6 +98,28 @@ def steps_of(service):
     return [s["name"] for s in service.http.get(f"/agents/one/runs/{run['id']}").json()["steps"]]
 
 
+def test_reflection_writes_again_with_the_faults_until_the_most_drafts(agent):
+    reviews = []
+
+    def say(asked):
+        if "You review an answer" in system(asked):
+            return reviews.pop(0) if reviews else "Too long.\nNo sum."
+        if offered(asked):
+            return ("calculator",)  # as long as it may
+        return f"draft {sum('This is not right yet' in str(m.get('content')) for m in asked['messages'])}"
+
+    service = agent("reflection-langgraph", say, fields={"MOST_DRAFTS": 2, "MOST_TOOL_ROUNDS": 1, "CRITERIA": "Short."})
+    assert reply_of(service.send("one", "c", "What is it?")) == "draft 1"
+    assert steps_of(service) == ["write", "tools", "write", "review", "write", "tools", "write", "review"]
+    [again] = [a for a in Model.asked if "This is not right yet" in str(a["messages"]) and a["messages"][-1]["role"] == "user"][:1]
+    assert "No sum." in last(again) and again["messages"][-2]["content"] == "draft 0" and "Short." in system(again)
+    reviews.append("PASS")
+    assert reply_of(service.send("one", "c", "And now?")) == "draft 0"
+    assert steps_of(service) == ["write", "tools", "write", "review"]
+    # Only the answers are in the conversation.
+    assert "No sum." not in str(Model.asked[-1]["messages"]) and "draft 1" in str(Model.asked[-1]["messages"])
+
+
 def test_plan_and_execute_plans_changes_the_plan_and_stops_at_its_limits(agent):
     plan, looks = ["1. add\n2. guess"], []
 

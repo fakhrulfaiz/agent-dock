@@ -1,0 +1,6 @@
+name: Reflection
+description: Writes an answer, reviews it, and writes it again until it is right
+framework: langgraph
+entry: graph:builder
+model: deepseek-flash
+env: [DEEPSEEK_API_KEY]

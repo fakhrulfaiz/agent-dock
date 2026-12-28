@@ -1,0 +1,15 @@
+# A template: the files beside this one are an ordinary agent. See docs/design/templates.md.
+name: Reflection
+architecture: Reflection
+order: 1
+kind: langgraph
+about: Writes an answer, reviews it and writes it again until it is right. Good when the answer must meet rules.
+tools: [current_time, calculator]  # ticked at first; the form puts them into TOOLS
+fields:  # beside prompt, model and tools, which every template has. Each names a constant of the code
+  CRITERIA: {label: What a good answer must have}
+  MOST_DRAFTS: {label: Most drafts, least: 1, most: 5}
+  MOST_TOOL_ROUNDS: {label: Most uses of tools in a draft, least: 0, most: 10}
+picture:  # the graph of the code, for its card on the page: paths from node to node
+  - start write review end
+  - write tools write
+  - review write
