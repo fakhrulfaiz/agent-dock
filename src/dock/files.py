@@ -27,6 +27,10 @@ REFUSED = re.compile(
 )
 
 
+TESTS = "tests.yaml"  # messages to try an agent with, see dock.cases; no part of its code
+TEST_FILES = "test-files"  # the folder with files of those messages; no part of it either
+
+
 class FileProblem(Exception):
     def __init__(self, message: str, status: int = 400, **more) -> None:
         super().__init__(message)

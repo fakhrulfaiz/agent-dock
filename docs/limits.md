@@ -66,6 +66,8 @@ Three things to know:
 
 A [try and a test](tests.md) count too, and so does the model that judges replies.
 
+With a [check of each answer](check-answers.md) every round counts. At a limit no other round begins, and you get the last answer with what is not right about it.
+
 What a coding agent uses for **Ask** is counted apart from the agent it changes.
 
 ## When agent-dock itself stops

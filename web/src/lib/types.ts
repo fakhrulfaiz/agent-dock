@@ -175,10 +175,18 @@ export type Inside = {
   packages: string[] | null
   limits: Limits
   record: boolean
+  check: AnswerCheck | null // of each answer before the person gets it
+  judge: Judge | null
   accepts: string[] // types of files, such as image/*
   takes: FormFields
   returns: FormFields
   page_state: FormFields // the values that a web page may change
+}
+/** As in agent.yaml: the fields of a test, and how many answers there may be. */
+export type AnswerCheck = {
+  judge?: string
+  rounds: number
+  [more: string]: unknown
 }
 /** `short`: the page can change them. Else they are a JSON Schema in agent.yaml. */
 type FormFields = { fields: FormField[]; short: boolean }
@@ -322,6 +330,8 @@ export type Side = {
   version: number | null
   changed: boolean // with the change that is not saved
   model: string | null
+  unchecked?: boolean // without the check of its answers
+  agent?: { id: string; name: string } | null // another one, which gets the same tests
 }
 export type TrialSide = Side & {
   passed: number
@@ -329,6 +339,7 @@ export type TrialSide = Side & {
   // Of all tries together. Null: not known for one of them.
   seconds: number | null
   tokens: number | null
+  requests?: number | null // to the model, when they pass through agent-dock
   cost: { amount: number; currency: string } | null
   results: TrialResult[]
 }

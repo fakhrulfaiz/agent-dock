@@ -51,6 +51,9 @@ Things that work for one and not yet for the others. A line goes away when it wo
 | **A model that judges** | DeepSeek, OpenAI and Gemini, for every agent with tests | A field for it in **Settings**, today only `agent.yaml` and HTTP. It sees no files and not what was said before. Anthropic, when it is a connection | S each |
 | **A model that judges, tried** | Stand-ins for DeepSeek and Gemini | A real model, of any provider | S |
 | **Compare versions and models** | All frameworks, functions and programs, on the page, in the terminal, over HTTP and MCP. Tried with a function | Another model for a kind that cannot choose one is refused at each message, not before. In a sandbox: not tried. Results are gone after the next try | S |
+| **Check of each answer** | Every kind, on the page, in `agent.yaml`, in a run and in tests. Tried with stand-ins | An agent that `takes` fields. A command as a check (`uv run pytest`) for coding agents. Holding back files of an answer that was not right | S each |
+| **Check of each answer, tried** | A stand-in for the model | A real model, and one long run | S |
+| **Which architecture is best** | The table, on the page, in the terminal and over MCP | Real numbers for the seven templates with one model and one set of tests. It costs money, so a person starts it | S |
 | **Repair, tried** | A stand-in for the coding agent, with a Python function | A real coding agent and a real model | S |
 | **Sign in to Gemini CLI** | An API key | Google ended personal sign-ins for it on 18 June 2026; Antigravity CLI takes its place. Say so in the form, and look at Antigravity | S |
 | **Check a key** | DeepSeek, OpenAI, Anthropic, Gemini, Firecrawl, with a stand-in for DeepSeek | With real keys. Tokens of other MCP servers and keys of other services have no **Check** | S |

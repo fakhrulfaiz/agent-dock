@@ -2,11 +2,20 @@
 import { TriangleAlertIcon, XIcon } from "lucide-react"
 import { useEffect, useState } from "react"
 
-import { Field, Problem } from "@/components/form"
+import { Check, Field, Problem } from "@/components/form"
 import { Findings, Mark, Progress } from "@/components/trial"
 import { Button } from "@/components/ui/button"
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select"
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table"
 import { get, messageOf, of } from "@/lib/api"
+import { dock } from "@/lib/dock"
 import { duration, money, short } from "@/lib/format"
 import { lineOf } from "@/lib/objects"
 import { askedBy } from "@/lib/tests"
@@ -14,15 +23,16 @@ import type { Agent, Case, Side, Trial, TrialSide } from "@/lib/types"
 import { cn } from "@/lib/utils"
 
 type Version = { number: number; why: string; current: boolean }
-type Chosen = { code: string; model: string } // the number of a version, "now" or "change"
+type Chosen = { code: string; model: string; unchecked?: boolean } // the number of a version, "now" or "change"
 
-const sideOf = ({ code, model }: Chosen): Partial<Side> => ({
+const sideOf = ({ code, model, unchecked }: Chosen): Partial<Side> => ({
   ...(code === "change"
     ? { changed: true }
     : code === "now"
       ? {}
       : { version: Number(code) }),
   ...(model ? { model } : {}),
+  ...(unchecked ? { unchecked } : {}),
 })
 
 /** `begin`: the version to look at, or "change" for the one that is not saved. */
@@ -32,6 +42,7 @@ export function ChooseSides(props: {
   begin: string
   busy: boolean
   onStart: (sides: Partial<Side>[]) => void
+  onAgents: (others: string[]) => void
   onClose: () => void
 }) {
   const { agent, tests, begin } = props
@@ -39,6 +50,8 @@ export function ChooseSides(props: {
   const [versions, setVersions] = useState<Version[] | null>(null)
   const [unsaved, setUnsaved] = useState(false)
   const [problem, setProblem] = useState("")
+  const [checked, setChecked] = useState(false)
+  const [others, setOthers] = useState<string[]>([])
   const [sides, setSides] = useState<[Chosen, Chosen] | null>(null)
   useEffect(() => {
     let current = true
@@ -48,10 +61,20 @@ export function ChooseSides(props: {
     ]).then(
       ([found, { changes }]) => {
         if (!current) return
-        setVersions(found.versions)
         setUnsaved(changes.length > 0)
+        setVersions(found.versions)
       },
       (error) => current && setProblem(messageOf(error))
+    )
+    return () => {
+      current = false
+    }
+  }, [id, agent.version])
+  useEffect(() => {
+    let current = true
+    get<{ check: unknown }>(of(id, "/inside")).then(
+      ({ check }) => current && setChecked(!!check),
+      () => {}
     )
     return () => {
       current = false
@@ -79,8 +102,15 @@ export function ChooseSides(props: {
   ]
   const same =
     one.code === other.code &&
+    !!one.unchecked === !!other.unchecked &&
     (one.model || agent.model) === (other.model || agent.model)
-  const { messages, judged } = askedBy(tests, 2)
+  const { messages, judged } = askedBy(
+    tests,
+    others.length ? others.length + 1 : 2
+  )
+  const mates = dock.agents.filter(
+    (one) => one.id !== id && dock.kindOf(one).code !== false
+  )
   const choices = [
     { code: "now", name: "As it is now" },
     ...(unsaved ? [{ code: "change", name: "The change not saved yet" }] : []),
@@ -127,6 +157,16 @@ export function ChooseSides(props: {
           )}
         </Field>
       )}
+      {checked && (
+        <div className="text-sm">
+          <Check
+            checked={!!value.unchecked}
+            onChange={(unchecked) => set({ ...value, unchecked })}
+          >
+            Without the check of its answers
+          </Check>
+        </div>
+      )}
     </fieldset>
   )
   return (
@@ -147,25 +187,61 @@ export function ChooseSides(props: {
           <XIcon />
         </Button>
       </div>
-      {choices.length < 2 && models.length < 2 ? (
+      {mates.length > 0 && (
+        <fieldset className="grid gap-2 rounded-lg border bg-card p-3 text-sm">
+          <legend className="px-1 text-xs font-medium">
+            {agent.name} with other agents
+          </legend>
+          <div className="flex max-h-40 flex-wrap gap-x-4 gap-y-2 overflow-y-auto">
+            {mates.map((one) => (
+              <Check
+                key={one.id}
+                checked={others.includes(one.id)}
+                disabled={others.length >= 9 && !others.includes(one.id)}
+                onChange={(yes) =>
+                  setOthers(
+                    yes
+                      ? [...others, one.id]
+                      : others.filter((o) => o !== one.id)
+                  )
+                }
+              >
+                {one.name}
+              </Check>
+            ))}
+          </div>
+        </fieldset>
+      )}
+      {choices.length < 2 && models.length < 2 && !checked && !others.length ? (
         <p className="text-sm">
           There is only one version and one model, so nothing to compare yet.
         </p>
       ) : (
         <>
-          <div className="grid gap-3 sm:grid-cols-2">
-            {choose("First", one, (to) => setSides([to, other]))}
-            {choose("Second", other, (to) => setSides([one, to]))}
-          </div>
+          {!others.length && (
+            <div className="grid gap-3 sm:grid-cols-2">
+              {choose("First", one, (to) => setSides([to, other]))}
+              {choose("Second", other, (to) => setSides([one, to]))}
+            </div>
+          )}
           <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
             <Button
-              disabled={same || props.busy}
-              onClick={() => props.onStart([sideOf(one), sideOf(other)])}
+              disabled={(same && !others.length) || props.busy}
+              onClick={() =>
+                others.length
+                  ? props.onAgents(others)
+                  : props.onStart([sideOf(one), sideOf(other)])
+              }
             >
               Send {messages} messages
             </Button>
-            <p className={cn("text-sm", !same && "text-warn")}>
-              {same
+            <p
+              className={cn(
+                "text-sm",
+                (!same || others.length > 0) && "text-warn"
+              )}
+            >
+              {same && !others.length
                 ? "Both sides are the same."
                 : `This can cost money.${judged ? ` A model also judges ${judged} replies.` : ""}`}
             </p>
@@ -176,9 +252,12 @@ export function ChooseSides(props: {
   )
 }
 
-const nameOf = ({ version, changed, model }: Side) =>
-  (changed ? "The change" : `Version ${version}`) +
-  (model ? ` with ${model}` : "")
+const nameOf = ({ version, changed, model, unchecked, agent }: Side) =>
+  agent
+    ? agent.name
+    : (changed ? "The change" : `Version ${version}`) +
+      (model ? ` with ${model}` : "") +
+      (unchecked ? ", without the check" : "")
 
 const numbersOf = (s: {
   seconds: number | null
@@ -214,9 +293,67 @@ function sums(result: TrialSide["results"][number]) {
   }
 }
 
+/** Several agents with the same tests, a line for each. */
+function Totals({ sides }: { sides: TrialSide[] }) {
+  const most = Math.max(...sides.map((s) => s.passed))
+  const known = (value: string | null | undefined) => value ?? "?"
+  return (
+    <Table>
+      <TableHeader>
+        <TableRow>
+          <TableHead>Agent</TableHead>
+          {["Right", "Model calls", "Tokens", "Cost", "Time"].map((name) => (
+            <TableHead key={name} className="text-right">
+              {name}
+            </TableHead>
+          ))}
+        </TableRow>
+      </TableHeader>
+      <TableBody className="tabular-nums">
+        {sides.map((side, at) => (
+          <TableRow key={at}>
+            <TableCell className="font-medium">{nameOf(side)}</TableCell>
+            <TableCell
+              className={cn(
+                "text-right",
+                side.passed === most && most > 0 && "font-semibold text-ok"
+              )}
+            >
+              {side.passed} of {side.of}
+            </TableCell>
+            <TableCell className="text-right">
+              {known(side.requests?.toString())}
+            </TableCell>
+            <TableCell className="text-right">
+              {known(side.tokens === null ? null : short.format(side.tokens))}
+            </TableCell>
+            <TableCell className="text-right">
+              {known(side.cost && money(side.cost))}
+            </TableCell>
+            <TableCell className="text-right">
+              {known(side.seconds === null ? null : duration(side.seconds))}
+            </TableCell>
+          </TableRow>
+        ))}
+      </TableBody>
+    </Table>
+  )
+}
+
 export function SideResults(props: { agent: string; trial: Trial }) {
   const { agent, trial } = props
-  const sides = trial.sides ?? []
+  const sides = (trial.sides ?? []).map((side, at, all) =>
+    // Beside other agents this one is known by its name.
+    !at && all.some((s) => s.agent)
+      ? {
+          ...side,
+          agent: {
+            id: agent,
+            name: dock.agents.find((a) => a.id === agent)?.name ?? agent,
+          },
+        }
+      : side
+  )
   return (
     <div className="@container grid gap-3">
       <p role="status" className="text-sm font-medium">
@@ -229,7 +366,11 @@ export function SideResults(props: { agent: string; trial: Trial }) {
           "Compared"
         )}
       </p>
-      <div className="grid gap-2 @md:grid-cols-2">
+      {sides.some((s) => s.agent) && <Totals sides={sides} />}
+      <div
+        className="grid gap-2 @md:grid-cols-2"
+        hidden={sides.some((s) => s.agent)}
+      >
         {sides.map((side, at) => (
           <div key={at} className="rounded-lg border bg-card px-3 py-2">
             <p className="text-xs font-medium text-muted-foreground">
@@ -251,7 +392,7 @@ export function SideResults(props: { agent: string; trial: Trial }) {
             (r) => r.passed !== null && r.state !== "cancelled"
           )
           const better =
-            over && pair[0].passed !== pair[1].passed
+            over && pair.length === 2 && pair[0].passed !== pair[1].passed
               ? pair.findIndex((r) => r.passed)
               : -1
           return (
@@ -276,7 +417,9 @@ export function SideResults(props: { agent: string; trial: Trial }) {
                     className="grid min-w-0 content-start gap-1"
                   >
                     <p className="flex flex-wrap items-center gap-x-2 text-xs text-muted-foreground tabular-nums">
-                      <span className="@md:hidden">{nameOf(sides[at])}</span>
+                      <span className={cn(!sides[at].agent && "@md:hidden")}>
+                        {nameOf(sides[at])}
+                      </span>
                       <Mark result={result} />
                       {numbersOf(sums(result)).join(", ")}
                     </p>

@@ -13,8 +13,8 @@ from pathlib import Path
 import yaml
 
 from dock import attachments, files
-from dock.agents import TEST_FILES as FOLDER
-from dock.agents import TESTS as FILE
+from dock.files import TEST_FILES as FOLDER
+from dock.files import TESTS as FILE
 from dock.files import FileProblem
 
 MOST = 100
@@ -84,6 +84,10 @@ class Case:
             return ["The reply is a question and not an object, so its fields cannot be checked"]
         return different(self.returns, seen.fields)
 
+    def unknown(self, seen: Seen) -> str | None:
+        """The first name of a step or tool of which nobody can know whether it ran."""
+        return next((untold(seen, name) for name in (*self.uses, *self.avoids) if hidden(seen, name)), None)
+
     def _wrong_steps(self, seen: Seen) -> list[str]:
         found = []
         for name, must in (*((name, True) for name in self.uses), *((name, False) for name in self.avoids)):
@@ -91,8 +95,8 @@ class Case:
             if key in seen.ran:
                 if not must:
                     found.append(f"It wanted to use {name}, which was held back because it asks a person first" if key in seen.held else f"{name} ran, and it must not")
-            elif not seen.tells_steps and key not in seen.tools:
-                found.append(f"{seen.name} does not tell its steps, so nobody can check whether {name} ran")
+            elif hidden(seen, name):
+                found.append(untold(seen, name))
             elif must:
                 found.append(f"{name} did not run")
         return found
@@ -113,6 +117,14 @@ class Case:
             elif seen.dollars > most["dollars"]:
                 found.append(f"It cost {dollars(seen.dollars)} US dollars, and may cost {dollars(most['dollars'])}")
         return found
+
+
+def hidden(seen: Seen, name: str) -> bool:
+    return not seen.tells_steps and name.casefold() not in seen.ran | seen.tools
+
+
+def untold(seen: Seen, name: str) -> str:
+    return f"{seen.name} does not tell its steps, so nobody can check whether {name} ran"
 
 
 def dollars(amount: float) -> str:

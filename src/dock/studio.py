@@ -19,7 +19,7 @@ from starlette.requests import Request
 from starlette.responses import JSONResponse, Response
 from starlette.routing import Route
 
-from dock import attachments, cases, files, folders, forms, judge, keys, kinds, limits, makers, making, newer, packing, pages, past, programs, sandbox, signing, starters, system, team, versions
+from dock import attachments, cases, checks, files, folders, forms, judge, keys, kinds, limits, makers, making, newer, packing, pages, past, programs, sandbox, signing, starters, system, team, versions
 from dock.agents import Agent, list_agents, load_agent
 from dock.apps import Apps
 from dock.bring import bring, found_folder
@@ -32,7 +32,7 @@ from dock.process import Inspector, Pool, forget_packages
 from dock.repositories import Repositories
 from dock.servers import OWN_SCREEN, Server, ServerProblem, Servers
 from dock.servers import read as read_servers
-from dock.trials import Job, Side, Trials, earlier, report, two_sides
+from dock.trials import Job, Side, Trials, earlier, report, side_by_side, two_sides
 from dock.ways import Wrong, read_body
 
 log = logging.getLogger("dock")
@@ -41,9 +41,9 @@ MAX_BODY = 4 * 1024 * 1024
 ON_PAGE = "Changed on the page"
 RECENT = 50  # runs of all agents together
 SETTINGS = {"name": str, "description": str, "model": str, "models": list, "env": list, "input": str, "output": str,
-            "program": str, "folder": str, "account": str, "asks": str, "command": str, "build": str, "url": str, "token": str, "connection": str, "runs_in": str, "network": str | list, "shows": dict, "page_state": dict, "page_tools": dict, "limits": dict, "record": bool, "accepts": list, "takes": dict, "returns": dict, "judge": dict}
+            "program": str, "folder": str, "account": str, "asks": str, "command": str, "build": str, "url": str, "token": str, "connection": str, "runs_in": str, "network": str | list, "shows": dict, "page_state": dict, "page_tools": dict, "limits": dict, "record": bool, "accepts": list, "takes": dict, "returns": dict, "judge": dict, "check": dict}
 CHECKS = {"limits": limits.read, "takes": lambda value: forms.read(value, "takes"), "returns": lambda value: forms.read(value, "returns"),
-          "network": sandbox.read_network, "shows": pages.read, "page_state": lambda value: forms.read(value, "page_state"), "page_tools": pages.read_tools}
+          "network": sandbox.read_network, "shows": pages.read, "page_state": lambda value: forms.read(value, "page_state"), "page_tools": pages.read_tools, "check": checks.read}
 HIDDEN = shutil.ignore_patterns(".*", "__pycache__", "node_modules")
 
 
@@ -192,6 +192,7 @@ class Studio:
             "entry": agent.entry, "input_setting": agent.input, "output_setting": agent.output, "packages": packages,
             "env": [{"name": name, "key": agent.key_for(name), "set": bool(keys.value(agent.key_for(name)))} for name in agent.env],
             "connection": {"id": agent.connection.id, "variable": agent.connection.variable, "key": agent.connection.key} if agent.connection else None, "record": agent.record, "accepts": agent.accepts,
+            "check": agent.check.written() if agent.check else None, "judge": agent.judge.for_page() if agent.judge else None,
             **{name: {"fields": forms.fields(schema), "short": forms.is_short(schema)} for name, schema in (("takes", agent.takes), ("returns", agent.returns), ("page_state", agent.page_state))},
             "missing": [name for name in agent.variables if not keys.value(name)], "runs_in": agent.runs_in, "network": agent.network,
             "shows": {"state": [one for one in agent.shows.state if one not in forms.names(agent.page_state)], "tools": list(agent.shows.tools), "reasoning": agent.shows.reasoning},
@@ -296,9 +297,12 @@ class Studio:
                     check(value or None)
                 except ValueError as problem:
                     raise FileProblem(str(problem)) from None
-            if name == "judge":
+            if name in ("judge", "check"):
                 try:
-                    judge.read(value or None, agent.connection, agent.model)
+                    if name == "judge":
+                        judge.read(value or None, agent.connection, agent.model)
+                    else:
+                        checks.fits(replace(agent, check=checks.read(value or None)))
                 except ValueError as problem:
                     raise FileProblem(str(problem)) from None
             text = starters.with_setting(text, name, value)
@@ -389,6 +393,9 @@ class Studio:
                 found = [one for one in found if one.kept_back is kept_back]
             if not found:
                 raise FileProblem("This agent has no tests yet" if kept_back is None else "This agent has no such tests")
+            if body.get("agents") is not None:
+                sides = await self.change(side_by_side, self.settings.agents_dir, agent, body["agents"])
+                return {"trial": self.trials.start(agent, Job.of(found, sides, tests=True)).for_page()}
             if body.get("sides") is not None:
                 sides = await self.change(two_sides, self.settings.state_dir, agent, body["sides"], self.unsaved, self.helper.copy_of(agent), self.trials.root)
                 return {"trial": self.trials.start(agent, Job.of(found, sides, tests=True)).for_page()}

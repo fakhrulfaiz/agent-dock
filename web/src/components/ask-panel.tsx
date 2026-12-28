@@ -38,7 +38,11 @@ type Choices = {
 }
 /** It opens files itself, so it takes every kind. */
 const EVERY = { any: true, text: true, types: [] }
-type Found = { changes: FileChange[]; clash: string | null }
+type Found = {
+  changes: FileChange[]
+  clash: string | null
+  check?: { before: unknown; after: unknown } | null // the check of each answer
+}
 type Checked = {
   ok: boolean
   problem?: string
@@ -226,6 +230,15 @@ export function AskPanel({ agent }: { agent: Agent }) {
               <p className="text-sm text-warn">
                 {clash} was changed in the agent meanwhile. Start over, so the
                 coding agent sees it.
+              </p>
+            )}
+            {found.check && (
+              <p className="text-sm text-warn">
+                {!found.check.after
+                  ? "It removes the check of each answer."
+                  : found.check.before
+                    ? "It changes the check of each answer. Look whether it got weaker."
+                    : "It adds a check of each answer."}
               </p>
             )}
             {unsaved && (

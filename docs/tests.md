@@ -149,7 +149,17 @@ The button says how many messages it sends: each test, its `times`, for both sid
 It works like [a try](#repair-a-run): in copies, with the limits and keys of the saved agent, and without tools that ask you first. The tests are those of now, and the judge is the
 same for both. An earlier version that needs a key the agent no longer has cannot be compared. The result is there until the next try, or until agent-dock stops.
 
+A side can also be the agent [without the check of its answers](check-answers.md), so you see what the check gives and what it costs.
+
 A small difference can be chance. Set `times` before you decide between two models.
+
+## Compare several agents
+
+To find out which [architecture](admin-page.md#architectures) fits your work, make the same agent with two or more of them. Then choose the others under **Compare**. All of them get the tests of this agent, one after the other, up to ten agents.
+
+The table shows for each how many tests passed, how often it asked the model, the tokens, the cost and the time. An agent that is a little better and takes five times as many requests is not always the better one.
+
+Give all of them the same model, or you compare models. Leave out tests with `uses`, unless the agents have the same tools and steps.
 
 ## Tests in a terminal
 
@@ -166,6 +176,13 @@ It ends with 0 when all passed and with 1 when not.
 ```sh
 uv run dock test expenses --compare 12
 uv run dock test expenses --compare now --with now@deepseek-v4-pro
+uv run dock test expenses --compare now-unchecked
+```
+
+`-unchecked` after a side leaves out the [check of its answers](check-answers.md). `--agents` gives the tests to [several agents](#compare-several-agents):
+
+```sh
+uv run dock test expenses --agents expenses-react,expenses-plan
 ```
 
 It says first how many messages it sends. It ends with 1 when the second side passes fewer tests than the first.
@@ -179,7 +196,8 @@ These need `DOCK_EDIT=1` and the token of agent-dock. Tokens of apps cannot use 
 | `GET /agents/<id>/tests` | The tests, and which model judges |
 | `POST /agents/<id>/tests` | Keeps one more test, with the fields above |
 | `POST /agents/<id>/trial` with `{"tests": true}` | Runs them. `"kept_back": true` runs only those that are kept back, `false` only the others |
-| `POST /agents/<id>/trial` with `{"tests": true, "sides": [{"version": 12}, {"model": "deepseek-v4-pro"}]}` | Compares. A side has `version`, or `"changed": true` for the change that is not saved, and `model`. `{}` is the agent as it is |
+| `POST /agents/<id>/trial` with `{"tests": true, "sides": [{"version": 12}, {"model": "deepseek-v4-pro"}]}` | Compares. A side has `version`, or `"changed": true` for the change that is not saved, and `model`. `{}` is the agent as it is, and `"unchecked": true` leaves out its check |
+| `POST /agents/<id>/trial` with `{"tests": true, "agents": ["writer", "planner"]}` | Compares it with these agents |
 | `GET /agents/<id>/trial` | How it goes, and the results. `sides` has both when it compares |
 | `DELETE /agents/<id>/trial` | Stops it |
 
