@@ -29,6 +29,7 @@ from dock.files import FileProblem
 from dock.front import TICKET, Front
 from dock.needs import Services
 from dock.helper import Helper
+from dock.mending import LOCKED, MONEY, Mender
 from dock.prices import prices
 from dock.process import Inspector, Pool, forget_packages
 from dock.repositories import Repositories
@@ -36,7 +37,7 @@ from dock.servers import OWN_SCREEN, Server, ServerProblem, Servers
 from dock.servers import read as read_servers
 from dock.serving import WebServers, set_up
 from dock.trials import Job, Side, Trials, earlier, report, side_by_side, two_sides
-from dock.ways import Wrong, read_body
+from dock.ways import Ways, Wrong, read_body
 
 log = logging.getLogger("dock")
 
@@ -76,8 +77,16 @@ def left_without(graph: dict | None, waiting: list[list[str]]) -> str:
             "Bring that step back, for example with an earlier version, or start again.")
 
 
+def is_message(sent: bytes) -> bool:
+    """Whether a request of A2A sends a message."""
+    try:
+        return json.loads(sent)["method"] in ("SendMessage", "SendStreamingMessage")
+    except (ValueError, KeyError, TypeError, RecursionError):
+        return False
+
+
 class Studio:
-    def __init__(self, settings: Settings, pool: Pool, hosted: dict, host: Callable, helper: Helper, servers: Servers) -> None:
+    def __init__(self, settings: Settings, pool: Pool, hosted: dict, host: Callable, helper: Helper, servers: Servers, ways: Ways) -> None:
         self.helper, self.servers = helper, servers
         self.settings, self.pool, self.hosted, self.host = settings, pool, hosted, host
         self.inspector = Inspector(settings.state_dir, servers)
@@ -89,6 +98,7 @@ class Studio:
         self.web = WebServers(settings.state_dir, self.services)
         self.front = Front(settings, self.web.port_of, self.web.folder_of)
         self.repositories = Repositories(settings.state_dir / "brought")
+        self.mender = Mender(self.inspector, helper, ways, self.change)
 
     # ---------- what every route does ----------
 
@@ -883,6 +893,33 @@ class Studio:
         except FileProblem as problem:
             return JSONResponse({"error": str(problem)}, problem.status)
 
+    # ---------- setting up ----------
+
+    async def set_up_state(self, request: Request, agent: Agent) -> dict:
+        return {"job": self.mender.state(agent.id)}
+
+    async def start_set_up(self, request: Request, body: dict) -> dict:
+        """Loads the agent, and with `repair` has a coding agent repair a copy of it when it does not load, for at most `money` US dollars."""
+        agent, money, repair = self.agent_of(request), body.get("money", MONEY), body.get("repair", True)
+        if isinstance(money, bool) or not isinstance(money, int | float) or not 0 <= money <= 100:
+            raise FileProblem("money is a number of US dollars from 0 to 100")
+        if not isinstance(repair, bool):
+            raise FileProblem("Send repair as true or false")
+        if agent.id in self.pool.leaving:
+            raise FileProblem("The agent is being deleted", 409)
+        self.pool.refresh(agent)  # on Windows its packages cannot change while idle processes have them
+        return {"job": self.mender.start(agent, money, repair)}
+
+    async def stop_set_up(self, request: Request, body: dict) -> dict:
+        agent = self.agent_of(request)
+        await self.mender.stop(agent.id)
+        return {"job": self.mender.state(agent.id)}
+
+    def not_repairing(self, agent: Agent) -> None:
+        """While Set up works in the copy, nobody else does."""
+        if self.mender.repairing(agent.id):
+            raise FileProblem(LOCKED, 409)
+
     # ---------- asking a coding agent ----------
 
     async def ask_state(self, request: Request, agent: Agent) -> dict:
@@ -901,8 +938,11 @@ class Studio:
         """A message to the coding agent, as to any agent. It changes files, although only copies."""
         try:
             self.may_write(request)
-            await read_body(request, attachments.body_limit(self.settings.file_bytes))
-            entry = await self.helper.host(self.agent_of(request))
+            sent = await read_body(request, attachments.body_limit(self.settings.file_bytes))
+            agent = self.agent_of(request)
+            entry = await self.helper.host(agent)
+            if self.mender.repairing(agent.id) and is_message(sent):  # stopping the try from there still works
+                self.not_repairing(agent)
         except (FileProblem, Wrong) as problem:
             return JSONResponse({"error": str(problem)}, problem.status)
         return await entry.dispatcher.handle_requests(request)
@@ -930,18 +970,25 @@ class Studio:
 
     async def ask_save(self, request: Request, body: dict) -> dict:
         agent = self.agent_of(request)
+        self.not_repairing(agent)
         return await self.rewrite(agent, "Changed by a coding agent", self.helper.save, agent, body.get("shown"), self.trash(agent.id))
 
     async def ask_mark(self, request: Request, body: dict) -> dict:
-        await self.change(self.helper.mark, self.agent_of(request))
+        agent = self.agent_of(request)
+        self.not_repairing(agent)
+        await self.change(self.helper.mark, agent)
         return {}
 
     async def ask_back(self, request: Request, body: dict) -> dict:
-        await self.change(self.helper.back, self.agent_of(request))
+        agent = self.agent_of(request)
+        self.not_repairing(agent)
+        await self.change(self.helper.back, agent)
         return {}
 
     async def ask_discard(self, request: Request, body: dict) -> dict:
-        await self.helper.discard(self.agent_of(request))
+        agent = self.agent_of(request)
+        self.not_repairing(agent)
+        await self.helper.discard(agent)
         return {}
 
     async def create(self, request: Request, body: dict) -> dict:
@@ -975,6 +1022,8 @@ class Studio:
         self.pool.leaving.add(agent.id)  # it takes no message from here on
         try:
             # First its processes: Windows does not move a folder that is in use.
+            await self.mender.stop(agent.id)
+            self.mender.forget(agent.id)
             await self.inspector.close(agent.id)
             if entry is not None:
                 await entry.executor.close_questions("The agent was deleted")
@@ -1057,6 +1106,9 @@ class Studio:
             Route("/bring", self.writes(self.bring), methods=["POST"]),
             Route("/bring/look", self.writes(self.look_at_repository), methods=["POST"]),
             Route("/bring/{looked}/file", self.file_of_repository, methods=["GET"]),
+            Route(f"{one}/set-up", self.reads(self.set_up_state), methods=["GET"]),
+            Route(f"{one}/set-up", self.writes(self.start_set_up), methods=["POST"]),
+            Route(f"{one}/set-up", self.writes(self.stop_set_up), methods=["DELETE"]),
             Route(f"{one}/ask", self.reads(self.ask_state), methods=["GET"]),
             Route(f"{one}/ask", self.writes(self.ask_choose), methods=["POST"]),
             Route(f"{one}/ask", self.writes(self.ask_discard), methods=["DELETE"]),

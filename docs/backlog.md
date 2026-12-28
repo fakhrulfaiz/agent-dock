@@ -102,6 +102,7 @@ Things that work for one and not yet for the others. A line goes away when it wo
 
 | Item | Size | Notes |
 |---|---|---|
+| **Set up that repairs, further** | S | Keep the job over a restart. A Stop while it first installs. Try it with a real Claude and OpenCode: how often one try is enough, and what it costs |
 | **Suggest tests** | S | A button under **Tests**: a coding agent proposes some from the code and from past runs, and the person ticks the ones to keep. In a conversation of its own, not the one that repairs the code |
 | **Improve, further** | S each | Go on when the page is closed. A limit in tokens and money, not only in rounds. Refuse a round when a test that always passed fails now, even when more pass in all. Hear what goes in and out of the steps, not only the reply. First check with a real Claude, Codex, OpenCode and Gemini CLI how well it goes |
 | **Saved answers of tools in a try** | M | So that a try sends no second mail |

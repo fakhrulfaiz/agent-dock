@@ -45,6 +45,21 @@ export type Ask = {
 }
 export type Where = { file: string; line: number }
 
+/** Set up of a new agent, which a coding agent repairs when it does not load. */
+export type SetUpJob = {
+  doing: "loading" | "repairing" | null
+  round: number
+  most: number
+  end: "ready" | "repaired" | "failed" | "stopped" | null
+  why: string
+  problem: string
+  where: Where | null
+  files: string[] // that the coding agent changed, in its copy
+  cost: number | null // US dollars, when known
+  conversation: string // of the latest try, in Ask
+  by: string // the coding agent and its model
+}
+
 export type FormField = {
   name: string
   kind: string // text, number, whole number, yes or no, list, object, choice or json

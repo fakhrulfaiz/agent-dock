@@ -292,10 +292,10 @@ def create_app(settings: Settings, token: str):
 
     helper = Helper(settings, Hosted, on_error, servers)
     started_with = page_time()
-    studio = Studio(settings, pool, hosted, host, helper, servers)
     connection = Connection(settings)
     tells = Tells(settings.state_dir, settings.agents_dir, settings.tell_hosts, host)
     ways = Ways(agent_of, host, tells, settings.file_bytes)
+    studio = Studio(settings, pool, hosted, host, helper, servers, ways)
     addon = Addon(settings, host, ways)
     servers.team = Team(servers.load, host, ways)
 
@@ -383,6 +383,7 @@ def create_app(settings: Settings, token: str):
         finally:
             for reaper in reapers:
                 reaper.cancel()
+            await studio.mender.close()  # first, as it stops its own messages
             await ways.close()
             tells.close()
             await helper.close()

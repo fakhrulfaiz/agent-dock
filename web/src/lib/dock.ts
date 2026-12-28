@@ -1,5 +1,5 @@
 // What the service has: its agents, what runs, and one conversation with each agent.
-import { get, messageOf, of, session, token } from "./api"
+import { ApiError, get, messageOf, of, send, session, token } from "./api"
 import { offersOf, type Edited, type Editing, type Offers } from "./edits"
 import type { Draft } from "./files"
 import type { NewAgent } from "./new-agent"
@@ -13,6 +13,7 @@ import type {
   OtherRun,
   RunState,
   Provider,
+  SetUpJob,
   Starter,
   Step,
   Where,
@@ -106,6 +107,9 @@ class Dock extends Watched {
   lost = "" // why the service cannot be reached
   refused = "" // why the token was not accepted
   justSetUp = new Set<string>() // here, on this page
+  private setUps = new Map<string, SetUpJob>()
+  private following = new Set<string>() // agents whose job is asked about
+  seeing = new Set<string>() // agents whose changes the panel of the coding agent shows
   private benches = new Map<string, Bench>()
   private looks = new Map<string, Look>()
   asking = new Map<string, string>() // agents with the panel of the coding agent open, and what the request is about
@@ -155,8 +159,13 @@ class Dock extends Watched {
     if (own === "running" && !runs.length) return "running"
     if (runs.length) return this.paceOf(runs[0])
     const look = this.looks.get(agent.id)
-    if (agent.state === "new")
-      return look?.busy ? "starting" : look?.inside?.problem ? "failed" : "new"
+    if (agent.state === "new") {
+      const job = this.setUps.get(agent.id)
+      if (job?.doing || look?.busy) return "starting"
+      if (job?.problem && (job.end === "failed" || job.end === "stopped"))
+        return "failed"
+      return look?.inside?.problem ? "failed" : "new"
+    }
     const broken = look?.version === agent.version && look.inside?.ok === false
     return broken ? "failed" : agent.state
   }
@@ -236,6 +245,112 @@ class Dock extends Watched {
     })
     this.boards.set(id, { ...this.boards.get(id), picked })
     this.changed()
+  }
+
+  setUpOf = (id: string) => this.setUps.get(id)
+
+  /** The most that repairing may cost, in US dollars, as typed here. */
+  get repairLimit() {
+    return kept.get("repair-limit") ?? "0.10"
+  }
+  set repairLimit(text: string) {
+    kept.set("repair-limit", text)
+    this.changed()
+  }
+
+  /** Loads a new agent, and with `repair` has the coding agent repair its copy when it does not load. */
+  async setUp(id: string, repair = true) {
+    const typed = Number(this.repairLimit || NaN)
+    const money = typed >= 0 && typed <= 100 ? typed : 0.1
+    const { job } = await send<{ job: SetUpJob }>("POST", of(id, "/set-up"), {
+      money,
+      repair,
+    })
+    this.took(id, job)
+    void this.followSetUp(id)
+  }
+
+  async stopSetUp(id: string) {
+    const { job } = await send<{ job: SetUpJob }>(
+      "DELETE",
+      of(id, "/set-up"),
+      {}
+    )
+    this.took(id, job)
+  }
+
+  /** Asks about the job until it ends, also one that was begun before this page was loaded. */
+  async followSetUp(id: string) {
+    if (this.following.has(id)) return
+    this.following.add(id)
+    const { epoch } = session
+    for (;;) {
+      let job: SetUpJob | null
+      try {
+        ;({ job } = await get<{ job: SetUpJob | null }>(of(id, "/set-up")))
+      } catch (error) {
+        if (session.epoch !== epoch) break
+        if (error instanceof ApiError && error.status === 404) break
+        if (!this.setUps.get(id)?.doing) break
+        await new Promise((next) => setTimeout(next, 3000))
+        continue
+      }
+      if (session.epoch !== epoch) break
+      const before = this.setUps.get(id)
+      if (!job) {
+        this.setUps.delete(id) // the service was started again
+        break
+      }
+      this.took(id, job)
+      if (!job.doing) {
+        if (before?.doing) await this.afterSetUp(id, job)
+        break
+      }
+      await new Promise((next) => setTimeout(next, 1000))
+    }
+    this.following.delete(id)
+    this.changed()
+  }
+
+  private took(id: string, job: SetUpJob) {
+    const before = this.setUps.get(id)
+    this.setUps.set(id, job)
+    // A panel that watches goes on to the next try, which is a new conversation.
+    if (this.asking.has(id) && job.conversation) {
+      const helper = this.helper(id)
+      const older =
+        before?.conversation !== job.conversation &&
+        helper.context === before?.conversation
+      const empty =
+        helper.context === job.conversation &&
+        !helper.turns.length &&
+        !helper.loading
+      if (older || empty) void helper.resume(job.conversation)
+    }
+    this.changed()
+  }
+
+  private async afterSetUp(id: string, job: SetUpJob) {
+    await this.refresh()
+    if (job.end !== "ready") return
+    if (this.agent(id) && this.agent(id)!.state !== "new")
+      this.justSetUp.add(id)
+    this.looks.delete(id) // it showed that the agent was not set up
+    await this.open(id)
+  }
+
+  /** Opens the panel of the coding agent on the latest try. */
+  watchSetUp(id: string) {
+    const context = this.setUps.get(id)?.conversation
+    this.ask(id)
+    if (context) void this.helper(id).resume(context)
+  }
+
+  seeChanges(id: string, open: boolean) {
+    if (open) {
+      this.seeing.add(id)
+      this.ask(id)
+    } else if (this.seeing.delete(id)) this.changed()
   }
 
   look = (id: string) => this.looks.get(id)
@@ -410,7 +525,9 @@ class Dock extends Watched {
     remembered.set(`${id}/ask`, null)
     this.chats.delete(`${id}/ask`)
     this.asking.delete(id)
+    this.seeing.delete(id)
     for (const known of [
+      this.setUps,
       this.chats,
       this.looks,
       this.pinned,
@@ -437,6 +554,8 @@ class Dock extends Watched {
     this.runs = []
     this.questions = []
     this.looks.clear()
+    this.setUps.clear()
+    this.seeing.clear()
     this.benches.clear()
     this.chats.clear()
     this.pinned.clear()
