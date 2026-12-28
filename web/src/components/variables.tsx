@@ -17,12 +17,14 @@ type Variable = {
   name: string
   secret: boolean // its value never comes to the page
   maker: string | null // a key of a known provider, which all agents share
-  from: "agent" | "page" | "start" | null
+  from: "need" | "agent" | "page" | "start" | null
+  need: string | null // which of what it needs fills it in
   value: string | null
 }
 type Listed = { variables: Variable[]; suggested: string[] }
 
 const FROM = {
+  need: "Filled in",
   agent: "Saved for this agent",
   page: "Saved for all agents",
   start: "From the start of Agent dock",
@@ -181,7 +183,11 @@ function Row(props: {
             one.from ? "text-muted-foreground" : "text-warn"
           )}
         >
-          {one.from ? FROM[one.from] : "Missing"}
+          {one.need
+            ? `From ${one.need}`
+            : one.from
+              ? FROM[one.from]
+              : "Missing"}
         </span>
       </label>
       <div className="flex min-w-0 items-center gap-2">
@@ -191,11 +197,11 @@ function Row(props: {
           autoComplete={one.secret ? "new-password" : "off"}
           className="min-w-0 flex-1 font-mono text-xs"
           placeholder={one.secret && one.from ? "Saved" : ""}
-          disabled={!dock.canEdit}
+          disabled={!dock.canEdit || !!one.need}
           value={value}
           onChange={(e) => setTyped(e.target.value)}
         />
-        {dock.canEdit && (
+        {dock.canEdit && !one.need && (
           <Button
             type="submit"
             variant="outline"

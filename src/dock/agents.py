@@ -10,8 +10,8 @@ from pathlib import Path
 
 import yaml
 
-from dock import attachments, checks, connections, fence, forms, judge, keys, limits, pages, sandbox, team
-from dock.config import allowed_variable
+from dock import attachments, checks, connections, fence, forms, judge, keys, limits, needs, pages, sandbox, team
+from dock.config import allowed_variable, words
 from dock.files import TEST_FILES, TESTS, leads_out, made_by_tool
 from dock.kinds import DEFAULT, KINDS, Kind
 from dock.prices import prices
@@ -70,6 +70,8 @@ class Agent:
     keys_of: str = ""  # whose own values of variables it gets, when those are not of `counted_as` or `id`
     rules: str = ""  # said before the first message of a conversation
     edits: bool = False  # it may change files in its folder without asking, as nothing there counts until it is saved
+    requires: dict[str, needs.Need] = field(default_factory=dict)  # what runs beside it, such as a database
+    setup: str | None = None  # a command that makes its tables, each time before they are used
     trimmed: bool = False  # it starts without the person's own skills, plugins and connected tools
     decides: bool = False  # it goes on without asking for ordinary work
     agents_dir: Path | None = None  # where the agents are, which its commands need not read
@@ -116,7 +118,11 @@ class Agent:
 
     def value_of(self, key: str) -> str | None:
         """What it gets for a variable of env: the value that is for it only, else the shared one."""
-        return keys.keys.own(self.keys_of or self.counted_as or self.id, key) or keys.value(key)
+        owner = self.keys_of or self.counted_as or self.id
+        for variable in self.variables_for(key) if self.requires else ():
+            if (value := needs.book.value(owner, self.requires, variable)) is not None:
+                return value
+        return keys.keys.own(owner, key) or keys.value(key)
 
     def missing(self) -> list[str]:
         """The keys it needs and does not have, by their names in dock.keys."""
@@ -186,7 +192,7 @@ def load_agent(agents_dir: Path, agent_id: str) -> Agent | None:
         data = yaml.safe_load((directory / "agent.yaml").read_text(encoding="utf-8"))
         if not isinstance(data, dict):
             raise ValueError("agent.yaml must be a list of settings")
-        for key in ("name", "description", "framework", "entry", "input", "output", "model", "program", "folder", "account", "asks", "command", "build", "runs_in", "url", "token"):
+        for key in ("name", "description", "framework", "entry", "input", "output", "model", "program", "folder", "account", "asks", "command", "build", "runs_in", "url", "token", "setup"):
             if data.get(key) is not None:
                 if not isinstance(data[key], str):
                     raise ValueError(f"{key} in agent.yaml must be text")
@@ -232,9 +238,16 @@ def load_agent(agents_dir: Path, agent_id: str) -> Agent | None:
         agent.serve = read_serve(data.get("serve"))
         if agent.serve and agent.serve.command and (not agent.kind.code or agent.in_sandbox):
             raise ValueError("a command under serve in agent.yaml works for an agent with code that runs on this computer")
+        agent.requires = needs.read(data.get("needs"))
+        if (agent.requires or agent.setup) and (not agent.kind.code or agent.runs_in):
+            raise ValueError("needs and setup in agent.yaml work for an agent with code that runs on this computer, without a fence")
+        if agent.setup and not words(agent.setup):
+            raise ValueError("setup in agent.yaml must be a command")
         agent.kind.check(agent)
         if agent.token and not any(one.split("=", 1)[0] == agent.token for one in agent.env):
             agent.env = [*agent.env, agent.token]
+        listed = {one.split("=", 1)[0] for one in agent.env}
+        agent.env = [*agent.env, *dict.fromkeys(name for need in agent.requires.values() for name in need.gives if name not in listed)]
         for one in agent.env:
             if not all(map(allowed_variable, one.split("=", 1))):
                 raise ValueError(f"'{one}' cannot be listed in env")

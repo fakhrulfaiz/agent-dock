@@ -6,6 +6,7 @@ import asyncio
 import contextlib
 import hmac
 import logging
+import os
 import time
 import uuid
 from collections import deque
@@ -42,7 +43,7 @@ from starlette.requests import Request
 from starlette.responses import JSONResponse, Response
 from starlette.routing import Route
 
-from dock import attachments, forms, keys, limits, old, versions
+from dock import attachments, forms, keys, limits, needs, old, versions
 from dock.addon import Addon
 from dock.agents import Agent, list_agents, load_agent, status_of
 from dock.apps import PREFIX, Apps, may
@@ -55,8 +56,9 @@ from dock.helper import Helper
 from dock.kinds import KINDS, for_page
 from dock.ledger import CUT_OFF, Ledger, forget_old
 from dock.prices import prices
-from dock.process import Pool
+from dock.process import AgentError, Pool
 from dock.servers import Servers
+from dock.serving import set_up
 from dock.past import SOURCE, came_from
 from dock.studio import Studio
 from dock.team import Team
@@ -246,11 +248,22 @@ class Hosted:
         self.ledger.close()
 
 
+async def set_up_all(settings: Settings) -> None:
+    """In a container the tables of a new database are not there yet, and nobody is there to press Start."""
+    for agent in list_agents(settings.agents_dir):
+        if agent.setup and not agent.problem:
+            try:
+                await set_up(agent, settings.state_dir, lambda line, name=agent.id: log.info("%s: %s", name, line))
+            except (AgentError, OSError) as problem:
+                log.error("Agent %s could not be set up: %s", agent.id, problem)
+
+
 def create_app(settings: Settings, token: str):
     check_token(token)
     settings.prepare_state()
     claimed = settings.claim_state()
     keys.keys.open(settings.state_dir, token)
+    needs.book.open(settings.state_dir)
     limits.book.open(settings.state_dir)
     prices.open(settings.state_dir)
     servers = Servers(settings.idle_seconds, lambda agent_id: load_agent(settings.agents_dir, agent_id))
@@ -354,6 +367,8 @@ def create_app(settings: Settings, token: str):
 
     @contextlib.asynccontextmanager
     async def lifespan(app):
+        if os.environ.get("DOCK_SETUP") == "1":
+            await set_up_all(settings)
         reapers = [asyncio.create_task(one.reap_forever()) for one in (pool, helper.pool, servers)]
         if settings.record_days or settings.keep_days > 0 or settings.trash_days > 0:
             places = [(settings.state_dir, hosted), (helper.settings.state_dir, helper.hosted)]
@@ -376,6 +391,7 @@ def create_app(settings: Settings, token: str):
             await studio.sign_ins.close()
             await studio.front.close()
             await studio.web.close()
+            await studio.services.close()
             await studio.trials.close()
             await studio.inspector.close()
             await pool.close()

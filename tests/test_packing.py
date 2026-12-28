@@ -96,8 +96,8 @@ def test_the_page_is_told_how_an_agent_gets_out(tmp_path):
     found = packing.plan(settings, load_agent(agents, "desk"))
     assert found["problem"] is None and found["with"] == ["writer"] and found["left_out"] == ["desk/.env"] and found["keys"] == ["MY_KEY", "WORK_KEY"]
     assert "dock build desk --tag desk" in found["build"] and str(agents) in found["build"] and "dock export desk" in found["export"]
-    assert "-p 127.0.0.1:8791:8790" in found["start"] and "-e MY_KEY -e WORK_KEY desk" in found["start"]  # 8790 is taken by this one
-    assert found["address"] == "http://127.0.0.1:8791/agents/desk"
+    assert "-p 127.0.0.1:8792:8790" in found["start"] and "-e MY_KEY -e WORK_KEY desk" in found["start"]  # 8790 is taken by this one
+    assert found["address"] == "http://127.0.0.1:8792/agents/desk"
 
     write(agents, "there", "runs_in: sandbox\n")
     found = packing.plan(settings, load_agent(agents, "there"))

@@ -21,6 +21,13 @@ type Plan = { export: string | null } & (
       build: string
       start: string
       address: string
+      together?: {
+        keys: string[]
+        needs: string[]
+        compose: string
+        env: string
+        start: string
+      }
     }
 )
 
@@ -34,6 +41,7 @@ export function Publish({ agent }: { agent: Agent }) {
   const { id, name, version } = agent
   const [plan, setPlan] = useState<Plan | null>(null)
   const [problem, setProblem] = useState("")
+  const [own, setOwn] = useState(false) // a database that is there already
   useEffect(() => {
     let current = true
     get<Plan>(of(id, "/publish")).then(
@@ -49,6 +57,8 @@ export function Publish({ agent }: { agent: Agent }) {
     }
   }, [id, version])
   if (!plan) return <Quiet>{problem || "Loading…"}</Quiet>
+  const together = plan.problem === null && !own ? plan.together : undefined
+  const keys = plan.problem === null ? (together ?? plan).keys : []
   return (
     <div className="h-full overflow-y-auto">
       <div className="grid max-w-3xl gap-4 p-4">
@@ -98,12 +108,46 @@ export function Publish({ agent }: { agent: Agent }) {
             <Card
               title="2. Start it"
               note={
-                plan.keys.length
-                  ? `Set ${plan.keys.join(", ")} in that terminal first. Saved keys do not come along.`
+                keys.length
+                  ? `${together ? "Fill in" : "Set"} ${keys.join(", ")} ${together ? "in .env" : "in that terminal first"}. Saved keys do not come along.`
                   : undefined
               }
             >
-              <Line text={plan.start} />
+              {plan.together && (
+                <div
+                  role="group"
+                  aria-label="Database"
+                  className="flex w-fit gap-1 rounded-lg bg-field p-1"
+                >
+                  {[
+                    [false, `With ${plan.together.needs.join(", ")}`],
+                    [true, "I have my own"],
+                  ].map(([value, label]) => (
+                    <Button
+                      key={String(label)}
+                      size="sm"
+                      variant={own === value ? "outline" : "ghost"}
+                      aria-pressed={own === value}
+                      onClick={() => setOwn(value as boolean)}
+                    >
+                      {label}
+                    </Button>
+                  ))}
+                </div>
+              )}
+              {together ? (
+                <>
+                  <p className="text-sm">Save as compose.yaml</p>
+                  <Line text={together.compose} />
+                  <p className="text-sm">
+                    Make .env beside it, once. It has the passwords
+                  </p>
+                  <Line text={together.env} />
+                  <Line text={together.start} />
+                </>
+              ) : (
+                <Line text={plan.start} />
+              )}
             </Card>
             <Card
               title="3. Use it"

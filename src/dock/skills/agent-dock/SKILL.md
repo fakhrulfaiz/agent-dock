@@ -21,6 +21,8 @@ env: [DEEPSEEK_API_KEY]     # the names of the variables it needs; NAME=OTHER gi
 # returns: {allowed: yes or no, reason: text}  # and gets one. A reply that does not fit fails
 # accepts: [image/*, application/pdf]  # files its model can see. Text files always work. A function or program takes every file without it
 # serve: {command: "python app.py --port {port}", port_variable: PORT}  # its web app, see below. Or {folder: ui}: pages that are only files
+# needs: {db: {image: "postgres:17-alpine", gives: {DATABASE_URL: "postgresql://app:{secret}@{host}:{port}/app"}}}  # a database beside it, see below
+# setup: python manage.py migrate --noinput   # makes the tables, each time before they are used
 # record: true             # keeps what goes in and out of each step with the runs. It can be private: only when the person wants it
 # runs_in: sandbox          # in a sandbox, away from the person's files. Needs Agentry Sandbox. Also desktop: with a screen, and tools to see and use it (server screen). Needs a model that can see
 # network: [api.deepseek.com]  # only with runs_in: what it can reach. Or none. Packages are installed before. With a connection its model needs no entry
@@ -94,7 +96,7 @@ chooses; the variable `port_variable` (usually PORT) has it too. It must listen 
 The person starts it with **Start** under Settings, Web app; you never do. Its pages and its API are then under
 `/<id>/app/` on a port of their own, where only the person comes in, and an app with a token. Say in one line what you found: pages, an API, or both.
 Take only the web app that belongs to this agent. The agent itself needs none of it. Python packages and the server itself (such as uvicorn) go in pyproject.toml.
-A database or another service that it needs is not started by agent-dock: say so.
+What it needs beside itself, such as a database, goes under `needs`.
 
 Its links: relative ones always work, and those that begin with `/` work for pages, files and `fetch`. A WebSocket needs a relative address:
 `new URL("live", location.href)`. When a framework has a setting for a prefix, it can read the header `X-Forwarded-Prefix`.
@@ -113,6 +115,32 @@ const { state, output, question, problem } = await answer.json()
 ```
 
 and `.dock/ag-ui` word by word. These need no token: never put one in a page. Put what the agent answers in the page as text (`textContent`), not as HTML.
+
+## A database, or another service
+
+Write what the code needs under `needs`, from its compose file, its packages and the variables it reads. The person starts it with **Start** under
+Settings, Needs. agent-dock runs it in Docker, makes up the password and fills in the variables. **You never run Docker**, and never ask for a password.
+
+```yaml
+needs:
+  db:
+    image: pgvector/pgvector:pg17     # the one of the compose file, with its version
+    gives:                            # the names that the code reads. They need not be in env as well
+      POSTGRES_HOST: "{host}"
+      POSTGRES_PORT: "{port}"
+      POSTGRES_PASSWORD: "{secret}"
+      POSTGRES_USER: app
+      POSTGRES_DB: app
+setup: python manage.py migrate --noinput
+```
+
+- Postgres, MySQL, Redis, MongoDB and Qdrant need no more than this. User and database are `app`; Redis has no password. Any other image also takes `port` (inside its container), `data` (the
+  folder in it that is kept), `environment`, `command` and `ready` (a command in the container that succeeds once it answers).
+- It cannot have folders of the computer, more rights, or an image that has to be built. Do not list the program itself: that is `serve`.
+- `setup` makes the tables. It runs each time, so it must do nothing when they are there. Only a command of this project; no example data.
+- **The same code runs here and where the person publishes it; only the values change.** So a fixed address, port, user or password of a service, such as `localhost:5432`, becomes a variable that the
+  code reads. Never write code that asks whether it is published.
+- The address of a driver may need its own beginning, such as `postgresql+psycopg://`: write it under `gives` as the code wants it.
 
 ## Rules
 

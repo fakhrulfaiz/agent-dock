@@ -467,7 +467,7 @@ function Main(props: {
           </div>
           <span
             role="status"
-            className="hidden shrink-0 text-xs text-muted-foreground min-[1100px]:block"
+            className="hidden shrink-0 text-xs text-muted-foreground min-[1500px]:block"
           >
             {look?.checked &&
               !look.busy &&

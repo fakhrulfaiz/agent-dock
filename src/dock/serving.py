@@ -9,17 +9,22 @@ import os
 import shutil
 import socket
 from collections import deque
+from collections.abc import Callable
 from pathlib import Path
 
 import httpx
 
 from dock import fence, system
 from dock.agents import Agent
+from dock.config import words
 from dock.files import FileProblem
+from dock.needs import Services
 from dock.process import AgentError, agent_env, environment_of, interpreter
+from dock.variables import is_secret, stand_in
 
 log = logging.getLogger("dock")
 
+SETUP_SECONDS = 600
 LINES = 200  # of its log that are kept
 LINE = 2000  # characters of one
 
@@ -40,6 +45,53 @@ async def has_pages(port: int) -> bool:
         return False
 
 
+async def surroundings(agent: Agent, state_dir: Path, say: Callable[[str], None]) -> dict[str, str]:
+    """The variables of a program from an agent's code, with its packages in place."""
+    env = agent_env(agent, state_dir) | {"PYTHONUNBUFFERED": "1"}
+    if agent.kind.code and (agent.directory / "pyproject.toml").is_file():
+        say("Installing packages")
+        python = Path(await interpreter(agent))
+        env["VIRTUAL_ENV"] = str(environment_of(agent))
+        env["PATH"] = os.pathsep.join(filter(None, (str(python.parent), env.get("PATH"))))
+    return env
+
+
+async def set_up(agent: Agent, state_dir: Path, say: Callable[[str], None]) -> None:
+    """Runs `setup` of agent.yaml, for example to make the tables of a database."""
+    if not agent.setup:
+        return
+    # A key of a model is not needed for tables, but the code may ask for it as it loads.
+    env = {name: stand_in(name) for name in agent.env} | await surroundings(agent, state_dir, say)
+    command = words(agent.setup)
+    if (found := shutil.which(command[0], path=env.get("PATH"))) is None:
+        raise AgentError(f"There is no program {command[0]}")
+    say(agent.setup)
+    process, group = await system.start(*system.tied([found, *command[1:]]), merged=True, env=env, cwd=agent.directory, stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE)
+    try:
+        secrets = [value for name in agent.env if is_secret(name) and len(value := agent.value_of(agent.key_for(name)) or "") >= 6]
+        tail: deque[str] = deque(maxlen=5)
+        async with asyncio.timeout(SETUP_SECONDS):
+            rest = b""
+            while data := await process.stdout.read(65536):
+                *lines, rest = (rest + data).split(b"\n")
+                for line in lines + ([rest] if process.stdout.at_eof() and rest else []):
+                    text = line.decode("utf-8", "replace").rstrip("\r")[:LINE]
+                    for value in secrets:
+                        text = text.replace(value, "***")
+                    tail.append(text)
+                    say(text)
+            code = await process.wait()
+        if code:
+            raise AgentError(f"{agent.setup} ended with code {code}" + (f": {tail[-1]}" if tail else ""))
+    except TimeoutError:
+        raise AgentError(f"{agent.setup} took longer than {SETUP_SECONDS // 60} minutes") from None
+    finally:
+        group.kill()
+        await group.gone()
+        process.stdin.close()
+        await process.wait()
+
+
 class Running:
     def __init__(self, port: int | None) -> None:
         self.folder: tuple[Path, str] | None = None  # the agent and the folder in it, of pages that are only files; then there is no process and no port
@@ -52,8 +104,8 @@ class Running:
 
 
 class WebServers:
-    def __init__(self, state_dir: Path) -> None:
-        self.state_dir = state_dir
+    def __init__(self, state_dir: Path, services: Services) -> None:
+        self.state_dir, self.services = state_dir, services
         self.running: dict[str, Running] = {}
 
     def about(self, agent_id: str) -> dict:
@@ -101,14 +153,10 @@ class WebServers:
     async def _run(self, agent: Agent, one: Running) -> None:
         around = process = group = way = None
         try:
-            env = agent_env(agent, self.state_dir)
-            if agent.kind.code and (agent.directory / "pyproject.toml").is_file():
-                one.lines.append("Installing packages")
-                python = Path(await interpreter(agent))
-                env["VIRTUAL_ENV"] = str(environment_of(agent))
-                env["PATH"] = os.pathsep.join(filter(None, (str(python.parent), env.get("PATH"))))
+            if not (agent.requires and await self.services.ready(agent, one.lines.append)):
+                await set_up(agent, self.state_dir, one.lines.append)
+            env = await surroundings(agent, self.state_dir, one.lines.append)
             env[agent.serve.port_variable] = str(one.port)
-            env["PYTHONUNBUFFERED"] = "1"
             command = [word.replace("{port}", str(one.port)) for word in agent.serve.command]
             if (found := shutil.which(command[0], path=env.get("PATH"))) is None:
                 raise AgentError(f"There is no program {command[0]}")
@@ -120,7 +168,7 @@ class WebServers:
                 way = await asyncio.start_server(self._inwards(around), "127.0.0.1", one.port)
             process, group = await system.start(*system.tied(command), merged=True, env=env, cwd=agent.directory,
                                                 stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE)
-            secrets = [value for name in agent.env if len(value := agent.value_of(agent.key_for(name)) or "") >= 6]
+            secrets = [value for name in agent.env if is_secret(name) and len(value := agent.value_of(agent.key_for(name)) or "") >= 6]
             reading = asyncio.create_task(self._read(process.stdout, one, secrets))
             watching = asyncio.create_task(self._watch(one, group, around))
             try:
@@ -130,7 +178,7 @@ class WebServers:
             finally:
                 reading.cancel()
                 watching.cancel()
-        except (AgentError, OSError) as error:
+        except (AgentError, FileProblem, OSError) as error:
             log.error("The server of agent %s could not start: %s", agent.id, error)
             one.problem = str(error)
         finally:

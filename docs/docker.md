@@ -91,6 +91,10 @@ each day, as a model reads the whole conversation again.
 
 Give an agent that runs alone a [connection and limits](limits.md).
 
+## With a database
+
+**Publish** gives a compose file that starts the agent and what it [needs](needs.md#publish) together, or the line for a database you have already.
+
 ## Use it from your app
 
 Make a [token for the app](use-from-your-app.md#a-token-for-your-app) on the server:

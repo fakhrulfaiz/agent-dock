@@ -1,0 +1,129 @@
+"""What an agent needs beside itself: what the code says, what a person starts, and the values that come from it."""
+
+import json
+import os
+import shutil
+import subprocess
+import textwrap
+import time
+
+import pytest
+import yaml
+
+from dock import needs, packing
+from dock.agents import load_agent
+from dock.config import Settings
+from helpers import wait_until, write_agent
+from test_front import CODE
+
+YT = ["GROQ_API_KEY", "POSTGRES_DB", "POSTGRES_USER", "POSTGRES_PASSWORD", "POSTGRES_HOST", "POSTGRES_PORT", "DATABASE_URL", "REDIS_URL"]
+
+
+def test_what_the_code_needs(tmp_path):
+    (tmp_path / "manage.py").write_text("")
+    (tmp_path / "compose.yaml").write_text(textwrap.dedent("""
+        services:
+          server: {build: ., image: mine}
+          db: {image: "pgvector/pgvector:${TAG:-pg16}", privileged: true, volumes: ["/:/host"]}
+          cache: {image: redis:7}
+          search: {image: some/search:1}
+    """))
+    found = needs.suggest(tmp_path, YT)
+    assert found["setup"] == "python manage.py migrate --noinput" and found["others"] == ["search (some/search:1)"]
+    assert found["needs"]["cache"] == {"image": "redis:7", "gives": {"REDIS_URL": "redis://{host}:{port}/0"}}
+    assert found["needs"]["db"] == {"image": "pgvector/pgvector:pg16", "gives": {
+        "POSTGRES_DB": "app", "POSTGRES_USER": "app", "POSTGRES_PASSWORD": "{secret}", "POSTGRES_HOST": "{host}", "POSTGRES_PORT": "{port}",
+        "DATABASE_URL": "postgresql://app:{secret}@{host}:{port}/app"}}
+    read = needs.read(found["needs"])
+    assert read["db"].port == 5432 and read["db"].environment["POSTGRES_PASSWORD"] == "{secret}" and read["db"].title == "Postgres"
+    # Without a compose file the packages say it.
+    (tmp_path / "compose.yaml").unlink()
+    assert needs.suggest(tmp_path, YT)["needs"] == {}
+    (tmp_path / "pyproject.toml").write_text('[project]\ndependencies = ["psycopg[binary]==3.2", "pgvector>=0.4"]\n')
+    assert needs.suggest(tmp_path, YT)["needs"]["db"]["image"] == "pgvector/pgvector:pg17"
+    assert needs.suggest(tmp_path, ["OTHER"])["needs"] == {}
+
+
+@pytest.mark.parametrize("wrong", [
+    {"db": {"image": "postgres", "volumes": ["/:/host"]}}, {"db": {"image": "postgres", "privileged": True}}, {"db": {"image": "--privileged"}}, {"db": {"image": "some/thing"}},
+    {"../db": {"image": "postgres"}}, {"db": {"image": "postgres", "data": "../x"}}, {"db": {"image": "postgres", "gives": {"DOCK_TOKEN": "x"}}}, {"db": {"image": "postgres", "environment": {"a b": "x"}}}, ["db"],
+])
+def test_what_nobody_can_ask_for(wrong):
+    with pytest.raises(ValueError):
+        needs.read(wrong)
+
+
+FAKE = '''#!/bin/sh
+echo "$@" >> "$LOG"
+case "$1" in
+  inspect) [ -f "$HERE/$4" ] && echo true || exit 1;;
+  run) while [ "$1" != --name ]; do shift; done; [ -n "$POSTGRES_PASSWORD" ] || exit 9; echo "$POSTGRES_PASSWORD" > "$HERE/$2";;
+  stop) rm -f "$HERE/$4";;
+  exec) [ -f "$HERE/$2" ];;
+esac
+'''
+
+
+@pytest.fixture
+def desk(server, tmp_path):
+    """An agent with a database, and a Docker that only writes down what it is asked."""
+    if os.name == "nt":
+        pytest.skip("The Docker of this test is a shell script")
+    folder = write_agent(tmp_path / "agents", "desk", CODE, "env: [POSTGRES_HOST, POSTGRES_PASSWORD]\n")
+    (folder / "compose.yaml").write_text("services: {db: {image: 'postgres:17-alpine'}}\n")
+    (folder / "manage.py").write_text("import os; print('tables', os.environ['POSTGRES_HOST'], os.environ['POSTGRES_PASSWORD'])\n")
+    (tmp_path / "bin").mkdir()
+    (tmp_path / "bin/docker").write_text(FAKE)
+    (tmp_path / "bin/docker").chmod(0o755)
+    made = server({"DOCK_EDIT": "1", "PATH": f"{tmp_path / 'bin'}{os.pathsep}{os.environ['PATH']}", "LOG": str(tmp_path / "docker.log"), "HERE": str(tmp_path / "bin")})
+    made.told = lambda: (tmp_path / "docker.log").read_text() if (tmp_path / "docker.log").exists() else ""
+    return made
+
+
+def about(desk):
+    return desk.http.get("/agents/desk/needs").json()
+
+
+def test_a_person_starts_it_and_the_agent_gets_the_values(desk, tmp_path):
+    first = about(desk)
+    assert first["needs"] == [] and first["suggested"] == [{"name": "db", "title": "Postgres", "image": "postgres:17-alpine", "gives": ["POSTGRES_HOST", "POSTGRES_PASSWORD"]}]
+    assert desk.told() == ""  # looking starts nothing
+    desk.http.post("/agents/desk/needs", json={}).raise_for_status()
+    now = wait_until(lambda: (one := about(desk))["setup"]["state"] in ("running", "ended") and one, 30)
+    assert now["setup"]["state"] == "running", now
+    assert now["needs"][0]["state"] == "running" and now["command"] == "python manage.py migrate --noinput"
+    assert now["setup"]["log"][-1] == "tables 127.0.0.1 ***"
+    said = yaml.safe_load((tmp_path / "agents/desk/agent.yaml").read_text())
+    assert said["needs"]["db"]["image"] == "postgres:17-alpine" and said["setup"].startswith("python manage.py")
+    run = next(line for line in desk.told().splitlines() if line.startswith("run"))
+    secret = next(one for one in (tmp_path / "bin").iterdir() if one.name.endswith("-desk-db")).read_text().strip()
+    assert "--publish 127.0.0.1:" in run and len(secret) == 48 and secret not in desk.told() and secret not in desk.log() and "no-new-privileges" in run
+    found = {one["name"]: one for one in desk.http.get("/agents/desk/variables").json()["variables"]}
+    assert found["POSTGRES_HOST"]["value"] == "127.0.0.1" and found["POSTGRES_HOST"]["from"] == "need" and found["POSTGRES_PASSWORD"]["value"] is None
+    assert secret not in json.dumps(now) and secret not in (tmp_path / "state/.keys.json").read_text()
+
+    desk.stop()  # it stays when agent-dock ends, and is found again
+    desk.start()
+    assert about(desk)["needs"][0]["state"] == "running" and desk.told().count("run ") == 1
+
+    stopped = desk.http.request("DELETE", "/agents/desk/needs", json={}).json()
+    assert stopped["needs"][0]["state"] == "stopped" and "volume rm" not in desk.told()
+    assert {one["name"]: one["from"] for one in desk.http.get("/agents/desk/variables").json()["variables"]}["POSTGRES_HOST"] is None
+    assert desk.http.post("/agents/desk/needs/erase", json={"confirm": "no"}).status_code == 400
+    desk.http.post("/agents/desk/needs/erase", json={"confirm": "Desk"}).raise_for_status()
+    assert "volume rm" in desk.told()
+
+
+def test_the_compose_file(tmp_path):
+    write_agent(tmp_path, "desk", CODE, "env: [GROQ_API_KEY]\nsetup: python tables.py\nneeds:\n  db: {image: 'postgres:17-alpine', gives: {DATABASE_URL: 'postgresql://app:{secret}@{host}:{port}/app'}}\n")
+    settings = Settings(tmp_path, tmp_path / "state", "127.0.0.1", 8790, 60)
+    plan = packing.plan(settings, load_agent(tmp_path, "desk"))
+    assert "-e DOCK_SETUP=1 -e DATABASE_URL -e GROQ_API_KEY" in plan["start"]
+    made = yaml.safe_load(plan["together"]["compose"])
+    assert made["services"]["agent"]["environment"] == {"DOCK_TOKEN": "${DOCK_TOKEN:?}", "DOCK_SETUP": "1", "GROQ_API_KEY": "${GROQ_API_KEY:?}", "DATABASE_URL": "postgresql://app:${DB_SECRET:?}@db:5432/app"}
+    assert made["services"]["db"]["environment"]["POSTGRES_PASSWORD"] == "${DB_SECRET:?}" and "ports" not in made["services"]["db"] and made["services"]["agent"]["depends_on"] == {"db": {"condition": "service_healthy"}}
+    assert plan["together"]["keys"] == ["GROQ_API_KEY"] and "DB_SECRET=$(openssl" in plan["together"]["env"]
+    if shutil.which("docker"):
+        (tmp_path / "compose.yaml").write_text(plan["together"]["compose"])
+        done = subprocess.run(["docker", "compose", "-f", str(tmp_path / "compose.yaml"), "config", "-q"], env=os.environ | {"DOCK_TOKEN": "a", "DB_SECRET": "b", "GROQ_API_KEY": "c"}, capture_output=True, text=True)
+        assert done.returncode == 0, done.stderr
