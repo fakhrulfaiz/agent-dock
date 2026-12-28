@@ -1,3 +1,5 @@
+<img src="docs/images/logo.svg" width="72" alt="">
+
 # agent-dock
 
 Run your own AI agents, built with LangGraph, CrewAI, Google ADK, Pydantic AI, the OpenAI Agents SDK or plain Python, or coding agents such as OpenCode, and talk to all of them the same way.
