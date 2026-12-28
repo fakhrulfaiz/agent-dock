@@ -19,7 +19,7 @@ DEFAULT = "langgraph"
 
 
 def template_starter(one: templates.Template, kind: Kind) -> Starter:
-    return Starter(one.id, one.name, partial(templates.make, one, kind.templates), form="template", about=one.about, pattern=one.pattern, fields=one.fields, tools=one.tools)
+    return Starter(one.id, one.name, partial(templates.make, one, kind.templates), form="template", about=one.about, architecture=one.architecture, picture=one.picture, prompt=one.prompt, fields=one.fields, tools=one.tools)
 
 
 # Forms first, then those that open in the editor.
@@ -46,7 +46,7 @@ def for_page() -> dict:
                   "settings": [{"name": s.name, "label": s.label, "hint": s.hint, "choices": s.choices, "folder": s.folder} for s in k.settings]} for key, k in KINDS.items()
         },
         "starters": [
-            {"id": s.id, "name": s.name, "pattern": s.pattern, "fields": list(s.fields), "tools": s.tools, "blank": s.blank, "form": s.form, "checks": s.checks, "choices": s.choices, "about": s.about, "icon": s.icon or k.icon, "group": s.group or k.name,
+            {"id": s.id, "name": s.name, "architecture": s.architecture, "picture": s.picture, "prompt": s.prompt, "fields": list(s.fields), "tools": s.tools, "blank": s.blank, "form": s.form, "checks": s.checks, "choices": s.choices, "about": s.about, "icon": s.icon or k.icon, "group": s.group or k.name,
              "providers": [{"id": p, "name": PROVIDER_NAMES[p], "model": FIRST_MODELS[p][0], "key": FIRST_MODELS[p][1]} for p in s.providers]} for s, k in STARTERS
         ],
     }

@@ -139,7 +139,9 @@ KIND = Kind(
     name="LangGraph", picture=True, editor=Editor, icon="langgraph", state=True, again=True, adapter="_dock_langgraph", file="graph.py", shared=True,
     input_label="Field the message goes in", output=True,
     starters=(
-        Starter("chat", "Chat agent", chat_agent, form="prompt", checks=True, pattern="ReAct", about="A model with your prompt and a few tools. You describe it here, without code."),
+        Starter("chat", "Chat agent", chat_agent, form="prompt", checks=True,
+                architecture="ReAct", picture=(("start", "model"), ("model", "tools"), ("tools", "model"), ("model", "end")),
+                about="A chat agent that uses its tools until it can answer."),
         Starter("langgraph", "Blank LangGraph", blank, blank=True, about="A very small graph in Python that opens in Code."),
     ),
 )

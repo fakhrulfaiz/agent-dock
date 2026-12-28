@@ -19,7 +19,7 @@ env: [DEEPSEEK_API_KEY]
 The agent's `pyproject.toml` needs `langgraph` and `langgraph-checkpoint-sqlite`. Copy one from
 `agents/chat` or `agents/approve-expense`.
 
-To begin with an agent that plans its work and does it step by step, choose [Plan and execute](admin-page.md#plan-and-execute) under **New**.
+To begin with an agent that plans its work and does it step by step, choose [Plan-and-execute](admin-page.md#plan-and-execute) under **New**.
 
 For a larger graph, look at [`agents/trip-planner`](../agents/trip-planner). Its code is in folders, and it uses parallel branches,
 `Send`, a graph inside the graph, a tools node, `Command`, a retry, a loop and two questions. It needs no key. For code in folders, the

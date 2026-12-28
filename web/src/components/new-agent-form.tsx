@@ -18,13 +18,13 @@ import { Naming } from "@/components/naming"
 import { SignInTo } from "@/components/account"
 import { Install } from "@/components/programs"
 import { Repository } from "@/components/repository"
-import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select"
 import { Textarea } from "@/components/ui/textarea"
 import { get, messageOf, send } from "@/lib/api"
 import { dock } from "@/lib/dock"
+import { graphPicture, isEnd } from "@/lib/layout"
 import {
   emptyAgent,
   FOLDER,
@@ -207,7 +207,7 @@ export function NewAgentForm() {
           </Card>
         )}
         {starter?.form === "template" && (
-          <Card title={starter.pattern}>
+          <Card title={starter.architecture}>
             <TemplatePart form={form} starter={starter} set={set} />
           </Card>
         )}
@@ -301,6 +301,8 @@ function Kinds(props: {
   const groups = [...new Set(starters.map((s) => s.group))]
   const chosen = starters.find((s) => s.id === value)
   const ways = starters.filter((s) => s.group === chosen?.group)
+  const designs = ways.filter((s) => s.architecture)
+  const others = ways.filter((s) => !s.architecture)
   return (
     <div className="grid gap-3">
       <fieldset>
@@ -342,17 +344,37 @@ function Kinds(props: {
           </Pick>
         </div>
       </fieldset>
+      {designs.length > 0 && (
+        <fieldset key={chosen?.group}>
+          <legend className="mb-1.5 text-xs font-medium text-muted-foreground">
+            Architecture
+          </legend>
+          <div className="grid grid-cols-2 gap-2 lg:grid-cols-4">
+            {designs.map((s) => (
+              <Pick
+                key={s.id}
+                name="way"
+                checked={s.id === value}
+                onChange={() => onChange(s)}
+                className="flex-col gap-1 p-3"
+              >
+                <Shape edges={s.picture} />
+                <span className="text-sm font-medium">{s.architecture}</span>
+                <span className="text-xs leading-relaxed text-muted-foreground">
+                  {s.about}
+                </span>
+              </Pick>
+            ))}
+          </div>
+        </fieldset>
+      )}
       {chosen && (
         <div
           key={chosen.group}
-          className={cn(
-            "grid gap-2",
-            ways.length > 1 && "sm:grid-cols-2",
-            ways.length > 2 && "md:grid-cols-3"
-          )}
+          className={cn("grid gap-2", others.length > 1 && "sm:grid-cols-2")}
         >
-          {ways.length > 1 ? (
-            ways.map((s) => (
+          {designs.length || others.length > 1 ? (
+            others.map((s) => (
               <Pick
                 key={s.id}
                 name="way"
@@ -360,15 +382,8 @@ function Kinds(props: {
                 onChange={() => onChange(s)}
                 className="flex-col gap-0.5 p-3"
               >
-                <span className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm font-medium">
-                  {s.blank
-                    ? "Begin with code"
-                    : s.pattern
-                      ? s.name
-                      : "Fill in a form"}
-                  {s.pattern && !samely(s.pattern, s.name) && (
-                    <Badge variant="outline">{s.pattern}</Badge>
-                  )}
+                <span className="text-sm font-medium">
+                  {s.blank ? "Begin with code" : "Fill in a form"}
                 </span>
                 <span className="text-xs leading-relaxed text-muted-foreground">
                   {s.about}
@@ -384,10 +399,50 @@ function Kinds(props: {
   )
 }
 
-/** Whether two names differ only in how they are written. */
-const samely = (one: string, other: string) =>
-  one.toLowerCase().replaceAll("-", " ") ===
-  other.toLowerCase().replaceAll("-", " ")
+/** The shape of a graph, small and without words. */
+function Shape({ edges }: { edges: [string, string][] }) {
+  const { nodes, lines } = graphPicture({
+    nodes: [...new Set(edges.flat())].map((id) => ({
+      id,
+      kind: id === "start" || id === "end" ? id : "function",
+    })),
+    edges: edges.map(([from, to]) => ({ from, to })),
+  })
+  const left = Math.min(...nodes.map((n) => n.x)) - 40
+  const right = Math.max(...nodes.map((n) => n.x + n.w)) + 40
+  const top = Math.min(...nodes.map((n) => n.y)) - 8
+  const bottom = Math.max(...nodes.map((n) => n.y + n.h)) + 8
+  return (
+    <svg
+      aria-hidden
+      viewBox={`${left} ${top} ${right - left} ${bottom - top}`}
+      className="mb-1 h-24 w-full text-muted-foreground"
+    >
+      {lines.map((line) => (
+        <path
+          key={line.id}
+          d={line.d}
+          fill="none"
+          stroke="currentColor"
+          vectorEffect="non-scaling-stroke"
+        />
+      ))}
+      {nodes.map((n) => (
+        <rect
+          key={n.path}
+          x={n.x}
+          y={n.y}
+          width={n.w}
+          height={n.h}
+          rx={n.h / 4}
+          className={
+            isEnd(n.node) ? "fill-muted-foreground/40" : "fill-primary/70"
+          }
+        />
+      ))}
+    </svg>
+  )
+}
 
 function TemplatePart({ form, starter, set }: Part) {
   const fill = (name: string, value: string) =>
@@ -396,6 +451,17 @@ function TemplatePart({ form, starter, set }: Part) {
   const numbers = starter.fields.filter((f) => f.type === "number")
   return (
     <>
+      <Field label="Prompt">
+        {(id) => (
+          <Textarea
+            id={id}
+            rows={5}
+            placeholder={starter.prompt}
+            value={form.prompt}
+            onChange={(e) => set({ prompt: e.target.value })}
+          />
+        )}
+      </Field>
       {texts.map((field) => (
         <Field key={field.name} label={field.label}>
           {(id) => (

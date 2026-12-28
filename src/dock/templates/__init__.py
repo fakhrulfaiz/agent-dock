@@ -34,10 +34,12 @@ class Code:
 class Template:
     id: str  # the name of its folder
     name: str
-    pattern: str
+    architecture: str  # by its usual name
     kind: str
     about: str
     tools: tuple[str, ...] | None  # ticked at first; None when it takes no tools
+    prompt: str  # what the form begins with
+    picture: tuple[tuple[str, str], ...]  # the lines of its graph, from `start` to `end`
     fields: tuple[dict, ...]  # `name` (of the constant), `label`, `type` ("text" or "number"), `value`, and `least`, `most` of a number
 
 
@@ -58,7 +60,9 @@ def load(folder: Path) -> Template:
         value = ast.literal_eval(found[name].value)
         fields.append({"name": name, **field, "type": "number" if isinstance(value, int) else "text", "value": value})
     tools = about.get("tools")
-    return Template(folder.name, about["name"], about["pattern"], about["kind"], about["about"], None if tools is None else tuple(tools), tuple(fields))
+    prompt = ast.literal_eval(found["PROMPT"].value)
+    picture = tuple(dict.fromkeys(pair for path in about["picture"] for pair in zip(path.split(), path.split()[1:])))
+    return Template(folder.name, about["name"], about["architecture"], about["kind"], about["about"], None if tools is None else tuple(tools), prompt, picture, tuple(fields))
 
 
 def every() -> list[Template]:
@@ -104,6 +108,8 @@ def make(template: Template, code: Code, agent_id: str, data: dict) -> dict[str,
     model = starters.Model(data)
     imports, function, package = code.model(model)
     values = filled(template, data)
+    if prompt := starters.text_field(data, "prompt", "Prompt", required=False):  # under the same name in every form
+        values["PROMPT"] = starters.literal(prompt)
     values["MODEL"] = starters.literal(model.name)
     tools = []
     if template.tools is not None:

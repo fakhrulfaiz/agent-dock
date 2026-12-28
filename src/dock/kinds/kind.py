@@ -29,7 +29,9 @@ class Starter:
     providers: Sequence[str] = USUAL  # of models, when its form asks for one
     checks: bool = False  # its form can ask what must be right, and the agent then checks its answers and writes them again
     about: str = ""  # one sentence for a person who has to choose
-    pattern: str = ""  # the way the agent works, by its usual name
+    architecture: str = ""  # the way the agent works, by its usual name; the form lists these together
+    picture: Sequence[tuple[str, str]] = ()  # of an architecture: the lines of its graph, from `start` to `end`
+    prompt: str = ""  # what the prompt of a template's form begins with
     fields: Sequence[dict] = ()  # of a template's form, see dock.templates
     tools: Sequence[str] | None = None  # ticked at first in a template's form; None when it takes no tools
     icon: str = ""  # when it is not that of its kind

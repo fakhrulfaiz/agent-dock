@@ -173,6 +173,7 @@ export function requestOf(
     return {
       ...about,
       ...engine,
+      prompt: form.prompt,
       fields,
       ...(starter.tools && { tools: form.ticked ?? starter.tools }),
     }

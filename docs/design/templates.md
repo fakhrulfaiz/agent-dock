@@ -5,10 +5,20 @@ For people who build agent-dock. What a person sees is in [the web page](../admi
 ## What a template is
 
 A folder in `src/dock/templates/`. It is an ordinary agent (`agent.yaml`, code, `pyproject.toml`, `tests.yaml`) that loads as it is, plus
-`template.yaml`: `name`, `pattern`, `kind`, `about`, `tools` (those ticked at first; left out when it takes none) and `fields`.
+`template.yaml`: `name`, `architecture`, `kind`, `about`, `tools` (those ticked at first; left out when it takes none), `fields` and
+`picture`, the lines of its graph for the card on the page (a test compares it with the code).
 The folder's name is its id, in the form, in `dock new` and in `create_agent`. Each becomes a starter, listed after the forms of its kind.
 
-There is one folder for each pattern and framework. There is no common format that frameworks are made from: the code is the only truth.
+A person chooses by architecture, not by job. The page lists the architectures of a framework together, also a form written in its
+kind (ReAct, the chat agent).
+
+There is one folder for each architecture and framework. There is no common format that frameworks are made from: the code is the only truth.
+
+## The fields every template has
+
+The request has `provider`, `model`, `key`, `address`, `prompt` and `tools`, under the same names as the chat agent's, so that one set of
+tests can be run against every architecture. The code of each has `PROMPT`, `MODEL`, `TOOLS` and `chat_model`. An empty `prompt`
+leaves the template's own.
 
 ## How the form fills it
 
@@ -20,9 +30,9 @@ There is one folder for each pattern and framework. There is no common format th
 
 Text from the form only ever becomes a string (`starters.literal`).
 
-## A second framework or pattern
+## A second framework or architecture
 
-- Another pattern: a new folder. No other change.
+- Another architecture: a new folder. No other change.
 - Another framework: `templates=Code(...)` on its kind, which says how `chat_model` and the import of `tool` are written, and a folder.
   The rule that replaces imports of `langchain_*` in `templates.make` is for LangChain; a framework with other classes moves it into its `Code`.
 
