@@ -13,6 +13,7 @@ from dock import files, kinds, knowledge, system
 from dock.agents import TEST_FILES, TESTS, Agent, list_agents, load_agent
 from dock.config import Settings
 from dock.files import FileProblem
+from dock.makers import MAKERS
 from dock.process import Pool, environment_of, forget_packages, inspect
 from dock.servers import Servers
 
@@ -36,7 +37,9 @@ the first line of agent.yaml names the Git address the code came from, you may r
 
 Code from a repository: the agent is its graph, crew or function, taken out of the program around it, and agent-dock gives it its ways in (chat page,
 JSON, AG-UI, A2A). So it must load and answer with no web server running, and importing it must need no database, server or network: make a connection
-when it is first used. List every variable the code reads in `env` of agent.yaml. If it has a web app or an API of its own, describe it under `serve` in agent.yaml. A database
+when it is first used. List every variable the code reads in `env` of agent.yaml, and fill in what you can: plain values such as a provider, a model or a
+region under `values`, and names it works without under `optional`. Asked to fill in the variables, do this for all of them. Prefer a provider whose key is there.
+Only keys and passwords are for the person, never for you. If it has a web app or an API of its own, describe it under `serve` in agent.yaml. A database
 or another service it needs goes under `needs`: never start one yourself, with Docker or without.
 
 The person may have tests. They are not in this folder, so that a change is not made only to fit them: repair the cause, for every message of
@@ -175,6 +178,8 @@ class Helper:
             parts.append(f"Guides of the other frameworks, to read when you need one, are in {folder}: {', '.join(f'{one}.md' for one in others)}.")
         if (packages := environment_of(agent)).is_dir():
             parts.append(f"The installed packages of the agent are in {packages}. Read and search them to see how a library really works.")
+        has = [name for name in dict.fromkeys((*agent.env, *MAKERS)) if agent.value_of(agent.key_for(name))]
+        parts.append(f"Variables that have a value already: {', '.join(has) or 'none'}. You see only their names.")
         parts.append("Lists of the official pages, if you can read the web:\n" + "\n".join(f"- {name}: {address}" for name, address in knowledge.sources().items()))
         return "\n\n".join(parts)
 

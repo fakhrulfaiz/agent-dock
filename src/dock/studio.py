@@ -44,9 +44,9 @@ MAX_BODY = 4 * 1024 * 1024
 ON_PAGE = "Changed on the page"
 RECENT = 50  # runs of all agents together
 SETTINGS = {"name": str, "description": str, "model": str, "models": list, "env": list, "input": str, "output": str,
-            "program": str, "folder": str, "account": str, "asks": str, "command": str, "build": str, "url": str, "token": str, "connection": str, "runs_in": str, "network": str | list, "shows": dict, "page_state": dict, "page_tools": dict, "limits": dict, "record": bool, "serve": dict, "needs": dict, "setup": str, "accepts": list, "takes": dict, "returns": dict, "judge": dict, "check": dict}
+            "program": str, "folder": str, "account": str, "asks": str, "command": str, "build": str, "url": str, "token": str, "connection": str, "runs_in": str, "network": str | list, "shows": dict, "page_state": dict, "page_tools": dict, "limits": dict, "record": bool, "serve": dict, "needs": dict, "setup": str, "values": dict, "optional": list, "accepts": list, "takes": dict, "returns": dict, "judge": dict, "check": dict}
 CHECKS = {"limits": limits.read, "takes": lambda value: forms.read(value, "takes"), "returns": lambda value: forms.read(value, "returns"),
-          "network": sandbox.read_network, "serve": web.read, "needs": needs.read, "shows": pages.read, "page_state": lambda value: forms.read(value, "page_state"), "page_tools": pages.read_tools, "check": checks.read}
+          "network": sandbox.read_network, "serve": web.read, "needs": needs.read, "values": variables.read_values, "shows": pages.read, "page_state": lambda value: forms.read(value, "page_state"), "page_tools": pages.read_tools, "check": checks.read}
 HIDDEN = shutil.ignore_patterns(".*", "__pycache__", "node_modules")
 
 
@@ -650,7 +650,7 @@ class Studio:
 
     async def list_variables(self, request: Request, agent: Agent) -> dict:
         """Those of env, each with whether it has a value, and those the code reads that are not in env. A secret value is never sent."""
-        found = []
+        found, free = [], await asyncio.to_thread(agent.without)
         for name in agent.env:
             key = agent.key_for(name)
             own, shared = keys.keys.own(agent.id, key), keys.value(key)
@@ -660,9 +660,11 @@ class Studio:
                 own = agent.value_of(key)
             found.append({
                 "name": name, "key": key, "need": giver, "secret": secret, "maker": makers.maker_of(key),
-                "from": "need" if giver else "agent" if own else keys.keys.origin(key) if shared else None,
+                "from": "need" if giver else "agent" if own else keys.keys.origin(key) if shared else "file" if name in agent.values else "code" if name in free else None,
+                "later": next((one.title for one in agent.requires.values() if name in one.gives), None),  # filled in once that is started
                 # Only what was typed on the page: what the service was started with stays there.
-                "value": None if secret else own or keys.keys.saved.get(key),
+                "value": None if secret else own or keys.keys.saved.get(key) or (None if shared else agent.values.get(name)),
+                "default": free.get(name, ""),
             })
         read = await asyncio.to_thread(variables.read_by_code, agent.directory) if agent.framework in kinds.KINDS else []
         return {"variables": found, "suggested": [name for name in read if name not in agent.env]}

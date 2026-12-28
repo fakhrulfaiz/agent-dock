@@ -4,7 +4,7 @@ import { useState } from "react"
 
 import { Field, Problem } from "@/components/form"
 import { Button } from "@/components/ui/button"
-import { Input } from "@/components/ui/input"
+import { Input, SecretInput } from "@/components/ui/input"
 import { messageOf, send } from "@/lib/api"
 import { idFrom, type NewAgent } from "@/lib/new-agent"
 
@@ -89,10 +89,8 @@ export function Elsewhere(props: {
         note="Sent only to this address"
       >
         {(id) => (
-          <Input
+          <SecretInput
             id={id}
-            type="password"
-            autoComplete="new-password"
             className="font-mono text-xs"
             value={props.secret}
             onChange={(e) => props.onSecret(e.target.value)}

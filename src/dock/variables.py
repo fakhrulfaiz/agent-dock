@@ -20,14 +20,19 @@ LISTED = re.compile(r"^\s*(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=", re.MULTIL
 # Of the system or of a framework, which nobody has to fill in.
 NEVER = {*(name.upper() for name in PASSED_ON), "DJANGO_SETTINGS_MODULE", "PYTHONPATH", "VIRTUAL_ENV", "PORT", "NODE_ENV", "CI"}
 
-SECRET = ("KEY", "TOKEN", "SECRET", "PASSWORD", "PASS", "PWD", "CREDENTIAL", "AUTH", "DSN", "URL", "URI", "CONNECTION", "PRIVATE", "SALT", "COOKIE", "WEBHOOK")
+SECRET = ("KEY", "TOKEN", "SECRET", "PASSWORD", "PASS", "PWD", "CREDENTIAL", "AUTH", "DSN", "URL", "URI", "CONNECTION", "PRIVATE", "SALT", "COOKIE", "WEBHOOK", "CERT", "BEARER", "SIGNATURE")
 PLAIN = ("HOST", "PORT", "_DB", "DATABASE", "NAME", "USER", "USERNAME", "REGION", "MODEL", "_LLM", "LEVEL", "DEBUG", "SIZE", "_NUM")
 
 
 def is_secret(name: str) -> bool:
-    """Its value never goes to the page. When in doubt it is one."""
+    """Its value never goes to the page or into a file."""
     upper = name.upper()
-    return any(word in upper for word in SECRET) or not upper.endswith(PLAIN)
+    return any(word in upper for word in SECRET) and upper != "BASE_URL" and not upper.endswith(("_BASE_URL", "_TOKENS"))
+
+
+def may_be_secret(name: str) -> bool:
+    """For what is hidden in logs and replies: when in doubt it is one."""
+    return is_secret(name) or not name.upper().endswith(PLAIN)
 
 
 def stand_in(name: str) -> str:
@@ -36,6 +41,76 @@ def stand_in(name: str) -> str:
     if upper.endswith(("PORT", "TIMEOUT", "SIZE", "_NUM")):
         return "1"
     return "http://127.0.0.1:1" if upper.endswith(("URL", "URI", "ENDPOINT")) else "not-set"
+
+
+def read_values(given: object) -> dict[str, str]:
+    """`values` of agent.yaml: plain ones only, as the file is shown, copied and published."""
+    if given is None:
+        return {}
+    if not isinstance(given, dict) or not all(isinstance(v, str | int | float) for v in given.values()):
+        raise ValueError("values in agent.yaml must be names with a text or a number each")
+    for name in given:
+        if not isinstance(name, str) or not allowed_variable(name):
+            raise ValueError(f"'{name}' cannot be listed in values")
+        if is_secret(name):
+            raise ValueError(f"{name} looks like a secret, so it cannot be in values. List it in env, and give its value under Settings")
+    return {name: str(value).lower() if isinstance(value, bool) else str(value) for name, value in given.items()}
+
+
+def defaults_in(code: str) -> dict[str, str | None]:
+    """What Python code reads: with the value it takes when nothing is given ("" when that is worked out there), or None when it needs one."""
+    try:
+        tree = ast.parse(code)
+    except (SyntaxError, ValueError, RecursionError):
+        return {}
+    fixed = {t.id: n.value.value for n in tree.body if isinstance(n, ast.Assign) and isinstance(n.value, ast.Constant) for t in n.targets if isinstance(t, ast.Name)}
+    instead: dict[ast.AST, ast.expr] = {}  # `read or other`
+    for node in ast.walk(tree):
+        if isinstance(node, ast.BoolOp) and isinstance(node.op, ast.Or):
+            instead |= dict(zip(node.values, node.values[1:]))
+    found: dict[str, str | None] = {}
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Subscript) and isinstance(node.ctx, ast.Load) and ast.unparse(node.value).endswith("environ"):
+            name, default = node.slice, None
+        elif isinstance(node, ast.Call) and node.args and ast.unparse(node.func).endswith(("environ.get", "getenv")):
+            name, default = node.args[0], node.args[1] if len(node.args) > 1 else next((k.value for k in node.keywords if k.arg == "default"), instead.get(node))
+        else:
+            continue
+        if not isinstance(name, ast.Constant) or not isinstance(name.value, str):
+            continue
+        value = default.value if isinstance(default, ast.Constant) else fixed.get(default.id, "") if isinstance(default, ast.Name) else "" if default is not None else None
+        nothing = value is None or isinstance(default, ast.Constant) and value == ""
+        now = None if nothing else str(value)
+        found[name.value] = now if name.value not in found or found[name.value] is not None and now is None else found[name.value]
+    return found
+
+
+KNOWN: dict[Path, tuple[str, dict[str, str]]] = {}
+
+
+def defaults(directory: Path, version: str) -> dict[str, str]:
+    """The plain variables that the code can do without, each with what it takes then. `version` changes when the code does."""
+    if (known := KNOWN.get(directory)) and known[0] == version:
+        return known[1]
+    found: dict[str, str | None] = {}
+    seen = 0
+    for root, folders, names in os.walk(directory):
+        folders[:] = sorted(f for f in folders if f[0] != "." and f not in SKIPPED and not made_by_tool(os.path.join(root, f)) and not leads_out(os.path.join(root, f)))
+        for name in sorted(names):
+            path = os.path.join(root, name)
+            if not name.endswith(".py") or leads_out(path) or (seen := seen + 1) > MOST_FILES:
+                continue
+            try:
+                with open(path, "rb") as opened:
+                    text = opened.read(MOST_BYTES).decode("utf-8", "replace")
+            except OSError:
+                continue
+            if "environ" in text or "getenv" in text:
+                for one, value in defaults_in(text).items():
+                    found[one] = None if value is None or found.get(one, "") is None else found.get(one) or value
+    plain = {name: value for name, value in found.items() if value is not None and not is_secret(name)}
+    KNOWN[directory] = (version, plain)
+    return plain
 
 
 def settings_of(code: str) -> list[str]:

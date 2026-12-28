@@ -16,4 +16,26 @@ function Input({ className, type, ...props }: React.ComponentProps<"input">) {
   )
 }
 
-export { Input }
+/** For a key or a password of a service. Its text is hidden, but it is no password field: a browser would offer to make one up and to save it. */
+function SecretInput({
+  className,
+  ...props
+}: Omit<React.ComponentProps<"input">, "type">) {
+  return (
+    <Input
+      type="text"
+      autoComplete="off"
+      autoCapitalize="off"
+      spellCheck={false}
+      data-1p-ignore
+      data-lpignore="true"
+      className={cn(
+        "[-webkit-text-security:disc] placeholder:[-webkit-text-security:none]",
+        className
+      )}
+      {...props}
+    />
+  )
+}
+
+export { Input, SecretInput }

@@ -34,6 +34,8 @@ env: [DEEPSEEK_API_KEY]
 | `setup` | none | A command that makes its tables, see [needs](needs.md#tables) |
 | `serve` | none | Its [web app](#a-web-app) |
 | `env` | none | Environment variables the agent may see. `NAME=OTHER` gives it the [key](keys.md#different-keys-for-different-agents) `OTHER` as `NAME` |
+| `values` | none | Plain values for variables, such as `LLM_MODEL: deepseek-chat`. A value typed on the page counts first. Keys and passwords are refused here |
+| `optional` | none | Names of variables that the agent works without |
 | `connection` | none | `deepseek`, `openai` or `gemini`: agent-dock [keeps the key and asks the model](keys.md#keep-a-key-away-from-the-agent) for the agent. `deepseek=OTHER` uses the key `OTHER`. Not for a coding agent |
 | `judge` | the agent's `connection` and `model` | Which model [judges replies](tests.md#let-a-model-judge) in tests that ask for it: `{connection: deepseek, model: deepseek-flash}`. Not for a coding agent |
 | `check` | none | What an answer must be [before you get it](check-answers.md), such as `{judge: It names a source, rounds: 3}`. One that is not right goes back to the agent |
@@ -127,7 +129,15 @@ $env:DEEPSEEK_API_KEY = "your-key"
 uv run dock serve
 ```
 
-Every variable you list must have a value. Until then, the page shows **Needs a key** and the agent
+Plain values can be in the file itself, and a coding agent can fill them in for you:
+
+```yaml
+env: [DEEPSEEK_API_KEY, OPENAI_API_KEY]
+values: {LLM_PROVIDER: deepseek, LLM_MODEL: deepseek-chat}
+optional: [OPENAI_API_KEY]
+```
+
+Every other variable you list must have a value, unless it is a plain one for which Python code has its own (`os.getenv("LLM_MODEL", "deepseek-chat")`). Until then, the page shows **Needs a key** and the agent
 does not run. Names that start with `DOCK_` are not allowed. `.env` files are not read.
 
 To draw the graph before the values are there, agent-dock loads the code with made-up ones (`not-set`, `1` for a port or a number). When the code

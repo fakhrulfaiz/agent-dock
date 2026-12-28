@@ -201,8 +201,9 @@ def volume(tag: str) -> str:
 
 
 def wants(agent: Agent) -> set[str]:
-    """The names of the keys it needs."""
-    found = {agent.key_for(name) for name in agent.env} | {name for server in agent.mcp for name in server.variables}
+    """The names of the keys it needs. What agent.yaml or the code has comes along, unless a person gave another value here."""
+    without = {name for name in {*agent.values, *agent.without()} if name not in agent.env or agent.value_of(agent.key_for(name)) in (None, agent.values.get(name))}
+    found = {agent.key_for(name) for name in agent.env if name not in without} | {name for server in agent.mcp for name in server.variables}
     return found | ({agent.connection.variable} if agent.connection else set())
 
 
