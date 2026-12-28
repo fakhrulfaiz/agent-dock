@@ -9,7 +9,7 @@ Open work is in `docs/backlog.md`; finished items are removed from it. Where it 
 - `src/dock/`: the service. `agents.py` reads `agent.yaml`, `server.py` has the routes, `executor.py`
   turns A2A requests into runs, `ledger.py` remembers message ids, `process.py` starts and stops agent
   processes, `studio.py` has the routes for looking into and changing agents, `files.py` is the only code that
-  touches an agent's files for them, `starters.py` has what writing a new agent needs.
+  touches an agent's files for them, `starters.py` has what writing a new agent needs. `templates/` has a folder for each architecture and framework, see `docs/design/templates.md`.
 - `src/dock/kinds/`: one entry for each kind of agent. No other code of the service or the page asks which kind an agent is.
   How a process talks to the service is in `docs/design/contract.md`; keep it, `PROTOCOL` and the adapters together.
 - `kinds/a2a.py` with `worker/_dock_a2a.py` passes messages on to an agent that runs somewhere else; `worker/_dock_card.py` reads its description.

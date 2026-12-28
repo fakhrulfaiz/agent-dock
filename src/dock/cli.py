@@ -391,10 +391,10 @@ def new(settings: Settings, options) -> None:
 
 
 def blank(framework: str) -> str:
-    """The starter to begin with code, by the name of a framework or by its own."""
+    """The starter of `dock new`: a template, or the one to begin with code, by the name of a framework or by its own."""
     from dock.kinds import KINDS, STARTERS
 
-    return next(s.id for s, kind in STARTERS if s.blank and (s.id == framework or kind is KINDS.get(framework)))
+    return next(s.id for s, kind in STARTERS if s.id == framework and s.form == "template" or s.blank and (s.id == framework or kind is KINDS.get(framework)))
 
 
 def bring_in(settings: Settings, options) -> int | None:
@@ -545,8 +545,8 @@ def command() -> None:
     adding.add_argument("agents", nargs="+")
     apps.add_parser("list", help="the apps, without their tokens")
     apps.add_parser("remove", help="switch a token off").add_argument("id")
-    making = commands.add_parser("new", help="make a small working agent to build on")
-    making.add_argument("framework", choices=[*knowledge.frameworks(), *(s.id for s, kind in STARTERS if s.group)])
+    making = commands.add_parser("new", help="make a working agent to build on: a small one of a framework, or a template")
+    making.add_argument("framework", choices=[*knowledge.frameworks(), *(s.id for s, kind in STARTERS if s.group or s.form == "template")])
     making.add_argument("id")
     making.add_argument("--name")
     bringing = commands.add_parser("bring", help="copy an agent's code from a folder or a Git address into the agents folder")

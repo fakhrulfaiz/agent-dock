@@ -61,6 +61,11 @@ builder.add_edge("answer", END)
 - **A late step that failed or was changed:** the person can run it again alone, under Runs, from the state saved before it. So put slow or costly work in a node of its own, before
   the part that is likely to change.
 
+## An agent that plans
+
+For plan-and-execute do not write it from nothing: `create_agent` with `plan-execute-langgraph` (or `uv run dock new plan-execute-langgraph <id>`)
+makes a working one with tests. `PROMPT`, `MOST_STEPS`, `MOST_REPLANS` and `TOOLS` are at the top of `graph.py`.
+
 ## Good to know
 
 - Write nodes as `async def` and await slow calls. A node that blocks cannot be stopped on its own.

@@ -1,0 +1,13 @@
+# A template: the files beside this one are an ordinary agent. See docs/design/templates.md.
+name: Plan-and-execute
+architecture: Plan-and-execute
+kind: langgraph
+about: Writes a list of steps, does one at a time, and changes the list as it learns.
+tools: [current_time, calculator]  # ticked at first; the form puts them into TOOLS
+fields:  # beside prompt, model and tools, which every template has. Each names a constant of the code
+  MOST_STEPS: {label: Most steps, least: 1, most: 20}
+  MOST_REPLANS: {label: Most changes of the plan, least: 0, most: 10}
+picture:  # the graph of the code, for its card on the page: paths from node to node
+  - start plan execute replan answer end
+  - execute tools execute
+  - replan execute

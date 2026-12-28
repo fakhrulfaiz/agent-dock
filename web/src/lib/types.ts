@@ -247,6 +247,15 @@ export type Program = {
   sign_in_as: string | null // the command for another account, with ACCOUNT for its name
   can_install: boolean
 }
+/** A field of a template: it names a constant of the code, which begins as `value`. */
+export type TemplateField = {
+  name: string
+  label: string
+  type: "text" | "number"
+  value: string | number
+  least?: number
+  most?: number
+}
 export type Starter = {
   id: string
   name: string
@@ -254,7 +263,12 @@ export type Starter = {
   about: string
   icon: string
   group: string // the framework
-  form: "prompt" | "crew" | "coding" | "address" | ""
+  form: "prompt" | "crew" | "coding" | "address" | "template" | ""
+  architecture: string // the way the agent works, by its usual name; empty when the form is not one of them
+  picture: [string, string][] // of an architecture: the lines of its graph
+  prompt: string // what a template has as its prompt
+  fields: TemplateField[] // of a template
+  tools: string[] | null // ticked at first in a template's form; null when it takes none
   checks: boolean // it can check its answers and write them again
   providers: { id: string; name: string; model: string; key: string }[]
   choices: { id: string; name: string; asks: boolean }[]

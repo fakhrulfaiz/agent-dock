@@ -51,7 +51,7 @@ To let these programs change agents, start the service with `DOCK_EDIT=1`. Witho
 | `send_message`, `get_reply`, `stop` | Talking. A reply that takes over 50 seconds is fetched with `get_reply`. Files the agent gave are named with their address, which needs the token |
 | `how_agents_are_made` | The skills below, as text |
 | `list_docs`, `search_docs`, `read_docs`, `ask_context7` | [Documentation](#documentation) |
-| `create_agent`, `bring_folder` | A new agent, or one from code that is already there |
+| `create_agent`, `bring_folder` | A new agent (also [Plan-and-execute](admin-page.md#plan-and-execute)), or one from code that is already there |
 | `look_at_repository`, `read_from_repository`, `bring_repository` | An agent from a Git address. It is told to ask you before the last one |
 | `look_for_newer_code`, `take_newer_code` | [Newer code](tests.md#newer-code-from-a-git-address) of such an agent. It is told to ask you before the last one |
 | `write_file`, `delete_file` | Files of an agent |
@@ -103,7 +103,7 @@ These need no running service:
 
 | Command | What it does |
 |---|---|
-| `dock new langgraph my-agent` | Makes a small working agent to build on |
+| `dock new langgraph my-agent` | Makes a small working agent to build on. With `plan-execute-langgraph`, one that [plans and does the steps](admin-page.md#plan-and-execute) |
 | `dock bring ~/code/my-graph my-graph` | [Copies code that is already there](admin-page.md#code-you-already-have) |
 | `dock bring https://github.com/someone/agents talk --folder agents/talk` | The same from a Git address. It shows what is in it and asks first |
 | `dock check my-agent` | Loads it and says what is wrong |

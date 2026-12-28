@@ -206,9 +206,9 @@ class Connection:
 
     async def create_agent(
         self, id: Annotated[str, Field(description="Its folder: lower case letters, digits and -")], name: str,
-        framework: Annotated[str, Field(description="langgraph, crewai, adk, pydantic-ai, openai-agents, python, javascript or go")], description: str = "",
+        framework: Annotated[str, Field(description="langgraph, crewai, adk, pydantic-ai, openai-agents, python, javascript or go. Or the template plan-execute-langgraph: a LangGraph agent that plans, does each step, and changes the plan")], description: str = "",
     ) -> dict:
-        """Makes a small working agent to build on. Then read its files and change them."""
+        """Makes a working agent to build on: a small one of a framework, or a template. Then read its files and change them."""
         return await self.ask("POST", "/agents", {"kind": framework, "id": id, "name": name, "description": description})
 
     async def bring_folder(self, path: Annotated[str, Field(description="The full path of a folder on the computer that agent-dock runs on")], id: str, name: str) -> dict:

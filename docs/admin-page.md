@@ -216,6 +216,8 @@ Read [Security](security.md#editing-on-the-page) first. Whoever has the token ca
 Choose what it is made with. LangGraph, CrewAI, Google ADK, Pydantic AI and the OpenAI Agents SDK can start from a form or from a little code:
 
 - **LangGraph**, **Google ADK**, **Pydantic AI** and **OpenAI Agents SDK**: a prompt, a model and tools.
+  For LangGraph you choose the **architecture**, the way the agent works: **ReAct**, where the model uses tools until it can answer,
+  or [**Plan-and-execute**](#plan-and-execute).
 - **CrewAI**: members and tasks. Write `{message}` where the person's message belongs.
 - **Coding agent**: a [program](coding-agents.md) such as OpenCode, and the folder it works in.
 - [**Python**](python-agents.md): one small function that opens in Code.
@@ -233,6 +235,19 @@ your own computer.
 
 There are three tools to start with: the current time, a calculator, and one that fetches a web page.
 That last one refuses addresses on your computer and your local network.
+
+#### Plan-and-execute
+
+For work with several parts. The agent writes a list of steps, does one step at a time with the tools you tick, and after each step
+looks at the list again: it stops, keeps the rest, or changes it. Then it answers from what the steps found.
+
+The **Prompt** says who the agent is; left empty, it is a plain one. **Most steps** and **Most changes of the plan** end the work when a plan grows or keeps changing;
+the answer then says what was not done. They are at the top of the code as `PROMPT`, `MOST_STEPS` and `MOST_REPLANS`.
+One step can use tools 5 times (`MOST_TOOL_ROUNDS`).
+
+Each step asks the model at least twice, once to do it and once to look at the list, so it costs more than a plain chat.
+
+The new agent has two tests under **Tests**. From the terminal: `uv run dock new plan-execute-langgraph my-agent`.
 
 #### An agent that checks its answer
 

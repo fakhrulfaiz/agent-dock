@@ -1,0 +1,6 @@
+name: Plan and execute
+description: Plans the work, does one step at a time, and changes the plan as it learns
+framework: langgraph
+entry: graph:builder
+model: deepseek-flash
+env: [DEEPSEEK_API_KEY]

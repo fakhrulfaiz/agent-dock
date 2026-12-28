@@ -52,6 +52,8 @@ export type NewAgent = {
   address: string
   prompt: string
   tools: string[]
+  values: Record<string, string> // of a template's fields; one that is not here is as the template has it
+  ticked: string[] | null // tools of a template; null is as it has them
   check: string
   rounds: string // drafts of one answer, at most
   members: Member[]
@@ -113,6 +115,8 @@ export function emptyAgent(starters: Starter[]): NewAgent {
     address: "",
     prompt: "",
     tools: [],
+    values: {},
+    ticked: null,
     check: "",
     rounds: "3",
     members: [member],
@@ -159,6 +163,21 @@ export function requestOf(
       tools: form.tools,
       ...(starter.checks && { check: form.check, rounds: +form.rounds }),
     }
+  if (starter?.form === "template") {
+    const fields = Object.fromEntries(
+      starter.fields.map(({ name, type, value }) => {
+        const typed = form.values[name] ?? String(value)
+        return [name, type === "number" ? Number(typed) : typed]
+      })
+    )
+    return {
+      ...about,
+      ...engine,
+      prompt: form.prompt,
+      fields,
+      ...(starter.tools && { tools: form.ticked ?? starter.tools }),
+    }
+  }
   if (starter?.form === "coding") {
     const { program, folder, accept, edits, withKey, keyName, account } = form
     return {
