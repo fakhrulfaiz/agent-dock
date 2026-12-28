@@ -1,4 +1,10 @@
-import { CheckIcon, ChevronRightIcon, PlusIcon, Trash2Icon } from "lucide-react"
+import {
+  CheckIcon,
+  ChevronRightIcon,
+  DicesIcon,
+  PlusIcon,
+  Trash2Icon,
+} from "lucide-react"
 import { useCallback, useEffect, useState } from "react"
 
 import { Problem } from "@/components/form"
@@ -24,6 +30,15 @@ type Variable = {
   value: string | null
 }
 type Listed = { variables: Variable[]; suggested: string[] }
+
+// Any long random text will do for these. Others with such names, like STRIPE_SECRET_KEY, come from a service.
+const RANDOM =
+  /^((DJANGO|FLASK|APP|JWT)_)?SECRET_KEY$|^(SESSION|JWT|AUTH|NEXTAUTH|COOKIE)_SECRET$/
+
+const random = () =>
+  Array.from(crypto.getRandomValues(new Uint8Array(32)), (byte) =>
+    byte.toString(16).padStart(2, "0")
+  ).join("")
 
 const FROM = {
   need: "Filled in",
@@ -222,6 +237,17 @@ function Row(props: {
             disabled={typed === null || !typed.trim()}
           >
             <CheckIcon />
+          </Button>
+        )}
+        {dock.canEdit && !one.from && !one.later && RANDOM.test(one.name) && (
+          <Button
+            variant="outline"
+            size="icon"
+            title="Make a random one"
+            aria-label={`Make a random ${one.name}`}
+            onClick={() => void props.onSave(random())}
+          >
+            <DicesIcon />
           </Button>
         )}
         {dock.canEdit && one.from === "agent" && (

@@ -166,7 +166,8 @@ Stay with the one the code uses, and with its language. Code with none of them, 
 ## Finish the job
 
 Find the cause, repair it, check that it is repaired. Decide what you can: which file, which package version, how to wrap the code. A model that is
-shut down or has no key: take one whose key the agent already lists, or name the key that is needed. Ask one short question only when the answer
+shut down or whose key has no value: change the code to a provider whose key is there, with its package and variables, and say so. Name a missing key only when
+nothing that is there can do the same. Ask one short question only when the answer
 changes what is built. Do not call a paid model or use a real key to check something; importing with made-up values is enough. End with what you
 changed, what you checked, and what the person still has to fill in.
 
