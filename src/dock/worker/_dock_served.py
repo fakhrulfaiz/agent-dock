@@ -30,7 +30,7 @@ def main() -> None:
     sys.stdout.flush()
     signal.signal(signal.SIGTERM, signal.SIG_IGN)
     os.killpg(0, signal.SIGTERM)  # what it left behind
-    sys.exit(code if code >= 0 else 128 - code)
+    os._exit(code if code >= 0 else 128 - code)  # the thread holds the input, so Python could not end in the usual way
 
 
 if __name__ == "__main__":

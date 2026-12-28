@@ -68,6 +68,11 @@ The [web app of an agent](web-apps.md) is code like the agent itself. Its pages 
 the page of agent-dock, its token or your agents. You come in from the page of agent-dock; anybody else needs the token of an app. **Anyone with the address can use it** removes that check, and
 what they ask can cost money: set [limits](limits.md) first. The app gets only its own cookies, and none of the tokens that let somebody in.
 
+## Databases of agents
+
+What an agent [needs](needs.md) runs in Docker when you press **Start**, never before. `agent.yaml` can name an image and settings for inside it, and cannot ask for a folder of your computer or more rights.
+It listens on `127.0.0.1` only. Its password is made up here and kept with your keys, encrypted. The image itself is somebody's program: look at its name before you start it.
+
 ## MCP servers
 
 agent-dock connects to the [MCP servers](mcp-servers.md) of an agent and keeps the token to itself. The agent can only use the tools you turned on, and

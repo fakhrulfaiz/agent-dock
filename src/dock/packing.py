@@ -10,7 +10,7 @@ import tempfile
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from dock import files, sandbox, system
+from dock import files, needs, sandbox, system
 from dock.agents import Agent, list_agents, load_agent
 from dock.config import Settings, words
 from dock.files import FileProblem
@@ -162,12 +162,13 @@ def build(settings: Settings, wanted: list[str], tag: str, base: str | None, pla
         (root / "Dockerfile").write_text(DOCKERFILE.format(base=base, programs=" ".join(packed.programs)), encoding="utf-8")
         docker(*place, "-t", tag, str(root))
     keys = sorted({variable for agent_id in packed.ids for variable in wants(load_agent(settings.agents_dir, agent_id))})
-    print(f"\n{tag} is ready, with {', '.join(packed.ids)}. Start it with:\n\n  {start_line(tag, keys)}\n\nDOCK_TOKEN{' and the keys are' if keys else ' is'} taken from your terminal. Nothing secret is in the image.")
+    sets_up = any(load_agent(settings.agents_dir, agent_id).setup for agent_id in packed.ids)
+    print(f"\n{tag} is ready, with {', '.join(packed.ids)}. Start it with:\n\n  {start_line(tag, keys, sets_up=sets_up)}\n\nDOCK_TOKEN{' and the keys are' if keys else ' is'} taken from your terminal. Nothing secret is in the image.")
     return 0
 
 
-def start_line(tag: str, keys: list[str], port: int = 8790) -> str:
-    return f"docker run -d -p 127.0.0.1:{port}:8790 -v {volume(tag)}:/data -e DOCK_TOKEN{''.join(f' -e {name}' for name in keys)} {tag}"
+def start_line(tag: str, keys: list[str], port: int = 8790, sets_up: bool = False) -> str:
+    return f"docker run -d -p 127.0.0.1:{port}:8790 -v {volume(tag)}:/data -e DOCK_TOKEN{' -e DOCK_SETUP=1' if sets_up else ''}{''.join(f' -e {name}' for name in keys)} {tag}"
 
 
 def plan(settings: Settings, agent: Agent) -> dict:
@@ -182,11 +183,16 @@ def plan(settings: Settings, agent: Agent) -> dict:
         packed, agents = gather(settings.agents_dir, [agent.id])
     except FileProblem as problem:
         return {**found, "problem": str(problem)}
-    keys, port = sorted({name for one in agents for name in wants(one)}), 8791 if settings.port == 8790 else 8790  # beside this one
+    keys, port = sorted({name for one in agents for name in wants(one)}), 8792 if settings.port == 8790 else 8790  # beside this one and its web apps
+    if any(one.requires for one in agents):
+        text, typed, made = needs.compose(agent.id, agents, keys, volume(agent.id), port)
+        lines = ["DOCK_TOKEN=$(openssl rand -hex 32)", *(f"{name}=$(openssl rand -hex 24)" for name in made), *(f"{name}=" for name in typed)]
+        found["together"] = {"keys": typed, "needs": sorted({one.title for each in agents for one in each.requires.values()}), "compose": text,
+                             "env": "(umask 077; cat > .env <<END\n" + "\n".join(lines) + "\nEND\n)", "start": "docker compose up -d"}
     return {
         **found, "problem": None, "keys": keys, "left_out": packed.left_out[:20], "more_left_out": max(0, len(packed.left_out) - 20),
         "with": [one.name for one in agents[1:]], "own_accounts": [one.name for one in agents if one.kind.own_account(one)], "build": line(f"uv run dock build {agent.id} --tag {agent.id}"),
-        "start": f"export DOCK_TOKEN=$(openssl rand -hex 32)\n{start_line(agent.id, keys, port)}", "address": f"http://127.0.0.1:{port}/agents/{agent.id}",
+        "start": f"export DOCK_TOKEN=$(openssl rand -hex 32)\n{start_line(agent.id, keys, port, any(one.setup for one in agents))}", "address": f"http://127.0.0.1:{port}/agents/{agent.id}",
     }
 
 

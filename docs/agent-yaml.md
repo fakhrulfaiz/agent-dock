@@ -30,6 +30,8 @@ env: [DEEPSEEK_API_KEY]
 | `page_tools` | none | Tools that [a web page carries out](web-page.md#tools-that-your-page-carries-out) for the agent |
 | `model` | none | The model used when the caller does not choose one |
 | `models` | none | The models a caller may choose. A [coding agent](coding-agents.md#models) without it offers all its program has |
+| `needs` | none | [What runs beside it](needs.md), such as a database |
+| `setup` | none | A command that makes its tables, see [needs](needs.md#tables) |
 | `serve` | none | Its [web app](#a-web-app) |
 | `env` | none | Environment variables the agent may see. `NAME=OTHER` gives it the [key](keys.md#different-keys-for-different-agents) `OTHER` as `NAME` |
 | `connection` | none | `deepseek`, `openai` or `gemini`: agent-dock [keeps the key and asks the model](keys.md#keep-a-key-away-from-the-agent) for the agent. `deepseek=OTHER` uses the key `OTHER`. Not for a coding agent |
@@ -145,7 +147,7 @@ serve:
 A person starts it under **Settings**, **Web app**. It stays on until you stop it, also when agent-dock starts again. agent-dock chooses a free port and puts it in place of `{port}`. The server
 must listen on `127.0.0.1` only; on Linux and Windows one that listens for other computers is stopped. It gets the variables in `env` and nothing
 else of yours, runs with the packages of the agent, and in the [fence](fence.md) when the agent does. It is not started for an agent in a sandbox.
-A database that it needs is not started for you.
+A database that it needs goes under [`needs`](needs.md).
 
 Pages that are only files need no command. This shows `ui/index.html`:
 

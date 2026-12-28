@@ -11,6 +11,7 @@ import { PageTools } from "@/components/page-settings"
 import { SiteList } from "@/components/site-list"
 import { ToolServers } from "@/components/tool-servers"
 import { Variables } from "@/components/variables"
+import { Needs } from "@/components/needs"
 import { Skills } from "@/components/skills"
 import { WebServer } from "@/components/web-server"
 import { Button } from "@/components/ui/button"
@@ -93,11 +94,19 @@ export function SettingsTab({ agent, part }: { agent: Agent; part?: string }) {
         />
         {dock.kindOf(agent).code !== false &&
           dock.kindOf(agent).here !== false && (
-            <WebServer
-              key={`${agent.id} server`}
-              id={agent.id}
-              version={agent.version}
-            />
+            <>
+              <Needs
+                key={`${agent.id} needs`}
+                id={agent.id}
+                name={agent.name}
+                version={agent.version}
+              />
+              <WebServer
+                key={`${agent.id} server`}
+                id={agent.id}
+                version={agent.version}
+              />
+            </>
           )}
         <Settings key={loaded.version} {...loaded} />
         <AgentKeys

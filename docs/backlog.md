@@ -180,6 +180,9 @@ It is there for every kind of agent, see [sandbox.md](sandbox.md). What is left:
 | A web app that opens a WebSocket at a fixed address (`/ws`) cannot reach it under `/<agent>/app/` | M | A port of its own for that app |
 | A web app of an agent in a sandbox cannot be started | M | Start it in the sandbox and pass on through Agentry Sandbox |
 | A cookie that a script of a web app sets itself does not reach its server | S | Pass on cookies that only the browser made, without those of other programs on the host |
+| **Needs** does not work for an agent with a fence or in a sandbox | M | Let the fence reach that one port. In a sandbox, start it there |
+| A published agent does not bring its web app | M | Its port in the compose file, and a way to turn it on without the page |
+| A web app that only runs inside its own Dockerfile cannot be started | L | Build it and pass on to its port |
 | Agents cannot take Kanban cards in Agentry | L | Needs a change in Agentry too |
 
 ## Not planned

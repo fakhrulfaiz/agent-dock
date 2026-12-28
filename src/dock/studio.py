@@ -19,7 +19,7 @@ from starlette.requests import Request
 from starlette.responses import JSONResponse, Response
 from starlette.routing import Route
 
-from dock import attachments, cases, checks, files, folders, forms, judge, keys, kinds, knowledge, limits, makers, making, newer, packing, pages, past, programs, routes, sandbox, signing, starters, system, team, variables, versions, web
+from dock import attachments, cases, checks, files, folders, forms, judge, keys, kinds, knowledge, limits, makers, making, needs, newer, packing, pages, past, programs, routes, sandbox, signing, starters, system, team, variables, versions, web
 from dock.agents import Agent, list_agents, load_agent
 from dock.apps import Apps
 from dock.bring import bring, found_folder
@@ -27,13 +27,14 @@ from dock.config import Settings
 from dock.edit import Project
 from dock.files import FileProblem
 from dock.front import TICKET, Front
+from dock.needs import Services
 from dock.helper import Helper
 from dock.prices import prices
 from dock.process import Inspector, Pool, forget_packages
 from dock.repositories import Repositories
 from dock.servers import OWN_SCREEN, Server, ServerProblem, Servers
 from dock.servers import read as read_servers
-from dock.serving import WebServers
+from dock.serving import WebServers, set_up
 from dock.trials import Job, Side, Trials, earlier, report, side_by_side, two_sides
 from dock.ways import Wrong, read_body
 
@@ -43,9 +44,9 @@ MAX_BODY = 4 * 1024 * 1024
 ON_PAGE = "Changed on the page"
 RECENT = 50  # runs of all agents together
 SETTINGS = {"name": str, "description": str, "model": str, "models": list, "env": list, "input": str, "output": str,
-            "program": str, "folder": str, "account": str, "asks": str, "command": str, "build": str, "url": str, "token": str, "connection": str, "runs_in": str, "network": str | list, "shows": dict, "page_state": dict, "page_tools": dict, "limits": dict, "record": bool, "serve": dict, "accepts": list, "takes": dict, "returns": dict, "judge": dict, "check": dict}
+            "program": str, "folder": str, "account": str, "asks": str, "command": str, "build": str, "url": str, "token": str, "connection": str, "runs_in": str, "network": str | list, "shows": dict, "page_state": dict, "page_tools": dict, "limits": dict, "record": bool, "serve": dict, "needs": dict, "setup": str, "accepts": list, "takes": dict, "returns": dict, "judge": dict, "check": dict}
 CHECKS = {"limits": limits.read, "takes": lambda value: forms.read(value, "takes"), "returns": lambda value: forms.read(value, "returns"),
-          "network": sandbox.read_network, "serve": web.read, "shows": pages.read, "page_state": lambda value: forms.read(value, "page_state"), "page_tools": pages.read_tools, "check": checks.read}
+          "network": sandbox.read_network, "serve": web.read, "needs": needs.read, "shows": pages.read, "page_state": lambda value: forms.read(value, "page_state"), "page_tools": pages.read_tools, "check": checks.read}
 HIDDEN = shutil.ignore_patterns(".*", "__pycache__", "node_modules")
 
 
@@ -84,7 +85,8 @@ class Studio:
         self.sign_ins = signing.SignIns()
         self.trials = Trials(settings.state_dir, servers)
         self.apps = Apps(settings.state_dir)
-        self.web = WebServers(settings.state_dir)
+        self.services = Services(settings.state_dir, lambda agent, say: set_up(agent, settings.state_dir, say), self.changed)
+        self.web = WebServers(settings.state_dir, self.services)
         self.front = Front(settings, self.web.port_of, self.web.folder_of)
         self.repositories = Repositories(settings.state_dir / "brought")
 
@@ -298,6 +300,11 @@ class Studio:
         agent = self.agent_of(request)
         if agent.problem:
             raise FileProblem(agent.problem, 422)
+        # Without this a person who has a database of their own would get another one.
+        on = needs.book.on.get(agent.id, {})
+        if any(name not in on and any(not keys.keys.own(agent.id, agent.key_for(one)) and not keys.value(agent.key_for(one)) for one in need.gives) for name, need in agent.requires.items()):
+            self.services.begin(agent)
+            self.changed(agent.id)
         await self.front.listen()
         await self.web.start(agent)
         self.front.choices.set(agent.id, on=True)
@@ -326,7 +333,8 @@ class Studio:
         return {"url": f"{address}?{TICKET}={self.front.doors.ticket(agent.id, request.headers.get('origin'))}"}
 
     async def start_chosen(self) -> None:
-        """The apps that were on when agent-dock ended."""
+        """What agents need, and the apps, that were on when agent-dock ended."""
+        await self.services.resume(list_agents(self.settings.agents_dir))
         for agent_id, one in self.front.choices.all().items():
             agent = load_agent(self.settings.agents_dir, agent_id) if one.get("on") is True else None
             if agent is None or agent.problem or agent.serve is None:
@@ -336,6 +344,56 @@ class Studio:
                 await self.web.start(agent)
             except FileProblem as problem:
                 log.error("The app of agent %s could not start: %s", agent_id, problem)
+
+    # ---------- what it needs ----------
+
+    async def list_needs(self, request: Request, agent: Agent) -> dict:
+        found = await self.services.about(agent) if agent.requires else []
+        suggested = {"needs": {}, "setup": None, "others": []}
+        if not agent.requires and agent.kind.code and not agent.runs_in and not agent.problem:
+            read = await asyncio.to_thread(variables.read_by_code, agent.directory)
+            suggested = await asyncio.to_thread(needs.suggest, agent.directory, list(dict.fromkeys((*agent.env, *read))))
+        return {"needs": found, "docker": shutil.which("docker") is not None, "command": agent.setup, "setup": self.services.setting_up(agent.id), "others": suggested["others"],
+                "suggested": [{"name": name, "title": needs.known(one["image"]).title, "image": one["image"], "gives": list(one.get("gives", {}))} for name, one in suggested["needs"].items()],
+                "suggested_setup": suggested["setup"]}
+
+    async def start_needs(self, request: Request, body: dict) -> dict:
+        """Starts what agent.yaml lists. When it lists nothing, what was found in the code is written there first."""
+        agent = self.agent_of(request)
+        if agent.problem:
+            raise FileProblem(agent.problem, 422)
+        if not agent.requires:
+            read = await asyncio.to_thread(variables.read_by_code, agent.directory)
+            found = await asyncio.to_thread(needs.suggest, agent.directory, list(dict.fromkeys((*agent.env, *read))))
+            if not found["needs"]:
+                raise FileProblem("Nothing was found that this agent needs")
+            now = await asyncio.to_thread(files.read, agent.directory, "agent.yaml")
+            text = starters.with_setting(now["text"], "needs", found["needs"])
+            if found["setup"] and not agent.setup:
+                text = starters.with_setting(text, "setup", found["setup"])
+            await self.rewrite(agent, ON_PAGE, files.write, agent.directory, "agent.yaml", text, now["version"])
+            agent = self.agent_of(request)
+        self.services.begin(agent)
+        self.changed(agent.id)
+        return await self.list_needs(request, agent)
+
+    async def stop_needs(self, request: Request, body: dict) -> dict:
+        agent = self.agent_of(request)
+        await self.web.stop(agent.id)  # it would only fail without them
+        self.front.choices.set(agent.id, on=False)
+        await self.services.stop(agent)
+        self.changed(agent.id)
+        return await self.list_needs(request, agent)
+
+    async def erase_needs(self, request: Request, body: dict) -> dict:
+        agent = self.agent_of(request)
+        if body.get("confirm") != agent.name:
+            raise FileProblem("Type the name of the agent to delete its data")
+        await self.web.stop(agent.id)
+        self.front.choices.set(agent.id, on=False)
+        await self.services.erase(agent)
+        self.changed(agent.id)
+        return await self.list_needs(request, agent)
 
     # ---------- changing ----------
 
@@ -597,9 +655,12 @@ class Studio:
             key = agent.key_for(name)
             own, shared = keys.keys.own(agent.id, key), keys.value(key)
             secret = variables.is_secret(name) or variables.is_secret(key) or makers.maker_of(key) is not None
+            giver = needs.book.giver(agent.id, agent.requires, name)
+            if giver:
+                own = agent.value_of(key)
             found.append({
-                "name": name, "key": key, "secret": secret, "maker": makers.maker_of(key),
-                "from": "agent" if own else keys.keys.origin(key) if shared else None,
+                "name": name, "key": key, "need": giver, "secret": secret, "maker": makers.maker_of(key),
+                "from": "need" if giver else "agent" if own else keys.keys.origin(key) if shared else None,
                 # Only what was typed on the page: what the service was started with stays there.
                 "value": None if secret else own or keys.keys.saved.get(key),
             })
@@ -904,6 +965,7 @@ class Studio:
                 await entry.executor.close_questions("The agent was deleted")
             await self.trials.stop(agent.id)
             await self.web.stop(agent.id)
+            await self.services.stop(agent)
             self.trials.forget(agent.id)
             self.front.doors.shut(agent.id)
             self.front.choices.forget(agent.id)
@@ -945,6 +1007,10 @@ class Studio:
         one = "/agents/{agent_id}"
         return [
             Route("/agents", self.writes(self.create), methods=["POST"]),
+            Route(f"{one}/needs", self.reads(self.list_needs), methods=["GET"]),
+            Route(f"{one}/needs", self.writes(self.start_needs), methods=["POST"]),
+            Route(f"{one}/needs", self.writes(self.stop_needs), methods=["DELETE"]),
+            Route(f"{one}/needs/erase", self.writes(self.erase_needs), methods=["POST"]),
             Route("/skills", self.list_skills, methods=["GET"]),
             Route(f"{one}/skills", self.reads(self.skills_for), methods=["GET"]),
             Route("/apps", self.list_apps, methods=["GET"]),

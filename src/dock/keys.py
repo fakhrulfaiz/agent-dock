@@ -83,10 +83,21 @@ class Keys:
             raise FileProblem("The key is empty" if isinstance(value, str) and not value.strip() else "This cannot be a key")
         self._write({**self.saved, f"{agent_id}/{name}" if agent_id else name: value.strip()})
 
+    def hidden(self, agent_id: str, need: str) -> str | None:
+        """The password that was made up for what an agent needs, see dock.needs. No variable has a name like this."""
+        return self.saved.get(f"{agent_id}/needs:{need}")
+
+    def hide(self, agent_id: str, need: str, value: str) -> None:
+        self._write({**self.saved, f"{agent_id}/needs:{need}": value})
+
+    def unhide(self, agent_id: str, need: str) -> None:
+        self._write({key: value for key, value in self.saved.items() if key != f"{agent_id}/needs:{need}"})
+
     def forget(self, agent_id: str) -> None:
-        """What was for this agent only, when it is deleted."""
-        if any(key.startswith(f"{agent_id}/") for key in self.saved):
-            self._write({key: value for key, value in self.saved.items() if not key.startswith(f"{agent_id}/")})
+        """What was for this agent only, when it is deleted. The password of a database stays, as its data does."""
+        left = {key: value for key, value in self.saved.items() if not key.startswith(f"{agent_id}/") or key.startswith(f"{agent_id}/needs:")}
+        if left != self.saved:
+            self._write(left)
 
     def remove(self, name: str, agent_id: str = "") -> None:
         name = f"{agent_id}/{name}" if agent_id else name
