@@ -6,10 +6,11 @@ import ast
 import json
 import re
 import shutil
+import sys
 import tomllib
 from pathlib import Path
 
-from dock import files, kinds, starters
+from dock import files, kinds, notebooks, starters
 from dock.config import Settings, allowed_variable
 from dock.edit import Project
 from dock.edit.source import called, option, text_in
@@ -44,21 +45,76 @@ def bring(source: Path, target: Path, agent_id: str, name: str) -> None:
     project = Project(target)
     if (about := project.read("agent.yaml")) is not None:
         changed = starters.with_setting(about, "name", name)
-    elif not any(f["path"].endswith(".py") for f in listed) or (not (seen := recognise(project))[3] and program.recognise(project.read)):
-        found = program.recognise(project.read)
-        if found is None:
-            raise FileProblem("There is no Python file, go.mod, package.json or Cargo.toml in this folder. For another language, add an agent.yaml with framework: program")
-        changed = starters.settings(name=name, framework="program", **found[0])
-        project.new.update(found[1])
     else:
-        kind, entry, env, _ = seen
-        changed = starters.settings(name=name, framework=kind, entry=entry, env=env)
-        if more := may_need(source, env):
-            changed = f"# Its example of a .env file also names: {', '.join(more)}\n{changed}"
-        packages(project, agent_id, kinds.KINDS[kind].packages)
+        python = any(f["path"].endswith(".py") for f in listed)
+        seen = recognise(project) if python else None
+        made, problem = None, None
+        if not (seen and seen[3]):
+            made, problem = from_notebook(source, target)
+        if made is None and (not seen or (not seen[3] and program.recognise(project.read))):
+            found = program.recognise(project.read)
+            if found is None:
+                raise FileProblem(problem or "There is no Python file, go.mod, package.json or Cargo.toml in this folder. For another language, add an agent.yaml with framework: program")
+            changed = starters.settings(name=name, framework="program", **found[0])
+            project.new.update(found[1])
+        else:
+            kind, entry, env, _ = made[2] if made else seen
+            said, wanted = "", []
+            if made:
+                notebook, converted, _ = made
+                env = [*converted.variables, *(v for v in env if v not in converted.plain)]
+                env, wanted = list(dict.fromkeys(env))[:20], converted.packages
+                said = f"# The code was made from {notebook}\n" if notebook.isprintable() else ""
+                if converted.held_key:
+                    said += "# A key is written in the notebook. It was not copied into the code; the notebook in this folder still has it\n"
+            changed = starters.settings(name=name, framework=kind, entry=entry, env=env)
+            if more := may_need(source, env):
+                changed = f"# Its example of a .env file also names: {', '.join(more)}\n{changed}"
+            changed = said + changed
+            packages(project, agent_id, kinds.KINDS[kind].packages, wanted)
     (target / "agent.yaml").write_bytes(files.encode(changed))
     for path, text in project.new.items():
         (target / path).write_bytes(files.encode(text))
+
+
+def from_notebook(source: Path, target: Path) -> tuple[tuple[str, notebooks.Converted, tuple] | None, str | None]:
+    """Writes the code of the first notebook that has an agent: (its path, what it became, what `recognise` says), or why none did."""
+    paths = [f["path"] for f in files.listing(source, largest=sys.maxsize) if f["path"].lower().endswith(".ipynb")]
+    problem = None
+    for path in sorted(paths, key=lambda p: (p.count("/"), len(p), p)):
+        written = []
+        try:
+            if (source / path).stat().st_size > notebooks.LARGEST:
+                raise FileProblem(f"{path} is larger than {notebooks.LARGEST // 1024 // 1024} MB, too large to make an agent from")
+            converted = notebooks.convert(files.data(source, path, notebooks.LARGEST), path)
+            # Only what is not there yet: nothing of the project is written over.
+            new = {one: text for one, text in converted.files.items() if not there(source, one) and not there(target, one)}
+            stems = ("agent", "notebook_agent", *(f"notebook_agent_{n}" for n in range(2, 100)))
+            main = next(f"{s}.py" for s in stems if not there(source, f"{s}.py") and not there(source, s) and f"{s}.py" not in new and not any(one.startswith(f"{s}/") for one in new))
+            for one, text in [*new.items(), (main, converted.code)]:
+                try:
+                    files.write(target, one, text, None)
+                except FileProblem:
+                    if one == main:
+                        raise
+                    continue  # a name below a file, for example; loading says what is missing
+                written.append(one)
+            seen = recognise(Project(target))
+            if seen[3]:
+                if not there(target, path):  # too large to be among the files, but it stays with the agent
+                    (target / path).parent.mkdir(parents=True, exist_ok=True)
+                    shutil.copyfile(source / path, target / path, follow_symlinks=False)
+                return (path, converted, seen), None
+            problem = problem or f"There is no agent that agent-dock knows in {path}"
+        except FileProblem as found:
+            problem = problem or str(found)
+        for one in written:
+            (target / one).unlink()
+    return None, problem
+
+
+def there(root: Path, path: str) -> bool:
+    return (root / path).exists() or (root / path).is_symlink()
 
 
 def may_need(source: Path, known: list[str]) -> list[str]:
@@ -105,20 +161,26 @@ def version_of(one: str) -> str:
     return f">={said[2]}{said[3]},<{'.'.join(map(str, below))}"
 
 
-def packages(project: Project, agent_id: str, needed: tuple[str, ...]) -> None:
+def package_name(line: str) -> str:
+    return re.split(r"[^\w.-]", line, maxsplit=1)[0].lower().replace("_", "-")
+
+
+def packages(project: Project, agent_id: str, needed: tuple[str, ...], wanted: list[str] = ()) -> None:
+    """`wanted`: what a notebook installs; like the lines of requirements.txt."""
     text = project.read("pyproject.toml")
     poetry = of_poetry(text) if text is not None else None
     if text is None or poetry is not None:
         listed = [line.split(" #")[0].strip() for line in (project.read("requirements.txt") or "").splitlines()]
         listed = poetry or [line for line in listed if re.match(r"[A-Za-z0-9]", line)]
-        have = {re.split(r"[^\w.-]", line)[0].lower() for line in listed}
-        listed += [p for p in needed if p.split("==")[0].split("[")[0] not in have]
+        for more in (wanted, needed):
+            have = {package_name(line) for line in listed}
+            listed += [p for p in more if package_name(p) not in have]
         project.known.setdefault("pyproject.toml", None)
         project.new["pyproject.toml"] = starters.project(agent_id, [line.replace('"', "'") for line in listed])
         return
-    if needed:
+    if needed or wanted:
         of_python(project)
-    for one in needed:
+    for one in (*wanted, *needed):
         try:
             project.package(one)
         except FileProblem:  # written in another way; loading says what is missing

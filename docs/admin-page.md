@@ -332,6 +332,20 @@ If the folder has an `agent.yaml`, it is used. Otherwise agent-dock looks for a 
 code has to use it, see [Agents in any language](any-language.md). This is a guess. When the agent does not load, the page says why, and you can
 [ask a coding agent to repair it](#ask-a-coding-agent) or to write a small file that wraps the code.
 
+#### A Jupyter notebook
+
+When no Python file of the folder has an agent, but a notebook (`.ipynb`) does, its code cells become `agent.py`, in order and without a model: the same notebook
+always gives the same files. With several notebooks it is the first one with an agent, the shortest path first. The notebook stays in the folder.
+
+- The packages of `!pip install` and `%pip install` lines are installed like those of `requirements.txt`.
+- A cell that starts with `%%writefile name.py` becomes that file, when it is inside the folder and not there yet.
+- Left out, so that loading the agent asks no model: lines that run it or only show something (`graph.invoke(…)`, a loop that asks you, `print`, pictures of the graph),
+  other `!` and `%` lines, and other `%%` cells. Each leaves a comment `# Left out: …`. A cell that is not correct Python is made a comment as a whole.
+- `getpass`, the secrets of Google Colab and keys written in the code read the settings of the agent instead. A key is not copied into the new files. The notebook
+  itself is not changed, so a key written in it is still there: remove it before you give the folder to somebody, and better make a new key.
+
+Only Python notebooks of up to 20 MB. The text cells are not copied into the code, and it stays one file. When the agent does not load, **Set up** repairs it as above.
+
 ### Ask a coding agent
 
 **Ask** at the top of an agent, or on a node, lets a coding agent on your computer change it: what a node should do, a new branch, or the whole

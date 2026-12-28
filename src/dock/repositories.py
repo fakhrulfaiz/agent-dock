@@ -190,12 +190,16 @@ class Repositories:
         """Without a folder it is the only one that looks like an agent, or the person chooses."""
         code, seen = one.place / "code", one.place / "seen"
         folders, whole = folders_in(code), any((code / name).is_file() for name in SIGNS)
+        loose = any(name.lower().endswith(".ipynb") and files.allowed(name) for name in os.listdir(code))  # a notebook beside the folders
+        chosen = folder is not None or bool(one.address.folder)
         if folder is None:
-            folder = one.address.folder or ("" if whole or len(folders) != 1 else folders[0])
+            # A folder that only holds a notebook is offered, and taken by itself only when there is no other.
+            usual = [f for f in folders if any((code / f / name).is_file() for name in SIGNS)] or folders
+            folder = one.address.folder or ("" if whole or len(usual) != 1 else usual[0])
         source = inside(code, folder)
         shutil.rmtree(seen, ignore_errors=True)
-        found = {"folder": folder, "folders": [*([""] if whole or not folders else []), *folders], "files": [], "agent": None, "problem": None}
-        if folder not in found["folders"] and not folder:
+        found = {"folder": folder, "folders": [*([""] if whole or loose or not folders else []), *folders], "files": [], "agent": None, "problem": None}
+        if not folder and folders and not whole and not (loose and chosen):
             return found | {"problem": "Choose the folder with the agent"}
         (seen / TRY).mkdir(parents=True)
         try:
@@ -236,7 +240,7 @@ def folders_in(root: Path) -> list[str]:
     for here, inner, names in os.walk(root):
         relative = Path(here).relative_to(root)
         inner[:] = sorted(f for f in inner if files.allowed(f) and len(relative.parts) < 5)
-        if relative.parts and SIGNS & set(names):
+        if relative.parts and (SIGNS & set(names) or any(n.lower().endswith(".ipynb") and files.allowed(n) for n in names)):
             found.append(relative.as_posix())
     return sorted(found)[:MOST]
 
