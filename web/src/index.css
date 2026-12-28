@@ -79,8 +79,8 @@
 }
 
 /*
- * The colours of Agentry. Surfaces are told apart by tone and soft shadow, and every grey has a
- * little of the brand blue in it. A field is a filled surface (--field) with a quiet edge; other controls have one of 3:1 (--input); what only
+ * The colours of Agentry. Surfaces are told apart by tone and soft shadow. In the light every grey has
+ * a little of the brand blue; the dark is a greyish black, and blue is for what a person can press or has chosen. A field is a filled surface (--field) with a quiet edge; other controls have one of 3:1 (--input); what only
  * divides has a quiet one (--border). Text and small text are WCAG AA on every surface.
  */
 :root {
@@ -144,59 +144,59 @@
 
 :root {
   @variant dark {
-    --background: #0a0c14;
-    --foreground: #eceef7;
-    --card: #131726;
-    --popover: #1c2237;
-    --well: #191e30;
-    --field: #222942;
-    --field-edge: #2d3658;
+    --background: #0c0c0e;
+    --foreground: #eeeef0;
+    --card: #18181a;
+    --popover: #232325;
+    --well: #1f1f21;
+    --field: #2a2a2c;
+    --field-edge: #38383a;
     --primary: #9db6ff;
-    --primary-foreground: #0a0c14;
-    --secondary: #252c46;
-    --secondary-hover: #2f3757;
-    --secondary-foreground: #eef0fa;
-    --muted: #20263c;
-    --muted-foreground: #a6adc8;
+    --primary-foreground: #0c0c0e;
+    --secondary: #2d2d2f;
+    --secondary-hover: #39393b;
+    --secondary-foreground: #f0f0f2;
+    --muted: #272729;
+    --muted-foreground: #aeaeb0;
     --accent: #283661;
     --accent-foreground: #f2f4ff;
     --destructive: #ff93a1;
-    --border: #252c44;
-    --input: #606c9d;
+    --border: #2d2d2f;
+    --input: #6e6e70;
     --ring: #9db6ff;
     --ok: #6bd595;
     --warn: #f0b661;
     --strong: #3a5ed6;
     --strong-hover: #4568dc;
-    --board: #0e111c;
-    --edge: #6d79a6;
-    --grid: #171b2b;
-    --grid-wide: #20263b;
-    --tile: #1b2135;
-    --scroll: #343d5e;
-    --scrim: rgb(4 6 14 / 0.6);
+    --board: #111113;
+    --edge: #7b7b7d;
+    --grid: #1c1c1e;
+    --grid-wide: #272729;
+    --tile: #222224;
+    --scroll: #3e3e40;
+    --scrim: rgb(0 0 0 / 0.6);
     --node-shadow:
-      inset 0 1px 0 rgb(184 200 255 / 0.07), 0 6px 16px rgb(3 5 14 / 0.45);
+      inset 0 1px 0 rgb(255 255 255 / 0.07), 0 6px 16px rgb(0 0 0 / 0.45);
     --panel-shadow:
-      inset 0 1px 0 rgb(184 200 255 / 0.07), 0 8px 24px rgb(2 3 10 / 0.5);
+      inset 0 1px 0 rgb(255 255 255 / 0.07), 0 8px 24px rgb(0 0 0 / 0.5);
     --soft-shadow:
-      inset 0 1px 0 rgb(196 209 255 / 0.1), 0 1px 2px rgb(2 4 12 / 0.5);
+      inset 0 1px 0 rgb(255 255 255 / 0.1), 0 1px 2px rgb(0 0 0 / 0.5);
     --raise-shadow:
-      inset 0 1px 0 rgb(255 255 255 / 0.2), 0 1px 2px rgb(2 4 12 / 0.55),
+      inset 0 1px 0 rgb(255 255 255 / 0.2), 0 1px 2px rgb(0 0 0 / 0.55),
       0 3px 10px rgb(10 20 70 / 0.4);
     --pop-shadow:
-      inset 0 1px 0 rgb(184 200 255 / 0.08), 0 16px 44px rgb(2 3 10 / 0.65);
+      inset 0 1px 0 rgb(255 255 255 / 0.08), 0 16px 44px rgb(0 0 0 / 0.65);
     --warn-wash: #2c2418;
     --bad-wash: #341b27;
-    --sidebar: #0a0c14;
-    --sidebar-accent: #1a2034;
-    --card-foreground: #eceef7;
-    --popover-foreground: #eceef7;
-    --sidebar-foreground: #f2f4fb;
-    --sidebar-accent-foreground: #f2f4fb;
+    --sidebar: #0c0c0e;
+    --sidebar-accent: #212123;
+    --card-foreground: #eeeef0;
+    --popover-foreground: #eeeef0;
+    --sidebar-foreground: #f4f4f6;
+    --sidebar-accent-foreground: #f4f4f6;
     --sidebar-primary: #9db6ff;
-    --sidebar-primary-foreground: #0a0c14;
-    --sidebar-border: #1f2538;
+    --sidebar-primary-foreground: #0c0c0e;
+    --sidebar-border: #262628;
     --sidebar-ring: #9db6ff;
   }
 }
