@@ -159,6 +159,22 @@ def test_parallel_workers_each_do_a_part_and_one_that_fails_does_not_lose_the_ot
     assert reply_of(service.send("one", "c", "Again")).count("found 42") == 1
 
 
+def test_supervisor_gives_tasks_to_workers_who_see_only_those_and_stops_at_the_most_tasks(agent):
+    def say(asked):
+        if "You lead three workers" in system(asked):
+            return "research: count the boxes" if "count the boxes" not in system(asked) else "write: a note about it"
+        if offered(asked):
+            return ("calculator",)
+        return "done it"
+
+    service = agent("supervisor-langgraph", say, fields={"MOST_ROUNDS": 2, "MOST_TOOL_ROUNDS": 1})
+    answer = reply_of(service.send("one", "c", "SECRET question"))
+    assert answer.startswith("I could not finish.") and "research, asked to count the boxes" in answer
+    assert steps_of(service) == ["supervisor", "research", "tools", "research", "supervisor", "write", "supervisor"]
+    workers = [a for a in Model.asked if "You lead three workers" not in system(a)]
+    assert len(workers) == 3 and all("SECRET" not in str(a["messages"]) for a in workers)
+
+
 def test_plan_and_execute_plans_changes_the_plan_and_stops_at_its_limits(agent):
     plan, looks = ["1. add\n2. guess"], []
 

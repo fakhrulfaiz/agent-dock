@@ -1,0 +1,6 @@
+name: Supervisor
+description: A supervisor gives tasks to workers that research, write and check, and answers
+framework: langgraph
+entry: graph:builder
+model: deepseek-flash
+env: [DEEPSEEK_API_KEY]
