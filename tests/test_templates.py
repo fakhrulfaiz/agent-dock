@@ -139,6 +139,26 @@ def test_router_sends_each_message_to_one_specialist(agent):
     assert steps_of(service) == ["route", "talk"]
 
 
+def test_parallel_workers_each_do_a_part_and_one_that_fails_does_not_lose_the_others(agent):
+    def say(asked):
+        if "Split the work" in system(asked):
+            return "1. good\n2. bad\n3. extra"
+        if "Do the part" in system(asked):
+            if last(asked).endswith("bad") and not offered(asked):
+                return None  # its model refuses
+            if asked["messages"][-1]["role"] == "tool":
+                return f"found {last(asked)}"
+            return ("calculator",) if last(asked).endswith("good") else None
+        return system(asked)
+
+    service = agent("parallel-langgraph", say, fields={"MOST_PARTS": 2, "MOST_TOOL_ROUNDS": 1})
+    answer = reply_of(service.send("one", "c", "Both, please"))
+    assert "good\n   found 42" in answer and "This part could not be done" in answer and "no more parts:\n- extra" in answer
+    assert sorted(steps_of(service)) == ["join", "split", "worker", "worker"]
+    # A new message does not carry the results of the one before.
+    assert reply_of(service.send("one", "c", "Again")).count("found 42") == 1
+
+
 def test_plan_and_execute_plans_changes_the_plan_and_stops_at_its_limits(agent):
     plan, looks = ["1. add\n2. guess"], []
 

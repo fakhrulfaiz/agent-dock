@@ -1,0 +1,5 @@
+- message: A shop sells 17 boxes a day. How many is that in 23 days, and how many are left of 500 boxes after that?
+  has: ["391", "109"]
+  uses: [split, worker, join]
+- message: Give me one idea for breakfast, one for lunch and one for dinner.
+  uses: [split, worker, join]

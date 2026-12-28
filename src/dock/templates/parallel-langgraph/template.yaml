@@ -1,0 +1,14 @@
+# A template: the files beside this one are an ordinary agent. See docs/design/templates.md.
+name: Parallel workers
+architecture: Parallel workers
+order: 4
+kind: langgraph
+about: Splits the work into parts, does them at the same time and joins them. Good for several questions in one.
+tools: [current_time, calculator]  # ticked at first; the form puts them into TOOLS
+fields:  # beside prompt, model and tools, which every template has. Each names a constant of the code
+  MOST_PARTS: {label: Most parts, least: 1, most: 8}
+  MOST_TOOL_ROUNDS: {label: Most uses of tools in a part, least: 0, most: 10}
+picture:  # the graph of the code, for its card on the page. worker.1 and worker.2 are both `worker`, drawn side by side
+  - start split worker.1 join end
+  - split worker.2 join
+  - split worker.3 join
