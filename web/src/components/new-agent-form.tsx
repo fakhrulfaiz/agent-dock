@@ -345,7 +345,7 @@ function Kinds(props: {
         </div>
       </fieldset>
       {designs.length > 0 && (
-        <fieldset key={chosen?.group}>
+        <fieldset key={`designs ${chosen?.group}`}>
           <legend className="mb-1.5 text-xs font-medium text-muted-foreground">
             Architecture
           </legend>
@@ -370,7 +370,7 @@ function Kinds(props: {
       )}
       {chosen && (
         <div
-          key={chosen.group}
+          key={`ways ${chosen.group}`}
           className={cn("grid gap-2", others.length > 1 && "sm:grid-cols-2")}
         >
           {designs.length || others.length > 1 ? (
