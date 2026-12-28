@@ -187,6 +187,7 @@ def test_code_that_is_kept_under_src(server, tmp_path):
     (project / "flow.py").write_text("from shop.words import GOT\n" + TALK, encoding="utf-8")
     dock = server({"DOCK_EDIT": "1"})
     assert dock.http.post("/bring", json={"path": str(tmp_path / "project"), "id": "shop", "name": "Shop"}).status_code == 200
+    assert dock.http.get("/agents/shop/inside?fresh=1", timeout=60).json()["ok"]  # Set up
     assert reply_of(dock.send("shop", "c", "tea")) == "got tea"
 
 

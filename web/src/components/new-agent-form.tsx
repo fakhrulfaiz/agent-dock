@@ -147,7 +147,7 @@ export function NewAgentForm() {
         {form.kind === FOLDER && (
           <Card
             title="Your code"
-            note="Create runs its code as you. Only bring in code you trust."
+            note="Once set up, its code runs as you. Only bring in code you trust."
           >
             <fieldset>
               <legend className="mb-1.5 text-xs font-medium text-muted-foreground">
