@@ -305,8 +305,20 @@ Choose **Code I have**, then where the code is:
 agent-dock copies the files into `agents`. The original stays as it is. **Set up** installs its packages and runs its code as you, so do that only
 with code you trust. `.env` files, keys, databases and hidden files are left out.
 
-The new agent is **Not set up**: you can read its code and settings, and nothing of it is installed or run. **Set up** installs its packages and loads it. When that
-fails you see why, with **Repair** (your coding agent changes a copy, which you save) and **Try again**. When it brings a web app, a link to start that follows.
+The new agent is **Not set up**: you can read its code and settings, and nothing of it is installed or run. **Set up** installs its packages and loads it. When it
+loads, or only keys and other values are missing, that is all, and no model is asked. When it brings a web app, a link to start that follows.
+
+When it does not load, the coding agent that you chose under [Ask](#ask-a-coding-agent), with its model, repairs it in its copy, and the copy is loaded. It gets up
+to 3 tries, each in a new conversation that is told the problem, the files changed already and the problems before. This goes on when you close the page. **Stop**
+ends it, **Watch** shows the try under way. It also ends when a problem comes back, when the coding agent changes nothing or asks something, after 15 minutes for one
+try, or at the limit under **Stops at $** (0.10 US dollars unless you change it; 0 means no coding agent). With a subscription nobody knows what a try costs, so there
+only the number of tries and the time limit it.
+
+- **It works now**: nothing in the agent has changed yet. **See changes**, then **Save**, which puts them into the agent and loads it.
+- Not repaired: you see the problem and why it stopped, with **Repair** (opens **Ask**) and **Try again**. What was changed stays in the copy.
+
+Loading the copy runs what the coding agent wrote, with the keys of the agent, before you have looked at it: see [Security](security.md#asking-a-coding-agent).
+Without a coding agent you only see the problem. After a restart of agent-dock the agent is still not set up, and the changes are still in the copy.
 
 About Git addresses:
 
