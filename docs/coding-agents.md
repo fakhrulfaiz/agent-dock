@@ -138,7 +138,7 @@ The chat has a list of the models the program knows, with a search. Until you ch
 
 ## Cost
 
-When the program reports it, you see under each reply what the message cost and how full the conversation is, such as `$0.02 · context 34% full`. **Runs** has
+When the program reports it, you see under each reply what the message cost and how full the conversation is, such as `$0.02 · context 34%`. Press that line to see the tokens. **Runs** has
 the cost of each message, also of those that failed or were stopped.
 
 The tokens are those of all steps together. For each step the model reads the whole conversation again, with the instructions, skills and tools that you set up

@@ -10,7 +10,7 @@ Status: built, but not seen in a live run yet. For people who build agent-dock.
 
 ## What a person sees
 
-- Under a reply: `12.3 s · 1200 tokens in, 300 out · $0.02 · context 34% full`. Each part only when the program reports it.
+- Under a reply: `12.3 s · $0.02 · context 34%`, and on a press `1200 tokens in, 300 out`. Each part only when the program reports it.
 - **Runs** has a column "Cost" when at least one run has one. A run without one shows `–`.
 - Zero is shown as `$0.00`, because it was reported. The guide says that under a subscription it can be zero or an estimate.
 
