@@ -8,7 +8,6 @@ import {
   PlugIcon,
   PlusIcon,
   SearchIcon,
-  WorkflowIcon,
   type LucideIcon,
 } from "lucide-react"
 import { useId, useState } from "react"
@@ -18,6 +17,7 @@ import { BrandIcons } from "@/components/brand-icon"
 import { Glider } from "@/components/glider"
 import { StateIcon } from "@/components/state"
 import { ThemeButton } from "@/components/theme-button"
+import { Logo } from "@/components/logo"
 import { Button } from "@/components/ui/button"
 import {
   Collapsible,
@@ -138,12 +138,7 @@ export function AgentList(props: { open?: string; page: string }) {
       className="flex h-full min-h-0 flex-col bg-sidebar text-sidebar-foreground"
     >
       <div className="flex h-12 shrink-0 items-center gap-2 px-2">
-        <span
-          aria-hidden
-          className="grid size-7 place-items-center rounded-lg bg-strong text-white shadow-raise"
-        >
-          <WorkflowIcon className="size-4" />
-        </span>
+        <Logo className="size-7 shrink-0" />
         <h1 className="flex-1 text-[15px] font-semibold tracking-tight">
           Agent dock
         </h1>

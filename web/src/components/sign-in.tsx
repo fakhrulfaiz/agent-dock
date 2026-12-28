@@ -1,7 +1,6 @@
 import {
   EyeIcon,
   EyeOffIcon,
-  KeyRoundIcon,
   SquareTerminalIcon,
   UsersIcon,
   WorkflowIcon,
@@ -18,6 +17,7 @@ import {
 } from "@/components/ui/input-group"
 import { dock } from "@/lib/dock"
 import { cn } from "@/lib/utils"
+import { Logo } from "@/components/logo"
 import { useWatched } from "@/lib/watched"
 
 const AGENTS = [WorkflowIcon, UsersIcon, SquareTerminalIcon]
@@ -58,9 +58,7 @@ export function SignIn() {
           }}
         >
           <div className="flex items-center gap-3">
-            <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-accent text-primary">
-              <KeyRoundIcon aria-hidden className="size-4.5" />
-            </span>
+            <Logo className="size-10 shrink-0" />
             <div className="min-w-0 flex-1">
               <h1 className="text-lg leading-tight font-semibold">
                 Agent dock

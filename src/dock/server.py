@@ -71,7 +71,7 @@ log = logging.getLogger("dock")
 MIN_TOKEN = 32
 MAX_ERRORS = 50
 PAGE = Path(__file__).parent / "page"  # built from web/
-TYPES = {".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8", ".woff2": "font/woff2"}
+TYPES = {".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8", ".woff2": "font/woff2", ".png": "image/png"}
 # The page itself holds no data; everything it shows needs the token.
 PAGE_PATHS = {"/": PAGE / "index.html"} | {f"/page/{f.name}": f for f in PAGE.iterdir() if f.suffix in TYPES}
 
@@ -185,7 +185,7 @@ def page_file(path: Path, apps: str | None = None) -> Response:
         "X-Content-Type-Options": "nosniff",
         "Referrer-Policy": "no-referrer",
         "Content-Security-Policy": (
-            "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; font-src 'self'; img-src data: blob:; "
+            "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; font-src 'self'; img-src 'self' data: blob:; "
             f"frame-src {apps or NOWHERE}; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
         ),
     })
