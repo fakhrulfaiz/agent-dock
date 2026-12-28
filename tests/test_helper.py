@@ -5,6 +5,7 @@ from pathlib import Path
 
 import pytest
 
+from dock import fence
 from helpers import reply_of, state_of, wait_until, write_agent
 from samples import fake_programs
 from test_connect import TALK
@@ -232,12 +233,16 @@ def test_it_starts_without_what_a_person_added(server, tmp_path):
     assert "none" in less["gemini"]["args"] and "--skip-trust" in less["gemini"]["args"]
     # It decides itself: Claude and Codex in their own careful mode, the others edit the copy and agent-dock answers what is harmless.
     assert {name: one["mode"] for name, one in less.items()} == {"claude": "auto", "codex": "agent", "opencode": "build", "gemini": "autoEdit"}
+    # OpenCode cannot judge, so it gets a fence, with a home of its own.
+    if fence.unavailable() is None:
+        assert "/box/home/" in less["opencode"]["env"]["OPENCODE_CONFIG_DIR"]
     walls = less["claude"]["meta"]["claudeCode"]["options"]["sandbox"]
     assert walls["enabled"] and walls["failIfUnavailable"] is False and str(home / ".ssh") in walls["filesystem"]["denyRead"]
     assert "bypassPermissions" not in json.dumps(less) and "yolo" not in json.dumps(less)
     dock.http.post("/agents/talk/ask", json={"asks_me": True})
     asking = {name: started(name, False) for name in names}
     assert {name: one["mode"] for name, one in asking.items()} == {"claude": "acceptEdits", "codex": "workspace-write", "opencode": "build", "gemini": "autoEdit"}
+    assert "/box/" not in asking["opencode"]["env"]["OPENCODE_CONFIG_DIR"]
     assert "sandbox" not in asking["claude"]["meta"]["claudeCode"]["options"]
     dock.http.post("/agents/talk/ask", json={"asks_me": False})
 
@@ -319,3 +324,18 @@ def test_the_skills_reach_each_program(server, tmp_path, own_setup):
         assert "# Agents for agent-dock" in said and "LangGraph" in said and said.rstrip().endswith(f"told {program}"), program
         assert "crewai.md" in said and (tmp_path / "state/ask/talk/scratch/guides/crewai.md").is_file()
         (tmp_path / "state/ask/talk/told").unlink()
+
+
+def test_the_sites_opencode_needs(tmp_path, monkeypatch):
+    from dock.kinds import acp
+
+    monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path))
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "config"))
+    (tmp_path / "opencode").mkdir()
+    (tmp_path / "opencode/auth.json").write_text('{"deepseek": {"key": "k"}}', encoding="utf-8")
+    assert {"api.deepseek.com", "pypi.org", "github.com"} <= set(acp.opencode_sites(None))
+    (tmp_path / "opencode/auth.json").write_text('{"someone": {"key": "k"}}', encoding="utf-8")
+    assert acp.opencode_sites(None) is None  # then a person is asked about each site
+    (tmp_path / "config/opencode").mkdir(parents=True)
+    (tmp_path / "config/opencode/opencode.json").write_text('{"provider": {"someone": {"options": {"baseURL": "http://localhost:11434/v1"}}}}', encoding="utf-8")
+    assert "localhost:11434" in acp.opencode_sites(None)

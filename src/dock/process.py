@@ -386,7 +386,7 @@ class Worker:
         self.files.mkdir(parents=True, exist_ok=True, mode=0o700)
         needs.read.append(self.files)  # those of its messages
         needs.write.append(data)
-        self.fence = fence.Fence(self.agent.walls, needs, nests=self.agent.kind.nests, ports=[self.access.port] if self.access else [], ask=self._ask_site, note=self._note)
+        self.fence = fence.Fence(self.agent.walls, needs, nests=self.agent.kind.nests, ports=[self.access.port] if self.access else [], ask=None if self.agent.boxed and self.agent.network else self._ask_site, note=self._note)
         await self.fence.open()
         return self.fence.command(command, self.agent.directory), self.fence.environment(env)
 

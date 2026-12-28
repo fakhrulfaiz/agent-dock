@@ -332,11 +332,10 @@ It changes files in the copy without asking, because you look at them before you
 
 - **Decides itself** (the usual): it reads, searches, reads web pages and checks its work without asking. It still asks for what matters, such as
   writing outside its copy, keys and passwords, `sudo`, `git push` or sending something out. What it may do by itself is not the same for every
-  program: Claude and Codex judge each action themselves; OpenCode asks more often, for example before it runs a script, and Gemini CLI asks before every
-  command. What went by itself shows as steps in the chat.
+  program: Claude and Codex judge each action themselves; OpenCode works in a box on Linux and asks nothing; Gemini CLI asks before every command. What went by itself shows as steps in the chat.
 - **Asks me**: it asks before each command and web page.
 
-There is no wall around it unless the program has a sandbox of its own, so read what it asks. See [Security](security.md#asking-a-coding-agent).
+OpenCode is in the box when `bwrap` is installed and it starts without your own setup. Otherwise there is no wall unless the program has a sandbox of its own, so read what it asks. See [Security](security.md#asking-a-coding-agent).
 
 It starts without the skills, plugins, connected tools and instructions that you added to the program. It then reads far fewer tokens. Your sign-in and
 your model stay the same. Turn on **With my own skills, plugins and tools** when a change needs them, or when you sign in through the settings of the

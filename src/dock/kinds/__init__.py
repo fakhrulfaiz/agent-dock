@@ -6,7 +6,7 @@ from dock import fence, templates
 from dock.connections import PROVIDERS as CONNECTIONS
 from dock.files import FileProblem
 from dock.kinds import a2a, acp, adk, crewai, langgraph, openai_agents, program, pydantic_ai, python
-from dock.kinds.acp import helper, helper_kind, helpers  # noqa: F401 - coding agents that change other agents
+from dock.kinds.acp import boxes, helper, helper_kind, helpers  # noqa: F401 - coding agents that change other agents
 from dock.kinds.kind import Kind, Starter
 from dock.sandbox import PLACES
 from dock.starters import FIRST_MODELS, PROVIDER_NAMES

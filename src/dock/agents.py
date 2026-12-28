@@ -76,6 +76,7 @@ class Agent:
     setup: str | None = None  # a command that makes its tables, each time before they are used
     trimmed: bool = False  # it starts without the person's own skills, plugins and connected tools
     decides: bool = False  # it goes on without asking for ordinary work
+    boxed: bool = False  # and behind a fence, where every command may run, as it changes only the copy
     agents_dir: Path | None = None  # where the agents are, which its commands need not read
 
     @property
@@ -89,7 +90,8 @@ class Agent:
 
     @property
     def walls(self) -> fence.Walls:
-        return fence.Walls.of(self.directory, self.id, self.network)
+        walls = fence.Walls.of(self.directory, self.id, self.network)
+        return replace(walls, data=walls.directory / "box") if self.boxed else walls  # not that of the agent it changes
 
     @property
     def kind(self) -> Kind:
