@@ -7,7 +7,7 @@ import { Card, Problem, Quiet } from "@/components/form"
 import { Prices } from "@/components/prices"
 import { Programs } from "@/components/programs"
 import { Button } from "@/components/ui/button"
-import { Input } from "@/components/ui/input"
+import { SecretInput } from "@/components/ui/input"
 import { filePath, get, messageOf, of, send } from "@/lib/api"
 import { dock } from "@/lib/dock"
 import { linkTo } from "@/lib/route"
@@ -174,10 +174,8 @@ function Choose(props: {
         />
         {!known && (
           <>
-            <Input
-              type="password"
+            <SecretInput
               required
-              autoComplete="new-password"
               aria-label="The new key"
               placeholder="Paste the key"
               className="min-w-0 flex-1 basis-48 font-mono text-xs"
@@ -409,11 +407,9 @@ function Row(props: {
             void save("PUT", { value })
           }}
         >
-          <Input
-            type="password"
+          <SecretInput
             autoFocus
             required
-            autoComplete="new-password"
             aria-label={`Value of ${name}`}
             placeholder="Paste the key"
             className="min-w-0 flex-1 basis-56 font-mono text-xs"

@@ -3,7 +3,7 @@ import { useState } from "react"
 
 import { Card, Field, Problem } from "@/components/form"
 import { Button } from "@/components/ui/button"
-import { Input } from "@/components/ui/input"
+import { Input, SecretInput } from "@/components/ui/input"
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select"
 import { messageOf, send } from "@/lib/api"
 import type { Key, Maker } from "@/lib/types"
@@ -110,11 +110,9 @@ export function AddKey(props: {
         <Field label="Key">
           {(field) => (
             <div className="flex flex-wrap items-center gap-3">
-              <Input
+              <SecretInput
                 id={field}
-                type="password"
                 required
-                autoComplete="new-password"
                 placeholder="Paste the key"
                 className="min-w-0 flex-1 basis-56 font-mono text-xs"
                 value={value}

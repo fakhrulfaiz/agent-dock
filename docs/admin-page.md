@@ -169,7 +169,7 @@ The fields of [`agent.yaml`](agent-yaml.md) and the packages.
 **Files** turns on pictures and PDF files for an agent whose model can see them. See [Files and pictures](files.md).
 
 **Environment variables** has a field for each name in `env`, and says which are missing. It opens by itself while one is missing. A key or a password
-is never shown again; a plain value such as a host or a port is. A key of a known provider such as DeepSeek is shared by all agents; every other value
+is never shown again; a plain value such as a model or a host is. **Optional** ones may stay empty: the code has its own value, which the field shows, or works without. **From agent.yaml** are plain values in the file, which a coding agent can fill in. It never sees or asks for your keys. A key of a known provider such as DeepSeek is shared by all agents; every other value
 is for this agent only. **In the code** lists names that the code reads and `env` does not have, each with a button that adds it.
 
 **Needs** shows [what the agent needs beside itself](needs.md), such as a database, and starts it in Docker.

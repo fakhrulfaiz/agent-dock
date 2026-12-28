@@ -13,6 +13,7 @@ from dock import files, kinds, knowledge, system
 from dock.agents import TEST_FILES, TESTS, Agent, list_agents, load_agent
 from dock.config import Settings
 from dock.files import FileProblem
+from dock.makers import MAKERS
 from dock.process import Pool, environment_of, forget_packages, inspect
 from dock.servers import Servers
 
@@ -23,8 +24,13 @@ RULES = """You are changing an agent that runs in agent-dock. Its files are in t
 saves them, or not. Change files in this folder only, and as little as the request needs, in the style of the code.
 
 Finish the job yourself: find the cause, repair it, check that it works. Decide what you can decide and say what you decided. Ask one short
-question only when the answer changes what you build, and only about what you cannot find out. A model that is shut down or has no key: take
-one whose key the agent already lists, or name the key that is needed.
+question only when the answer changes what you build, and only about what you cannot find out. Repaired means that the agent
+can answer its next message: it loads, and no variable is left that you could have filled in or done without.
+
+Use the model that the person already has. When the code wants a provider whose key has no value (such as Groq or OpenAI) and another one's key
+has, change it to that provider without asking: the model, its client, the package, `env`, `values`. Check in the code that the new model can do what the
+agent uses, such as tools or a fixed form of answer. Name a missing key only when nothing that is there can do the same, such as a search or an
+account of its own. Say what you changed in one line.
 
 {commands}
 Never call a paid model, and never use or ask for a real key or password: give a made-up value when code wants one to load. Do not send, publish,
@@ -36,7 +42,9 @@ the first line of agent.yaml names the Git address the code came from, you may r
 
 Code from a repository: the agent is its graph, crew or function, taken out of the program around it, and agent-dock gives it its ways in (chat page,
 JSON, AG-UI, A2A). So it must load and answer with no web server running, and importing it must need no database, server or network: make a connection
-when it is first used. List every variable the code reads in `env` of agent.yaml. If it has a web app or an API of its own, describe it under `serve` in agent.yaml. A database
+when it is first used. List every variable the code reads in `env` of agent.yaml, and fill in what you can: plain values such as a provider, a model or a
+region under `values`, and names it works without under `optional`. Asked to fill in the variables, do this for all of them. Prefer a provider whose key is there.
+Only keys and passwords are for the person, never for you. If it has a web app or an API of its own, describe it under `serve` in agent.yaml. A database
 or another service it needs goes under `needs`: never start one yourself, with Docker or without.
 
 The person may have tests. They are not in this folder, so that a change is not made only to fit them: repair the cause, for every message of
@@ -175,6 +183,8 @@ class Helper:
             parts.append(f"Guides of the other frameworks, to read when you need one, are in {folder}: {', '.join(f'{one}.md' for one in others)}.")
         if (packages := environment_of(agent)).is_dir():
             parts.append(f"The installed packages of the agent are in {packages}. Read and search them to see how a library really works.")
+        has = [name for name in dict.fromkeys((*agent.env, *MAKERS)) if agent.value_of(agent.key_for(name))]
+        parts.append(f"Variables that have a value already: {', '.join(has) or 'none'}. You see only their names.")
         parts.append("Lists of the official pages, if you can read the web:\n" + "\n".join(f"- {name}: {address}" for name, address in knowledge.sources().items()))
         return "\n\n".join(parts)
 

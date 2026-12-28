@@ -170,8 +170,8 @@ async def interpreter(agent: Agent) -> str:
     if code != 0:
         log.error("uv sync for agent %s ended with code %s", agent.id, code)
         why = why_not_installed("".join(said)[-20_000:])
-        for name in agent.env:
-            if len(value := agent.value_of(agent.key_for(name)) or "") >= 6:
+        for name in filter(variables.may_be_secret, agent.env):
+            if name not in agent.values and len(value := agent.value_of(agent.key_for(name)) or "") >= 6:
                 why = why.replace(value, "***")
         text = f"Could not install the packages of {agent.name}: {why}" if why else f"Could not install the packages of {agent.name}; see the service log"
         raise InstallError(f"{text}{''.join(f'. {one}' for one in blocked[:1])}")
@@ -275,7 +275,7 @@ class Worker:
         self._loaded: asyncio.Future | None = None
         self._described: asyncio.Future | None = None
         self._reader: asyncio.Task | None = None
-        self._secrets = [agent.value_of(agent.key_for(name)) or "" for name in agent.env]  # as they are now; they can be set anew while it runs
+        self._secrets = [agent.value_of(agent.key_for(name)) or "" for name in agent.env if variables.may_be_secret(name) and name not in agent.values]  # as they are now; they can be set anew while it runs
         self.access: Access | None = None  # to its model, when that is asked through agent-dock
         self._words = ""  # the last of what a program that is not ours wrote to stderr
         self.fence: fence.Fence | None = None  # around it, when it runs behind one
@@ -663,7 +663,7 @@ class Worker:
 async def inspect(agent: Agent, state_dir: Path, servers: Servers | None = None) -> dict:
     """Loads the agent in a process of its own, takes no message, and says what is in it."""
     # Code that wants a key while loading gets a stand-in, so an agent can be seen before its keys are set.
-    missing = {name: variables.stand_in(name) for name in agent.env if not agent.value_of(agent.key_for(name))}
+    missing = {name: variables.stand_in(name) for name in agent.unfilled()}
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as scratch:
         worker = Worker(agent, servers)
         try:

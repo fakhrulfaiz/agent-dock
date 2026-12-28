@@ -20,7 +20,7 @@ from dock.config import words
 from dock.files import FileProblem
 from dock.needs import Services
 from dock.process import AgentError, agent_env, environment_of, interpreter
-from dock.variables import is_secret, stand_in
+from dock.variables import may_be_secret, stand_in
 
 log = logging.getLogger("dock")
 
@@ -61,14 +61,14 @@ async def set_up(agent: Agent, state_dir: Path, say: Callable[[str], None]) -> N
     if not agent.setup:
         return
     # A key of a model is not needed for tables, but the code may ask for it as it loads.
-    env = {name: stand_in(name) for name in agent.env} | await surroundings(agent, state_dir, say)
+    env = {name: stand_in(name) for name in agent.unfilled()} | await surroundings(agent, state_dir, say)
     command = words(agent.setup)
     if (found := shutil.which(command[0], path=env.get("PATH"))) is None:
         raise AgentError(f"There is no program {command[0]}")
     say(agent.setup)
     process, group = await system.start(*system.tied([found, *command[1:]]), merged=True, env=env, cwd=agent.directory, stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE)
     try:
-        secrets = [value for name in agent.env if is_secret(name) and len(value := agent.value_of(agent.key_for(name)) or "") >= 6]
+        secrets = [value for name in agent.env if may_be_secret(name) and name not in agent.values and len(value := agent.value_of(agent.key_for(name)) or "") >= 6]
         tail: deque[str] = deque(maxlen=5)
         async with asyncio.timeout(SETUP_SECONDS):
             rest = b""
@@ -126,7 +126,7 @@ class WebServers:
             one = self.running[agent.id] = Running(None)
             one.folder, one.pages, one.state = (agent.directory, agent.serve.folder), True, "running"
             return
-        if missing := [name for name in agent.env if not agent.value_of(agent.key_for(name))]:
+        if missing := agent.unfilled():
             raise FileProblem(f"Needs values: {', '.join(missing)}")
         if agent.fenced and (problem := fence.unavailable()):
             raise FileProblem(f"{agent.name} cannot start: {problem}")
@@ -168,7 +168,7 @@ class WebServers:
                 way = await asyncio.start_server(self._inwards(around), "127.0.0.1", one.port)
             process, group = await system.start(*system.tied(command), merged=True, env=env, cwd=agent.directory,
                                                 stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE)
-            secrets = [value for name in agent.env if is_secret(name) and len(value := agent.value_of(agent.key_for(name)) or "") >= 6]
+            secrets = [value for name in agent.env if may_be_secret(name) and name not in agent.values and len(value := agent.value_of(agent.key_for(name)) or "") >= 6]
             reading = asyncio.create_task(self._read(process.stdout, one, secrets))
             watching = asyncio.create_task(self._watch(one, group, around))
             try:

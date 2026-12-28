@@ -4,7 +4,7 @@ import { useEffect, useState } from "react"
 import { Field } from "@/components/form"
 import { KeyChoice } from "@/components/key-choice"
 import { SignInButton, useChecking } from "@/components/sign-in-button"
-import { Input } from "@/components/ui/input"
+import { Input, SecretInput } from "@/components/ui/input"
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select"
 import { get } from "@/lib/api"
 import { idFrom, type NewAgent } from "@/lib/new-agent"
@@ -105,10 +105,8 @@ export function SignInTo(props: {
         >
           {(id) => (
             <div className="flex flex-wrap items-center gap-3">
-              <Input
+              <SecretInput
                 id={id}
-                type="password"
-                autoComplete="new-password"
                 required={!isSet}
                 placeholder="Paste the key"
                 className="min-w-0 flex-1 basis-56 font-mono text-xs"

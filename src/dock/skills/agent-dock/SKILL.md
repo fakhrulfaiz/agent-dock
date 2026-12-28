@@ -17,6 +17,8 @@ entry: graph:builder        # module:object, here `builder` in graph.py; app.mai
 model: deepseek-flash        # optional
 models: [deepseek-flash, deepseek-v4-pro]  # optional: what a caller may choose
 env: [DEEPSEEK_API_KEY]     # the names of the variables it needs; NAME=OTHER gives it the key OTHER as NAME
+# values: {LLM_PROVIDER: deepseek, LLM_MODEL: deepseek-chat}  # plain values that you know. Never a key or a password. The person can type another
+# optional: [LANGSMITH_API_KEY]  # names it works without, so nobody is asked for them
 # takes: {amount: number, currency: [USD, EUR], note: optional text}  # an app sends an object. Also whole number, yes or no, list, object
 # returns: {allowed: yes or no, reason: text}  # and gets one. A reply that does not fit fails
 # accepts: [image/*, application/pdf]  # files its model can see. Text files always work. A function or program takes every file without it
@@ -147,7 +149,9 @@ setup: python manage.py migrate --noinput
 - Imports start at the agent's folder: `from tools import search` finds tools.py beside agent.yaml.
 - Loading the entry must not start work, wait for input or call a model.
 - The agent sees only the variables listed in `env`. `.env` files are not read. Never write a key into a file. List every variable that the code
-  reads and needs, also plain ones such as a host or a port: the person fills them in under Settings.
+  reads and needs. **Fill in yourself what is no secret**, under `values`: a provider, a model, a region, a size. Find the right one in the code and its
+  README, and take the provider whose key is there already. What the agent then works without goes under `optional`, such as the keys of the other
+  providers. The addresses of a database come from `needs`. Only keys and passwords are left to the person, under Settings: name them, and say where one gets each.
 - Importing must work without a database, a server or a network, and with made-up values: make a client or a connection when it is first used, and
   read a number so that a missing value does not stop the import.
 - One message in, text out, or JSON with `takes` and `returns`. No terminal: `input()` and `print` reach nobody.
@@ -162,7 +166,8 @@ Stay with the one the code uses, and with its language. Code with none of them, 
 ## Finish the job
 
 Find the cause, repair it, check that it is repaired. Decide what you can: which file, which package version, how to wrap the code. A model that is
-shut down or has no key: take one whose key the agent already lists, or name the key that is needed. Ask one short question only when the answer
+shut down or whose key has no value: change the code to a provider whose key is there, with its package and variables, and say so. Name a missing key only when
+nothing that is there can do the same. Ask one short question only when the answer
 changes what is built. Do not call a paid model or use a real key to check something; importing with made-up values is enough. End with what you
 changed, what you checked, and what the person still has to fill in.
 

@@ -10,7 +10,7 @@ from pathlib import Path
 
 import yaml
 
-from dock import attachments, checks, connections, fence, forms, judge, keys, limits, needs, pages, sandbox, team
+from dock import attachments, checks, connections, fence, forms, judge, keys, limits, needs, pages, sandbox, team, variables
 from dock.config import allowed_variable, words
 from dock.files import TEST_FILES, TESTS, leads_out, made_by_tool
 from dock.kinds import DEFAULT, KINDS, Kind
@@ -70,6 +70,8 @@ class Agent:
     keys_of: str = ""  # whose own values of variables it gets, when those are not of `counted_as` or `id`
     rules: str = ""  # said before the first message of a conversation
     edits: bool = False  # it may change files in its folder without asking, as nothing there counts until it is saved
+    values: dict[str, str] = field(default_factory=dict)  # plain ones, used until a person gives another
+    optional: list[str] = field(default_factory=list)  # names of env that it works without
     requires: dict[str, needs.Need] = field(default_factory=dict)  # what runs beside it, such as a database
     setup: str | None = None  # a command that makes its tables, each time before they are used
     trimmed: bool = False  # it starts without the person's own skills, plugins and connected tools
@@ -122,13 +124,25 @@ class Agent:
         for variable in self.variables_for(key) if self.requires else ():
             if (value := needs.book.value(owner, self.requires, variable)) is not None:
                 return value
-        return keys.keys.own(owner, key) or keys.value(key)
+        given = next((self.values[v] for v in self.variables_for(key) if v in self.values), None) if self.values else None
+        return keys.keys.own(owner, key) or keys.value(key) or given
+
+    def without(self) -> dict[str, str]:
+        """The variables that need no value: those of `optional`, and plain ones for which the code has something itself."""
+        given = {name for need in self.requires.values() for name in need.gives}  # such as a database at localhost, which is not there
+        code = variables.defaults(self.directory, self.fingerprint()) if self.framework in KINDS and self.kind.code else {}
+        return {name: value for name, value in (dict.fromkeys(self.optional, "") | code).items() if name not in given}
+
+    def unfilled(self) -> list[str]:
+        """The variables of env that still need a value."""
+        empty = [name for name in self.env if not self.value_of(self.key_for(name))]
+        return [name for name in empty if name not in free] if empty and (free := self.without()) else empty
 
     def missing(self) -> list[str]:
         """The keys it needs and does not have, by their names in dock.keys."""
         theirs = {name for server in self.mcp for name in server.variables}  # MCP servers get shared values only
-        own = set(map(self.key_for, self.env)) - theirs
-        return [v for v in self.variables if not (self.value_of(v) if v in own else keys.value(v))]
+        own, wanted = set(map(self.key_for, self.env)) - theirs, set(map(self.key_for, self.unfilled()))
+        return [v for v in self.variables if (v in wanted if v in own else not keys.value(v))]
 
     def missing_variable(self) -> str | None:
         return next(iter(self.missing()), None)
@@ -197,7 +211,7 @@ def load_agent(agents_dir: Path, agent_id: str) -> Agent | None:
                 if not isinstance(data[key], str):
                     raise ValueError(f"{key} in agent.yaml must be text")
                 setattr(agent, key, data[key])
-        for key in ("models", "env"):
+        for key in ("models", "env", "optional"):
             value = data.get(key) or []
             if not isinstance(value, list) or not all(isinstance(v, str) for v in value):
                 raise ValueError(f"{key} in agent.yaml must be a list of names")
@@ -246,6 +260,9 @@ def load_agent(agents_dir: Path, agent_id: str) -> Agent | None:
         agent.kind.check(agent)
         if agent.token and not any(one.split("=", 1)[0] == agent.token for one in agent.env):
             agent.env = [*agent.env, agent.token]
+        agent.values = variables.read_values(data.get("values"))
+        listed = {one.split("=", 1)[0] for one in agent.env}
+        agent.env = [*agent.env, *(name for name in dict.fromkeys((*agent.values, *agent.optional)) if name not in listed)]
         listed = {one.split("=", 1)[0] for one in agent.env}
         agent.env = [*agent.env, *dict.fromkeys(name for need in agent.requires.values() for name in need.gives if name not in listed)]
         for one in agent.env:

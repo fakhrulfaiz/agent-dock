@@ -44,6 +44,33 @@ def test_values_are_for_one_agent_and_secrets_stay(server, tmp_path):
     assert dock.http.get("/agents/one/inside?about=1").json()["missing"] == ["DB_PASSWORD"]
 
 
+def test_plain_values_come_from_the_file_or_the_code(server, tmp_path):
+    code = CODE.replace("os.environ.get('SHOP_REGION')", "os.getenv('SHOP_REGION', 'asia')")
+    env = "env: [POSTGRES_HOST, DB_PASSWORD, SHOP_REGION, OLD_KEY]\nvalues: {POSTGRES_HOST: db.local, POSTGRES_PORT: 5432}\noptional: [OLD_KEY]\n"
+    folder = write_agent(tmp_path / "agents", "one", code, env)
+    dock = server({"DOCK_EDIT": "1"})
+    found = {one["name"]: one for one in dock.http.get("/agents/one/variables").json()["variables"]}
+    assert {name: (one["from"], one["value"], one["secret"]) for name, one in found.items()} == {
+        "POSTGRES_HOST": ("file", "db.local", False), "DB_PASSWORD": (None, None, True), "SHOP_REGION": ("code", None, False),
+        "OLD_KEY": ("code", None, True), "POSTGRES_PORT": ("file", "5432", False)}
+    assert found["SHOP_REGION"]["default"] == "asia"
+    assert dock.http.get("/agents/one/inside?about=1").json()["missing"] == ["DB_PASSWORD"]
+    dock.http.put("/agents/one/variables/DB_PASSWORD", json={"value": "very-hidden"})
+    assert reply_of(dock.send("one", "c", "go")) == "db.local:5432 very-hidden asia"
+    dock.http.put("/agents/one/variables/POSTGRES_HOST", json={"value": "mine.local"})  # what a person typed counts first
+    assert reply_of(dock.send("one", "d", "go")).startswith("mine.local:")
+    (folder / "agent.yaml").write_text("entry: graph:builder\nvalues: {SHOP_KEY: abc}\n", encoding="utf-8")
+    assert "looks like a secret" in str(dock.http.get("/agents/one/inside?about=1").json())
+
+
+def test_what_code_can_do_without():
+    from dock.variables import defaults_in, is_secret
+
+    code = "A = 'x'\nos.getenv('ONE', A)\nos.environ.get('TWO') or pick()\nos.environ['THREE']\nos.getenv('FOUR')\nos.getenv('ONE_MORE', '')\nos.getenv('THREE', 'y')\nos.environ['FIVE'] = '1'\n"
+    assert defaults_in(code) == {"ONE": "x", "TWO": "", "THREE": None, "FOUR": None, "ONE_MORE": None}
+    assert [is_secret(name) for name in ("LLM_PROVIDER", "LLM_MODEL", "OPENAI_BASE_URL", "MAX_TOKENS", "DATABASE_URL", "GROQ_API_KEY")] == [False] * 4 + [True] * 2
+
+
 def test_without_values_it_says_which(server, tmp_path):
     write_agent(tmp_path / "agents", "one", 'import os\nraise ValueError(f"cannot use {os.environ[\'DB_PASSWORD\']}")\n', ENV)
     dock = server({"DOCK_EDIT": "1"})

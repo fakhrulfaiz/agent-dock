@@ -1,4 +1,10 @@
-import { CheckIcon, ChevronRightIcon, PlusIcon, Trash2Icon } from "lucide-react"
+import {
+  CheckIcon,
+  ChevronRightIcon,
+  DicesIcon,
+  PlusIcon,
+  Trash2Icon,
+} from "lucide-react"
 import { useCallback, useEffect, useState } from "react"
 
 import { Problem } from "@/components/form"
@@ -8,7 +14,7 @@ import {
   CollapsibleContent,
   CollapsibleTrigger,
 } from "@/components/ui/collapsible"
-import { Input } from "@/components/ui/input"
+import { Input, SecretInput } from "@/components/ui/input"
 import { filePath, get, messageOf, of, send } from "@/lib/api"
 import { dock } from "@/lib/dock"
 import { cn } from "@/lib/utils"
@@ -17,17 +23,30 @@ type Variable = {
   name: string
   secret: boolean // its value never comes to the page
   maker: string | null // a key of a known provider, which all agents share
-  from: "need" | "agent" | "page" | "start" | null
+  from: "need" | "agent" | "page" | "start" | "file" | "code" | null
+  later: string | null // what fills it in once that is started
+  default: string // what the code takes when it is empty
   need: string | null // which of what it needs fills it in
   value: string | null
 }
 type Listed = { variables: Variable[]; suggested: string[] }
+
+// Any long random text will do for these. Others with such names, like STRIPE_SECRET_KEY, come from a service.
+const RANDOM =
+  /^((DJANGO|FLASK|APP|JWT)_)?SECRET_KEY$|^(SESSION|JWT|AUTH|NEXTAUTH|COOKIE)_SECRET$/
+
+const random = () =>
+  Array.from(crypto.getRandomValues(new Uint8Array(32)), (byte) =>
+    byte.toString(16).padStart(2, "0")
+  ).join("")
 
 const FROM = {
   need: "Filled in",
   agent: "Saved for this agent",
   page: "Saved for all agents",
   start: "From the start of Agent dock",
+  file: "From agent.yaml",
+  code: "Optional",
 }
 
 /** The variables of env in agent.yaml, each with its value or a field for it. */
@@ -93,7 +112,7 @@ export function Variables(props: {
   if (!listed) return problem ? <Problem>{problem}</Problem> : null
   const { variables, suggested } = listed
   if (!variables.length && !suggested.length) return null
-  const missing = variables.filter((v) => !v.from).length
+  const missing = variables.filter((v) => !v.from && !v.later).length
   const shown = open ?? (missing > 0 || !!props.open)
   return (
     <Collapsible
@@ -162,6 +181,7 @@ function Row(props: {
   const { one } = props
   const [typed, setTyped] = useState<string | null>(null)
   const value = typed ?? one.value ?? ""
+  const Field = one.secret ? SecretInput : Input
   return (
     <form
       autoComplete="off"
@@ -180,23 +200,29 @@ function Row(props: {
         <span
           className={cn(
             "block font-sans",
-            one.from ? "text-muted-foreground" : "text-warn"
+            one.from || one.later ? "text-muted-foreground" : "text-warn"
           )}
         >
           {one.need
             ? `From ${one.need}`
             : one.from
               ? FROM[one.from]
-              : "Missing"}
+              : one.later
+                ? `Filled in when you start ${one.later}`
+                : "Missing"}
         </span>
       </label>
       <div className="flex min-w-0 items-center gap-2">
-        <Input
+        <Field
           id={`var-${one.name}`}
-          type={one.secret ? "password" : "text"}
-          autoComplete={one.secret ? "new-password" : "off"}
           className="min-w-0 flex-1 font-mono text-xs"
-          placeholder={one.secret && one.from ? "Saved" : ""}
+          placeholder={
+            one.from === "code"
+              ? one.default
+              : one.from && !one.value
+                ? "Saved"
+                : ""
+          }
           disabled={!dock.canEdit || !!one.need}
           value={value}
           onChange={(e) => setTyped(e.target.value)}
@@ -211,6 +237,17 @@ function Row(props: {
             disabled={typed === null || !typed.trim()}
           >
             <CheckIcon />
+          </Button>
+        )}
+        {dock.canEdit && !one.from && !one.later && RANDOM.test(one.name) && (
+          <Button
+            variant="outline"
+            size="icon"
+            title="Make a random one"
+            aria-label={`Make a random ${one.name}`}
+            onClick={() => void props.onSave(random())}
+          >
+            <DicesIcon />
           </Button>
         )}
         {dock.canEdit && one.from === "agent" && (
