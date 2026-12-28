@@ -34,6 +34,7 @@ type Choices = {
   choices: { id: string; name: string; program: string; needs: string | null }[]
   choice: string | null
   own_setup: boolean
+  asks_me: boolean // it asks before each command; else it decides itself
   run: string | null // the run that the last repair was about
 }
 /** It opens files itself, so it takes every kind. */
@@ -467,6 +468,36 @@ export function AskPanel({ agent }: { agent: Agent }) {
                   >
                     <PaperclipIcon />
                   </Button>
+                )}
+                {program && (
+                  <NativeSelect
+                    aria-label="Questions"
+                    title={
+                      who!.asks_me
+                        ? "Asks you before each command and web page"
+                        : "Reads, searches and checks its work by itself. Asks you only for what matters"
+                    }
+                    className="w-36 shrink-0"
+                    value={who!.asks_me ? "asks" : "decides"}
+                    disabled={chat.busy || Boolean(doing)}
+                    onChange={(e) => {
+                      const asks_me = e.target.value === "asks"
+                      void act("choose", async () =>
+                        setWho(
+                          await send<Choices>("POST", of(id, "/ask"), {
+                            asks_me,
+                          })
+                        )
+                      )
+                    }}
+                  >
+                    <NativeSelectOption value="decides">
+                      Decides itself
+                    </NativeSelectOption>
+                    <NativeSelectOption value="asks">
+                      Asks me
+                    </NativeSelectOption>
+                  </NativeSelect>
                 )}
                 {who && who.choices.length > 0 && (
                   <NativeSelect

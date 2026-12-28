@@ -17,7 +17,7 @@ import time
 from dataclasses import replace
 from pathlib import Path, PurePosixPath
 
-from dock import attachments, fence, forms, keys, system, team
+from dock import attachments, fence, forms, keys, system, team, variables
 from dock.agents import Agent, remember_load
 from dock.config import allowed_variable, base_env, file_bytes, number
 from dock.connections import Access, through
@@ -33,6 +33,7 @@ WORKER = Path(__file__).parent / "worker" / "_dock_worker.py"
 CANCEL_TIMEOUT = 5.5  # the agent's process waits 5 s itself
 LOAD_TIMEOUT = 60  # for a program that is not ours to say that it is ready
 BUILD_TIMEOUT = 900
+INSPECT_TIMEOUT = 300  # for the code to be imported, when somebody only looks
 BUILT = ".dock-build"  # in the agent's folder: what its last build was made from
 PACKAGES_TIMEOUT = 60  # for running work to end, where its packages cannot be replaced
 
@@ -45,10 +46,37 @@ class AgentError(Exception):
         self.where = where
 
 
+class InstallError(AgentError):
+    """Its packages or its build failed, so its code never ran."""
+
+
+def why_not_installed(said: str) -> str:
+    """The package and the reason, from what uv wrote, in a line. Empty when it says nothing that can be read."""
+    text = re.sub(r"\x1b\[[0-9;]*m", "", said)
+    head, causes, specific, last = "", [], "", None
+    for line in text.splitlines():
+        if found := re.match(r"\s*(error:|\u00d7|cause:|Caused by:|\u2570\u2500\u25b6|\u251c\u2500\u25b6)\s*(.*)", line):
+            if found[1] in ("error:", "\u00d7"):
+                head, last = head or found[2], None
+            else:
+                causes.append(found[2].strip())
+                last = len(causes) - 1
+        elif not specific and re.search(r"(?i)\b\w*error\b\s*:", line) and not line.lstrip().startswith(("hint", "help")):
+            specific, last = line.strip(), None
+        elif last is not None and line.startswith((" ", "\t")) and line.strip() and not line.strip().startswith("["):
+            causes[last] += f" {line.strip()}"  # uv wraps long sentences
+        else:
+            last = None
+    reason = specific or next((c for c in reversed(causes) if c != "The build backend returned an error"), "")
+    found = ": ".join(filter(None, (head, reason)))
+    found = re.sub(r"://[^/@\s]+@", "://***@", found)  # the password of a package index
+    return found if len(found) <= 400 else f"{found[:397]}..."
+
+
 def agent_env(agent: Agent, state: Path) -> dict[str, str]:
     env = {} if agent.there else base_env() | ({} if agent.fenced else places(agent))
     for name in agent.env:
-        if allowed_variable(name) and (value := keys.value(agent.key_for(name))):
+        if allowed_variable(name) and (value := agent.value_of(agent.key_for(name))):
             env[name] = value
     return env | agent.kind.environment(agent, state)
 
@@ -103,18 +131,22 @@ async def installing(agent: Agent, command: list[str], env: dict[str, str], bloc
         around.close()
 
 
-async def uv(agent: Agent, *options: str, blocked: list[str] | None = None) -> int:
-    """Runs `uv sync` for the agent; returns its exit code."""
+async def uv(agent: Agent, *options: str, blocked: list[str] | None = None, said: list[str] | None = None) -> int:
+    """Runs `uv sync` for the agent; returns its exit code. `said` gets what it wrote."""
     command = [uv_path(), "sync", "--quiet", *options, "--project", str(agent.directory)]
     env = base_env() | {"UV_PROJECT_ENVIRONMENT": str(environment_of(agent))}
     async with installing(agent, command, env, [] if blocked is None else blocked) as (command, env):
         try:
-            process, group = await system.start(*command, env=env, stdin=asyncio.subprocess.DEVNULL, stdout=asyncio.subprocess.DEVNULL)
+            heard = None if said is None else said.append
+            process, group = await system.start(*command, heard=heard, env=env, stdin=asyncio.subprocess.DEVNULL, stdout=asyncio.subprocess.DEVNULL)
         except OSError as error:
             log.error("Could not start uv (%s): %s", uv_path(), error)
             raise AgentError("uv is not installed" if isinstance(error, FileNotFoundError) else "uv could not be started; see the service log") from None
         try:
-            return await process.wait()
+            async with asyncio.timeout(BUILD_TIMEOUT):
+                return await process.wait()
+        except TimeoutError:
+            raise InstallError(f"Installing the packages of {agent.name} took longer than {BUILD_TIMEOUT // 60} minutes") from None
         finally:
             if process.returncode is None:
                 group.kill()
@@ -133,10 +165,16 @@ async def interpreter(agent: Agent) -> str:
             return str(python)
         await packages_unused(agent)
     blocked: list[str] = []
-    code = await uv(agent, blocked=blocked)
+    said: list[str] = []
+    code = await uv(agent, blocked=blocked, said=said)
     if code != 0:
         log.error("uv sync for agent %s ended with code %s", agent.id, code)
-        raise AgentError(f"Could not install the packages of {agent.name}; see the service log{''.join(f'. {one}' for one in blocked[:1])}")
+        why = why_not_installed("".join(said)[-20_000:])
+        for name in agent.env:
+            if len(value := agent.value_of(agent.key_for(name)) or "") >= 6:
+                why = why.replace(value, "***")
+        text = f"Could not install the packages of {agent.name}: {why}" if why else f"Could not install the packages of {agent.name}; see the service log"
+        raise InstallError(f"{text}{''.join(f'. {one}' for one in blocked[:1])}")
     if not python.is_file():
         log.error("uv sync for agent %s left no %s", agent.id, python)
         raise AgentError(f"The Python of {agent.name} is missing; see the service log")
@@ -210,7 +248,7 @@ async def built(agent: Agent, step: list[str], command: list[str], env: dict[str
         log.error("Building agent %s ended with code %s\n%s", agent.id, code, shown)
         problem, where = explained("".join(said) + "\n" + shown, agent.directory)
         text = f"Could not build {agent.name}: {problem}" if problem else f"Could not build {agent.name}; see the service log"
-        raise AgentError(f"{text}{''.join(f'. {one}' for one in blocked[:1])}", where)
+        raise InstallError(f"{text}{''.join(f'. {one}' for one in blocked[:1])}", where)
 
 
 LIVING: set[Worker] = set()  # those whose process may still run
@@ -237,7 +275,7 @@ class Worker:
         self._loaded: asyncio.Future | None = None
         self._described: asyncio.Future | None = None
         self._reader: asyncio.Task | None = None
-        self._secrets = [keys.value(agent.key_for(name)) or "" for name in agent.env]  # as they are now; they can be set anew while it runs
+        self._secrets = [agent.value_of(agent.key_for(name)) or "" for name in agent.env]  # as they are now; they can be set anew while it runs
         self.access: Access | None = None  # to its model, when that is asked through agent-dock
         self._words = ""  # the last of what a program that is not ours wrote to stderr
         self.fence: fence.Fence | None = None  # around it, when it runs behind one
@@ -249,7 +287,8 @@ class Worker:
     def alive(self) -> bool:
         return self.process is not None and self.process.returncode is None and not self._reader.done()
 
-    async def start(self, checkpoint: Path, state_dir: Path | None = None, extra_env: dict | None = None) -> None:
+    async def start(self, checkpoint: Path, state_dir: Path | None = None, extra_env: dict | None = None, load_seconds: float | None = None) -> None:
+        """`load_seconds`: how long loading its code may take, once its packages are there."""
         foreign = self.agent.kind.command is not None  # not our worker
         self.files = checkpoint.with_name(f"{self.agent.id}.files")
         if self.agent.fenced:  # before anything of it runs, or is installed
@@ -323,10 +362,11 @@ class Worker:
             "options": options, "tools": [tool.for_agent() for tool in self.tools.values()],
         })
         try:
-            reply = await asyncio.wait_for(self._loaded, LOAD_TIMEOUT if foreign else None)
+            reply = await asyncio.wait_for(self._loaded, LOAD_TIMEOUT if foreign else load_seconds)
         except TimeoutError:
             await self.kill()
-            reply = {"ok": False, "protocol": PROTOCOL, "problem": f"{self.agent.name} did not say that it is ready. It has to answer load, see the guide Agents in any language"}
+            why = "It has to answer load, see the guide Agents in any language" if foreign else "Its code may be waiting for a server or a database while it is imported"
+            reply = {"ok": False, "protocol": PROTOCOL, "problem": f"{self.agent.name} did not say that it is ready. {why}"}
         if foreign:
             reply = await self._as_ours(reply)
         same = reply.get("protocol") == PROTOCOL
@@ -623,11 +663,11 @@ class Worker:
 async def inspect(agent: Agent, state_dir: Path, servers: Servers | None = None) -> dict:
     """Loads the agent in a process of its own, takes no message, and says what is in it."""
     # Code that wants a key while loading gets a stand-in, so an agent can be seen before its keys are set.
-    missing = {name: "not-set" for name in agent.env if not keys.value(agent.key_for(name))}
+    missing = {name: variables.stand_in(name) for name in agent.env if not agent.value_of(agent.key_for(name))}
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as scratch:
         worker = Worker(agent, servers)
         try:
-            await worker.start(Path(scratch) / "checkpoints.sqlite3", state_dir, missing)
+            await worker.start(Path(scratch) / "checkpoints.sqlite3", state_dir, missing, INSPECT_TIMEOUT)
             info = worker.info
             return {
                 "ok": True, "input": info["input"], "output": info["output"], "inputs": info["inputs"],
@@ -635,7 +675,11 @@ async def inspect(agent: Agent, state_dir: Path, servers: Servers | None = None)
                 **(await worker.describe() if {"picture", "offers"} & set(info["abilities"]) else {}),
             }
         except AgentError as error:
-            return {"ok": False, "problem": str(error), "where": error.where}
+            found = {"ok": False, "problem": str(error), "where": error.where}
+            if missing and not isinstance(error, InstallError):  # its code ran with stand-ins: the values are what to see to first
+                names = list(dict.fromkeys(agent.key_for(name) for name in missing))
+                found = {"ok": False, "problem": f"Needs values: {', '.join(names)}", "needs": names, "detail": str(error), "where": None}
+            return found
         finally:
             await worker.stop()
 
@@ -664,6 +708,10 @@ class Inspector:
         if known and known[0] == version and not fresh:
             return known[1]
         task = self.working.get(f"{agent.id} {version}")
+        if task is not None and fresh:  # "Load again" while one look goes on, which may hang: that one ends
+            task.cancel()
+            await asyncio.gather(task, return_exceptions=True)
+            task = self.working.get(f"{agent.id} {version}")
         if task is None:
             task = asyncio.create_task(self._look(agent, version))
             self.working[f"{agent.id} {version}"] = task
@@ -686,7 +734,8 @@ class Inspector:
             log.exception("Could not look into agent %s", agent.id)
             raise
         finally:
-            self.working.pop(f"{agent.id} {version}", None)
+            if self.working.get(f"{agent.id} {version}") is asyncio.current_task():
+                del self.working[f"{agent.id} {version}"]
 
     def _file(self, agent: Agent) -> Path:
         return self.state_dir / f"{agent.id}.look.json"

@@ -10,6 +10,8 @@ import { OtherAgents } from "@/components/mates"
 import { PageTools } from "@/components/page-settings"
 import { SiteList } from "@/components/site-list"
 import { ToolServers } from "@/components/tool-servers"
+import { Variables } from "@/components/variables"
+import { WebServer } from "@/components/web-server"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select"
@@ -46,20 +48,29 @@ const listOf = (text: string) =>
 const connectionOf = (c: Inside["connection"]) =>
   !c ? "" : c.key === c.variable ? c.id : `${c.id}=${c.key}`
 
-export function SettingsTab({ agent }: { agent: Agent }) {
+export function SettingsTab({ agent, part }: { agent: Agent; part?: string }) {
   useWatched(dock)
   const look = dock.look(agent.id)
-  const inside = look?.busy ? null : look?.inside
+  const full = look?.busy ? null : look?.inside
   const [fresh, setLoaded] = useState<Loaded | null>(null)
   const [problem, setProblem] = useState("")
   // What a person is typing is not taken away, also not by a look at another part.
   const typed = dock.forms.get(agent.id)
   const loaded = typed?.loaded ?? fresh
   useEffect(() => {
-    if (!inside) return
     let current = true
-    get<{ version: string }>(filePath(agent.id, "agent.yaml")).then(
-      ({ version }) => current && setLoaded({ agent, inside, version }),
+    // What agent.yaml says comes at once, also while the agent installs, loads or cannot load.
+    Promise.all([
+      get<Inside>(of(agent.id, "/inside?about=1")),
+      get<{ version: string }>(filePath(agent.id, "agent.yaml")),
+    ]).then(
+      ([about, { version }]) =>
+        current &&
+        setLoaded({
+          agent,
+          inside: { ...full, ...about, ok: full?.ok ?? about.ok },
+          version,
+        }),
       (error) => current && setProblem(messageOf(error))
     )
     return () => {
@@ -67,12 +78,27 @@ export function SettingsTab({ agent }: { agent: Agent }) {
     }
     // `agent` is a new object every two seconds; its version says when it changed.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [agent.id, agent.version, inside])
+  }, [agent.id, agent.version, full])
 
-  if (!loaded) return <Quiet>{problem || look?.problem || "Loading…"}</Quiet>
+  if (!loaded) return <Quiet>{problem || "Loading…"}</Quiet>
   return (
     <div className="h-full overflow-y-auto">
       <div className="grid max-w-4xl gap-4 p-4">
+        <Variables
+          key={`${agent.id} env`}
+          id={agent.id}
+          version={agent.version}
+          open={part === "variables"}
+        />
+        {dock.kindOf(agent).code !== false &&
+          dock.kindOf(agent).here !== false &&
+          !loaded.inside.runs_in?.startsWith("sandbox") && (
+            <WebServer
+              key={`${agent.id} server`}
+              id={agent.id}
+              version={agent.version}
+            />
+          )}
         <Settings key={loaded.version} {...loaded} />
         <AgentKeys
           key={`${agent.id} keys`}
@@ -486,7 +512,7 @@ function Settings(loaded: Loaded) {
               ? "Empty: all that the program has"
               : "With commas in between",
           })}
-          {text("env", "Key variables", {
+          {text("env", "Variable names", {
             note: "Names of environment variables, not the keys",
           })}
           {kind.connects && (

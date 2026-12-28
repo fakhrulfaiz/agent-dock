@@ -168,7 +168,15 @@ The fields of [`agent.yaml`](agent-yaml.md) and the packages.
 
 **Files** turns on pictures and PDF files for an agent whose model can see them. See [Files and pictures](files.md).
 
-**Keys** shows which keys the agent needs, and sets them without a restart. See [Keys](keys.md).
+**Environment variables** has a field for each name in `env`, and says which are missing. It opens by itself while one is missing. A key or a password
+is never shown again; a plain value such as a host or a port is. A key of a known provider such as DeepSeek is shared by all agents; every other value
+is for this agent only. **In the code** lists names that the code reads and `env` does not have, each with a button that adds it.
+
+**Server** starts the [web server of the agent](agent-yaml.md#a-web-server), when it has one. Enter the command, or keep the one suggested, and press
+**Start**. It shows the port and the last lines of its log. It listens only on the computer where agent-dock runs, so from another device the page
+shows the port and no link. It stops when agent-dock stops.
+
+**Keys** shows which keys the agent uses, lets you give it another key for a name, and checks keys of providers. See [Keys](keys.md).
 
 **Limits** says how long the agent may work, and how many tokens and how much money it may use. See [Limits](limits.md).
 
@@ -317,8 +325,15 @@ saved change back. **Check that it loads** runs the copy's code on your computer
 [Try the same message](tests.md#repair-a-run) shows what the agent answers with the change.
 [Improve](tests.md#improve-until-the-tests-pass) under **Tests** lets it work in rounds until your tests pass.
 
-It changes files in the copy without asking, because you look at them before you save. It still asks before it runs a command or leaves its folder;
-Codex runs commands that stay in its own sandbox. It is told not to run or test the agent, as **Check that it loads** and the chat are there for that.
+It changes files in the copy without asking, because you look at them before you save. Beside the choice of the coding agent is how much it asks:
+
+- **Decides itself** (the usual): it reads, searches, reads web pages and checks its work without asking. It still asks for what matters, such as
+  writing outside its copy, keys and passwords, `sudo`, `git push` or sending something out. What it may do by itself is not the same for every
+  program: Claude and Codex judge each action themselves; OpenCode asks more often, for example before it runs a script, and Gemini CLI asks before every
+  command. What went by itself shows as steps in the chat.
+- **Asks me**: it asks before each command and web page.
+
+There is no wall around it unless the program has a sandbox of its own, so read what it asks. See [Security](security.md#asking-a-coding-agent).
 
 It starts without the skills, plugins, connected tools and instructions that you added to the program. It then reads far fewer tokens. Your sign-in and
 your model stay the same. Turn on **With my own skills, plugins and tools** when a change needs them, or when you sign in through the settings of the

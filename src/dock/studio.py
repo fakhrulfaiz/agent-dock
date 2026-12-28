@@ -19,7 +19,7 @@ from starlette.requests import Request
 from starlette.responses import JSONResponse, Response
 from starlette.routing import Route
 
-from dock import attachments, cases, checks, files, folders, forms, judge, keys, kinds, limits, makers, making, newer, packing, pages, past, programs, sandbox, signing, starters, system, team, versions
+from dock import attachments, cases, checks, files, folders, forms, judge, keys, kinds, limits, makers, making, newer, packing, pages, past, programs, sandbox, signing, starters, system, team, variables, versions, web
 from dock.agents import Agent, list_agents, load_agent
 from dock.apps import Apps
 from dock.bring import bring, found_folder
@@ -32,6 +32,7 @@ from dock.process import Inspector, Pool, forget_packages
 from dock.repositories import Repositories
 from dock.servers import OWN_SCREEN, Server, ServerProblem, Servers
 from dock.servers import read as read_servers
+from dock.serving import WebServers
 from dock.trials import Job, Side, Trials, earlier, report, side_by_side, two_sides
 from dock.ways import Wrong, read_body
 
@@ -41,9 +42,9 @@ MAX_BODY = 4 * 1024 * 1024
 ON_PAGE = "Changed on the page"
 RECENT = 50  # runs of all agents together
 SETTINGS = {"name": str, "description": str, "model": str, "models": list, "env": list, "input": str, "output": str,
-            "program": str, "folder": str, "account": str, "asks": str, "command": str, "build": str, "url": str, "token": str, "connection": str, "runs_in": str, "network": str | list, "shows": dict, "page_state": dict, "page_tools": dict, "limits": dict, "record": bool, "accepts": list, "takes": dict, "returns": dict, "judge": dict, "check": dict}
+            "program": str, "folder": str, "account": str, "asks": str, "command": str, "build": str, "url": str, "token": str, "connection": str, "runs_in": str, "network": str | list, "shows": dict, "page_state": dict, "page_tools": dict, "limits": dict, "record": bool, "serve": dict, "accepts": list, "takes": dict, "returns": dict, "judge": dict, "check": dict}
 CHECKS = {"limits": limits.read, "takes": lambda value: forms.read(value, "takes"), "returns": lambda value: forms.read(value, "returns"),
-          "network": sandbox.read_network, "shows": pages.read, "page_state": lambda value: forms.read(value, "page_state"), "page_tools": pages.read_tools, "check": checks.read}
+          "network": sandbox.read_network, "serve": web.read, "shows": pages.read, "page_state": lambda value: forms.read(value, "page_state"), "page_tools": pages.read_tools, "check": checks.read}
 HIDDEN = shutil.ignore_patterns(".*", "__pycache__", "node_modules")
 
 
@@ -82,6 +83,7 @@ class Studio:
         self.sign_ins = signing.SignIns()
         self.trials = Trials(settings.state_dir, servers)
         self.apps = Apps(settings.state_dir)
+        self.web = WebServers(settings.state_dir)
         self.repositories = Repositories(settings.state_dir / "brought")
 
     # ---------- what every route does ----------
@@ -190,11 +192,11 @@ class Studio:
             pass
         about = {
             "entry": agent.entry, "input_setting": agent.input, "output_setting": agent.output, "packages": packages,
-            "env": [{"name": name, "key": agent.key_for(name), "set": bool(keys.value(agent.key_for(name)))} for name in agent.env],
+            "env": [{"name": name, "key": agent.key_for(name), "set": bool(agent.value_of(agent.key_for(name)))} for name in agent.env],
             "connection": {"id": agent.connection.id, "variable": agent.connection.variable, "key": agent.connection.key} if agent.connection else None, "record": agent.record, "accepts": agent.accepts,
             "check": agent.check.written() if agent.check else None, "judge": agent.judge.for_page() if agent.judge else None,
             **{name: {"fields": forms.fields(schema), "short": forms.is_short(schema)} for name, schema in (("takes", agent.takes), ("returns", agent.returns), ("page_state", agent.page_state))},
-            "missing": [name for name in agent.variables if not keys.value(name)], "runs_in": agent.runs_in, "network": agent.network,
+            "missing": agent.missing(), "runs_in": agent.runs_in, "network": agent.network,
             "shows": {"state": [one for one in agent.shows.state if one not in forms.names(agent.page_state)], "tools": list(agent.shows.tools), "reasoning": agent.shows.reasoning},
             "page_tools": [{"name": t.name, "about": t.description, "fields": forms.fields(t.schema), "schema": None if t.schema == pages.NOTHING or forms.is_short(t.schema) else t.schema} for t in agent.page_tools.values()],
             "limits": {**agent.limits.for_page(), "usual": {**limits.usual().for_page(), "at_once": None if agent.kind.shared else agent.kind.processes or self.settings.crew_processes}, "used": limits.book.used(agent.id), "paid": limits.book.paid(agent.id), "checked": None},
@@ -203,6 +205,8 @@ class Studio:
             about |= {s.name: getattr(agent, s.name) for s in agent.kind.settings}
         if agent.problem:
             return {**about, "ok": False, "problem": agent.problem, "where": {"file": "agent.yaml", "line": 1}}
+        if "about" in request.query_params:  # what agent.yaml says, at once: installing and loading can take minutes
+            return {**about, "ok": True}
         self.pool.refresh(agent)  # on Windows a build, or a change of its packages, waits until they are gone
         found = await self.inspector.look(agent, "fresh" in request.query_params, "settled" in request.query_params)
         about["limits"]["checked"] = "call" if agent.connection else None if not found["ok"] else "message" if "usage" in found["abilities"] else "never"
@@ -266,6 +270,25 @@ class Studio:
         ledger, context_id = (await self.host(agent)).ledger, request.path_params["context_id"]
         known = ledger.context(context_id)
         return {"runs": ledger.runs_in(context_id), "waiting": bool(known and known["waiting_task"])}
+
+    # ---------- its web server ----------
+
+    async def server_state(self, request: Request, agent: Agent) -> dict:
+        serve = agent.serve
+        suggested = None if serve or not agent.kind.code or agent.in_sandbox else await asyncio.to_thread(web.suggest, agent.directory)
+        return {"command": serve.written() if serve else None, "suggested": suggested, "port_variable": serve.port_variable if serve else "PORT", **self.web.about(agent.id)}
+
+    async def start_server(self, request: Request, body: dict) -> dict:
+        agent = self.agent_of(request)
+        if agent.problem:
+            raise FileProblem(agent.problem, 422)
+        await self.web.start(agent)
+        return await self.server_state(request, agent)
+
+    async def stop_server(self, request: Request, body: dict) -> dict:
+        agent = self.agent_of(request)
+        await self.web.stop(agent.id)
+        return await self.server_state(request, agent)
 
     # ---------- changing ----------
 
@@ -494,9 +517,11 @@ class Studio:
 
     async def list_keys(self, request: Request) -> JSONResponse:
         """The names of all keys, where each comes from and who uses it. Never a value."""
-        users: dict[str, list[dict]] = {name: [] for name in keys.keys.saved}
+        users: dict[str, list[dict]] = {name: [] for name in keys.keys.saved if "/" not in name}
         for agent in list_agents(self.settings.agents_dir):
             for name in agent.variables:
+                if keys.keys.own(agent.id, name):  # it has a value of its own, under Settings
+                    continue
                 users.setdefault(name, []).append({"id": agent.id, "name": agent.name, "for": agent.variables_for(name)})
             if agent.judge and (name := agent.judge.connection.key) not in agent.variables:
                 users.setdefault(name, []).append({"id": agent.id, "name": agent.name, "for": []})
@@ -510,6 +535,43 @@ class Studio:
     async def remove_key(self, request: Request, body: dict) -> dict:
         await self.change(keys.keys.remove, request.path_params["name"])
         self.key_changed(request.path_params["name"])
+        return {}
+
+    async def list_variables(self, request: Request, agent: Agent) -> dict:
+        """Those of env, each with whether it has a value, and those the code reads that are not in env. A secret value is never sent."""
+        found = []
+        for name in agent.env:
+            key = agent.key_for(name)
+            own, shared = keys.keys.own(agent.id, key), keys.value(key)
+            secret = variables.is_secret(name) or variables.is_secret(key) or makers.maker_of(key) is not None
+            found.append({
+                "name": name, "key": key, "secret": secret, "maker": makers.maker_of(key),
+                "from": "agent" if own else keys.keys.origin(key) if shared else None,
+                # Only what was typed on the page: what the service was started with stays there.
+                "value": None if secret else own or keys.keys.saved.get(key),
+            })
+        read = await asyncio.to_thread(variables.read_by_code, agent.directory) if agent.framework in kinds.KINDS else []
+        return {"variables": found, "suggested": [name for name in read if name not in agent.env]}
+
+    def variable_of(self, request: Request) -> tuple[Agent, str]:
+        agent, name = self.agent_of(request), request.path_params["name"]
+        if name not in agent.env:
+            raise FileProblem(f"{name[:100]} is not in env of agent.yaml", 404)
+        return agent, agent.key_for(name)
+
+    async def set_variable(self, request: Request, body: dict) -> dict:
+        """The key of a known provider is shared by all agents that name it. Every other value is for this agent only."""
+        agent, key = self.variable_of(request)
+        owner = "" if makers.maker_of(key) else agent.id
+        await self.change(keys.keys.put, key, body.get("value"), owner)
+        self.key_changed(key) if not owner else self.changed(agent.id)
+        return {}
+
+    async def remove_variable(self, request: Request, body: dict) -> dict:
+        """Only the value that is for this agent. A shared one is removed under Keys and accounts."""
+        agent, key = self.variable_of(request)
+        await self.change(keys.keys.remove, key, agent.id)
+        self.changed(agent.id)
         return {}
 
     async def try_key(self, request: Request, body: dict) -> dict:
@@ -701,10 +763,11 @@ class Studio:
 
     async def ask_choose(self, request: Request, body: dict) -> dict:
         agent = self.agent_of(request)
-        choice, own_setup = body.get("choice"), body.get("own_setup")
-        if not isinstance(choice, str | None) or not isinstance(own_setup, bool | None) or choice is None and own_setup is None:
-            raise FileProblem("Choose a coding agent, or own_setup as true or false")
-        await self.helper.choose(agent, choice, own_setup)
+        choice, own_setup, asks_me = body.get("choice"), body.get("own_setup"), body.get("asks_me")
+        if (not isinstance(choice, str | None) or not isinstance(own_setup, bool | None) or not isinstance(asks_me, bool | None)
+                or choice is None and own_setup is None and asks_me is None):
+            raise FileProblem("Choose a coding agent, or own_setup or asks_me as true or false")
+        await self.helper.choose(agent, choice, own_setup, asks_me)
         return await asyncio.to_thread(self.helper.state, agent)
 
     async def ask_message(self, request: Request):
@@ -787,6 +850,7 @@ class Studio:
             if entry is not None:
                 await entry.executor.close_questions("The agent was deleted")
             await self.trials.stop(agent.id)
+            await self.web.stop(agent.id)
             self.trials.forget(agent.id)
             await self.helper.discard(agent)
             await self.pool.settled(agent.id)
@@ -798,6 +862,7 @@ class Studio:
             await self.change(self.state_to_trash, agent, trash)
             limits.book.forget(agent.id)
             await self.change(forget_packages, agent)
+            await self.change(keys.keys.forget, agent.id)
         finally:
             self.pool.leaving.discard(agent.id)
             self.changed(agent.id)
@@ -835,6 +900,12 @@ class Studio:
             Route("/keys/{name}", self.writes(self.set_key), methods=["PUT"]),
             Route("/keys/{name}", self.writes(self.remove_key), methods=["DELETE"]),
             Route("/keys/{name}/try", self.writes(self.try_key), methods=["POST"]),
+            Route(f"{one}/variables", self.reads(self.list_variables), methods=["GET"]),
+            Route(f"{one}/variables/{{name}}", self.writes(self.set_variable), methods=["PUT"]),
+            Route(f"{one}/variables/{{name}}", self.writes(self.remove_variable), methods=["DELETE"]),
+            Route(f"{one}/server", self.reads(self.server_state), methods=["GET"]),
+            Route(f"{one}/server", self.writes(self.start_server), methods=["POST"]),
+            Route(f"{one}/server", self.writes(self.stop_server), methods=["DELETE"]),
             Route("/recent", self.recent),
             Route("/folders", self.list_folders, methods=["GET"]),
             Route("/programs", self.list_programs, methods=["GET"]),

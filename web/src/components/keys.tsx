@@ -59,7 +59,15 @@ export function AgentKeys(props: {
     await dock.refresh()
     await dock.open(id, true)
   }
-  const mine = listed?.keys.filter((k) => k.agents.some((a) => a.id === id))
+  // Plain values such as a host are only under Environment variables.
+  const mine = listed?.keys.filter(
+    (k) =>
+      k.agents.some((a) => a.id === id) &&
+      (k.maker ||
+        /KEY|TOKEN/.test(k.name) ||
+        !props.env.some((e) => e.key === k.name))
+  )
+  if (listed && !mine?.length && !problem) return null
   return (
     <Card title="Keys" note={NOTE}>
       <Problem>{problem || (listed?.locked ? LOCKED : "")}</Problem>
@@ -86,13 +94,7 @@ export function AgentKeys(props: {
             )
           }}
         />
-      ) : (
-        listed && (
-          <p className="text-sm text-muted-foreground">
-            This agent needs none. Name one in Key variables first.
-          </p>
-        )
-      )}
+      ) : null}
     </Card>
   )
 }

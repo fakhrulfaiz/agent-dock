@@ -12,6 +12,7 @@ import os
 import secrets
 import shutil
 import stat
+import subprocess
 import sys
 import time
 from collections.abc import Callable
@@ -156,22 +157,38 @@ class Group:
             self.job = None
 
 
-async def start(*command: str, heard: Callable[[str], None] | None = None, private: bool = False, **options) -> tuple[asyncio.subprocess.Process, Group]:
+async def start(*command: str, heard: Callable[[str], None] | None = None, private: bool = False, merged: bool = False, **options) -> tuple[asyncio.subprocess.Process, Group]:
     """Starts a program without a window, in a job of its own. What it writes to stderr goes to the service log, and to `heard`; with `private` nowhere."""
     # Suspended, so that it is in the job before it can start anything. This matters from the first moment: the
     # python.exe of a virtual environment does nothing but start the real one.
     # stderr is a pipe: a program without a window has another console, and cannot write to the one of the service.
+    errors = asyncio.subprocess.STDOUT if merged else asyncio.subprocess.DEVNULL if private else asyncio.subprocess.PIPE
     process = await asyncio.create_subprocess_exec(
-        *command, stderr=asyncio.subprocess.DEVNULL if private else asyncio.subprocess.PIPE, creationflags=CREATE_SUSPENDED | CREATE_NO_WINDOW, **options)
+        *command, stderr=errors, creationflags=CREATE_SUSPENDED | CREATE_NO_WINDOW, **options)
     try:
         group = Group(process.pid)
     except BaseException:
         with contextlib.suppress(OSError):  # it may be gone already
             process.kill()
         raise
-    if not private:
+    if not private and not merged:
         group.writing = asyncio.create_task(to_log(process.stderr, heard))
     return process, group
+
+
+def tied(command: list[str]) -> list[str]:
+    """As it is: the job object ends it when we do."""
+    return command
+
+
+def listens_widely(port: int) -> bool:
+    """Whether something listens on this port for other computers too."""
+    try:
+        said = subprocess.run(["netstat", "-ano"], capture_output=True, text=True, timeout=20, creationflags=CREATE_NO_WINDOW).stdout
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+    local = [parts[1] for parts in map(str.split, said.splitlines()) if len(parts) > 3 and parts[0] == "TCP" and parts[2].endswith(":0")]  # those that listen
+    return any(one.endswith(f":{port}") and not one.startswith(("127.", "[::1]")) for one in local)
 
 
 HANDS_OVER_LINKS = False

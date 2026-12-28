@@ -19,17 +19,34 @@ from dock.servers import Servers
 MARK = "best.json"  # the texts of the copy, to go back to
 COPY = "work"  # the folder of the copy; where a coding agent works unless told otherwise
 LOCK = "uv.lock"  # copied, so the copy has the same packages, but never part of a change
-RULES = """You are changing an agent that runs in agent-dock. Its files are in the current folder.
-Change files in this folder only. It is a copy: the person looks at your changes and saves them, or not.
-Change as little as the request needs, and keep the style of the code. Say shortly at the end what you changed.
-You need not ask before you change files here. What you have to know about agent-dock is below, so do not look for it elsewhere on this computer.
-Do not run or test the agent, and write no scripts for that: the person has a button that checks it, and a chat to try it. Each command has to be
-allowed by the person, so run one only when the request cannot be done without it.
-The person may have tests. They are not in this folder, so that a change is not made only to fit them: repair the cause, for every message of that kind.
+RULES = """You are changing an agent that runs in agent-dock. Its files are in the current folder. It is a copy: the person looks at your changes and
+saves them, or not. Change files in this folder only, and as little as the request needs, in the style of the code.
+
+Finish the job yourself: find the cause, repair it, check that it works. Decide what you can decide and say what you decided. Ask one short
+question only when the answer changes what you build, and only about what you cannot find out. A model that is shut down or has no key: take
+one whose key the agent already lists, or name the key that is needed.
+
+{commands}
+Never call a paid model, and never use or ask for a real key or password: give a made-up value when code wants one to load. Do not send, publish,
+push or deploy anything. You need not ask before you change files here. What you have to know about agent-dock is below, so do not look for it
+elsewhere on this computer.
+
+Code from a repository: importing it must not need a database, a server or a network, so make a connection when it is first used. List every
+variable the code reads in `env` of agent.yaml. If it has a web server, describe it under `serve` in agent.yaml.
+
+The person may have tests. They are not in this folder, so that a change is not made only to fit them: repair the cause, for every message of
+that kind. End with a short list: what you changed, what you checked, and what the person still has to fill in.
 
 {rules}
 
 The request:"""
+
+DECIDES = """Check your work: install the packages into your scratch folder (the variable DOCK_SCRATCH; uv is set to use it), import the graph,
+run a small script. Reading, searching and simple commands go by themselves; anything else may need a yes of the person, so do not try what you
+know will be refused."""
+
+ASKS = """Every command has to be allowed by the person, so run one only when the request cannot be done without it. The person has a button that
+loads the agent, and a chat to try it."""
 
 
 def copy_file(source: Path, target: Path, path: str) -> str | None:
@@ -107,21 +124,23 @@ class Helper:
         choices = kinds.helpers(list_agents(self.agents_dir))
         chosen = self.note(agent).get("choice")
         return {"choices": choices, "choice": chosen if chosen in [c["id"] for c in choices] else choices[0]["id"] if choices else None,
-                "own_setup": self.note(agent).get("own_setup") is True, "run": self.note(agent).get("run")}
+                "own_setup": self.note(agent).get("own_setup") is True, "asks_me": self.note(agent).get("asks_me") is True, "run": self.note(agent).get("run")}
 
     @staticmethod
     def must_have_code(agent: Agent) -> None:
         if agent.framework in kinds.KINDS and not agent.kind.code:
             raise FileProblem("This agent has no code of its own to change", 422)
 
-    async def choose(self, agent: Agent, choice: str | None, own_setup: bool | None) -> None:
-        """Which coding agent, and whether it starts with the skills, plugins and tools that the person added to it."""
+    async def choose(self, agent: Agent, choice: str | None, own_setup: bool | None, asks_me: bool | None = None) -> None:
+        """Which coding agent, whether it starts with the skills, plugins and tools that the person added to it, and whether it asks
+        before each command (`asks_me`) or decides itself."""
         self.must_have_code(agent)
         if choice is not None and choice not in [c["id"] for c in kinds.helpers(list_agents(self.agents_dir))]:
             raise FileProblem("Choose a coding agent")
         if self.busy(agent):
             raise FileProblem("The coding agent is working. Stop it first", 409)
-        self.keep(agent, **({} if choice is None else {"choice": choice}), **({} if own_setup is None else {"own_setup": own_setup}))
+        given = {"choice": choice, "own_setup": own_setup, "asks_me": asks_me}
+        self.keep(agent, **{name: value for name, value in given.items() if value is not None})
         self.pool.retire(agent.id)
 
     def load(self, _: Path, agent_id: str) -> Agent | None:
@@ -134,7 +153,9 @@ class Helper:
         if choice is None:
             raise FileProblem("There is no coding agent on this computer. Add one under New agent first")
         self.renew(agent)
-        return kinds.helper(choice, list_agents(self.agents_dir), agent.id, self.place(agent), RULES.format(rules=self.guide(agent)), not chosen["own_setup"])
+        decides = not chosen["asks_me"]
+        rules = RULES.format(commands=DECIDES if decides else ASKS, rules=self.guide(agent))
+        return kinds.helper(choice, list_agents(self.agents_dir), agent.id, self.place(agent), rules, not chosen["own_setup"], decides, self.agents_dir.resolve())
 
     @staticmethod
     def guide(agent: Agent) -> str:
@@ -285,7 +306,7 @@ class Helper:
         await asyncio.to_thread(self.remove, agent)
 
     def remove(self, agent: Agent) -> None:
-        kept = {key: value for key, value in self.note(agent).items() if key in ("choice", "own_setup")}
+        kept = {key: value for key, value in self.note(agent).items() if key in ("choice", "own_setup", "asks_me")}
         forget_packages(replace(agent, directory=self.place(agent) / COPY))
         if self.place(agent).is_dir():
             system.retry(shutil.rmtree, self.place(agent))
