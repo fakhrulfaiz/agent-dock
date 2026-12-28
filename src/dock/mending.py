@@ -1,0 +1,254 @@
+"""Set up that repairs: an agent that does not load goes to the coding agent, which works in its copy, and the copy is loaded. See docs/admin-page.md.
+
+One job for each agent, kept in memory, so it goes on when the page is closed. Each try is a new conversation that is told only what it needs, as
+the same conversation sent again with every step is what costs. The agent itself does not change: a person saves what was done.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+import secrets
+import time
+import uuid
+from collections.abc import Awaitable, Callable
+from dataclasses import dataclass, field, replace
+
+from dock import waiting
+from dock.agents import Agent
+from dock.files import FileProblem
+from dock.helper import Helper
+from dock.process import AgentError, Inspector
+from dock.team import ATTENDED
+from dock.ways import Ways, Wrong
+
+log = logging.getLogger("dock")
+
+MOST = 3  # tries
+MONEY = 0.10  # US dollars for all tries of a job
+MINUTES = 15  # for one try, so that one whose cost nobody knows ends too
+LOOK = 0.5  # seconds between looks at what a try costs so far
+SAID = 500  # characters of what the coding agent said or asked
+LOCKED = "Set up is repairing this agent. Stop that first"
+BUSY = "The coding agent is busy in Ask. Answer or stop it there first"
+
+
+def dollars(spent: dict | None) -> float | None:
+    """None when nobody knows, as with a subscription."""
+    cost = (spent or {}).get("cost")
+    return cost["amount"] if cost and cost["currency"] == "USD" else None
+
+
+def request(problem: str, where: dict | None, changed: list[str], before: list[str]) -> str:
+    at = f" ({where['file']}, line {where['line']})" if where else ""
+    parts = [f"This agent does not load in agent-dock: {problem}{at}\nRepair it, or write a small file that wraps the code. Change as little as that needs."]
+    if changed:
+        parts.append(f"Files that were changed already, by tries before this one: {', '.join(changed)}")
+    if before:
+        parts.append("Problems before this one, so do not go back to what caused them:\n" + "\n".join(f"- {one}" for one in before))
+    parts.append("Nobody is there to answer. When only a person can do what is left, such as giving a key or a password, change nothing and say what.")
+    return "\n\n".join(parts)
+
+
+@dataclass
+class Job:
+    doing: str | None = "loading"  # or "repairing"
+    round: int = 0
+    end: str | None = None  # "ready", "repaired", "failed" or "stopped"
+    why: str = ""
+    problem: str = ""
+    where: dict | None = None
+    files: list[str] = field(default_factory=list)  # that differ in the copy
+    cost: float | None = None
+    conversation: str = ""  # of the try, in Ask
+    by: str = ""  # the coding agent and its model
+    task: asyncio.Task | None = None
+
+    def found(self, found: dict) -> None:
+        self.problem, self.where = found["problem"], found.get("where")
+
+    def finish(self, end: str, why: str = "") -> None:
+        self.doing, self.end, self.why = None, end, why
+
+    def for_page(self) -> dict:
+        names = ("doing", "round", "end", "why", "problem", "where", "files", "cost", "conversation", "by")
+        return {**{name: getattr(self, name) for name in names}, "most": MOST}
+
+
+class Mender:
+    """The latest job of each agent. `change` runs what touches files, one at a time."""
+
+    def __init__(self, inspector: Inspector, helper: Helper, ways: Ways, change: Callable[..., Awaitable]) -> None:
+        self.inspector, self.helper, self.ways, self.change = inspector, helper, ways, change
+        self.jobs: dict[str, Job] = {}
+        self.closed = False
+
+    def running(self, agent_id: str) -> bool:
+        job = self.jobs.get(agent_id)
+        return job is not None and job.task is not None and not job.task.done()
+
+    def repairing(self, agent_id: str) -> bool:
+        return self.running(agent_id) and self.jobs[agent_id].doing == "repairing"
+
+    def start(self, agent: Agent, money: float, repair: bool = True) -> dict:
+        if self.closed:
+            raise FileProblem("agent-dock is ending", 503)
+        if self.running(agent.id):
+            raise FileProblem("It is being set up already", 409)
+        if repair and self.helper.busy(agent):
+            raise FileProblem(BUSY, 409)
+        job = self.jobs[agent.id] = Job()
+        job.task = asyncio.create_task(self._work(job, agent, money, repair))
+        return job.for_page()
+
+    def state(self, agent_id: str) -> dict | None:
+        job = self.jobs.get(agent_id)
+        return job.for_page() if job else None
+
+    async def stop(self, agent_id: str) -> None:
+        """Ends a job, and waits until nothing of it runs."""
+        if not self.running(agent_id):
+            return
+        job = self.jobs[agent_id]
+        loading = job.doing == "loading"
+        if not job.task.cancelling():  # a second time would cut short the stopping of its try
+            job.task.cancel()
+        if loading:  # its look goes on by itself otherwise, and installing can take minutes
+            await self.inspector.close(agent_id)
+        await asyncio.wait([job.task])
+        if job.end is None:
+            job.finish("stopped")
+
+    def forget(self, agent_id: str) -> None:
+        self.jobs.pop(agent_id, None)
+
+    async def close(self) -> None:
+        self.closed = True
+        await asyncio.gather(*(self.stop(agent_id) for agent_id in list(self.jobs)))
+
+    # ---------- the job ----------
+
+    async def _work(self, job: Job, agent: Agent, money: float, repair: bool) -> None:
+        try:
+            await self._set_up(job, agent, money, repair)
+        except (FileProblem, AgentError, Wrong) as problem:
+            job.finish("failed", str(problem))
+        except Exception:
+            log.exception("Agent %s could not be set up", agent.id)
+            job.finish("failed", "agent-dock could not go on. Its log says why")
+
+    async def _load(self, agent: Agent) -> dict:
+        if agent.problem:  # agent.yaml cannot be read, so there is nothing to start
+            return waiting.tried(self.inspector.state_dir, agent.id, {"ok": False, "problem": agent.problem, "where": {"file": "agent.yaml", "line": 1}})
+        found = await self.inspector.look(agent, fresh=True)
+        if asyncio.current_task().cancelling():  # the look was closed together with this job
+            raise asyncio.CancelledError
+        return found
+
+    async def _set_up(self, job: Job, agent: Agent, money: float, repair: bool) -> None:
+        found = await self._load(agent)
+        if found["ok"] or found.get("needs"):
+            return job.finish("ready")
+        job.found(found)
+        try:
+            if not repair or self.helper.state(agent)["choice"] is None:
+                return job.finish("failed")
+        except FileProblem:  # an agent without code of its own
+            return job.finish("failed")
+
+        # The copy has other paths, which must not make the same problem look like another one.
+        places = (str(self.helper.copy_of(agent)), str(agent.directory))
+        same = lambda text: text.replace(places[0], "").replace(places[1], "")  # noqa: E731
+        seen = [found["problem"]]
+        limit = f"It reached the limit of ${money:.2f}"
+        for number in range(1, MOST + 1):
+            if money == 0 or self._over(job, money):
+                return job.finish("stopped", limit)
+            if self.helper.busy(agent):
+                return job.finish("failed", BUSY)
+            job.doing, job.round = "repairing", number
+            coding = await self.change(self.helper.load, None, agent.id)  # which brings the copy up to date too
+            job.by = f"{coding.name}, {coding.model}" if coding.model else coding.name
+            before = (await self.change(self.helper.changes, agent))["changes"]
+            entry = await self.helper.host(agent)
+            if self.helper.busy(agent):
+                return job.finish("failed", BUSY)
+            state, said = await self._ask(job, agent, entry, money, request(job.problem, job.where, [c["path"] for c in before], seen[:-1]))
+            after = (await self.change(self.helper.changes, agent))["changes"]
+            job.files = [c["path"] for c in after]
+            if state == "limit":
+                return job.finish("stopped", limit)
+            if state == "late":
+                return job.finish("failed", f"The coding agent took longer than {MINUTES} minutes")
+            if state == "cancelled":  # by a person in Ask
+                return job.finish("stopped")
+            if state == "input_required":
+                return job.finish("failed", f"The coding agent asks: {said}")
+            if state != "completed":
+                return job.finish("failed", f"The coding agent did not finish: {said}")
+            changed = after != before
+            # The first time also what was there before the job may have repaired it.
+            if after and (changed or number == 1):
+                found = await self.helper.check(agent)
+                if found["ok"] or found.get("needs"):
+                    return job.finish("repaired")
+            if not changed:
+                return job.finish("failed", f"The coding agent changed nothing{f': {said}' if said else ''}")
+            job.found(found)
+            if same(job.problem) in map(same, seen):
+                return job.finish("failed", "The same problem came back")
+            seen.append(job.problem)
+        job.finish("failed", f"It was not repaired in {MOST} tries")
+
+    @staticmethod
+    def _over(job: Job, money: float) -> bool:
+        return job.cost is not None and job.cost > 0 and job.cost >= money
+
+    async def _ask(self, job: Job, agent: Agent, entry, money: float, text: str) -> tuple[str, str]:
+        """One try: a message to the coding agent in a conversation of its own. Returns how it ended, and what it said or asked."""
+        conversation = job.conversation = f"set-up-{secrets.token_hex(8)}"
+        talk = self.ways.talk(agent, entry, conversation, str(uuid.uuid4()), text, None, inside={ATTENDED: False})
+        ending = asyncio.create_task(talk.end())
+        earlier, mine, until = job.cost, None, time.monotonic() + MINUTES * 60
+
+        def count(amount: float | None) -> None:
+            nonlocal mine
+            if amount is not None:
+                mine = max(mine or 0, amount)
+                job.cost = round((earlier or 0) + mine, 9)
+
+        try:
+            while not ending.done():
+                await asyncio.wait([ending], timeout=LOOK)
+                if run := entry.executor.busy.get(conversation):
+                    now = dollars(run.whole)
+                    count(now if now is not None or run.worker is None else dollars({"cost": run.worker.paid()}))
+                if not ending.done() and self._over(job, money):
+                    return "limit", ""
+                if not ending.done() and time.monotonic() > until:
+                    return "late", ""
+            # The reply is read as text, whatever the agent that is repaired returns.
+            found = self.ways.outcome(replace(agent, returns=None), ending.result(), talk)
+            said = str(found.get("question") or found.get("problem") or found.get("output") or "").strip()
+            return found["state"], said if len(said) <= SAID else f"{said[:SAID]}…"
+        finally:
+            ending.cancel()
+            # Also a question is closed: nobody would see it, and it would hold the coding agent.
+            halting = asyncio.create_task(self._halt(agent, entry, conversation))
+            try:
+                await asyncio.shield(halting)
+            except asyncio.CancelledError:
+                await halting
+                raise
+            finally:
+                amounts = [amount for run in entry.ledger.runs_in(conversation) if (amount := dollars(run["spent"])) is not None]
+                count(sum(amounts) if amounts else None)
+
+    async def _halt(self, agent: Agent, entry, conversation: str) -> None:
+        """Ends what runs or waits in a conversation, also a message that has only just been sent."""
+        going = lambda: any(key[:2] == (agent.id, conversation) and not talk.over for key, talk in self.ways.talks.items())  # noqa: E731
+        try:
+            while not await self.ways.stopped(entry, conversation) and going():
+                await asyncio.sleep(0.02)
+        except Wrong as problem:
+            log.error("The coding agent for %s could not be stopped: %s", agent.id, problem)

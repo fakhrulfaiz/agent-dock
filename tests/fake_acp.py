@@ -79,6 +79,13 @@ def prompt(number, session, text):
         with open("../told", "w", encoding="utf-8") as f:
             f.write(text)
     text = text.rsplit("The request:", 1)[-1].strip()  # what the service says before it is not for this one
+    # What Set up writes itself, a test cannot say: then this does the next command of the list beside the folder.
+    if text.startswith("This agent does not load") and (script := Path("../script")).is_file():
+        with open("../asked", "a", encoding="utf-8") as f:
+            f.write(json.dumps(text) + "\n")
+        if commands := json.loads(script.read_text(encoding="utf-8")):
+            text = commands.pop(0)
+            script.write_text(json.dumps(commands), encoding="utf-8")
     with open("../lines", "a") as f:
         f.write(f"start {text}\n")
     with open(SESSIONS / session, "a") as f:
@@ -127,6 +134,10 @@ def prompt(number, session, text):
             update(session, "usage_update", used=1, size=0, cost=cost)
         update(session, "usage_update", used="x", size=None)
         say(session, "spent")
+    elif text.startswith("spend") and text.endswith(" stay"):
+        spend(session, text.split()[1])
+        stopped.wait(60)
+        reason = "cancelled"
     elif text.startswith("spend"):
         _, amount, *then = text.split()
         if then == ["hang"]:
