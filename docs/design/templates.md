@@ -1,13 +1,14 @@
 # Templates
 
-For people who build agent-dock. What a person sees is in [the web page](../admin-page.md#plan-and-execute).
+For people who build agent-dock. What a person sees is in [the web page](../admin-page.md#architectures).
 
 ## What a template is
 
 A folder in `src/dock/templates/`. It is an ordinary agent (`agent.yaml`, code, `pyproject.toml`, `tests.yaml`) that loads as it is, plus
 `template.yaml`: `name`, `architecture`, `kind`, `about`, `tools` (those ticked at first; left out when it takes none), `fields` and
-`picture`, the lines of its graph for the card on the page (a test compares it with the code).
-The folder's name is its id, in the form, in `dock new` and in `create_agent`. Each becomes a starter, listed after the forms of its kind.
+`order` (its place from simple to complex) and `picture`, the lines of its graph for the card on the page (a test compares it with the code;
+Hand-off's leaves lines out, as all of them cannot be told apart on a card).
+The folder's name is its id, in the form, in `dock new` and in `create_agent`. Each becomes a starter, listed by `order` after the forms of its kind.
 
 A person chooses by architecture, not by job. The page lists the architectures of a framework together, also a form written in its
 kind (ReAct, the chat agent).
@@ -36,12 +37,20 @@ Text from the form only ever becomes a string (`starters.literal`).
 - Another framework: `templates=Code(...)` on its kind, which says how `chat_model` and the import of `tool` are written, and a folder.
   The rule that replaces imports of `langchain_*` in `templates.make` is for LangChain; a framework with other classes moves it into its `Code`.
 
-## Plan-and-execute
+## The architectures
 
-`plan → execute ⇄ tools → replan → execute or answer`. The steps of one message are in `todo` and `done`; the model and its tools work in
-`work`, which is emptied after each step, so the conversation holds only the messages and the answers.
+Each folder stands alone: the few helpers that several need (`chat_model`, `model_of`, the tool loop) are the same text in each, on purpose.
+No structured output or forced tool choice is asked for, as not every OpenAI-compatible model has it: lists, `PASS`, one word and `name: task`
+are read from text, and what cannot be read has a harmless meaning. Where a model uses tools, it works in `work`, a list beside `messages` that
+is emptied afterwards, so the conversation holds only the messages and the answers. Past a tool limit the model is called without tools.
 
-- The plan is a numbered list in text, and the second look answers `DONE`, `KEEP` or a new list. No structured output is asked for: not every
-  OpenAI-compatible model has it, or takes a forced tool choice.
-- The limits are constants. Past `MOST_STEPS` the answer is told what was left. Past `MOST_REPLANS` the list stays and the model is not asked to change it.
-- The old plan-and-execute notebooks of LangGraph are archived. The graph is written from the current `StateGraph` API, not copied from them.
+| | Graph | What to know |
+| --- | --- | --- |
+| Reflection | `write ⇄ tools`, `write → review → write` or end | A new draft gets the draft before and its faults. The draft that reaches `MOST_DRAFTS` is not reviewed, as nothing would follow |
+| Router | `route → facts ⇄ tools`, `writing` or `talk` | An unknown word goes to talk |
+| Plan-and-execute | `plan → execute ⇄ tools → replan → execute` or `answer` | The plan is a numbered list; the second look answers `DONE`, `KEEP` or a new list. Past `MOST_STEPS` the answer is told what was left |
+| Parallel workers | `split → Send(worker) → join` | A worker calls its tools itself, so that all can run at once without a shared list; an error in one is its result. An `interrupt` still stops the run |
+| Supervisor | `supervisor ⇄ research ⇄ tools`, `write`, `check` | Written without `langgraph-supervisor`, which is archived. A reply that is not `name: task` is the answer |
+| Hand-off | `front`, `facts ⇄ tools`, `writer`; the start goes to `holder` | A hand-over is a call of `hand_to_<name>`, and every call gets a result, or a provider refuses the history. The calls stay in the conversation |
+
+The old notebooks of LangGraph are archived, so each graph is written from the current `StateGraph` API.

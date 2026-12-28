@@ -61,10 +61,10 @@ builder.add_edge("answer", END)
 - **A late step that failed or was changed:** the person can run it again alone, under Runs, from the state saved before it. So put slow or costly work in a node of its own, before
   the part that is likely to change.
 
-## An agent that plans
+## A known architecture
 
-For plan-and-execute do not write it from nothing: `create_agent` with `plan-execute-langgraph` (or `uv run dock new plan-execute-langgraph <id>`)
-makes a working one with tests. `PROMPT`, `MOST_STEPS`, `MOST_REPLANS` and `TOOLS` are at the top of `graph.py`.
+Do not write one from nothing: `create_agent` with `reflection-langgraph`, `router-langgraph`, `plan-execute-langgraph`, `parallel-langgraph`,
+`supervisor-langgraph` or `handoff-langgraph` (or `uv run dock new <template> <id>`) makes a working one with tests. Its prompts, limits and `TOOLS` are at the top of `graph.py`.
 
 ## Good to know
 
