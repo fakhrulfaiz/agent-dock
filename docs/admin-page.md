@@ -299,11 +299,11 @@ Choose **Code I have**, then where the code is:
 
 - **A folder here**: press **Choose…** and open the folder, or type its full path.
 - **A Git address**, such as `https://github.com/someone/agents`: press **Look at it**. agent-dock gets the code and shows its files, the packages it installs,
-  the keys it gets and the commands it runs. Click a file to read it. Nothing of it is installed or run before you press **Create**. When there are several agents
+  the keys it gets and the commands it runs. Click a file to read it. Nothing of it is installed or run before you press **Set up** later. When there are several agents
   in it, choose the folder of one.
 
-agent-dock copies the files into `agents`. The original stays as it is. **Create** then loads the agent, which installs its packages and runs its code as you, so only
-bring in code you trust. `.env` files, keys, databases and hidden files are left out.
+agent-dock copies the files into `agents`. The original stays as it is. **Set up** installs its packages and runs its code as you, so do that only
+with code you trust. `.env` files, keys, databases and hidden files are left out.
 
 The new agent is **Not set up**: you can read its code and settings, and nothing of it is installed or run. **Set up** installs its packages and loads it. When that
 fails you see why, with **Repair** (your coding agent changes a copy, which you save) and **Try again**. When it brings a web app, a link to start that follows.
