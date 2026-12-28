@@ -37,6 +37,7 @@ class Template:
     architecture: str  # by its usual name
     kind: str
     about: str
+    order: int  # its place among the architectures, from simple to complex
     tools: tuple[str, ...] | None  # ticked at first; None when it takes no tools
     prompt: str  # what the form begins with
     picture: tuple[tuple[str, str], ...]  # the lines of its graph, from `start` to `end`
@@ -62,11 +63,11 @@ def load(folder: Path) -> Template:
     tools = about.get("tools")
     prompt = ast.literal_eval(found["PROMPT"].value)
     picture = tuple(dict.fromkeys(pair for path in about["picture"] for pair in zip(path.split(), path.split()[1:])))
-    return Template(folder.name, about["name"], about["architecture"], about["kind"], about["about"], None if tools is None else tuple(tools), prompt, picture, tuple(fields))
+    return Template(folder.name, about["name"], about["architecture"], about["kind"], about["about"], about["order"], None if tools is None else tuple(tools), prompt, picture, tuple(fields))
 
 
 def every() -> list[Template]:
-    return [load(one.parent) for one in sorted(FOLDER.glob("*/template.yaml"))]
+    return sorted((load(one.parent) for one in FOLDER.glob("*/template.yaml")), key=lambda one: (one.order, one.id))
 
 
 def filled(template: Template, data: dict) -> dict[str, str]:
