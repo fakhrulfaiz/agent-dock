@@ -154,6 +154,8 @@ class Dock extends Watched {
     if (own === "running" && !runs.length) return "running"
     if (runs.length) return this.paceOf(runs[0])
     const look = this.looks.get(agent.id)
+    if (agent.state === "new")
+      return look?.busy ? "starting" : look?.inside?.problem ? "failed" : "new"
     const broken = look?.version === agent.version && look.inside?.ok === false
     return broken ? "failed" : agent.state
   }
@@ -261,6 +263,7 @@ class Dock extends Watched {
     look.busy = false
     if (fresh) look.checked = Date.now() / 1000
     if (this.looks.get(id) !== look) return
+    if (this.agent(id)?.state === "new") await this.refresh() // it may be set up now
     this.changed()
     if (!look.inside) return
     const { checking, ...shown } = look.inside

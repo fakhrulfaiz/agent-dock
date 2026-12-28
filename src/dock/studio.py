@@ -19,7 +19,7 @@ from starlette.requests import Request
 from starlette.responses import JSONResponse, Response
 from starlette.routing import Route
 
-from dock import attachments, cases, checks, files, folders, forms, judge, keys, kinds, knowledge, limits, makers, making, needs, newer, packing, pages, past, programs, routes, sandbox, signing, starters, system, team, variables, versions, web
+from dock import attachments, cases, checks, files, folders, forms, judge, keys, kinds, knowledge, limits, makers, making, needs, newer, packing, pages, past, programs, routes, sandbox, signing, starters, system, team, variables, versions, web, waiting
 from dock.agents import Agent, list_agents, load_agent
 from dock.apps import Apps
 from dock.bring import bring, found_folder
@@ -854,9 +854,20 @@ class Studio:
         """A new agent from a folder on this computer. Its files are copied, so the folder itself stays as it is."""
         agent_id, name = making.free_id(self.settings.agents_dir, body.get("id")), starters.text_field(body, "name", "Name", one_line=True)
         if body.get("looked") is not None:  # from a Git address, which somebody has looked at
-            return await self.change(making.put_in_place, self.settings.agents_dir, agent_id, lambda folder: self.repositories.make(body["looked"], folder, agent_id, name))
-        place = found_folder(starters.text_field(body, "path", "Folder", one_line=True), self.settings)
-        return await self.change(making.put_in_place, self.settings.agents_dir, agent_id, lambda folder: bring(place, folder, agent_id, name))
+            fill = lambda folder: self.repositories.make(body["looked"], folder, agent_id, name)  # noqa: E731
+        else:
+            place = found_folder(starters.text_field(body, "path", "Folder", one_line=True), self.settings)
+            fill = lambda folder: bring(place, folder, agent_id, name)  # noqa: E731
+        return await self.held_back(agent_id, fill)
+
+    async def held_back(self, agent_id: str, fill: Callable[[Path], None]) -> dict:
+        """A new agent of which nothing is installed or run before a person sets it up."""
+        waiting.hold(self.settings.state_dir, agent_id)  # first, as the page may see the agent at once
+        try:
+            return await self.change(making.put_in_place, self.settings.agents_dir, agent_id, fill)
+        except BaseException:
+            waiting.release(self.settings.state_dir, agent_id)
+            raise
 
     async def look_elsewhere(self, request: Request, body: dict) -> dict:
         """What an agent at an address says about itself."""
@@ -947,6 +958,8 @@ class Studio:
             (folder / "agent.yaml").unlink()
             (folder / "agent.yaml").write_bytes(files.encode(text))
 
+        if waiting.held(self.settings.state_dir, agent.id):
+            return await self.held_back(agent_id, fill)
         return await self.change(making.put_in_place, self.settings.agents_dir, agent_id, fill)
 
     async def delete(self, request: Request, body: dict) -> dict:

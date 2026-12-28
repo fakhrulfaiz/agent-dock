@@ -14,7 +14,7 @@ from pathlib import Path
 
 import httpx
 
-from dock import fence, system
+from dock import fence, system, waiting
 from dock.agents import Agent
 from dock.config import words
 from dock.connections import through
@@ -128,6 +128,8 @@ class WebServers:
             one = self.running[agent.id] = Running(None)
             one.folder, one.pages, one.state = (agent.directory, agent.serve.folder), True, "running"
             return
+        if waiting.held(self.state_dir, agent.id):
+            raise FileProblem(waiting.WORDS)
         if missing := agent.unfilled():
             raise FileProblem(f"Needs values: {', '.join(missing)}")
         if agent.fenced and (problem := fence.unavailable()):

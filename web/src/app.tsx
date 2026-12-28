@@ -28,6 +28,7 @@ import { KeysPage } from "@/components/keys"
 import { NewAgentForm } from "@/components/new-agent-form"
 import { Publish } from "@/components/publish"
 import { RunsTab } from "@/components/runs-tab"
+import { SetUp } from "@/components/set-up"
 import { SettingsTab } from "@/components/settings-tab"
 import { AppTab } from "@/components/web-server"
 import { SignIn } from "@/components/sign-in"
@@ -385,6 +386,7 @@ function Main(props: {
   useWatched(dock)
   const { agent, rest } = props
   const { id } = agent
+  const isNew = agent.state === "new"
   // Agents without a picture have their work in its place.
   type Part = [Tab, string, typeof WorkflowIcon]
   const first: Part = dock.hasPicture(agent)
@@ -498,21 +500,23 @@ function Main(props: {
               <span className="max-[560px]:sr-only">Publish</span>
             </Button>
           )}
-          <Button
-            variant="outline"
-            size="sm"
-            title="Reads its files again and tries to load it"
-            onClick={() => void dock.open(id, true)}
-          >
-            <RefreshCwIcon
-              className={cn(
-                look?.busy && "animate-spin motion-reduce:animate-none"
-              )}
-            />
-            <span className="max-[560px]:sr-only">
-              {look?.busy ? "Loading…" : "Load again"}
-            </span>
-          </Button>
+          {!isNew && (
+            <Button
+              variant="outline"
+              size="sm"
+              title="Reads its files again and tries to load it"
+              onClick={() => void dock.open(id, true)}
+            >
+              <RefreshCwIcon
+                className={cn(
+                  look?.busy && "animate-spin motion-reduce:animate-none"
+                )}
+              />
+              <span className="max-[560px]:sr-only">
+                {look?.busy ? "Loading…" : "Load again"}
+              </span>
+            </Button>
+          )}
         </div>
         <div className="@container">
           <nav
@@ -552,7 +556,7 @@ function Main(props: {
       )}
       {look?.problem && <Strip bad>{look.problem}</Strip>}
       {agent.warning && <Strip>{agent.warning}</Strip>}
-      {inside && !inside.ok && !inside.needs && !signsIn && (
+      {inside && !inside.ok && !isNew && !inside.needs && !signsIn && (
         <Strip bad>
           {inside.problem}{" "}
           {place && (
@@ -625,8 +629,14 @@ function Main(props: {
       <Elsewhere agent={agent} />
       <div className="relative flex min-h-0 flex-1">
         <div className="min-w-0 flex-1">
-          {tab === "graph" && <GraphView agent={agent} />}
-          {tab === "work" && <WorkView agent={agent} />}
+          {isNew && ["graph", "work", "app"].includes(tab) ? (
+            <SetUp agent={agent} />
+          ) : (
+            <>
+              {tab === "graph" && <GraphView agent={agent} />}
+              {tab === "work" && <WorkView agent={agent} />}
+            </>
+          )}
           {tab === "code" && <CodeTab agent={agent} rest={rest} />}
           {tab === "app" && <AppTab key={id} id={id} name={agent.name} />}
           {tab === "runs" && <RunsTab key={id} agent={agent} chosen={rest} />}

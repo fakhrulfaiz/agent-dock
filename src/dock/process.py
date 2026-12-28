@@ -17,7 +17,7 @@ import time
 from dataclasses import replace
 from pathlib import Path, PurePosixPath
 
-from dock import attachments, fence, forms, keys, system, team, variables
+from dock import attachments, fence, forms, keys, system, team, variables, waiting
 from dock.agents import Agent, remember_load
 from dock.config import allowed_variable, base_env, file_bytes, number
 from dock.connections import Access, through
@@ -705,6 +705,8 @@ class Inspector:
         """`fresh` looks again. `settled` waits for the look that goes on."""
         version = agent.fingerprint()
         known = self.known.get(agent.id)
+        if not fresh and f"{agent.id} {version}" not in self.working and (held := waiting.held(self.state_dir, agent.id)):
+            return held
         if known and known[0] == version and not fresh:
             return known[1]
         task = self.working.get(f"{agent.id} {version}")
@@ -726,7 +728,7 @@ class Inspector:
 
     async def _look(self, agent: Agent, version: str) -> dict:
         try:
-            result = await inspect(agent, self.state_dir, self.servers)
+            result = waiting.tried(self.state_dir, agent.id, await inspect(agent, self.state_dir, self.servers))
             self.known[agent.id] = (version, result)
             await asyncio.to_thread(self._keep, agent, version, result)
             return result
@@ -792,6 +794,8 @@ class Pool:
     async def acquire(self, agent: Agent) -> Worker:
         if agent.id in self.leaving:
             raise AgentError("This agent no longer exists")
+        if waiting.held(self.state_dir, agent.id):
+            raise AgentError(waiting.WORDS)
         gate, most = self._gates.setdefault(agent.id, Gate()), agent.limits.at_once
         if not agent.kind.shared:  # each takes a process of its own
             most = min(filter(None, (most, agent.kind.processes))) if agent.kind.processes else most or self.crew_processes

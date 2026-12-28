@@ -10,7 +10,7 @@ import pytest
 
 from dock.files import FileProblem
 from dock.repositories import Address, read
-from helpers import reply_of, write_agent
+from helpers import reply_of, said, write_agent
 from test_connect import Client
 from test_helper import TALK
 
@@ -89,7 +89,18 @@ def test_an_agent_from_a_git_address(server, tmp_path, hosted):
     folder = tmp_path / "agents/talk"
     about = (folder / "agent.yaml").read_text(encoding="utf-8")
     assert "name: Talk" in about and first["commit"][:12] in about and address in about and not (folder / ".git").exists() and not (folder / ".env").exists()
-    assert not list(tmp_path.rglob("ran"))
+    # Nothing of it is installed or run before somebody sets it up.
+    assert dock.http.get("/agents/talk/inside").json()["new"] and dock.http.get("/agents").json()["agents"][0]["state"] == "new"
+    assert "not set up" in said(dock.send("talk", "c", "hi")) and dock.http.post("/agents/talk/server", json={}).status_code == 400
+    assert not list(tmp_path.rglob("ran")) and not (folder / ".venv").exists()
+    good = (folder / "graph.py").read_text(encoding="utf-8")
+    (folder / "graph.py").write_text("import nothing_like_this\n", encoding="utf-8")
+    assert not dock.http.get("/agents/talk/inside?fresh=1", timeout=120).json()["ok"]
+    (folder / "graph.py").write_text(good, encoding="utf-8")
+    kept = dock.http.get("/agents/talk/inside").json()  # after a repair a person tries again; it does not start by itself
+    assert kept["new"] and "nothing_like_this" in kept["problem"]
+    assert dock.http.get("/agents/talk/inside?fresh=1", timeout=120).json()["ok"]
+    assert dock.http.get("/agents").json()["agents"][0]["state"] == "ready"
     assert reply_of(dock.send("talk", "c", "hi"))
 
     mcp = Client(dock)

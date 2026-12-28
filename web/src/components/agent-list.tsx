@@ -42,7 +42,7 @@ import type { Agent } from "@/lib/types"
 import { cn } from "@/lib/utils"
 import { useWatched } from "@/lib/watched"
 
-const NEEDS = ["input_required", "needs_key", "failed"]
+const NEEDS = ["input_required", "needs_key", "new", "failed"]
 const WORKS = ["running", "queued", "starting", "stopping"]
 const HOW = [
   ["needs", "Needs you"],
@@ -521,7 +521,8 @@ function Row(props: { agent: Agent; open: boolean; framework: boolean }) {
               className={cn(
                 "flex items-center gap-1 text-xs leading-4 text-muted-foreground",
                 state === "failed" && "text-destructive",
-                ["needs_key", "input_required"].includes(state) && "text-warn",
+                ["needs_key", "new", "input_required"].includes(state) &&
+                  "text-warn",
                 state === "running" && "text-primary"
               )}
             >

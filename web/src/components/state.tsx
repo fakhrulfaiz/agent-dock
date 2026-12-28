@@ -1,6 +1,7 @@
 import {
   BanIcon,
   ClockIcon,
+  DownloadIcon,
   KeyRoundIcon,
   CheckIcon,
   CircleHelpIcon,
@@ -19,6 +20,7 @@ const ICONS: Record<string, typeof CheckIcon> = {
   queued: ClockIcon,
   needs_key: KeyRoundIcon,
   ready: CheckIcon,
+  new: DownloadIcon,
   answered: CheckIcon,
   waiting: CircleHelpIcon,
   input_required: CircleHelpIcon,
@@ -37,6 +39,7 @@ const COLORS: Record<string, string> = {
   waiting: "text-warn",
   input_required: "text-warn",
   needs_key: "text-warn",
+  new: "text-warn",
   done: "text-ok",
   completed: "text-ok",
   passed: "text-ok",

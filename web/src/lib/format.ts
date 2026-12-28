@@ -4,6 +4,7 @@ import type { Usage } from "./types"
 
 export const STATES: Record<string, string> = {
   ready: "Ready",
+  new: "Not set up",
   needs_key: "Needs a key",
   failed: "Failed",
   running: "Running",
