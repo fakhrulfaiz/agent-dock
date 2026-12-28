@@ -50,6 +50,12 @@ def steps_in(text: str) -> list[str]:
     return [m[1] for line in text.splitlines() if (m := re.match(r"\s*(?:\d+[.)]|[-*•])\s+(.*\S)", line))]
 
 
+def tools_note() -> str:
+    """The plan and the answer are written by calls without tools, so they are told what the steps can do."""
+    names = "".join(f"\n- {one.name}: {one.description}" for one in TOOLS)
+    return f"\n\nThe steps can use these tools:{names}" if TOOLS else ""
+
+
 def so_far(state: State) -> str:
     done = "\n".join(f"{i}. {one['step']}\n   {one['result']}" for i, one in enumerate(state.get("done") or [], 1))
     return f"Done so far:\n{done or 'nothing yet'}"
@@ -60,7 +66,7 @@ def task_of(state: State) -> str:
 
 
 async def plan(state: State, config: RunnableConfig):
-    reply = await model_of(config).ainvoke([SystemMessage(f"{PROMPT}\n\n{PLAN}"), *state["messages"]])
+    reply = await model_of(config).ainvoke([SystemMessage(f"{PROMPT}\n\n{PLAN}{tools_note()}"), *state["messages"]])
     steps = steps_in(reply.text) or [task_of(state)]
     return {"todo": steps, "done": [], "changes": 0, "work": [RemoveMessage(REMOVE_ALL_MESSAGES)]}
 
@@ -91,7 +97,7 @@ async def replan(state: State, config: RunnableConfig):
         return {"todo": todo}
     left = "\n".join(f"{i}. {step}" for i, step in enumerate(todo, 1))
     asked = f"The message of the person:\n{task_of(state)}\n\n{so_far(state)}\n\nLeft:\n{left or 'nothing'}"
-    reply = (await model_of(config).ainvoke([SystemMessage(f"{PROMPT}\n\n{REPLAN}"), HumanMessage(asked)])).text.strip()
+    reply = (await model_of(config).ainvoke([SystemMessage(f"{PROMPT}\n\n{REPLAN}{tools_note()}"), HumanMessage(asked)])).text.strip()
     if reply.split("\n")[0].strip(" .*").upper() == "DONE":
         return {"todo": []}
     new = steps_in(reply)
@@ -106,7 +112,7 @@ def after_replan(state: State) -> str:
 
 async def answer(state: State, config: RunnableConfig):
     left = "".join(f"\n- {step}" for step in state["todo"])
-    system = SystemMessage(f"{PROMPT}\n\n{ANSWER}\n\n{so_far(state)}" + (f"\nNot done, as there may be no more steps:{left}" if left else ""))
+    system = SystemMessage(f"{PROMPT}\n\n{ANSWER}{tools_note()}\n\n{so_far(state)}" + (f"\nNot done, as there may be no more steps:{left}" if left else ""))
     return {"messages": [await model_of(config).ainvoke([system, *state["messages"]])]}
 
 
