@@ -23,6 +23,8 @@ def seen(folder, files):
     ({"graph.py": COMPILED}, ("langgraph", "graph:graph")),
     ({"main.py": "from langchain.agents import create_agent\nagent = create_agent('openai:gpt', tools=[])\n"}, ("langgraph", "main:agent")),
     ({"main.py": "from langgraph.prebuilt import create_react_agent\nagent = create_react_agent('openai:gpt', [])\n"}, ("langgraph", "main:agent")),
+    ({"base.py": "from abc import ABC, abstractmethod\nfrom langchain.agents import create_agent\nclass Base(ABC):\n    def make(self):\n        return create_agent('openai:gpt')\n    @abstractmethod\n    def prompt(self): ...\n",
+      "parts/flow.py": COMPILED}, ("langgraph", "parts.flow:graph")),
     ({"main.py": "from agents import Agent\nhelper = Agent[dict](name='helper')\n"}, ("openai-agents", "main:helper")),
     # What LangGraph's own server would run, and not the example beside it.
     ({"langgraph.json": '{"graphs": {"agent": "./src/app/graph.py:app"}}', "src/app/graph.py": "from app.parts import make\napp = make()\n", "a.py": COMPILED}, ("langgraph", "src.app.graph:app")),

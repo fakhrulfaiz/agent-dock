@@ -119,7 +119,7 @@ async def serve(inbox: asyncio.Queue, send) -> None:
                 traceback.print_exc()
                 send({
                     "type": "loaded", "ok": False, "protocol": PROTOCOL, "problem": describe(error, command),
-                    "where": where(error, HOME_FOLDER),
+                    "where": where(error, HOME_FOLDER), "broken": broken(error, command),
                 })
         elif op == "describe":
             try:
@@ -250,6 +250,15 @@ def hide(text: str, command: dict) -> str:
         if len(value) >= 6:
             text = text.replace(value, "***")
     return text
+
+
+def broken(error: BaseException, command: dict) -> bool:
+    """Whether its code has to change, whatever values it gets. A problem that shows a value or the name of one is not of that kind."""
+    text = str(error)
+    if any(name in text or (len(value := os.environ.get(name, "")) >= 6 and value in text) for name in command.get("env", [])):
+        return False
+    # The adapters raise `Problem` when the entry is not what their framework needs.
+    return isinstance(error, (ImportError, SyntaxError, NameError, FileNotFoundError)) or type(error).__name__ == "Problem" or "running event loop" in text
 
 
 def where(error: BaseException, directory: str) -> dict | None:

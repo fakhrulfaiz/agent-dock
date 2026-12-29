@@ -42,13 +42,16 @@ def dollars(spent: dict | None) -> float | None:
     return cost["amount"] if cost and cost["currency"] == "USD" else None
 
 
-def request(problem: str, where: dict | None, changed: list[str], before: list[str]) -> str:
+def request(problem: str, where: dict | None, changed: list[str], before: list[str], missing: list[str]) -> str:
     at = f" ({where['file']}, line {where['line']})" if where else ""
     parts = [f"This agent does not load in agent-dock: {problem}{at}\nRepair it, or write a small file that wraps the code. Change as little as that needs."]
     if changed:
         parts.append(f"Files that were changed already, by tries before this one: {', '.join(changed)}")
     if before:
         parts.append("Problems before this one, so do not go back to what caused them:\n" + "\n".join(f"- {one}" for one in before))
+    if missing:
+        parts.append(f"Variables in env of agent.yaml that have no value: {', '.join(missing)}. Take out what it can do without, and let it use a model whose key is there. "
+                     "Leave only what the person really has to give.")
     parts.append(LIGHT)
     parts.append("Nobody is there to answer. When only a person can do what is left, such as giving a key or a password, change nothing and say what.")
     return "\n\n".join(parts)
@@ -178,7 +181,7 @@ class Mender:
             entry = await self.helper.host(agent)
             if self.helper.busy(agent):
                 return job.finish("failed", BUSY)
-            state, said = await self._ask(job, agent, entry, money, request(job.problem, job.where, [c["path"] for c in before], seen[:-1]))
+            state, said = await self._ask(job, agent, entry, money, request(job.problem, job.where, [c["path"] for c in before], seen[:-1], agent.missing()))
             after = (await self.change(self.helper.changes, agent))["changes"]
             job.files = [c["path"] for c in after]
             if state == "limit":

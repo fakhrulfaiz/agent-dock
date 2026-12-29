@@ -78,10 +78,12 @@ def test_no_model_is_asked_when_it_loads(new):
 
 
 def test_no_model_is_asked_when_only_values_are_missing(new):
-    code = "import os\nassert os.environ['SHOP_KEY'] == 'the real one'\n" + TALK.replace("\n    ", "\n")
+    code = "import os\nassert os.environ['SHOP_KEY'] == 'the real one'\n" + TALK
     dock, _, place = new(code, extra="env: [SHOP_KEY]\n")
     press(dock)
-    assert ended(dock)["end"] == "ready" and state(dock) == "needs_key" and not (place / "lines").exists()
+    done = ended(dock)
+    assert done["end"] == "ready" and state(dock) == "needs_key", done
+    assert not (place / "lines").exists()
 
 
 def test_the_same_problem_again_ends_it(new):

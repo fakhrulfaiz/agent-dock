@@ -42,9 +42,10 @@ PACKAGES_TIMEOUT = 60  # for running work to end, where its packages cannot be r
 class AgentError(Exception):
     """A problem in words that can be shown to the person, and the line of the agent it comes from."""
 
-    def __init__(self, message: str, where: dict | None = None) -> None:
+    def __init__(self, message: str, where: dict | None = None, broken: bool = False) -> None:
         super().__init__(message)
         self.where = where
+        self.broken = broken  # values that are missing are not why
 
 
 class InstallError(AgentError):
@@ -383,7 +384,7 @@ class Worker:
         if not reply.get("ok"):
             await self.stop()
             said = reply.get("problem") or f"{self.agent.name} did not start; see the service log"
-            raise AgentError(f"{said}{''.join(f'. {one}' for one in self._blocked[:1])}", reply.get("where"))
+            raise AgentError(f"{said}{''.join(f'. {one}' for one in self._blocked[:1])}", reply.get("where"), reply.get("broken") is True)
         self.info = reply
 
     async def _fenced(self, command: list[str], env: dict[str, str], data: Path) -> tuple[list[str], dict[str, str]]:
@@ -691,7 +692,7 @@ async def inspect(agent: Agent, state_dir: Path, servers: Servers | None = None,
             }
         except AgentError as error:
             found = {"ok": False, "problem": str(error), "where": error.where, **waits(left)}
-            if missing and not isinstance(error, InstallError):  # its code ran with stand-ins: the values are what to see to first
+            if missing and not error.broken and not isinstance(error, InstallError):  # its code ran with stand-ins: the values are what to see to first
                 names = list(dict.fromkeys(agent.key_for(name) for name in missing))
                 found = {"ok": False, "problem": f"Needs values: {', '.join(names)}", "needs": names, "detail": str(error), "where": None, **waits(left)}
             return found

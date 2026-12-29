@@ -1,5 +1,7 @@
 """The variables of an agent on the page: values for one agent, what is shown of them, and an agent that cannot load for want of them."""
 
+import pytest
+
 from helpers import reply_of, said, write_agent
 
 CODE = """
@@ -77,6 +79,16 @@ def test_without_values_it_says_which(server, tmp_path):
     found = dock.http.get("/agents/one/inside").json()
     assert found["problem"] == "Needs values: POSTGRES_HOST, POSTGRES_PORT, DB_PASSWORD" and found["needs"][0] == "POSTGRES_HOST"
     assert "cannot use" in found["detail"]
+
+
+@pytest.mark.parametrize("code, broken", [
+    ("import nothing_like_this\n", True), ("builder = 3\n", True), ("open('no/such.txt')\n", True), ("import asyncio\nasyncio.run(asyncio.sleep(0))\n", True),
+    ("import os\nopen(os.environ['DB_PASSWORD'])\n", False), ("raise RuntimeError('401')\n", False),
+])
+def test_what_no_value_can_repair_is_not_blamed_on_values(server, tmp_path, code, broken):
+    write_agent(tmp_path / "agents", "one", code, ENV)
+    found = server({"DOCK_EDIT": "1"}).http.get("/agents/one/inside").json()
+    assert not found["ok"] and ("needs" not in found) == broken, found
 
 
 def test_an_install_that_fails_says_why_and_settings_stay(server, tmp_path):

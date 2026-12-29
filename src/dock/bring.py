@@ -298,6 +298,11 @@ def makes(node: ast.AST, made: tuple[str, ...]) -> bool:
     return True
 
 
+def only_a_base(node: ast.ClassDef) -> bool:
+    """A class that others are made from, so nothing can be made of it by itself."""
+    return any(isinstance(n, ast.FunctionDef | ast.AsyncFunctionDef) and any(ast.unparse(d).endswith("abstractmethod") for d in n.decorator_list) for n in node.body)
+
+
 def entry_in(tree: ast.Module, made: tuple[str, ...]) -> tuple[int, str]:
     """How sure it is, and the name: a variable of the file, a function that makes it, or anything that does."""
     variables_ = [n.targets[0].id for n in tree.body if isinstance(n, ast.Assign) and isinstance(n.targets[0], ast.Name) and makes(n.value, made)]
@@ -310,9 +315,10 @@ def entry_in(tree: ast.Module, made: tuple[str, ...]) -> tuple[int, str]:
         if isinstance(node, ast.FunctionDef) and any(called(n) in made for n in ast.walk(node)):
             return 2 if len(node.args.args) == len(node.args.defaults) else 1, node.name
     for node in tree.body:  # a class with a method that makes it, such as the projects of CrewAI
-        if isinstance(node, ast.ClassDef) and any(called(n) in made for n in ast.walk(node)):
+        if isinstance(node, ast.ClassDef) and any(called(n) in made for n in ast.walk(node)) and not only_a_base(node):
             return 1, node.name
-    return (1, "build") if any(called(n) in made for n in ast.walk(tree)) else (0, "")
+    rest = [n for n in tree.body if not (isinstance(n, ast.ClassDef) and only_a_base(n))]
+    return (1, "build") if any(called(n) in made for one in rest for n in ast.walk(one)) else (0, "")
 
 
 def variables(trees) -> list[str]:
