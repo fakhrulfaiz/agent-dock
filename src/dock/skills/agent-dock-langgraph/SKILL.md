@@ -48,6 +48,7 @@ builder.add_edge("answer", END)
 
 - **Choice:** `add_conditional_edges("node", choose, {"yes": "a", "no": "b"})`, or a node that returns `Command(goto=..., update=...)` and is
   added with `destinations=...`, so that the picture shows its lines.
+- The chat shows what a function of `add_conditional_edges` chose, with the answer of the model it asked. So let that model give its reason too, in one short field. A choice by `Command` shows only the next node.
 - **Loop:** a way back to an earlier node, with a counter in the state that ends it.
 - **Tools:** `llm.bind_tools(TOOLS)`, `ToolNode(TOOLS)` and `tools_condition`.
 - **Tools of a web page** (`page_tools` in agent.yaml): `*mcp_tools("page")` among the tools of the model.
