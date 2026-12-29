@@ -23,11 +23,11 @@ env: [DEEPSEEK_API_KEY]     # the names of the variables it needs; NAME=OTHER gi
 # returns: {allowed: yes or no, reason: text}  # and gets one. A reply that does not fit fails
 # accepts: [image/*, application/pdf]  # files its model can see. Text files always work. A function or program takes every file without it
 # serve: {command: "python app.py --port {port}", port_variable: PORT}  # its web app, see below. Or {folder: ui}: pages that are only files
-# needs: {db: {image: "postgres:17-alpine", gives: {DATABASE_URL: "postgresql://app:{secret}@{host}:{port}/app"}}}  # a database beside it, see below
+# needs: {db: {image: "postgres:17-alpine", gives: {DATABASE_URL: "postgresql://app:{secret}@{host}:{port}/app"}}}  # a database beside it, see below. Not together with runs_in. Never take runs_in out for it, that is up to the person: say that it needs a database
 # setup: python manage.py migrate --noinput   # makes the tables, each time before they are used
 # record: true             # keeps what goes in and out of each step with the runs. It can be private: only when the person wants it
 # runs_in: sandbox          # in a sandbox, away from the person's files. Needs Agentry Sandbox. Also desktop: with a screen, and tools to see and use it (server screen). Needs a model that can see
-# network: [api.deepseek.com]  # only with runs_in: what it can reach. Or none. Packages are installed before. With a connection its model needs no entry
+# network: [api.deepseek.com]  # only with runs_in: what it can reach: add the sites that the code reads, and tell the person which. Or none. Packages are installed before. With a connection its model needs no entry
 # connection: deepseek      # instead of its key in env: agent-dock keeps the key and passes requests on. Also openai and gemini. The code finds DEEPSEEK_API_KEY and DEEPSEEK_BASE_URL (OPENAI_API_KEY and OPENAI_BASE_URL, GOOGLE_API_KEY and GOOGLE_GEMINI_BASE_URL) in its environment and must use both
 # limits: {minutes: 10, tokens: 200000, money: 5}  # for one message, one day, and one month in US dollars (the person sets the price of the model under Keys and accounts). Use it with a connection when nobody watches the agent. Also at_once and waiting: how many messages it works on, and how many may wait
 ```

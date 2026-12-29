@@ -170,3 +170,16 @@ def test_a_conversation_in_ask_is_not_touched(new):
     assert under_way["context"] == "mine" and job(dock) is None
     assert press(dock, repair=False).status_code == 200  # loading alone asks nobody
     dock.http.post("/agents/talk/ask/a2a", json=dock.body("CancelTask", {"id": under_way["task"]}))
+
+
+def test_a_coding_agent_cannot_take_an_agent_out_of_its_fence(new):
+    out = "write agent.yaml name: Talk\nentry: graph:builder\n"
+    dock, folder, place = new(TALK, extra="runs_in: fence\nnetwork: none\n", script=[out, out])
+    before = (folder / "agent.yaml").read_text(encoding="utf-8")
+    (folder / "graph.py").write_text(BROKEN, encoding="utf-8")
+    press(dock)
+    done = ended(dock)
+    assert done["end"] == "failed" and "out of its fence" in done["problem"], done
+    changes = dock.http.get("/agents/talk/ask/changes").json()["changes"]
+    kept = dock.http.post("/agents/talk/ask/save", json={"shown": {c["path"]: [c["version"], c["becomes"]] for c in changes}})
+    assert kept.status_code == 422 and "out of its fence" in kept.text and (folder / "agent.yaml").read_text(encoding="utf-8") == before

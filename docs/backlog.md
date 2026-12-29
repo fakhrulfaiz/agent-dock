@@ -187,6 +187,7 @@ It is there for every kind of agent, see [sandbox.md](sandbox.md). What is left:
 | All web apps and pages share one address, so they are not kept apart from each other, and a browser can use one Neo4j page at a time | M | As a choice, a name for each: `shop.localhost:8790`, or `*.apps.example.com` on a server. Then one port is enough |
 | A service under `needs` goes on when its agent is idle. Neo4j keeps about 700 MB | M | Stop it after a while without a message, and start it with the next one, which then takes some seconds longer |
 | A local model asks huggingface.co each time an agent starts, so a slow network holds up the first answer | S | `HF_HUB_OFFLINE` once all its models are here |
+| OpenCode 2 keeps its sign-ins in `opencode.db`, not in `auth.json`, so behind the fence it has only its free models | S | Until then: an OpenCode agent with `env: [DEEPSEEK_API_KEY]` and `model: deepseek/deepseek-flash`. When its sign-ins go along, it must keep the model that the person chose |
 | Data that was loaded does not go along when an agent is published | M | Run `load` on the server, or take the store along |
 | How much is in a store is shown for Neo4j and Postgres only | S | Ask Qdrant, Chroma and Milvus too |
 | Services under `needs` cannot reach each other, so a page such as Attu cannot see a Milvus beside it | M | One network for each agent, and `{host}` of another service |

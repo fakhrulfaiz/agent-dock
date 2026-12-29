@@ -65,7 +65,10 @@ class Walls:
 
     @classmethod
     def of(cls, directory: Path, agent_id: str, network: list[str] | None) -> Walls:
-        return cls(directory.resolve(), state_dir() / f"{agent_id}.fence", None if network is None else tuple(network))
+        directory, state = directory.resolve(), state_dir()
+        # The copies that coding agents change (state/ask/<agent>/work) all have the same name. Each has a home and packages of its own, beside it.
+        copy = directory.parent.parent == (state / "ask").resolve()
+        return cls(directory, directory.parent / "loaded" if copy else state / f"{agent_id}.fence", None if network is None else tuple(network))
 
     @property
     def home(self) -> Path:

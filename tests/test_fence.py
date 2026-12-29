@@ -132,3 +132,12 @@ def test_the_list_of_sites():
     refused = [("example.com", 443), ("api.example.com.evil.test", 443), ("example.org", 443), ("badexample.org", 443), ("example.net", 443)]
     assert all(fence.listed(sites, *one) for one in reached)
     assert not any(fence.listed(sites, *one) for one in refused)
+
+
+def test_each_copy_of_a_coding_agent_has_packages_of_its_own(tmp_path, monkeypatch):
+    from dock.fence import Walls
+
+    monkeypatch.setenv("DOCK_STATE_DIR", str(tmp_path / "state"))
+    one, two = (Walls.of(tmp_path / f"state/ask/{name}/work", "work", None) for name in ("one", "two"))
+    assert one.packages == tmp_path / "state/ask/one/loaded/.venv" and one.home != two.home and one.packages != two.packages
+    assert Walls.of(tmp_path / "agents/work", "work", None).packages == tmp_path / "state/work.fence/.venv"

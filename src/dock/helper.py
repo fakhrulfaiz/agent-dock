@@ -11,7 +11,7 @@ from dataclasses import replace
 from pathlib import Path
 
 from dock import files, kinds, knowledge, system, waiting
-from dock.agents import TEST_FILES, TESTS, Agent, list_agents, load_agent
+from dock.agents import Agent, TESTS, TEST_FILES, leaves_its_place, list_agents, load_agent
 from dock.config import Settings
 from dock.files import FileProblem
 from dock.makers import MAKERS
@@ -315,7 +315,10 @@ class Helper:
             return {"ok": False, "problem": "There is no agent.yaml", "where": None}
         if copy.problem:
             return {"ok": False, "problem": copy.problem, "where": {"file": "agent.yaml", "line": 1}}
-        return await inspect(replace(copy, name=agent.name, limits=agent.limits, counted_as=agent.id), self.settings.state_dir, self.servers,
+        if out := leaves_its_place(agent, copy):
+            return {"ok": False, "problem": out, "where": {"file": "agent.yaml", "line": 1}}
+        # It loads with the sites the person allowed, whatever the copy asks for.
+        return await inspect(replace(copy, name=agent.name, limits=agent.limits, counted_as=agent.id, network=agent.network), self.settings.state_dir, self.servers,
                              light=not whole and waiting.held(self.settings.state_dir, agent.id) is not None, **({"seconds": INSTALL_TIMEOUT} if whole else {}))
 
     def save(self, agent: Agent, shown, trash: Path) -> dict:
@@ -330,6 +333,9 @@ class Helper:
             raise FileProblem("An agent needs its agent.yaml, and the coding agent removed it")
         if not changes:
             raise FileProblem("Nothing is different")
+        copy = load_agent(self.place(agent), COPY)
+        if copy and not copy.problem and (out := leaves_its_place(agent, copy)):
+            raise FileProblem(out, 422)
         if shown != {c["path"]: [c["version"], c["becomes"]] for c in changes}:
             raise FileProblem("The files were changed after you looked at them. Look at the changes again, then save", 409)
         files.apply(agent.directory, changes, trash)

@@ -18,7 +18,7 @@ from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 from dock import attachments, cases, files, forms, judge, system, versions
-from dock.agents import Agent, load_agent
+from dock.agents import Agent, leaves_its_place, load_agent
 from dock.attachments import Refused
 from dock.cases import Case, Seen
 from dock.checks import Checking
@@ -141,7 +141,9 @@ def as_tried(agent: Agent, folder: Path, side: Side) -> Agent:
         raise AgentError(copy.problem, {"file": "agent.yaml", "line": 1})
     if new := [name for name in copy.variables if name not in agent.variables]:
         raise AgentError(f"The change gives the agent {', '.join(new)}. Save it first if that is right" if side.changed else f"Version {side.version} needs {', '.join(new)}, which the agent does not get any more")
-    return replace(copy, check=None if side.unchecked else copy.check, limits=agent.limits, counted_as=agent.counted_as or agent.id, packages=side.packages if side.own_packages else agent.directory)
+    if out := leaves_its_place(agent, copy):
+        raise AgentError(out, {"file": "agent.yaml", "line": 1})
+    return replace(copy, check=None if side.unchecked else copy.check, limits=agent.limits, counted_as=agent.counted_as or agent.id, network=agent.network, packages=side.packages if side.own_packages else agent.directory)
 
 
 async def attempt(agent: Agent, result: Result, place: Path, servers: Servers | None) -> None:

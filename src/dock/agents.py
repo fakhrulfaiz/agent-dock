@@ -198,6 +198,13 @@ class Agent:
         return f"{newest}:{count}"
 
 
+def leaves_its_place(agent: Agent, copy: Agent) -> str | None:
+    """A fence or a sandbox is there for code that nobody knows. So only a person takes an agent out of it, never a coding agent that repairs its code."""
+    if not agent.runs_in or copy.runs_in == agent.runs_in:
+        return None
+    return f"The change takes the agent out of its {agent.runs_in}. Put `runs_in: {agent.runs_in}` back into agent.yaml: only the person may remove it, under Settings"
+
+
 def load_agent(agents_dir: Path, agent_id: str) -> Agent | None:
     if not ID_PATTERN.fullmatch(agent_id):
         return None
