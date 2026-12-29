@@ -19,10 +19,10 @@ from starlette.requests import Request
 from starlette.responses import JSONResponse, Response
 from starlette.routing import Route
 
-from dock import attachments, cases, checks, files, folders, forms, judge, keys, kinds, knowledge, limits, makers, making, needs, newer, packing, pages, past, programs, routes, sandbox, signing, starters, system, team, variables, versions, web, waiting
+from dock import attachments, cases, checks, files, folders, forms, judge, keys, kinds, knowledge, limits, makers, making, needs, newer, notebooks, packing, pages, past, programs, routes, sandbox, signing, starters, system, team, variables, versions, web, waiting
 from dock.agents import Agent, list_agents, load_agent
 from dock.apps import Apps
-from dock.bring import bring, found_folder
+from dock.bring import bring, bring_notebook, found_folder
 from dock.config import Settings
 from dock.edit import Project
 from dock.files import FileProblem
@@ -116,9 +116,9 @@ class Studio:
 
         return route
 
-    def writes(self, handler, files: bool = False):
+    def writes(self, handler, files: bool = False, most: int = MAX_BODY):
         """`files`: some can come with it."""
-        most = attachments.body_limit(self.settings.file_bytes) if files else MAX_BODY
+        most = attachments.body_limit(self.settings.file_bytes) if files else most
 
         async def route(request: Request):
             try:
@@ -861,10 +861,12 @@ class Studio:
         return f"{count} conversation{'' if one else 's'} wait{'s' if one else ''} for an answer{where}, and may not go on after this change. Answer {'it' if one else 'them'} first."
 
     async def bring(self, request: Request, body: dict) -> dict:
-        """A new agent from a folder on this computer. Its files are copied, so the folder itself stays as it is."""
+        """A new agent from a folder on this computer, a Git address or a notebook that is sent. Files are copied, so a folder itself stays as it is."""
         agent_id, name = making.free_id(self.settings.agents_dir, body.get("id")), starters.text_field(body, "name", "Name", one_line=True)
         if body.get("looked") is not None:  # from a Git address, which somebody has looked at
             fill = lambda folder: self.repositories.make(body["looked"], folder, agent_id, name)  # noqa: E731
+        elif isinstance(sent := body.get("notebook"), dict):
+            fill = lambda folder: bring_notebook(sent.get("name"), sent.get("text"), folder, agent_id, name)  # noqa: E731
         else:
             place = found_folder(starters.text_field(body, "path", "Folder", one_line=True), self.settings)
             fill = lambda folder: bring(place, folder, agent_id, name)  # noqa: E731
@@ -1103,7 +1105,7 @@ class Studio:
             Route("/programs/{program}/sign-in", self.writes(self.sign_in), methods=["POST"]),
             Route("/programs/{program}/sign-in/cancel", self.writes(self.cancel_sign_in), methods=["POST"]),
             Route("/elsewhere/look", self.writes(self.look_elsewhere), methods=["POST"]),
-            Route("/bring", self.writes(self.bring), methods=["POST"]),
+            Route("/bring", self.writes(self.bring, most=3 * notebooks.LARGEST), methods=["POST"]),
             Route("/bring/look", self.writes(self.look_at_repository), methods=["POST"]),
             Route("/bring/{looked}/file", self.file_of_repository, methods=["GET"]),
             Route(f"{one}/set-up", self.reads(self.set_up_state), methods=["GET"]),

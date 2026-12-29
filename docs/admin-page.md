@@ -301,6 +301,7 @@ Choose **Code I have**, then where the code is:
 - **A Git address**, such as `https://github.com/someone/agents`: press **Look at it**. agent-dock gets the code and shows its files, the packages it installs,
   the keys it gets and the commands it runs. Click a file to read it. Nothing of it is installed or run before you press **Set up** later. When there are several agents
   in it, choose the folder of one.
+- **A notebook**: choose a `.ipynb` file of the device you are on, also a phone. For one on GitHub, paste its own address under **A Git address**.
 
 agent-dock copies the files into `agents`. The original stays as it is. **Set up** installs its packages and runs its code as you, so do that only
 with code you trust. `.env` files, keys, databases and hidden files are left out.
@@ -334,7 +335,7 @@ code has to use it, see [Agents in any language](any-language.md). This is a gue
 
 #### A Jupyter notebook
 
-When no Python file of the folder has an agent, but a notebook (`.ipynb`) does, its code cells become `agent.py`, in order and without a model: the same notebook
+Bring one in as a file or by its own address, as above. Or bring in a folder: when no Python file of the folder has an agent, but a notebook (`.ipynb`) does, its code cells become `agent.py`, in order and without a model: the same notebook
 always gives the same files. With several notebooks it is the first one with an agent, the shortest path first. The notebook stays in the folder.
 
 - The packages of `!pip install` and `%pip install` lines are installed like those of `requirements.txt`.

@@ -7,6 +7,7 @@ import json
 import re
 import shutil
 import sys
+import tempfile
 import tomllib
 from pathlib import Path
 
@@ -34,7 +35,8 @@ def found_folder(path: str, settings: Settings) -> Path:
     return place
 
 
-def bring(source: Path, target: Path, agent_id: str, name: str) -> None:
+def bring(source: Path, target: Path, agent_id: str, name: str, notebook: str | None = None) -> None:
+    """`notebook`: the one of the folder that becomes the agent, also when there is other code."""
     listed = files.listing(source)
     if len(listed) >= files.MAX_FILES:
         raise FileProblem(f"The folder has {files.MAX_FILES} files or more. Choose the folder with only the agent")
@@ -43,14 +45,16 @@ def bring(source: Path, target: Path, agent_id: str, name: str) -> None:
     if (source / LOCK).is_file() and not (source / LOCK).is_symlink():
         shutil.copyfile(source / LOCK, target / LOCK)
     project = Project(target)
-    if (about := project.read("agent.yaml")) is not None:
+    if notebook is None and (about := project.read("agent.yaml")) is not None:
         changed = starters.with_setting(about, "name", name)
     else:
-        python = any(f["path"].endswith(".py") for f in listed)
+        python = notebook is None and any(f["path"].endswith(".py") for f in listed)
         seen = recognise(project) if python else None
         made, problem = None, None
         if not (seen and seen[3]):
-            made, problem = from_notebook(source, target)
+            made, problem = from_notebook(source, target, notebook)
+        if notebook is not None and made is None:
+            raise FileProblem(problem or f"There is no notebook '{notebook[:200]}' here")
         if made is None and (not seen or (not seen[3] and program.recognise(project.read))):
             found = program.recognise(project.read)
             if found is None:
@@ -61,10 +65,10 @@ def bring(source: Path, target: Path, agent_id: str, name: str) -> None:
             kind, entry, env, _ = made[2] if made else seen
             said, wanted = "", []
             if made:
-                notebook, converted, _ = made
+                path, converted, _ = made
                 env = [*converted.variables, *(v for v in env if v not in converted.plain)]
                 env, wanted = list(dict.fromkeys(env))[:20], converted.packages
-                said = f"# The code was made from {notebook}\n" if notebook.isprintable() else ""
+                said = f"# The code was made from {path}\n" if path.isprintable() else ""
                 if converted.held_key:
                     said += "# A key is written in the notebook. It was not copied into the code; the notebook in this folder still has it\n"
             changed = starters.settings(name=name, framework=kind, entry=entry, env=env)
@@ -77,9 +81,21 @@ def bring(source: Path, target: Path, agent_id: str, name: str) -> None:
         (target / path).write_bytes(files.encode(text))
 
 
-def from_notebook(source: Path, target: Path) -> tuple[tuple[str, notebooks.Converted, tuple] | None, str | None]:
+def bring_notebook(name, text, target: Path, agent_id: str, called: str) -> None:
+    """An agent from a notebook that somebody sent from their own device."""
+    if not isinstance(name, str) or not isinstance(text, str) or not name.lower().endswith(".ipynb"):
+        raise FileProblem("Choose a Jupyter notebook, a file that ends with .ipynb")
+    name = re.sub(r"[^\w .()-]+", "_", re.split(r"[/\\]", name)[-1]).strip(". ")[-120:]
+    if not files.allowed(name):
+        name = "notebook.ipynb"
+    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as scratch:
+        (Path(scratch) / name).write_bytes(text.encode("utf-8", "replace"))
+        bring(Path(scratch), target, agent_id, called, name)
+
+
+def from_notebook(source: Path, target: Path, only: str | None = None) -> tuple[tuple[str, notebooks.Converted, tuple] | None, str | None]:
     """Writes the code of the first notebook that has an agent: (its path, what it became, what `recognise` says), or why none did."""
-    paths = [f["path"] for f in files.listing(source, largest=sys.maxsize) if f["path"].lower().endswith(".ipynb")]
+    paths = [f["path"] for f in files.listing(source, largest=sys.maxsize) if f["path"].lower().endswith(".ipynb") and only in (None, f["path"])]
     problem = None
     for path in sorted(paths, key=lambda p: (p.count("/"), len(p), p)):
         written = []

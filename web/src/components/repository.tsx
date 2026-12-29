@@ -32,7 +32,8 @@ export function Repository(props: {
     try {
       const found = await send<Looked>("POST", "/bring/look", body)
       const parts = `${found.address.replace(/\.git$/, "")}/${found.folder}`
-      const called = parts.split("/").filter(Boolean).pop() ?? ""
+      const last = parts.split("/").filter(Boolean).pop() ?? ""
+      const called = last.replace(/\.ipynb$/i, "")
       set({
         looked: found,
         ...(!form.name.trim() &&

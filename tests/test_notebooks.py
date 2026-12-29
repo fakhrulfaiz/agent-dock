@@ -8,7 +8,7 @@ from dock.bring import bring, recognise
 from dock.edit import Project
 from dock.files import FileProblem
 from dock.notebooks import convert
-from dock.repositories import Address, Looked, Repositories
+from dock.repositories import Address, Looked, Repositories, read
 from helpers import reply_of
 
 KEY = "sk-proj-Zq8vN3kLm5Rt7Yw2Bx4Cd6Ef"
@@ -136,6 +136,29 @@ def test_a_repository_with_only_a_notebook_in_a_folder(tmp_path):
     seen = repositories._see(Looked(Address("https://example.com/a/b"), place, "0" * 40), None)
     assert (seen["folder"], seen["folders"], seen["agent"]["entry"]) == ("talk", ["talk"], "agent:graph"), seen
     assert {"agent.py", "agent.yaml", "a.ipynb"} <= {f["path"] for f in seen["files"]}
+
+
+def test_a_notebook_that_is_sent(server, tmp_path):
+    dock = server({"DOCK_EDIT": "1"})
+    text = notebook("from langgraph.graph import StateGraph\ngraph = StateGraph(dict)", padding="x" * (5 * 1024 * 1024))  # with outputs they are large
+    post = lambda name: dock.http.post("/bring", json={"id": "sent", "name": "Sent", "notebook": {"name": name, "text": text}}, timeout=60)  # noqa: E731
+    assert post("agent.py").status_code == 400
+    made = post("..\\../My tutorial.ipynb")
+    assert made.status_code == 200, made.text
+    assert {"agent.py", "agent.yaml", "My tutorial.ipynb"} <= {f.name for f in (tmp_path / "agents/sent").iterdir()}
+
+
+def test_the_address_of_one_notebook(tmp_path):
+    repositories, place = Repositories(tmp_path / "looked"), tmp_path / "one"
+    (place / "code/talk").mkdir(parents=True)
+    (place / "code/talk/helper.py").write_text("from langgraph.graph import StateGraph\nother = StateGraph(dict)\n", encoding="utf-8")
+    for name in ("a", "b"):
+        (place / f"code/talk/{name}.ipynb").write_text(notebook(f"from langgraph.graph import StateGraph\n{name} = StateGraph(dict)"), encoding="utf-8")
+    address = read("https://github.com/someone/talks/blob/main/talk/b.ipynb")
+    seen = repositories._see(Looked(address, place, "0" * 40), None)
+    assert (seen["folder"], seen["agent"]["entry"], seen["problem"]) == ("talk/b.ipynb", "agent:b", None), seen
+    with pytest.raises(FileProblem, match="no notebook"):
+        repositories._see(Looked(address, place, "0" * 40), "talk/c.ipynb")
 
 
 @pytest.mark.parametrize("text, said", [

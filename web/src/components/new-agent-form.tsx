@@ -4,11 +4,12 @@ import {
   FolderIcon,
   FolderInputIcon,
   GitBranchIcon,
+  NotebookIcon,
   PlusIcon,
   Undo2Icon,
   XIcon,
 } from "lucide-react"
-import { useEffect, useState } from "react"
+import { useEffect, useRef, useState } from "react"
 
 import { Card, Check, Field, Problem } from "@/components/form"
 import { BrandIcon, BrandIcons } from "@/components/brand-icon"
@@ -28,6 +29,7 @@ import { graphPicture, isEnd } from "@/lib/layout"
 import {
   emptyAgent,
   FOLDER,
+  idFrom,
   inFolder,
   newJob,
   newMember,
@@ -89,7 +91,16 @@ export function NewAgentForm() {
             const { id } = await send<{ id: string }>(
               "POST",
               form.kind === FOLDER ? "/bring" : "/agents",
-              requestOf(form, starter, token)
+              form.kind === FOLDER && form.from === "notebook" && form.notebook
+                ? {
+                    id: form.id,
+                    name: form.name,
+                    notebook: {
+                      name: form.notebook.name,
+                      text: await form.notebook.text(),
+                    },
+                  }
+                : requestOf(form, starter, token)
             )
             await dock.refresh()
             go(linkTo(id, starter?.blank ? "code" : undefined))
@@ -153,8 +164,8 @@ export function NewAgentForm() {
               <legend className="mb-1.5 text-xs font-medium text-muted-foreground">
                 Where it is
               </legend>
-              <div className="grid grid-cols-2 gap-2">
-                {(["folder", "git"] as const).map((from) => (
+              <div className="grid gap-2 sm:grid-cols-3">
+                {(["folder", "git", "notebook"] as const).map((from) => (
                   <Pick
                     key={from}
                     name="from"
@@ -164,11 +175,17 @@ export function NewAgentForm() {
                   >
                     {from === "git" ? (
                       <GitBranchIcon aria-hidden className="size-4" />
+                    ) : from === "notebook" ? (
+                      <NotebookIcon aria-hidden className="size-4" />
                     ) : (
                       <FolderIcon aria-hidden className="size-4" />
                     )}
                     <span className="text-sm font-medium">
-                      {from === "git" ? "A Git address" : "A folder here"}
+                      {from === "git"
+                        ? "A Git address"
+                        : from === "notebook"
+                          ? "A notebook"
+                          : "A folder here"}
                     </span>
                   </Pick>
                 ))}
@@ -176,6 +193,8 @@ export function NewAgentForm() {
             </fieldset>
             {form.from === "git" ? (
               <Repository form={form} set={set} />
+            ) : form.from === "notebook" ? (
+              <NotebookPart form={form} set={set} />
             ) : (
               <Field label="Folder">
                 {(id) => (
@@ -246,12 +265,71 @@ export function NewAgentForm() {
           disabled={
             busy ||
             !!(program && program.missing.length) ||
-            (form.kind === FOLDER && form.from === "git" && !form.looked?.agent)
+            (form.kind === FOLDER &&
+              (form.from === "git"
+                ? !form.looked?.agent
+                : form.from === "notebook" && !form.notebook))
           }
         >
           Create
         </Button>
       </form>
+    </div>
+  )
+}
+
+/** A Jupyter notebook that is on the device of the person, which need not be the computer of agent-dock. */
+function NotebookPart(props: {
+  form: NewAgent
+  set: (change: Partial<NewAgent>) => void
+}) {
+  const { form, set } = props
+  const picker = useRef<HTMLInputElement>(null)
+  const [wrong, setWrong] = useState("")
+  const take = (file: File | undefined) => {
+    if (!file) return
+    const fits = file.size <= 20 * 1024 * 1024
+    const known = file.name.toLowerCase().endsWith(".ipynb")
+    setWrong(
+      !known
+        ? "Choose a file that ends with .ipynb"
+        : fits
+          ? ""
+          : "A notebook can have at most 20 MB"
+    )
+    if (!known || !fits) return
+    const name = file.name.slice(0, -6).replace(/[_-]+/g, " ").trim()
+    set({
+      notebook: file,
+      ...(!form.name.trim() && { name, id: idFrom(name) }),
+    })
+  }
+  return (
+    <div
+      className="grid justify-items-start gap-2 rounded-lg bg-well p-4"
+      onDragOver={(e) => e.preventDefault()}
+      onDrop={(e) => {
+        e.preventDefault()
+        take(e.dataTransfer.files[0])
+      }}
+    >
+      <input
+        ref={picker}
+        type="file"
+        hidden
+        aria-label="Notebook"
+        onChange={(e) => {
+          take(e.target.files?.[0])
+          e.target.value = "" // so that the same one can be chosen again
+        }}
+      />
+      {form.notebook && (
+        <p className="font-mono text-xs wrap-anywhere">{form.notebook.name}</p>
+      )}
+      <Button variant="outline" onClick={() => picker.current?.click()}>
+        {form.notebook ? "Choose another" : "Choose a .ipynb file…"}
+      </Button>
+      <Problem>{wrong}</Problem>
     </div>
   )
 }

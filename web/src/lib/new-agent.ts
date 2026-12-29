@@ -61,8 +61,9 @@ export type NewAgent = {
   program: string
   folder: string
   source: string // a folder with code that is already there
-  from: "folder" | "git" // where that code is
+  from: "folder" | "git" | "notebook" // where that code is
   repository: string // its Git address
+  notebook: File | null // a Jupyter notebook of the person's own device
   looked: Looked | null // what was found there; a person saw it
   accept: boolean
   edits: boolean // it changes files in its folder without asking
@@ -126,6 +127,7 @@ export function emptyAgent(starters: Starter[]): NewAgent {
     source: "",
     from: "folder",
     repository: "",
+    notebook: null,
     looked: null,
     accept: false,
     edits: false,
