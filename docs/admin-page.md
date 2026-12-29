@@ -21,7 +21,7 @@ beside **Keys and accounts** says how many agents need a key.
 
 The page is light or dark as your computer is. **Dark** or **Light** at the bottom changes that for this browser.
 
-**Load again** reads the agent's files again and tries to load it.
+**Load again**, under **⋯** above an agent, reads the agent's files again and tries to load it.
 
 ## Chat
 
@@ -192,7 +192,7 @@ the address, the last lines of its log, and a switch that lets anyone with the a
 
 ## Publish
 
-With [editing](#editing) on, **Publish** above an agent shows the commands that take it to a server: make an image, start it, and the three addresses it has there, for a chat on a web page (AG-UI),
+With [editing](#editing) on, **Publish**, under **⋯** above an agent, shows the commands that take it to a server: make an image, start it, and the three addresses it has there, for a chat on a web page (AG-UI),
 other agents (A2A) and your own app (JSON). It names the agents that come along, the files that stay out, and the keys to set. You run the commands yourself, in a terminal. See
 [Agents in an image](pack-agents.md).
 
@@ -386,11 +386,11 @@ To use a coding agent outside this page, see [Connect a coding agent](connect-a-
 On the graph you can add, change, connect and remove parts. The page writes the change into your Python code, and shows you
 that code before anything is saved.
 
-- **Add node**, **Add agent**, or **Add task** and **Add member**: fill in what it is and where it belongs. A node can be
+- **Add** a node, an agent, a task or a member: fill in what it is and where it belongs. A node can be
   your own function, written right there, one from a file of the agent, a model with a prompt, tools, or a question to a person. **File** can be a new one, such as `steps.py`.
 - **Pull a line** from a node to an empty place: a new node after it. To another node: connects them.
-- **Pause before** and **Pause after** (LangGraph, on a node) change no code: runs from this page [wait there](run-again.md#stop-at-a-step).
-- **Add router**: a node that decides what comes next, by words in the text, by a model, by a person, or by your own code. Give each way out a name and say
+- **Pause** (LangGraph, on a node), before or after it, changes no code: runs from this page [wait there](run-again.md#stop-at-a-step).
+- **Add**, then **Router**: a node that decides what comes next, by words in the text, by a model, by a person, or by your own code. Give each way out a name and say
   where it goes. A person sees the ways as buttons, and any other answer goes to **Otherwise**. A way can lead back to an earlier node; **Most rounds** ends such a loop. Its lines are labelled with the ways.
 - **Retries and time** (LangGraph, on a node): how often it is tried when a connection fails, and how long one try may take. The whole node runs again, so what it sent before the error is sent twice.
   Only a function with `async def` can be given a time.

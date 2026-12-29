@@ -170,10 +170,9 @@ export function TestsTab(props: { agent: Agent; chosen: string }) {
   return (
     <div className="h-full overflow-y-auto">
       <div className="grid max-w-4xl gap-4 p-4">
-        <p className="max-w-prose text-sm text-muted-foreground">
-          Messages that {agent.name} must always answer well. Run them after a
-          change to see whether something else broke. {REAL}
-        </p>
+        {shown.length > 0 && (
+          <p className="max-w-prose text-sm text-muted-foreground">{REAL}</p>
+        )}
         {canEdit && shown.length > 0 && !typed && (
           <div className="flex flex-wrap items-center gap-2">
             {trial?.running ? (

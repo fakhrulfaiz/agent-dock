@@ -44,6 +44,7 @@ import {
 
 import { EditPanel } from "@/components/edit-panel"
 import { Problem } from "@/components/form"
+import { Menu } from "@/components/menu"
 import { NodeDetails } from "@/components/node-details"
 import { State, StateIcon } from "@/components/state"
 import { StatePanel } from "@/components/state-panel"
@@ -99,7 +100,7 @@ const ICONS: Record<string, typeof BoxIcon> = {
 }
 
 const HUE: Record<string, string> = {
-  function: "hue-0",
+  function: "text-muted-foreground",
   tools: "hue-3",
   graph: "hue-1",
   chain: "hue-2",
@@ -166,14 +167,20 @@ function Box({ data, selected }: NodeProps<BoxNode>) {
       : lit.times > 1
         ? `× ${lit.times}`
         : null
-  const words = took ? [took, many].filter(Boolean).join(", ") : about(node)
+  // Where a function is written is in its details.
+  const plain = node.kind === "function" && node.sub === undefined && !node.asks
+  const words = took
+    ? [took, many].filter(Boolean).join(", ")
+    : plain
+      ? ""
+      : about(node)
   const title = node.title ?? node.id
   return (
     <div
       data-path={path}
       data-state={lit?.state}
       className={cn(
-        "flex size-full gap-2.5 rounded-[10px] border border-edge/45 bg-tile px-2.5 text-card-foreground transition-[border-color,box-shadow,color,background-color] duration-200",
+        "flex size-full gap-2.5 rounded-[10px] border border-edge/30 bg-tile px-3 text-card-foreground transition-[border-color,box-shadow,color,background-color] duration-200",
         fresh.has(path) && "arrives",
         group
           ? "h-full items-start border-dashed bg-tile/40 pt-2"
@@ -206,13 +213,13 @@ function Box({ data, selected }: NodeProps<BoxNode>) {
       <span
         aria-hidden
         className={cn(
-          "grid size-8 shrink-0 place-items-center rounded-md",
+          "grid size-5 shrink-0 place-items-center bg-transparent!",
           node.asks
             ? "hue-4"
             : node.decides
               ? "hue-5"
               : (HUE[node.kind] ?? "hue-0"),
-          group && "-mt-1 size-6 [&>svg]:size-3.5"
+          group && "size-4 [&>svg]:size-3.5"
         )}
       >
         <Icon className="size-4" />
@@ -221,9 +228,11 @@ function Box({ data, selected }: NodeProps<BoxNode>) {
         <div className="truncate text-[13px] leading-4 font-semibold">
           {title}
         </div>
-        <div className="truncate text-xs leading-4.5 text-muted-foreground tabular-nums">
-          {words}
-        </div>
+        {words && (
+          <div className="truncate text-xs leading-4.5 text-muted-foreground tabular-nums">
+            {words}
+          </div>
+        )}
       </div>
       {lit && <StateIcon key={lit.state} state={lit.state} pops />}
     </div>
@@ -666,15 +675,9 @@ function Board({ agent, inside }: { agent: Agent; inside: Inside }) {
               onPaneClick={() => pick(null)}
             >
               <Background
-                id="fine"
-                variant={BackgroundVariant.Lines}
-                gap={20}
-                color="var(--grid)"
-              />
-              <Background
-                id="wide"
-                variant={BackgroundVariant.Lines}
-                gap={100}
+                variant={BackgroundVariant.Dots}
+                gap={24}
+                size={1.5}
                 color="var(--grid-wide)"
               />
               <Controls
@@ -727,7 +730,7 @@ function Board({ agent, inside }: { agent: Agent; inside: Inside }) {
           {state && (
             <div
               className={cn(
-                "from-below absolute top-14 left-3 flex h-8 items-center gap-2 rounded-lg border bg-card px-2.5 text-xs shadow-node @xl:top-3",
+                "from-below absolute top-14 left-3 flex h-8 items-center gap-2 text-xs @xl:top-3",
                 (picked || editing) && "top-14"
               )}
             >
@@ -845,21 +848,42 @@ function Bench(props: {
   if (offers?.board.length)
     return (
       <div className="absolute top-3 right-3 flex flex-wrap justify-end gap-1.5">
-        {offers.board.map((a, i) => (
-          <Button
-            key={a.id}
-            variant={
-              a.id === props.open ? "secondary" : i ? "outline" : "default"
+        {offers.board.length > 1 ? (
+          <Menu
+            button={
+              <Button
+                size="sm"
+                variant={props.open ? "secondary" : "default"}
+              />
             }
-            aria-expanded={a.id === props.open}
-            onClick={() => props.onStart("", a.id)}
+            className="w-44"
+            items={offers.board.map((a) => ({
+              id: a.id,
+              label: a.label.replace(/^(Add|New) (.)/, (_, __, one) =>
+                one.toUpperCase()
+              ),
+              onPick: () => props.onStart("", a.id),
+            }))}
           >
-            <PlusIcon /> {a.label}
-          </Button>
-        ))}
+            <PlusIcon /> Add
+          </Menu>
+        ) : (
+          offers.board.map((a) => (
+            <Button
+              key={a.id}
+              size="sm"
+              variant={a.id === props.open ? "secondary" : "default"}
+              aria-expanded={a.id === props.open}
+              onClick={() => props.onStart("", a.id)}
+            >
+              <PlusIcon /> {a.label}
+            </Button>
+          ))
+        )}
         {offers.state && (
           <Button
             data-state-button
+            size="sm"
             variant={props.sharing ? "secondary" : "outline"}
             aria-expanded={props.sharing}
             onClick={props.onShare}
@@ -941,7 +965,7 @@ function Legend({ picture }: { picture: Picture }) {
   ] as const
   if (!kinds.some(([there]) => there)) return null
   return (
-    <ul className="pointer-events-none absolute bottom-4 left-14 flex gap-4 rounded-md border bg-card px-2 py-1 text-xs text-muted-foreground">
+    <ul className="pointer-events-none absolute bottom-4 left-14 flex gap-4 text-xs text-muted-foreground">
       {kinds.map(
         ([there, dash, words]) =>
           there && (

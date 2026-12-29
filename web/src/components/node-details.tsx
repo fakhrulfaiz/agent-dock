@@ -1,4 +1,6 @@
 import {
+  CheckIcon,
+  EllipsisIcon,
   PauseIcon,
   PencilIcon,
   SparklesIcon,
@@ -9,6 +11,7 @@ import {
 import { useEffect, useRef } from "react"
 
 import { Listing } from "@/components/code"
+import { Menu, type MenuItem } from "@/components/menu"
 import { State } from "@/components/state"
 import { Tries } from "@/components/steps"
 import { StepInOut } from "@/components/trace-view"
@@ -17,7 +20,6 @@ import type { EditAction, SharedField } from "@/lib/edits"
 import { duration } from "@/lib/format"
 import { linkTo } from "@/lib/route"
 import type { Agent, Crew, GraphNode, Step, Tool, Where } from "@/lib/types"
-import { cn } from "@/lib/utils"
 
 const KINDS: Record<string, string> = {
   function: "Function",
@@ -188,6 +190,26 @@ export function NodeDetails(props: {
   const member = node.kind === "person" ? crew?.members[at] : undefined
   const task = node.kind === "task" ? crew?.tasks[at] : undefined
   const place = node.file ? `${node.file}:${node.line}` : ""
+  const [first] = props.actions.filter((a) => !a.id.startsWith("remove"))
+  const others: MenuItem[] = props.actions
+    .filter((a) => a !== first)
+    .map((a) => ({
+      id: a.id,
+      label: a.label,
+      icon: a.id.startsWith("remove")
+        ? Trash2Icon
+        : a.id === "connect"
+          ? SplineIcon
+          : PencilIcon,
+      onPick: () => props.onAction(a.id),
+    }))
+  if (props.onAsk)
+    others.unshift({
+      id: "ask",
+      label: "Ask a coding agent",
+      icon: SparklesIcon,
+      onPick: props.onAsk,
+    })
   const named = (how: "reads" | "writes") =>
     props.shared
       .filter((f) => f[how].includes(path))
@@ -229,46 +251,56 @@ export function NodeDetails(props: {
         </Button>
       </header>
       {(props.actions.length > 0 || props.onAsk || props.pausing) && (
-        <div className="flex flex-wrap gap-1.5 border-b p-2">
-          {props.actions.map((a) => {
-            const removes = a.id.startsWith("remove")
-            const Icon = !removes
-              ? a.id === "connect"
-                ? SplineIcon
-                : PencilIcon
-              : Trash2Icon
-            return (
-              <Button
-                key={a.id}
-                size="sm"
-                variant={removes ? "ghost" : "outline"}
-                onClick={() => props.onAction(a.id)}
-              >
-                <Icon /> {a.label}
-              </Button>
-            )
-          })}
-          {props.onAsk && (
-            <Button size="sm" variant="outline" onClick={props.onAsk}>
-              <SparklesIcon /> Ask
+        <div className="flex flex-wrap items-center gap-1.5 border-b px-3 py-2">
+          {first && (
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => props.onAction(first.id)}
+            >
+              <PencilIcon /> {first.label}
             </Button>
           )}
-          {props.pausing &&
-            (["before", "after"] as const).map((when) => (
-              <Button
-                key={when}
-                size="sm"
-                variant={props.pausing![when] ? "secondary" : "outline"}
-                aria-pressed={props.pausing![when]}
-                title={`Runs wait ${when} this node, so that you can look at the state and change it`}
-                onClick={() => props.onPause(when)}
-              >
-                <PauseIcon
-                  className={cn(props.pausing![when] && "text-warn")}
-                />{" "}
-                Pause {when}
-              </Button>
-            ))}
+          {props.pausing && (
+            <Menu
+              button={
+                <Button
+                  size="sm"
+                  variant={
+                    props.pausing.before || props.pausing.after
+                      ? "secondary"
+                      : "outline"
+                  }
+                  title="Runs wait here, so that you can look at the state and change it"
+                />
+              }
+              className="w-44"
+              items={(["before", "after"] as const).map((when) => ({
+                id: when,
+                label: `Pause ${when}`,
+                icon: props.pausing![when] ? CheckIcon : PauseIcon,
+                isOn: props.pausing![when],
+                onPick: () => props.onPause(when),
+              }))}
+            >
+              <PauseIcon /> Pause
+            </Menu>
+          )}
+          {others.length > 0 && (
+            <Menu
+              button={
+                <Button
+                  size="icon-sm"
+                  variant="ghost"
+                  aria-label="More for this node"
+                  title="More"
+                />
+              }
+              items={others}
+            >
+              <EllipsisIcon />
+            </Menu>
+          )}
         </div>
       )}
       <div className="grid min-h-0 grid-cols-[minmax(0,1fr)] content-start gap-4 overflow-y-auto p-3">

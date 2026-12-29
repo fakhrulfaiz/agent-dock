@@ -7,7 +7,7 @@ You need [Docker](https://docs.docker.com/engine/install/), and agent-dock from 
 
 ## Make it
 
-**Publish** on [the page](admin-page.md#publish) shows these commands for one agent, ready to copy.
+**Publish**, under **⋯** on [the page](admin-page.md#publish) shows these commands for one agent, ready to copy.
 
 First see that each agent loads: `uv run dock check my-agent`. Then:
 

@@ -375,7 +375,7 @@ function Row(props: {
             )}
             {(agents.length > 0 || from === "page") && (
               <Button
-                variant={from ? "outline" : "default"}
+                variant="outline"
                 size="sm"
                 aria-label={`${from ? "Replace" : "Set"} ${name}`}
                 onClick={() => setDoing("set")}

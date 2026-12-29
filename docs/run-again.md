@@ -22,7 +22,7 @@ Change what you like and press **Continue from here**. That step does not run ag
 
 ## Stop at a step
 
-*LangGraph.* Press a node on the graph, then **Pause before** or **Pause after**. A yellow mark shows it. Runs from this page then wait there:
+*LangGraph.* Press a node on the graph, then **Pause**, and choose before or after it. A yellow mark shows it. Runs from this page then wait there:
 
 - **Continue** goes on.
 - **State** opens the run at the last step, to look at the state and change it.

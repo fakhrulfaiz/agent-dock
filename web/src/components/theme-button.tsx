@@ -11,7 +11,7 @@ export function ThemeButton(props: { className?: string }) {
       title={dark ? "Light" : "Dark"}
       aria-label={dark ? "Light" : "Dark"}
       variant="ghost"
-      size="icon-sm"
+      size="icon"
       className={props.className}
       onClick={theme.toggle}
     >

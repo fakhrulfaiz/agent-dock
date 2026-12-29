@@ -107,7 +107,7 @@ Give names to choose from, and the person sees them as buttons:
     reply = interrupt({"question": "Send the email?", "choices": ["Send", "Leave it"]})
 ```
 
-A person can still write something else, so treat what you do not know as a no. On the picture, **Add router** with **Decided by** a person writes this for you.
+A person can still write something else, so treat what you do not know as a no. On the picture, **Add**, then **Router**, with **Decided by** a person writes this for you.
 
 ## What the graph chose
 

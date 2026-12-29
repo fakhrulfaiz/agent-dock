@@ -12,8 +12,7 @@ import {
 } from "lucide-react"
 import { useId, useState } from "react"
 
-import { AgentTile } from "@/components/agent-tile"
-import { BrandIcons } from "@/components/brand-icon"
+import { BrandIcon } from "@/components/brand-icon"
 import { Glider } from "@/components/glider"
 import { StateIcon } from "@/components/state"
 import { ThemeButton } from "@/components/theme-button"
@@ -108,12 +107,8 @@ export function AgentList(props: { open?: string; page: string }) {
   const wanted = words.trim().toLowerCase()
   const kinds = Object.entries(dock.kinds)
     .map(([id, k]) => ({
-      ...k,
       id,
-      // Its agents know best: a coding agent has the logo of its program.
-      icons: [
-        ...new Set(agents.filter((a) => a.framework === id).map((a) => a.icon)),
-      ].slice(0, 3),
+      name: k.name,
       count: agents.filter((a) => a.framework === id).length,
     }))
     .filter((k) => k.count)
@@ -144,12 +139,14 @@ export function AgentList(props: { open?: string; page: string }) {
         </h1>
         {canEdit && (
           <Button
-            size="sm"
+            size="icon-sm"
+            aria-label="New agent"
+            title="New agent"
             aria-current={page === "new" ? "page" : undefined}
             nativeButton={false}
             render={<a href="#/new" />}
           >
-            <PlusIcon /> New
+            <PlusIcon />
           </Button>
         )}
       </div>
@@ -170,6 +167,9 @@ export function AgentList(props: { open?: string; page: string }) {
             <Choices
               by={by}
               how={how}
+              kinds={kinds}
+              kind={only}
+              onKind={setKind}
               agents={agents}
               onBy={(next) => {
                 setBy(next)
@@ -179,42 +179,13 @@ export function AgentList(props: { open?: string; page: string }) {
             />
           </InputGroupAddon>
         </InputGroup>
-        {kinds.length > 1 && (
-          <div
-            role="group"
-            aria-label="Show only one framework"
-            className="-mx-0.5 flex flex-wrap gap-0.5"
-          >
-            {kinds.map((k) => (
-              <button
-                key={k.id}
-                type="button"
-                aria-pressed={k.id === only}
-                aria-label={`${k.name}, ${k.count}`}
-                title={k.name}
-                className="flex h-7 items-center gap-1.5 rounded-md border border-transparent px-1.5 text-xs text-muted-foreground tabular-nums transition-colors outline-none hover:bg-sidebar-accent focus-visible:ring-2 focus-visible:ring-ring aria-pressed:border-primary/50 aria-pressed:bg-accent aria-pressed:text-accent-foreground"
-                onClick={() => setKind(k.id === only ? "" : k.id)}
-              >
-                <span
-                  className={cn(
-                    "transition-opacity",
-                    only && k.id !== only && "opacity-45"
-                  )}
-                >
-                  <BrandIcons names={k.icons} />
-                </span>
-                {k.count}
-              </button>
-            ))}
-          </div>
-        )}
       </div>
 
       <div className="min-h-0 flex-1 overflow-y-auto px-2 pb-2">
-        <div className="relative isolate grid grid-cols-[minmax(0,1fr)] gap-1.5">
+        <div className="relative isolate grid grid-cols-[minmax(0,1fr)] gap-3">
           <Glider
             to={shown.some((a) => a.id === open) ? open! : ""}
-            className="-z-10 rounded-lg bg-sidebar-accent shadow-soft"
+            className="-z-10 rounded-lg bg-sidebar-accent"
           />
           {groups.map((g) => (
             <Section
@@ -235,7 +206,7 @@ export function AgentList(props: { open?: string; page: string }) {
                   key={a.id}
                   agent={a}
                   open={a.id === open}
-                  framework={by !== "framework"}
+                  icon={a.icon !== g.icon}
                 />
               ))}
             </Section>
@@ -278,61 +249,43 @@ export function AgentList(props: { open?: string; page: string }) {
           </span>
         </div>
       ) : (
-        <div className="grid shrink-0 gap-0.5 border-t border-sidebar-border p-2">
+        <div className="flex shrink-0 items-center gap-1 p-2 text-muted-foreground">
           <Place
             name="activity"
             page={page}
             icon={ActivityIcon}
             label="Activity"
-          >
-            {runs.length > 0 && (
-              <span className="text-xs font-normal text-primary tabular-nums">
-                {runs.length} running
-              </span>
-            )}
-            {questions.length > 0 && (
-              <span className="pops ml-auto rounded-full bg-warn px-1.5 text-xs text-background tabular-nums">
-                {questions.length}
-                <span className="sr-only"> waiting for you</span>
-              </span>
-            )}
-          </Place>
+            count={questions.length}
+            counts="waiting for you"
+            works={runs.length > 0}
+          />
           <Place
             name="keys"
             page={page}
             icon={KeyRoundIcon}
             label="Keys and accounts"
-          >
-            {keyless > 0 && (
-              <span
-                className="ml-auto rounded-full bg-warn px-1.5 text-xs text-background tabular-nums"
-                title="Agents that need a key"
-              >
-                {keyless}
-                <span className="sr-only"> agents need a key</span>
-              </span>
-            )}
-          </Place>
+            count={keyless}
+            counts={keyless === 1 ? "agent needs a key" : "agents need a key"}
+          />
           <Place
             name="connect"
             page={page}
             icon={PlugIcon}
             label="Connect other apps"
           />
-          <div className="mt-1 flex gap-1 border-t border-sidebar-border pt-1.5 text-muted-foreground">
-            <ThemeButton />
-            <Button
-              title="Sign out"
-              aria-label="Sign out"
-              variant="ghost"
-              size="icon-sm"
-              onClick={() =>
-                dock.anyUnsaved ? setLeaving(true) : dock.signOut()
-              }
-            >
-              <LogOutIcon />
-            </Button>
-          </div>
+          <span className="flex-1" />
+          <ThemeButton />
+          <Button
+            title="Sign out"
+            aria-label="Sign out"
+            variant="ghost"
+            size="icon"
+            onClick={() =>
+              dock.anyUnsaved ? setLeaving(true) : dock.signOut()
+            }
+          >
+            <LogOutIcon />
+          </Button>
         </div>
       )}
     </nav>
@@ -345,18 +298,35 @@ function Place(props: {
   page: string // the open one
   icon: LucideIcon
   label: string
-  children?: React.ReactNode
+  count?: number
+  counts?: string // what the number is of
+  works?: boolean // something runs right now
 }) {
-  const { icon: Icon } = props
+  const { icon: Icon, label, count = 0 } = props
+  const words = [
+    label,
+    count > 0 && `${count} ${props.counts}`,
+    props.works && "agents are working",
+  ]
+    .filter(Boolean)
+    .join(", ")
   return (
     <a
       href={`#/${props.name}`}
       aria-current={props.page === props.name ? "page" : undefined}
-      className="flex h-8 min-w-0 items-center gap-2 rounded-lg px-2 text-sm font-medium transition-colors outline-none hover:bg-sidebar-accent focus-visible:ring-2 focus-visible:ring-ring aria-[current]:bg-sidebar-accent"
+      aria-label={words}
+      title={words}
+      className="relative grid size-8 place-items-center rounded-lg transition-colors outline-none hover:bg-sidebar-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring aria-[current]:bg-sidebar-accent aria-[current]:text-foreground"
     >
-      <Icon aria-hidden className="size-4 shrink-0" />
-      <span className="truncate">{props.label}</span>
-      {props.children}
+      <Icon
+        aria-hidden
+        className={cn("size-4", props.works && "text-primary")}
+      />
+      {count > 0 && (
+        <span className="pops absolute -top-0.5 -right-0.5 min-w-4 rounded-full bg-warn px-1 text-center text-[10px] leading-4 font-semibold text-background tabular-nums">
+          {count}
+        </span>
+      )}
     </a>
   )
 }
@@ -365,11 +335,15 @@ function Place(props: {
 function Choices(props: {
   by: By
   how: How | ""
+  kinds: { id: string; name: string; count: number }[]
+  kind: string // only this one
+  onKind: (id: string) => void
   agents: Agent[]
   onBy: (by: By) => void
   onHow: (how: How | "") => void
 }) {
-  const { by, how, agents } = props
+  const { by, how, agents, kinds, kind } = props
+  const filters = Boolean(how || kind)
   return (
     <Popover>
       <PopoverTrigger
@@ -377,10 +351,10 @@ function Choices(props: {
           <InputGroupButton
             size="icon-xs"
             aria-label={
-              how ? "Group and filter, a filter is on" : "Group and filter"
+              filters ? "Group and filter, a filter is on" : "Group and filter"
             }
             title="Group and filter"
-            className={cn(how && "bg-accent text-primary")}
+            className={cn(filters && "bg-accent text-primary")}
           />
         }
       >
@@ -388,7 +362,7 @@ function Choices(props: {
       </PopoverTrigger>
       <PopoverContent
         align="start"
-        className="w-56 gap-3"
+        className="max-h-[70vh] w-56 gap-3 overflow-y-auto"
         // It sits in the box of the search, which takes the focus on a click.
         onClick={(e) => e.stopPropagation()}
       >
@@ -411,6 +385,17 @@ function Choices(props: {
           value={how}
           onChange={props.onHow}
         />
+        {kinds.length > 1 && (
+          <Options
+            label="Made with"
+            options={[
+              { id: "", name: "Anything", count: agents.length },
+              ...kinds,
+            ]}
+            value={kind}
+            onChange={props.onKind}
+          />
+        )}
       </PopoverContent>
     </Popover>
   )
@@ -466,16 +451,24 @@ function Section(props: {
   const waiting = group.agents.filter((a) => howOf(a) === "needs").length
   return (
     <Collapsible open={props.open} onOpenChange={props.onOpen}>
-      <CollapsibleTrigger className="group/head flex h-7 w-full items-center gap-1.5 rounded-md px-1.5 text-xs font-medium text-muted-foreground transition-colors outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring">
-        <ChevronRightIcon
-          aria-hidden
-          className="size-3.5 transition-transform duration-200 ease-out-expo group-aria-expanded/head:rotate-90 motion-reduce:transition-none"
-        />
+      <CollapsibleTrigger className="group/head flex h-7 w-full items-center gap-2.5 rounded-md px-2 text-xs text-muted-foreground transition-colors outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring">
+        {group.icon && <BrandIcon name={group.icon} />}
         {group.name}
-        <span className="font-normal tabular-nums">{group.agents.length}</span>
+        {!props.open && (
+          <span className="tabular-nums">{group.agents.length}</span>
+        )}
         {!props.open && waiting > 0 && (
           <span className="ml-auto text-warn">{waiting} waiting</span>
         )}
+        <ChevronRightIcon
+          aria-hidden
+          className={cn(
+            "size-3.5 transition-[rotate,opacity] duration-200 ease-out-expo group-aria-expanded/head:rotate-90 motion-reduce:transition-none",
+            !(!props.open && waiting) && "ml-auto",
+            props.open &&
+              "opacity-0 group-hover/head:opacity-100 group-focus-visible/head:opacity-100"
+          )}
+        />
       </CollapsibleTrigger>
       <CollapsibleContent className="h-(--collapsible-panel-height) overflow-hidden transition-[height,opacity] duration-200 ease-out-expo data-ending-style:h-0 data-ending-style:opacity-0 data-starting-style:h-0 data-starting-style:opacity-0 motion-reduce:transition-none">
         {rows}
@@ -484,53 +477,34 @@ function Section(props: {
   )
 }
 
-function Row(props: { agent: Agent; open: boolean; framework: boolean }) {
+function Row(props: { agent: Agent; open: boolean; icon: boolean }) {
   const { agent: a, open } = props
   const state = dock.stateOf(a)
-  const more = props.framework
-    ? dock.kindOf(a).name
-    : (a.model ?? a.description)
   return (
     <li>
       <a
         href={linkTo(a.id)}
         aria-current={open ? "page" : undefined}
+        title={
+          [state !== "ready" && STATES[state], a.description]
+            .filter(Boolean)
+            .join(". ") || undefined
+        }
         className={cn(
-          "flex min-h-11 items-center gap-2.5 rounded-lg px-1.5 py-1 transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring",
-          !open && "hover:bg-sidebar-accent/55"
+          "flex h-8 items-center gap-2.5 rounded-lg px-2 text-sm transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring",
+          open ? "font-medium" : "hover:bg-sidebar-accent/55"
         )}
       >
-        <AgentTile icon={a.icon} live={state === "running"} />
-        <span className="min-w-0 flex-1">
-          <span
-            className={cn(
-              "block truncate text-sm leading-5",
-              open ? "font-semibold" : "font-medium"
-            )}
-          >
-            {a.name}
-          </span>
-          {state === "ready" ? (
-            more && (
-              <span className="block truncate text-xs leading-4 text-muted-foreground">
-                {more}
-              </span>
-            )
-          ) : (
-            <span
-              className={cn(
-                "flex items-center gap-1 text-xs leading-4 text-muted-foreground",
-                state === "failed" && "text-destructive",
-                ["needs_key", "new", "input_required"].includes(state) &&
-                  "text-warn",
-                state === "running" && "text-primary"
-              )}
-            >
-              <StateIcon state={state} />
-              {STATES[state]}
-            </span>
-          )}
+        <span aria-hidden className="w-4 shrink-0">
+          {props.icon && <BrandIcon name={a.icon} />}
         </span>
+        <span className="min-w-0 flex-1 truncate">{a.name}</span>
+        {state !== "ready" && (
+          <>
+            <StateIcon state={state} />
+            <span className="sr-only">{STATES[state]}</span>
+          </>
+        )}
       </a>
     </li>
   )

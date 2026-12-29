@@ -283,6 +283,7 @@
   outline-offset: 3px;
 }
 .react-flow__controls {
+  margin: 12px;
   overflow: hidden;
   border-radius: 0.5rem;
   box-shadow: var(--soft-shadow);
@@ -327,6 +328,13 @@
 }
 .react-flow__attribution {
   background: transparent;
+}
+
+/* Where a node can go in shows once a mouse is over the graph. A finger has none, so there they stay. */
+@media (hover: hover) {
+  .board:not(:hover, :focus-within) .plus {
+    opacity: 0;
+  }
 }
 
 /* Colours of code. */

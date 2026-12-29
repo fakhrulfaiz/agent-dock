@@ -63,7 +63,7 @@ A tool is known to the agent by both names together: `github_search_issues`.
 | LangGraph | A model gets them where your graph says so, see below |
 | Python function | `context.use("github_search_issues", query="login")` returns the answer as text. `context.tools` lists what there is |
 
-In a LangGraph agent, choose **Add node**, then **Tools for a model**, and tick the server. In code:
+In a LangGraph agent, choose **Add** and **Node**, then **Tools for a model**, and tick the server. In code:
 
 ```python
 from dock_tools import mcp_tools

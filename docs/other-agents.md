@@ -31,7 +31,7 @@ agents:
 | Python function | `context.ask_agent("writer", "A poem about rain")` |
 | JavaScript, Go | `await run.askAgent("writer", "…")`, `run.AskAgent("writer", "…")` |
 
-For a graph, choose **Add node** on the picture, then **Another agent**: which agent, which field of the state it gets, and where its reply goes. In code:
+For a graph, choose **Add** and **Node** on the picture, then **Another agent**: which agent, which field of the state it gets, and where its reply goes. In code:
 
 ```python
 from dock_tools import ask_agent

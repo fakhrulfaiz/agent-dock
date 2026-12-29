@@ -49,7 +49,7 @@ export function RunTotals({ sums, time }: { sums: Totals; time?: string }) {
           </Stat>
         )}
       </dl>
-      {days.length > 1 && (
+      {days.filter((day) => day.runs).length > 1 && (
         <div className="flex min-w-48 flex-1 basis-72 gap-6">
           <Bars
             name={cut ? "Runs, last 90 days" : "Runs per day"}

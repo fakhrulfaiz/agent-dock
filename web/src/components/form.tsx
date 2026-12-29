@@ -61,16 +61,16 @@ export function Card(props: {
 }) {
   const id = useId()
   const [open, setOpen] = useState(false)
-  const body = cn("grid gap-4 p-4", props.className)
+  const body = cn("grid gap-4", props.className, props.folds && "pt-4 pb-6")
   if (props.folds)
     return (
       <Collapsible
         open={open}
         onOpenChange={setOpen}
-        className="overflow-hidden rounded-xl bg-well"
+        className="border-t first:border-t-0"
       >
         <h3>
-          <CollapsibleTrigger className="flex w-full items-center gap-2 px-4 py-3 text-left text-sm font-semibold outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset">
+          <CollapsibleTrigger className="flex w-full items-center gap-2 pt-4 pb-1 text-left text-sm font-semibold outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset">
             <ChevronRightIcon
               aria-hidden
               className={cn("size-4 transition-transform", open && "rotate-90")}
@@ -78,7 +78,7 @@ export function Card(props: {
             {props.title}
           </CollapsibleTrigger>
         </h3>
-        <CollapsibleContent className={cn("border-t", body)}>
+        <CollapsibleContent className={body}>
           {props.children}
         </CollapsibleContent>
       </Collapsible>
@@ -86,9 +86,9 @@ export function Card(props: {
   return (
     <section
       aria-labelledby={id}
-      className="overflow-hidden rounded-xl bg-well"
+      className="border-t py-5 first:border-t-0 first:pt-0"
     >
-      <header className="border-b px-4 py-3">
+      <header className="mb-4">
         <h3 id={id} className="text-sm font-semibold">
           {props.title}
         </h3>

@@ -1,24 +1,18 @@
 import {
-  AppWindowIcon,
-  CodeXmlIcon,
-  DatabaseIcon,
-  FlaskConicalIcon,
-  GitCommitVerticalIcon,
-  HistoryIcon,
-  ListChecksIcon,
+  EllipsisIcon,
+  LoaderCircleIcon,
   MessageSquareIcon,
   RefreshCwIcon,
-  Settings2Icon,
   SparklesIcon,
   UploadIcon,
-  WorkflowIcon,
 } from "lucide-react"
 import { useEffect, useRef, useState, useSyncExternalStore } from "react"
 import { useDefaultLayout } from "react-resizable-panels"
 
 import { AskPanel } from "@/components/ask-panel"
 import { Activity } from "@/components/activity"
-import { AgentTile } from "@/components/agent-tile"
+import { BrandIcon } from "@/components/brand-icon"
+import { Menu } from "@/components/menu"
 import { AgentList } from "@/components/agent-list"
 import { Glider } from "@/components/glider"
 import { ChatView } from "@/components/chat-view"
@@ -206,7 +200,7 @@ function Wide({ agent, list, main }: Parts) {
               ref={button}
               variant="outline"
               size="sm"
-              className="absolute top-5 right-4 z-20"
+              className="absolute top-2.5 right-3 z-20"
               onClick={() => {
                 dock.showChat(true)
                 requestAnimationFrame(() =>
@@ -390,32 +384,29 @@ function Main(props: {
   const { id } = agent
   const isNew = agent.state === "new"
   // Agents without a picture have their work in its place.
-  type Part = [Tab, string, typeof WorkflowIcon]
+  type Part = [Tab, string]
   const first: Part = dock.hasPicture(agent)
-    ? ["graph", "Graph", WorkflowIcon]
-    : ["work", "Work", ListChecksIcon]
+    ? ["graph", "Graph"]
+    : ["work", "Work"]
   const tabs: Part[] = [
     first,
-    ["code", "Code", CodeXmlIcon],
-    ...(agent.app === "pages"
-      ? ([["app", "App", AppWindowIcon]] as Part[])
-      : []),
-    ...(dock.look(id)?.inside?.data
-      ? ([["data", "Data", DatabaseIcon]] as Part[])
-      : []),
-    ["runs", "Runs", HistoryIcon],
+    ["code", "Code"],
+    ...(agent.app === "pages" ? ([["app", "App"]] as Part[]) : []),
+    ...(dock.look(id)?.inside?.data ? ([["data", "Data"]] as Part[]) : []),
+    ["runs", "Runs"],
     ...(dock.kindOf(agent).code === false
       ? []
       : ([
-          ["tests", "Tests", FlaskConicalIcon],
-          ["versions", "Versions", GitCommitVerticalIcon],
+          ["tests", "Tests"],
+          ["versions", "Versions"],
         ] as Part[])),
-    ["settings", "Settings", Settings2Icon],
+    ["settings", "Settings"],
   ]
   const publishing = props.tab === "publish" && dock.canEdit
   const tab: Tab = publishing
     ? "publish"
     : (tabs.find(([name]) => name === props.tab)?.[0] ?? first[0])
+  const state = dock.stateOf(agent)
   const look = dock.look(id)
   const inside = look?.inside
   // Those for which it could not load, or else those it needs for a message.
@@ -448,116 +439,124 @@ function Main(props: {
     inside?.where && `${inside.where.file}:${Math.round(inside.where.line)}`
   return (
     <div className="flex h-full min-h-0 flex-col">
-      <header className="shrink-0 border-b px-4 pt-3">
+      <header className="@container shrink-0 border-b px-4">
         <div
           className={cn(
-            "flex items-center gap-3",
-            !dock.chatOpen && !asking && "min-[861px]:pr-20"
+            "flex flex-wrap items-center gap-x-4",
+            !dock.chatOpen && !asking && "min-[861px]:pr-18"
           )}
         >
-          <AgentTile
-            icon={agent.icon}
-            live={dock.stateOf(agent) === "running"}
-            className="size-10 rounded-xl [&>svg]:size-6"
-          />
-          <div className="min-w-0 flex-1">
-            <div className="flex items-center gap-2.5">
-              <h2 className="truncate text-lg leading-6 font-semibold tracking-tight">
-                {agent.name}
-              </h2>
-              <State state={dock.stateOf(agent)} pill />
-            </div>
-            <p
-              className="flex min-w-0 gap-2 text-xs leading-5 text-muted-foreground"
-              title={agent.description}
+          <div className="flex h-11 min-w-0 flex-1 items-center gap-2.5 @2xl:h-12 @2xl:max-w-44 @2xl:flex-none @4xl:max-w-xs">
+            <BrandIcon name={agent.icon} className="size-5" />
+            <h2
+              className="truncate text-[15px] font-semibold tracking-tight"
+              title={[agent.name, agent.description].filter(Boolean).join(": ")}
             >
-              <span className="shrink-0 font-medium text-foreground">
-                {dock.kindOf(agent).name}
+              {agent.name}
+            </h2>
+            {state !== "ready" && (
+              <span title={STATES[state]} className="shrink-0">
+                <State state={state} />
               </span>
-              {agent.model && (
-                <span className="shrink-0 truncate">{agent.model}</span>
-              )}
-              <span className="truncate">{agent.description}</span>
-            </p>
+            )}
           </div>
-          <span
-            role="status"
-            className="hidden shrink-0 text-xs text-muted-foreground min-[1500px]:block"
-          >
-            {look?.checked &&
-              !look.busy &&
-              inside &&
-              `${inside.ok ? "Loaded" : "Does not load"} ${clock(look.checked)}`}
-          </span>
-          {asks && (
-            <Button
-              variant={asking ? "secondary" : "outline"}
-              size="sm"
-              title="A coding agent changes a copy of this agent"
-              aria-expanded={asking}
-              onClick={() => (asking ? dock.stopAsking(id) : dock.ask(id))}
-            >
-              <SparklesIcon />
-              <span className="max-[560px]:sr-only">Ask</span>
-            </Button>
-          )}
-          {dock.canEdit && (
-            <Button
-              variant={publishing ? "secondary" : "outline"}
-              size="sm"
-              title="Take this agent to a server"
-              aria-expanded={publishing}
-              onClick={() => go(linkTo(id, publishing ? undefined : "publish"))}
-            >
-              <UploadIcon />
-              <span className="max-[560px]:sr-only">Publish</span>
-            </Button>
-          )}
-          {!isNew && (
-            <Button
-              variant="outline"
-              size="sm"
-              title="Reads its files again and tries to load it"
-              onClick={() => void dock.open(id, true)}
-            >
-              <RefreshCwIcon
-                className={cn(
-                  look?.busy && "animate-spin motion-reduce:animate-none"
-                )}
-              />
-              <span className="max-[560px]:sr-only">
-                {look?.busy ? "Loading…" : "Load again"}
-              </span>
-            </Button>
-          )}
-        </div>
-        <div className="@container">
           <nav
             aria-label="Agent"
-            className="relative mt-2 -mb-px flex gap-1 overflow-x-auto max-[560px]:gap-0"
+            className="relative order-last -mb-px flex basis-full gap-1 overflow-x-auto @2xl:order-none @2xl:min-w-0 @2xl:flex-1 @2xl:basis-0"
           >
             <Glider to={tab} className="border-b-2 border-primary" />
-            {tabs.map(([name, label, Icon]) => (
+            {tabs.map(([name, label]) => (
               <a
                 key={name}
                 ref={name === tab ? inView : undefined}
                 href={linkTo(id, name)}
                 aria-current={name === tab ? "page" : undefined}
                 className={cn(
-                  "flex h-9 items-center gap-1.5 rounded-md px-2.5 text-sm text-muted-foreground transition-colors outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring @max-2xl:px-1.5",
-                  name === tab && "font-medium text-primary hover:text-primary"
+                  "flex h-9 shrink-0 items-center gap-1.5 rounded-md px-2 text-sm text-muted-foreground transition-colors outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset @2xl:h-12",
+                  name === tab && "font-medium text-foreground"
                 )}
               >
-                <Icon aria-hidden className="size-4 @max-2xl:hidden" />
                 {label}
                 {(name === "code"
                   ? dock.unsaved(id)
                   : name === "settings" && dock.forms.has(id)) && (
-                  <span className="text-xs text-warn">unsaved</span>
+                  <span
+                    role="img"
+                    aria-label="Unsaved"
+                    title="Unsaved"
+                    className="size-1.5 rounded-full bg-warn"
+                  />
                 )}
               </a>
             ))}
           </nav>
+          <div className="flex shrink-0 items-center gap-1">
+            {asks && (
+              <Button
+                variant={asking ? "secondary" : "ghost"}
+                size="sm"
+                title="A coding agent changes a copy of this agent"
+                aria-expanded={asking}
+                onClick={() => (asking ? dock.stopAsking(id) : dock.ask(id))}
+              >
+                <SparklesIcon /> Ask
+              </Button>
+            )}
+            <Menu
+              button={
+                <Button
+                  variant="ghost"
+                  size="icon-sm"
+                  aria-label={look?.busy ? "Loading, more" : "More"}
+                  title={look?.busy ? "Loading…" : "More"}
+                />
+              }
+              about={
+                <>
+                  <span className="text-foreground">
+                    {[dock.kindOf(agent).name, agent.model]
+                      .filter(Boolean)
+                      .join(", ")}
+                  </span>
+                  {agent.description && <span>{agent.description}</span>}
+                  {look?.checked && !look.busy && inside && (
+                    <span>
+                      {inside.ok ? "Loaded" : "Does not load"}{" "}
+                      {clock(look.checked)}
+                    </span>
+                  )}
+                </>
+              }
+              items={[
+                ...(dock.canEdit
+                  ? [
+                      {
+                        id: "publish",
+                        label: "Publish",
+                        icon: UploadIcon,
+                        onPick: () => go(linkTo(id, "publish")),
+                      },
+                    ]
+                  : []),
+                ...(isNew
+                  ? []
+                  : [
+                      {
+                        id: "load",
+                        label: "Load again",
+                        icon: RefreshCwIcon,
+                        onPick: () => void dock.open(id, true),
+                      },
+                    ]),
+              ]}
+            >
+              {look?.busy ? (
+                <LoaderCircleIcon className="animate-spin motion-reduce:animate-none" />
+              ) : (
+                <EllipsisIcon />
+              )}
+            </Menu>
+          </div>
         </div>
       </header>
       {agent.account && dock.canEdit && (signedOut || refused) && (

@@ -110,8 +110,10 @@ export function ChatView(props: { agent: Agent; onHide?: () => void }) {
           : "Queued: the agent works on another message"
   return (
     <section aria-label="Chat" className="flex h-full min-h-0 flex-col">
-      <header className="flex h-14 shrink-0 items-center justify-between gap-1 border-b px-4">
-        <h2 className="flex-1 text-[15px] font-semibold">Chat</h2>
+      <header className="flex h-12 shrink-0 items-center justify-between gap-1 px-4">
+        <h2 className="flex-1 text-sm font-medium text-muted-foreground">
+          Chat
+        </h2>
         <Button
           variant="ghost"
           size="icon-sm"
