@@ -4,13 +4,27 @@ import { useEffect, useState } from "react"
 
 import { Problem } from "@/components/form"
 import { Button } from "@/components/ui/button"
-import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select"
+import {
+  NativeSelect,
+  NativeSelectOptGroup,
+  NativeSelectOption,
+} from "@/components/ui/native-select"
 import { get, messageOf, of, send } from "@/lib/api"
 import { dock } from "@/lib/dock"
 import type { Agent } from "@/lib/types"
 
-type Part = { entry: string; framework: string; uses: string[] }
+type Part = {
+  entry: string
+  framework: string
+  uses: string[]
+  runs_in?: string[]
+  web?: boolean
+}
 type Parts = { now: string | null; alone: boolean; agents: Part[] }
+
+/** Those that have others work for them. Projects often keep an older one beside it. */
+const mains = (found: Parts) =>
+  found.agents.filter((one) => one.uses.length || one.web)
 
 const short = (entry: string) => entry.split(":").reverse().join(" in ")
 
@@ -50,6 +64,19 @@ function Choice({ agent, found }: { agent: Agent; found: Parts }) {
     }
     setBusy(false)
   }
+  const leads = mains(found)
+  const option = (one: Part) => (
+    <NativeSelectOption key={one.entry} value={one.entry}>
+      {[
+        short(one.entry),
+        one.uses.length > 0 && `uses ${one.uses.length} others`,
+        one.runs_in?.length &&
+          `${one.web ? "web app" : "in"} ${one.runs_in[0]}`,
+      ]
+        .filter(Boolean)
+        .join(", ")}
+    </NativeSelectOption>
+  )
   return (
     <>
       <NativeSelect
@@ -64,12 +91,18 @@ function Choice({ agent, found }: { agent: Agent; found: Parts }) {
             Another one
           </NativeSelectOption>
         )}
-        {found.agents.map((one) => (
-          <NativeSelectOption key={one.entry} value={one.entry}>
-            {short(one.entry)}
-            {one.uses.length > 0 && `, leads ${one.uses.length}`}
-          </NativeSelectOption>
-        ))}
+        {leads.length > 0 ? (
+          <>
+            <NativeSelectOptGroup label="Main agents">
+              {leads.map(option)}
+            </NativeSelectOptGroup>
+            <NativeSelectOptGroup label="Single agents">
+              {found.agents.filter((one) => !leads.includes(one)).map(option)}
+            </NativeSelectOptGroup>
+          </>
+        ) : (
+          found.agents.map(option)
+        )}
       </NativeSelect>
       <Problem>{wrong}</Problem>
     </>
@@ -82,14 +115,20 @@ export function OtherParts({ agent }: { agent: Agent }) {
   const name = `agent-dock.parts.${agent.id}`
   const [closed, setClosed] = useState(() => !!localStorage.getItem(name))
   if (!found?.alone || found.agents.length < 2 || closed) return null
+  const leads = mains(found).length
   return (
-    <div className="flex flex-wrap items-center gap-x-3 gap-y-2 border-b px-4 py-2 text-sm">
-      <span>{found.agents.length} agents in this code. Runs</span>
-      <Choice agent={agent} found={found} />
+    <div className="flex items-start gap-2 border-b px-4 py-2 text-sm">
+      <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-2">
+        <span>
+          {leads > 1
+            ? `${leads} main agents in this code. The one that answers:`
+            : `${found.agents.length} agents in this code. The one that answers:`}
+        </span>
+        <Choice agent={agent} found={found} />
+      </div>
       <Button
         variant="ghost"
         size="icon-sm"
-        className="ml-auto"
         aria-label="Close"
         title="Close. It stays under Settings"
         onClick={() => {

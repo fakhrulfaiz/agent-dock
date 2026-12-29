@@ -6,6 +6,7 @@ import psutil
 import pytest
 
 from dock import waiting
+from dock.mending import still_needed
 from helpers import reply_of, wait_until, write_agent
 from samples import fake_programs
 from test_connect import TALK
@@ -114,6 +115,12 @@ def test_a_repair_keeps_the_ai_unless_the_person_chose_another(new):
     done = ended(dock)
     assert "whose key is in GROQ_API_KEY" in asked(place)[1] and "Do not change which AI" not in asked(place)[1]
     assert (done["end"], done["ai"]) == ("repaired", {"from": ["OpenAI"], "to": ["Groq"]}), done
+
+
+def test_what_a_person_has_to_give_is_read_from_the_answer():
+    said = "I repaired it.\n\n**Still needed:**\n- `DEEPSEEK_API_KEY`: a key\n- `app/art.db`: the table paintings\n"
+    assert still_needed(said) == ["DEEPSEEK_API_KEY: a key", "app/art.db: the table paintings"]
+    assert still_needed("Still needed: nothing.") == [] == still_needed("Done")
 
 
 def test_the_same_problem_again_ends_it(new):

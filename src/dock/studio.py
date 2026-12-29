@@ -13,6 +13,7 @@ import time
 import tomllib
 from collections.abc import Callable
 from dataclasses import replace
+from functools import partial
 from pathlib import Path
 from urllib.parse import quote, urlsplit
 
@@ -556,6 +557,7 @@ class Studio:
         one = next((one for one in found["agents"] if one["entry"] == body.get("entry")), None)
         if one is None:
             raise FileProblem("There is no such agent in this code")
+        await self.change(partial(self.helper.keep, entry=one["entry"]), agent)  # a repair keeps what a person chose
         now = await self.change(files.read, agent.directory, "agent.yaml")
         text = starters.with_setting(starters.with_setting(now["text"], "entry", one["entry"]), "framework", one["framework"])
         return await self.rewrite(agent, ON_PAGE, files.write, agent.directory, "agent.yaml", text, now["version"])

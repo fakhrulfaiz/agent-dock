@@ -21,6 +21,8 @@ class Part:
     place: Place
     sure: int  # how likely it is that it can be loaded by this name
     uses: list[Place] = field(default_factory=list)  # other parts, also through others
+    runs_in: list[str] = field(default_factory=list)  # files that have it work, the web app first
+    web: int = 0  # whether the web app of the project has it work, see web_app
 
     @property
     def entry(self) -> str:
@@ -129,6 +131,16 @@ class Uses:
             place = following
         return None
 
+    def behind(self, module: str) -> set[str]:
+        """The files that it brings in, also through others."""
+        seen, open_ = set(), [module]
+        while open_:
+            for there, _ in self.brought[open_.pop()].values():
+                if there not in seen:
+                    seen.add(there)
+                    open_.append(there)
+        return seen
+
     def direct(self, place: Place) -> set[Place]:
         if place in self.known:
             return self.known[place]
@@ -155,6 +167,31 @@ def connect(parts: list[Part], uses: Uses) -> None:
     places = {one.place for one in parts}
     for one in parts:
         one.uses = sorted((uses.all(one.place) & places) - {one.place})
+    tops = leading(parts)
+    homes = {module for module, _ in places}
+    for module, tree in uses.trees.items():
+        if module in homes or any(home.startswith(f"{module}.") for home in homes):
+            continue  # a package that only passes it on
+        web, file = web_app(tree), f"{module.replace('.', '/')}.py"
+        near = uses.behind(module) if web else set()
+        reached = {uses.find(place) for place in uses.brought[module].values()}
+        for one in tops:
+            if one.place in reached or one.place[0] in near:
+                one.runs_in = sorted({*one.runs_in, file}, key=lambda path: (not web or path != file, path))
+                one.web = max(one.web, web)
+
+
+SERVERS = {"FastAPI", "Flask", "Starlette", "Quart", "Sanic", "Litestar"}
+PAGES = {"gradio", "streamlit", "chainlit"}
+
+
+def web_app(tree: ast.Module) -> int:
+    """2 for a server, 1 for a page that is often only a demo, else 0."""
+    calls = {node.func.id if isinstance(node.func, ast.Name) else getattr(node.func, "attr", "") for node in ast.walk(tree) if isinstance(node, ast.Call)}
+    if calls & SERVERS:
+        return 2
+    brought = {(node.module or "").split(".")[0] for node in ast.walk(tree) if isinstance(node, ast.ImportFrom)}
+    return int(bool(PAGES & (brought | {a.name.split(".")[0] for node in ast.walk(tree) if isinstance(node, ast.Import) for a in node.names})))
 
 
 def leading(parts: list[Part]) -> list[Part]:
@@ -164,7 +201,7 @@ def leading(parts: list[Part]) -> list[Part]:
 
 
 def leader(parts: list[Part], uses: Uses) -> Part | None:
-    """The best one: one that can be loaded without arguments, then the one that uses the most others."""
+    """The best one: one that can be loaded without arguments, then the one that the web app has work, then the one that uses the most others."""
     found = leading(parts)
     if not found:
         return None
@@ -173,7 +210,7 @@ def leader(parts: list[Part], uses: Uses) -> Part | None:
     # Of equal ones in a file the last counts, and of equal files the first.
     best, most = None, None
     for one in found:
-        weight = (one.sure > 10, len(one.uses), direct(one), bool(one.uses) and named(one), one.sure)
+        weight = (one.sure > 10, one.web, len(one.uses), direct(one), bool(one.runs_in), bool(one.uses) and named(one), one.sure)
         if most is None or weight > most or (weight == most and one.place[0] == best.place[0]):
             best, most = one, weight
     return best

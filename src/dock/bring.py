@@ -334,10 +334,10 @@ def choices(project: Project, entry: str) -> dict:
     if now and not any(one.place == now for one in found):  # such as a graph that is compiled there
         now = next((one.place for one in found if one.place in uses.direct(now)), now) if f"{TEAM}:run" != entry else now
     tops = parts.leading(found)
-    listed = sorted(found, key=lambda one: (one not in tops, -len(one.uses)))[:MOST_PARTS]
+    listed = sorted(found, key=lambda one: (one not in tops, -one.web, -len(one.uses), not one.runs_in))[:MOST_PARTS]
     return {
         "now": next((compiled(trees, one) for one in listed if one.place == now), None), "alone": bool(now) and any(one.place not in near and one.sure > 10 for one in tops),
-        "agents": [{"entry": compiled(trees, one), "framework": one.kind, "uses": [":".join(place) for place in one.uses]} for one in listed],
+        "agents": [{"entry": compiled(trees, one), "framework": one.kind, "uses": [":".join(place) for place in one.uses], "runs_in": one.runs_in, "web": one.web > 0} for one in listed],
     }
 
 

@@ -92,12 +92,15 @@ export function SetUp({ agent }: { agent: Agent }) {
   if (job?.end === "repaired")
     return (
       <Middle>
-        <p role="status">It works now</p>
+        <p role="status">
+          {job.left?.length ? "It loads now" : "It works now"}
+        </p>
         <p className="text-xs text-muted-foreground">
           {job.files.length === 1 ? "1 file" : `${job.files.length} files`}{" "}
           changed{job.cost !== null && ` · ${dollars(job.cost)}`}
         </p>
         <OtherAI ai={job.ai} />
+        <StillNeeded left={job.left} />
         {dock.canEdit && (
           <div className="flex flex-wrap justify-center gap-2">
             <Button variant="outline" onClick={() => dock.seeChanges(id, true)}>
@@ -396,6 +399,20 @@ function useOtherAI(names: string[]) {
   return { known: !!listed, there, forModel, nameOf }
 }
 
+const StillNeeded = ({ left }: { left?: string[] }) =>
+  left?.length ? (
+    <div className="grid w-full shrink-0 gap-1 text-left">
+      <p className="font-medium">Still needed from you</p>
+      <ul className="grid list-disc gap-1 pl-5 text-muted-foreground">
+        {left.map((one) => (
+          <li key={one} className="wrap-anywhere">
+            {one}
+          </li>
+        ))}
+      </ul>
+    </div>
+  ) : null
+
 const OtherAI = ({ ai }: { ai: SetUpJob["ai"] }) =>
   ai ? (
     <span className="text-warn">
@@ -470,6 +487,7 @@ export function MissingValues(props: {
           {job.cost !== null && ` · ${dollars(job.cost)}`}
         </span>
         <OtherAI ai={job.ai} />
+        <StillNeeded left={job.left} />
         <Button
           size="sm"
           variant="outline"

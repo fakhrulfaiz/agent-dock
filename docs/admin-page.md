@@ -313,7 +313,7 @@ Choose **Code I have**, then where the code is:
 **Several agents in the code.** agent-dock reads who uses whom, and takes the one that leads: a graph with other agents as nodes, or that calls them in a node or a tool, or hands
 over to them. A node that is a whole agent shows on the graph with its own nodes inside. When plain Python has them work in turn, in a function that takes one text, that function
 answers, through a small file `dock_team.py`; then there is no graph. When some agents have nothing to do with the chosen one, a line above the graph lets you choose, and
-**Settings**, **Entry** always does. For a folder of examples, the choice is only a guess.
+**Settings**, **Entry** always does. Main agents come first, with how many others each uses and the file that runs it. The one that the web app of the project has work, such as `server.py`, is first: with old and new ones in the code, that is usually the right one. For a folder of examples, the choice is only a guess.
 
 agent-dock copies the files into `agents`. The original stays as it is. **Set up** installs its packages and runs its code as you, so do that only
 with code you trust. `.env` files, keys, databases and hidden files are left out.
@@ -330,6 +330,9 @@ loaded, also without the big downloads. Only this asks a model. It gets up to 3 
 the problems before. This goes on when you close the page. **Stop** ends it, **Watch** shows the try under way. It also ends when a problem comes back, when the coding agent
 changes nothing or asks something, after 15 minutes for one try, or at the limit beside the button (0.10 US dollars unless you change it). With a subscription nobody knows
 what a try costs, so there only the number of tries and the time limit it.
+
+**It follows the project, not only the error.** The coding agent reads README and AGENTS.md first, and then what is connected: agent-dock reads from the code, without a model, which file uses which. It is told which agents the code has, which one the web app uses, what starts the project and which data is not there. It can make another agent the entry when
+the one in use was only a guess, but keeps one that you chose. At the end you see **Still needed from you**, such as a key or a file and where it goes. This can take longer than repairing one line.
 
 **Its AI stays yours to choose.** A repair keeps the provider and the model of the code, also when that key is missing. When you have the key of another provider, a list beside the button
 lets you change to that one with the same repair. Should the copy ask another provider than before, the result says so before you save.

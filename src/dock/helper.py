@@ -13,7 +13,7 @@ from dataclasses import replace
 from pathlib import Path
 from urllib.parse import urlsplit
 
-from dock import files, keys, kinds, knowledge, makers, system, waiting
+from dock import files, keys, kinds, knowledge, makers, overview, system, waiting
 from dock.agents import Agent, TESTS, TEST_FILES, leaves_its_place, list_agents, load_agent
 from dock.config import Settings
 from dock.files import FileProblem
@@ -45,7 +45,7 @@ Do not guess. Before you use a name, an import, an entry point or a version, fin
 the first line of agent.yaml names the Git address the code came from, you may read that repository. How a project starts is in its README, AGENTS.md,
 Dockerfile and scripts: read those before you try something.
 
-Code from a repository: the agent is its graph, crew or function, taken out of the program around it, and agent-dock gives it its ways in (chat page,
+Code from a repository: with several agents in it, the real one is the one that has work when a person starts the project, whatever that is, not the one that is easiest to load. The agent is its graph, crew or function, taken out of the program around it, and agent-dock gives it its ways in (chat page,
 JSON, AG-UI, A2A). So it must load and answer with no web server running, and importing it must need no database, server or network: make a connection
 when it is first used. List every variable the code reads in `env` of agent.yaml, and fill in what you can: plain values such as a provider, a model or a
 region under `values`, and names it works without under `optional`. Asked to fill in the variables, do this for all of them. Only when the code lets a
@@ -358,6 +358,10 @@ class Helper:
         """The names without a value that the copy still asks for."""
         copy = load_agent(self.place(agent), COPY)
         return [name for name in replace(copy, counted_as=agent.id).missing() if not agent.value_of(name)] if copy and not copy.problem else []
+
+    def project(self, agent: Agent) -> str:
+        """The copy in a few lines, for its repair."""
+        return overview.of(self.copy_of(agent), agent.entry, chosen=self.note(agent).get("entry") == agent.entry)
 
     def other_ai(self, agent: Agent) -> dict | None:
         """The makers of the models whose keys it asks for, before and after, when the copy asks for another one."""

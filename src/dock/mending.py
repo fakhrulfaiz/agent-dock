@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import re
 import secrets
 import time
 import uuid
@@ -43,9 +44,35 @@ def dollars(spent: dict | None) -> float | None:
     return cost["amount"] if cost and cost["currency"] == "USD" else None
 
 
-def request(problem: str, where: dict | None, changed: list[str], before: list[str], missing: list[str], use: str | None = None) -> str:
+WHOLE = """The message above is only where it stopped, and often not the only thing that is wrong. This is a guide, not a fence: a project can be anything, such as a web app, Streamlit,
+a bot, a script, a worker or a notebook, in any framework, and what agent-dock read of it is only a hint. Look where you need to, and decide from what you find.
+- Begin with README and AGENTS.md when they are there, then follow what is connected: what a person starts, the agent that has work there, and what that one uses. That is the real agent,
+  also when an older or a simpler one is easier to load.
+- When the entry is only a guess and that is another agent, make it the entry. When it needs something to be made first, such as a model, a database or settings, write a small file that
+  makes it as the project itself does.
+- Then follow one plain chat message through the code to the answer, and repair what would stop it on the way.
+- End your answer with a line `Still needed:` and below it one line for each thing that only the person can give, with its exact place: a key by its name, a file by its path in this
+  folder and what has to be in it, an account. Write `Still needed: nothing` when there is none."""
+
+
+def still_needed(said: str) -> list[str]:
+    """What the coding agent says that only the person can give."""
+    found = list(re.finditer(r"^[\s#*_>-]*still needed[\s*_]*:?[\s*_]*(.*)", said, re.IGNORECASE | re.MULTILINE))
+    if not found:
+        return []
+    first, rest = found[-1][1], said[found[-1].end():].splitlines()
+    lines = [re.sub(r"^\s*(?:[-*•]|\d+[.)])\s*", "", line).replace("**", "").replace("`", "").strip() for line in [first, *rest]]
+    lines = [line for line in lines if line]
+    return [] if not lines or re.match(r"(nothing|none)\b", lines[0], re.IGNORECASE) else [cut(line, 300) for line in lines[:8]]
+
+
+def cut(text: str, longest: int) -> str:
+    return text if len(text) <= longest else f"{text[:longest]}…"
+
+
+def request(problem: str, where: dict | None, changed: list[str], before: list[str], missing: list[str], use: str | None = None, project: str = "") -> str:
     at = f" ({where['file']}, line {where['line']})" if where else ""
-    parts = [f"This agent does not load in agent-dock: {problem}{at}\nRepair it, or write a small file that wraps the code. Change as little as that needs."]
+    parts = [f"This agent does not load in agent-dock: {problem}{at}\nRepair it, so that it does its work here.", *([project] if project else []), WHOLE]
     if changed:
         parts.append(f"Files that were changed already, by tries before this one: {', '.join(changed)}")
     if before:
@@ -86,6 +113,7 @@ class Job:
     cost: float | None = None
     conversation: str = ""  # of the try, in Ask
     by: str = ""  # the coding agent and its model
+    left: list[str] = field(default_factory=list)  # what only the person can give, as the coding agent says
     ai: dict | None = None  # when the copy asks another maker's model: `from` and `to`
     whole: bool = False  # also what is big to download
     task: asyncio.Task | None = None
@@ -97,7 +125,7 @@ class Job:
         self.doing, self.end, self.why = None, end, why
 
     def for_page(self) -> dict:
-        names = ("doing", "round", "end", "why", "problem", "where", "files", "cost", "conversation", "by", "ai", "whole")
+        names = ("doing", "round", "end", "why", "problem", "where", "files", "cost", "conversation", "by", "ai", "left", "whole")
         return {**{name: getattr(self, name) for name in names}, "most": MOST}
 
 
@@ -206,8 +234,9 @@ class Mender:
                 return job.finish("failed", BUSY)
             files = [c["path"] for c in before]
             # When its change does not load, the next try is about that.
-            text = values_request(lacks, use, files, detail) if lacks and number == 1 else request(job.problem, job.where, files, seen[:-1], agent.missing(), use)
-            state, said = await self.ask(job, agent, entry, money, text)
+            text = values_request(lacks, use, files, detail) if lacks and number == 1 else request(job.problem, job.where, files, seen[:-1], agent.missing(), use, await self.change(self.helper.project, agent))
+            state, said = await self.ask(job, agent, entry, money, text, longest=20_000)
+            job.left, said = still_needed(said) if state == "completed" else [], cut(said, SAID)
             after = (await self.change(self.helper.changes, agent))["changes"]
             job.files = [c["path"] for c in after]
             if state == "limit":
