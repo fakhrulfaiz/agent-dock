@@ -29,11 +29,21 @@ In **Settings** of an agent, **Environment variables** sets the value of each na
 `POSTGRES_HOST` or a password, is saved for that agent only: another agent that lists the same name does not get it. It counts before a shared value
 of the same name. It goes when the agent is deleted. Values for one agent do not reach its MCP servers, connection or judge.
 
+Variables are grouped by service, such as Models, Database or Supabase, by their names.
+
+## The same key for several agents
+
+The key button beside a variable shows the keys that are saved already: those with the same name first, then those of all agents and of each agent. The one you choose stays connected: when you
+change it, every agent that uses it gets the new one. Type a value to give the agent its own again. When the agent it came from is deleted, the others keep it.
+
+A variable that is written into pages, such as `NEXT_PUBLIC_SUPABASE_URL`, can only use a key of the same name, as everybody who opens the pages can read it.
+
 ## Different keys for different agents
 
-One agent can use the key of your work account and another your own. In **Settings**, **Keys**, choose **Another key…** next to the
-key, give it a name such as `Work`, and paste it. Other agents can then choose it from the same list. **Shared key** goes back to the
-key that all agents get. For a [coding agent](coding-agents.md) you can choose this when you make it.
+The key of a provider such as OpenAI is shared by all agents. To give one agent another, press the key button and choose **Another key, for this agent only**.
+
+A connection, an MCP server or a judge takes shared keys only. In **Settings**, **Keys**, choose **Another key…** and give it a name such as `Work`. Other agents can then choose it from the same
+list. **Shared key** goes back to the key that all agents get. For a [coding agent](coding-agents.md) you can choose this when you make it.
 
 In `agent.yaml` it is the variable, `=`, and the name of the key it gets:
 

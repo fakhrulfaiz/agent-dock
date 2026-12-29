@@ -25,6 +25,12 @@ log = logging.getLogger("dock")
 
 FILE = ".keys.json"  # with a dot, as the state of an agent begins with its id
 MAX_VALUE = 20_000
+SAME = "\0"  # a value that begins so is the name of another one, as no value of a person has this in it
+
+
+def may_be(name: str) -> None:
+    if not allowed_variable(name) or name.upper() in {n.upper() for n in PASSED_ON} or name.upper().startswith("LC_"):
+        raise FileProblem(f"{name[:100]} cannot be set here")
 
 
 class Keys:
@@ -72,13 +78,42 @@ class Keys:
         return "page" if self.saved.get(name) else "start" if os.environ.get(name) else None
 
     def own(self, agent_id: str, name: str) -> str | None:
-        """The value for this agent only."""
-        return self.saved.get(f"{agent_id}/{name}") or None
+        """The value for this agent only, or the one of another agent that it uses too."""
+        found = self.saved.get(f"{agent_id}/{name}") or None
+        if found is None or not found.startswith(SAME):
+            return found
+        there = found[len(SAME):]
+        return (self.saved.get(there) if "/" in there else self.value(there)) or None
+
+    def same_as(self, agent_id: str, name: str) -> tuple[str, str] | None:
+        """The agent, empty for the shared ones, and the name of the value it uses, when that is not its own."""
+        found = self.saved.get(f"{agent_id}/{name}", "")
+        if not found.startswith(SAME):
+            return None
+        owner, _, theirs = found[len(SAME):].rpartition("/")
+        return owner, theirs
+
+    def users_of(self, name: str, agent_id: str = "") -> list[tuple[str, str]]:
+        """Who uses this value as theirs: the agents, with their names for it."""
+        there = SAME + (f"{agent_id}/{name}" if agent_id else name)
+        return [(owner, theirs) for key, value in self.saved.items() if value == there for owner, _, theirs in [key.rpartition("/")]]
+
+    def use(self, agent_id: str, name: str, owner: str, theirs: str) -> None:
+        """From now on this agent gets the value of another one, also when that changes."""
+        may_be(theirs)  # not what agent-dock itself was started with, such as its token
+        if further := self.same_as(owner, theirs) if owner else None:
+            owner, theirs = further
+        if not (self.own(owner, theirs) if owner else self.value(theirs)):
+            raise FileProblem("This key has no value", 404)
+        if (owner, theirs) == (agent_id, name):
+            raise FileProblem("That is this key itself")
+        if users := self.users_of(name, agent_id):
+            raise FileProblem(f"{', '.join(dict.fromkeys(one for one, _ in users))} uses this key, so it cannot follow another one", 409)
+        self._write({**self.saved, f"{agent_id}/{name}": SAME + (f"{owner}/{theirs}" if owner else theirs)})
 
     def put(self, name: str, value, agent_id: str = "") -> None:
         """`agent_id`: for that agent only."""
-        if not allowed_variable(name) or name.upper() in {n.upper() for n in PASSED_ON} or name.upper().startswith("LC_"):
-            raise FileProblem(f"{name[:100]} cannot be set here")
+        may_be(name)
         if not isinstance(value, str) or not value.strip() or "\0" in value or len(value) > MAX_VALUE:
             raise FileProblem("The key is empty" if isinstance(value, str) and not value.strip() else "This cannot be a key")
         self._write({**self.saved, f"{agent_id}/{name}" if agent_id else name: value.strip()})
@@ -96,6 +131,11 @@ class Keys:
     def forget(self, agent_id: str) -> None:
         """What was for this agent only, when it is deleted. The password of a database stays, as its data does."""
         left = {key: value for key, value in self.saved.items() if not key.startswith(f"{agent_id}/") or key.startswith(f"{agent_id}/needs:")}
+        heirs: dict[str, str] = {}  # others that use one of its values keep it: the first gets it, the rest use that
+        for key, value in list(left.items()):
+            if value.startswith(f"{SAME}{agent_id}/"):
+                left[key] = SAME + heirs[value] if value in heirs else self.saved.get(value[len(SAME):], "")
+                heirs.setdefault(value, key)
         if left != self.saved:
             self._write(left)
 
@@ -103,7 +143,9 @@ class Keys:
         name = f"{agent_id}/{name}" if agent_id else name
         if name not in self.saved:
             raise FileProblem("This key was not set on the page", 404)
-        self._write({key: value for key, value in self.saved.items() if key != name})
+        if agent_id and (users := [one for one, value in self.saved.items() if value == SAME + name]):
+            raise FileProblem(f"{', '.join(dict.fromkeys(one.split('/')[0] for one in users))} uses it too. Give it another key first", 409)
+        self._write({key: value for key, value in self.saved.items() if key != name and value != SAME + name})
 
     def _write(self, saved: dict[str, str]) -> None:
         partial = self.path.with_name(f"{FILE}.{secrets.token_hex(6)}")

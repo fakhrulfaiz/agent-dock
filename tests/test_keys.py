@@ -114,3 +114,32 @@ def test_a_key_can_be_added_and_tried(server, tmp_path):
     assert attempt("NO_KEY") == {"error": "This key is not set"}
     provider.close()
     assert attempt("DEEPSEEK_API_KEY")["works"] is None
+
+
+def test_an_agent_uses_the_key_of_another(server, tmp_path):
+    for name in ("shop", "work", "third"):
+        folder = tmp_path / "agents" / name
+        folder.mkdir(parents=True)
+        (folder / "agent.yaml").write_text(f"name: {name}\nframework: python\nentry: agent:run\nenv: [SHOP_API_KEY, NEXT_PUBLIC_SHOP_API_KEY]\noptional: [NEXT_PUBLIC_SHOP_API_KEY]\n", encoding="utf-8")
+        (folder / "agent.py").write_text(CODE, encoding="utf-8")
+    dock = server({"DOCK_EDIT": "1"})
+    put = lambda agent, body, name="SHOP_API_KEY": dock.http.put(f"/agents/{agent}/variables/{name}", json=body)
+    same = lambda agent, name="SHOP_API_KEY": {"same_as": {"agent": agent, "name": name}}
+    assert put("work", same("shop")).status_code == 404  # it has no value yet
+    put("shop", {"value": "one"})
+    assert put("work", same("shop")).status_code == 200 and put("third", same("work")).status_code == 200
+    assert reply_of(dock.send("work", "c", "hi")) == "eno"
+    put("shop", {"value": "two"})
+    assert (reply_of(dock.send("work", "c", "hi")), reply_of(dock.send("third", "c", "hi"))) == ("owt", "owt")
+    [seen] = dock.http.get("/keys").json()["own"]
+    assert (seen["agent"]["id"], [one["id"] for one in seen["users"]], seen["group"]) == ("shop", ["work", "third"], "Other")
+    assert dock.http.get("/agents/work/variables").json()["variables"][0]["same_as"] == {"agent": "shop", "name": "SHOP_API_KEY"}
+    assert put("shop", same("third")).status_code == 400  # not in a circle
+    assert put("work", same("", "DOCK_TOKEN")).status_code == 400
+    assert put("work", same("shop"), "NEXT_PUBLIC_SHOP_API_KEY").status_code == 200
+    dock.http.put("/keys/OTHER_API_KEY", json={"value": "three"})
+    assert put("work", same("", "OTHER_API_KEY"), "NEXT_PUBLIC_SHOP_API_KEY").status_code == 400  # everybody could read it
+    assert dock.http.request("DELETE", "/agents/shop/variables/SHOP_API_KEY", json={}).status_code == 409
+    assert put("third", {"value": "own"}).status_code == 200
+    assert dock.http.request("DELETE", "/agents/shop", json={"confirm": "shop"}).status_code == 200
+    assert (reply_of(dock.send("work", "c", "hi")), reply_of(dock.send("third", "c", "hi"))) == ("owt", "nwo")  # it keeps what it used

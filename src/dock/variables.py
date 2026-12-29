@@ -43,6 +43,26 @@ def may_be_secret(name: str) -> bool:
     return is_secret(name) or not name.upper().endswith(PLAIN)
 
 
+PUBLIC = ("NEXT_PUBLIC_", "VITE_", "REACT_APP_", "PUBLIC_", "NUXT_PUBLIC_", "GATSBY_")  # what begins so is written into pages that everybody can read
+TITLES = {"SUPABASE": "Supabase", "NEO4J": "Neo4j", "REDIS": "Redis", "GITHUB": "GitHub", "LANGSMITH": "LangSmith", "LANGCHAIN": "LangSmith", "LANGFUSE": "Langfuse", "AWS": "AWS", "AZURE": "Azure",
+          "STRIPE": "Stripe", "SLACK": "Slack", "TWILIO": "Twilio", "TAVILY": "Search", "SERPER": "Search", "SERPAPI": "Search", "EXA": "Search", "BRAVE": "Search", "FIRECRAWL": "Search", "NEWS": "Search",
+          "POSTGRES": "Database", "POSTGRESQL": "Database", "PG": "Database", "DB": "Database", "DATABASE": "Database", "MYSQL": "Database", "MONGO": "Database", "MONGODB": "Database", "SQLITE": "Database",
+          "QDRANT": "Database", "CHROMA": "Database", "PINECONE": "Database", "WEAVIATE": "Database", "MILVUS": "Database", "SMTP": "Mail", "EMAIL": "Mail", "MAIL": "Mail", "SENDGRID": "Mail", "RESEND": "Mail",
+          **dict.fromkeys(("OPENAI", "ANTHROPIC", "DEEPSEEK", "GROQ", "GEMINI", "MISTRAL", "COHERE", "OPENROUTER", "OLLAMA", "TOGETHER", "XAI", "HF", "HUGGINGFACE", "HUGGINGFACEHUB", "LLM", "MODEL", "EMBEDDING"), "Models")}
+
+
+def plain_name(name: str) -> str:
+    """Without what a web framework puts before it."""
+    return next((name[len(one):] for one in PUBLIC if name.startswith(one)), name)
+
+
+def group_of(name: str) -> str:
+    """The service it belongs to, by its name. A person sees them together."""
+    name = plain_name(name.upper())
+    first = name.split("_")[0]
+    return "Models" if name.startswith(("GOOGLE_API_KEY", "GOOGLE_GENERATIVE")) else TITLES.get(first) or ("Google" if first in ("GOOGLE", "GCP") else "Other")
+
+
 def stand_in(name: str) -> str:
     """For looking into an agent before the value is there. Code that reads a number at import needs one."""
     upper = name.upper()

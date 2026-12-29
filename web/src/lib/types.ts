@@ -316,9 +316,17 @@ export type Maker = {
 }
 export type Key = {
   name: string
+  group: string // the service it belongs to
   maker: string | null
   from: "page" | "start" | null
   agents: { id: string; name: string; for: string[] }[] // `for`: the variables that get it
+}
+/** A key with a value for one agent, which others may use too. */
+export type OwnKey = {
+  name: string
+  group: string
+  agent: { id: string; name: string }
+  users: { id: string; name: string }[]
 }
 /** A coding agent that may be on the computer of the service. */
 export type Program = {

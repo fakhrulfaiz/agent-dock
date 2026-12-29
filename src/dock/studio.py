@@ -833,14 +833,28 @@ class Studio:
     async def list_keys(self, request: Request) -> JSONResponse:
         """The names of all keys, where each comes from and who uses it. Never a value."""
         users: dict[str, list[dict]] = {name: [] for name in keys.keys.saved if "/" not in name}
-        for agent in list_agents(self.settings.agents_dir):
+        listed, own = list_agents(self.settings.agents_dir), []
+        names = {agent.id: agent.name for agent in listed}
+        for agent in listed:
+            free = agent.without()
             for name in agent.variables:
-                if keys.keys.own(agent.id, name):  # it has a value of its own, under Settings
+                for_it = agent.variables_for(name)
+                if keys.keys.own(agent.id, name):  # it has a value of its own, or uses that of another
+                    if (there := keys.keys.same_as(agent.id, name)) is None:
+                        if variables.is_secret(name) or makers.maker_of(name):
+                            own.append({"name": name, "group": variables.group_of(name), "agent": {"id": agent.id, "name": agent.name},
+                                        "users": [{"id": one, "name": names[one]} for one in dict.fromkeys(one for one, _ in keys.keys.users_of(name, agent.id)) if one in names]})
+                    elif not there[0]:
+                        users.setdefault(there[1], []).append({"id": agent.id, "name": agent.name, "for": for_it})
                     continue
-                users.setdefault(name, []).append({"id": agent.id, "name": agent.name, "for": agent.variables_for(name)})
+                if any(needs.book.giver(agent.id, agent.requires, one) or one in dict.fromkeys(x for need in agent.requires.values() for x in need.gives) for one in for_it):
+                    continue  # filled in by what runs beside it
+                if not keys.value(name) and for_it and all(one in free or one in agent.values for one in for_it):
+                    continue  # nobody has to give it
+                users.setdefault(name, []).append({"id": agent.id, "name": agent.name, "for": for_it})
             if agent.judge and (name := agent.judge.connection.key) not in agent.variables:
                 users.setdefault(name, []).append({"id": agent.id, "name": agent.name, "for": []})
-        return JSONResponse({"locked": keys.keys.locked, "makers": makers.listed(), "keys": [{"name": name, "maker": makers.maker_of(name), "from": keys.keys.origin(name), "agents": users[name]} for name in sorted(users)]})
+        return JSONResponse({"locked": keys.keys.locked, "makers": makers.listed(), "own": own, "keys": [{"name": name, "group": variables.group_of(name), "maker": makers.maker_of(name), "from": keys.keys.origin(name), "agents": users[name]} for name in sorted(users)]})
 
     async def set_key(self, request: Request, body: dict) -> dict:
         await self.change(keys.keys.put, request.path_params["name"], body.get("value"))
@@ -863,7 +877,7 @@ class Studio:
             if giver:
                 own = agent.value_of(key)
             found.append({
-                "name": name, "key": key, "need": giver, "secret": secret, "maker": makers.maker_of(key),
+                "name": name, "key": key, "group": giver or variables.group_of(name), "same_as": self.said_of(keys.keys.same_as(agent.id, key)), "need": giver, "secret": secret, "maker": makers.maker_of(key),
                 "from": "need" if giver else "agent" if own else keys.keys.origin(key) if shared else "file" if name in agent.values else "code" if name in free else None,
                 "later": next((one.title for one in agent.requires.values() if name in one.gives), None),  # filled in once that is started
                 # Only what was typed on the page: what the service was started with stays there.
@@ -872,6 +886,13 @@ class Studio:
             })
         read = await asyncio.to_thread(variables.read_by_code, agent.directory) if agent.framework in kinds.KINDS else []
         return {"variables": found, "suggested": [name for name in read if name not in agent.env]}
+
+    def said_of(self, there: tuple[str, str] | None) -> dict | None:
+        """Where a key comes from, for a person."""
+        if there is None:
+            return None
+        other = load_agent(self.settings.agents_dir, there[0]) if there[0] else None
+        return {"agent": other.name if other else there[0], "name": there[1]}
 
     def variable_of(self, request: Request) -> tuple[Agent, str]:
         agent, name = self.agent_of(request), request.path_params["name"]
@@ -882,9 +903,20 @@ class Studio:
     async def set_variable(self, request: Request, body: dict) -> dict:
         """The key of a known provider is shared by all agents that name it. Every other value is for this agent only."""
         agent, key = self.variable_of(request)
-        owner = "" if makers.maker_of(key) else agent.id
+        if (same := body.get("same_as")) is not None:
+            if not isinstance(same, dict) or not isinstance(same.get("name"), str) or not isinstance(same.get("agent"), str) or "/" in same["name"] or ":" in same["name"]:
+                raise FileProblem("same_as needs the name of a key, and the id of its agent or nothing")
+            name = request.path_params["name"]
+            if variables.plain_name(name) != name and variables.plain_name(name) != variables.plain_name(same["name"]):
+                raise FileProblem(f"{name} is shown to everybody who opens the pages, so it can only use a key of the same name")
+            await self.change(keys.keys.use, agent.id, key, same["agent"], same["name"])
+            self.changed(agent.id)
+            return {}
+        owner = "" if makers.maker_of(key) and body.get("only") is not True else agent.id
         await self.change(keys.keys.put, key, body.get("value"), owner)
         self.key_changed(key) if not owner else self.changed(agent.id)
+        for other, _ in keys.keys.users_of(key, owner):
+            self.changed(other)
         return {}
 
     async def remove_variable(self, request: Request, body: dict) -> dict:
@@ -900,7 +932,7 @@ class Studio:
     def key_changed(self, name: str) -> None:
         """New messages get the new key. What is running keeps the one it has."""
         for agent in list_agents(self.settings.agents_dir):
-            if name in agent.variables:
+            if name in agent.variables or any(one == agent.id for one, _ in keys.keys.users_of(name)):
                 self.changed(agent.id)
         for agent_id in list(self.helper.pool.workers):  # the coding agent there may be one with this key
             self.helper.pool.retire(agent_id)

@@ -11,10 +11,16 @@ import { SecretInput } from "@/components/ui/input"
 import { filePath, get, messageOf, of, send } from "@/lib/api"
 import { dock } from "@/lib/dock"
 import { linkTo } from "@/lib/route"
-import type { Inside, Key, Maker } from "@/lib/types"
+import { groupsOf } from "@/lib/groups"
+import type { Inside, Key, Maker, OwnKey } from "@/lib/types"
 import { cn } from "@/lib/utils"
 
-type Listed = { locked: boolean; keys: Key[]; makers: Maker[] }
+type Listed = {
+  locked: boolean
+  keys: Key[]
+  own: OwnKey[]
+  makers: Maker[]
+}
 
 const FROM = {
   page: "Set here",
@@ -57,13 +63,11 @@ export function AgentKeys(props: {
     await dock.refresh()
     await dock.open(id, true)
   }
-  // Plain values such as a host are only under Environment variables.
+  // Those of env are under Environment variables.
   const mine = listed?.keys.filter(
     (k) =>
       k.agents.some((a) => a.id === id) &&
-      (k.maker ||
-        /KEY|TOKEN/.test(k.name) ||
-        !props.env.some((e) => e.key === k.name))
+      !props.env.some((e) => e.key === k.name)
   )
   if (listed && !mine?.length && !problem) return null
   return (
@@ -241,8 +245,23 @@ export function KeysPage() {
         )}
         <Card title="Keys" note={NOTE}>
           <Problem>{problem || (listed.locked ? LOCKED : "")}</Problem>
-          {listed.keys.length ? (
-            <Rows keys={listed.keys} onChange={again} />
+          {listed.keys.length || listed.own.length ? (
+            groupsOf([...listed.keys, ...listed.own]).map(([group, all]) => (
+              <section key={group} className="grid gap-2">
+                <h4 className="text-sm font-medium text-muted-foreground">
+                  {group}
+                </h4>
+                <ul className="divide-y rounded-lg bg-well">
+                  {all.map((key) =>
+                    "agent" in key ? (
+                      <OwnRow key={`${key.agent.id}/${key.name}`} of={key} />
+                    ) : (
+                      <Row key={key.name} of={key} onChange={again} />
+                    )
+                  )}
+                </ul>
+              </section>
+            ))
           ) : (
             <p className="text-sm text-muted-foreground">No keys yet</p>
           )}
@@ -271,6 +290,31 @@ const Rows = (props: {
       />
     ))}
   </ul>
+)
+
+const Link = ({ id, name }: { id: string; name: string }) => (
+  <a href={linkTo(id, "settings")} className="underline underline-offset-3">
+    {name}
+  </a>
+)
+
+/** A key of one agent. It is changed there. */
+const OwnRow = ({ of }: { of: OwnKey }) => (
+  <li className="px-3 py-2.5">
+    <p className="font-mono text-xs leading-5 font-medium wrap-anywhere">
+      {of.name}
+    </p>
+    <p className="text-xs text-muted-foreground">
+      Of <Link {...of.agent} />
+      {of.users.length > 0 && ". Also used by "}
+      {of.users.map((one, i) => (
+        <span key={one.id}>
+          {i > 0 && ", "}
+          <Link {...one} />
+        </span>
+      ))}
+    </p>
+  </li>
 )
 
 type Tried = { works: boolean | null; says: string }
