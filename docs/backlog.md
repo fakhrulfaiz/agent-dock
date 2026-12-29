@@ -206,6 +206,6 @@ It is there for every kind of agent, see [sandbox.md](sandbox.md). What is left:
 
 Tried on 2026-12-29 with samples of our own: a repository with three graphs in `langgraph.json`, and a notebook with two.
 
-- Only one graph becomes the agent: the first of `langgraph.json`, or the best guess in a notebook. The page does not say that there are others, and there is no choice. Wanted: a list to choose from, also later under Settings. Size **M**.
+- The agent that leads the others is found, and another one can be chosen (`src/dock/parts.py`). Left: a team that is led by a class, by code under `if __name__ == "__main__"` or by the last cells of a notebook; steps and a picture for a team that plain Python leads. Size **M**.
 - A file that the code writes itself, such as `open("out/report.md", "w")`, stays in the agent's folder. The chat does not show it, and the next message writes over it. Only `give_file` shows one. Wanted: files that a run wrote are listed with that run, for the owner first, as they can hold what other people wrote. Size **M**.
 - The money limit of a repair is checked while a try runs, but Claude Code says its cost only at the end: a try with a limit of $0.10 cost $0.38. Size **S**.

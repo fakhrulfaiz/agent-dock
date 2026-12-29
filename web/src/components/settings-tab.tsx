@@ -14,6 +14,7 @@ import { Variables } from "@/components/variables"
 import { Needs } from "@/components/needs"
 import { Skills } from "@/components/skills"
 import { WebServer } from "@/components/web-server"
+import { PartChoice } from "@/components/parts"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select"
@@ -950,7 +951,14 @@ function Facts({ agent, inside }: { agent: Agent; inside: Inside }) {
     <Card title="What it has">
       <dl className="grid grid-cols-[6rem_minmax(0,1fr)] gap-x-4 gap-y-2 text-sm">
         {fact("Folder", inFolder(dock.agentsDir, agent.id))}
-        {python && fact("Entry", inside.entry || "–")}
+        {python &&
+          fact(
+            "Entry",
+            <span className="flex flex-wrap items-center gap-2">
+              {inside.entry || "–"}
+              <PartChoice agent={agent} />
+            </span>
+          )}
         {python &&
           fact(
             "Packages",

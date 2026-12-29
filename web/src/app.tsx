@@ -21,6 +21,7 @@ import { CodeTab } from "@/components/code-tab"
 import { GraphView } from "@/components/graph-view"
 import { KeysPage } from "@/components/keys"
 import { NewAgentForm } from "@/components/new-agent-form"
+import { OtherParts } from "@/components/parts"
 import { Publish } from "@/components/publish"
 import { RunsTab } from "@/components/runs-tab"
 import { DataTab } from "@/components/data-tab"
@@ -626,6 +627,9 @@ function Main(props: {
         inside?.warnings?.map((words) => <Strip key={words}>{words}</Strip>)}
       {dock.justSetUp.has(id) && !isNew && !agent.app && tab === first[0] && (
         <BringsApp key={id} id={id} />
+      )}
+      {!isNew && dock.canEdit && tab === first[0] && (
+        <OtherParts key={`parts ${id}`} agent={agent} />
       )}
       {seen && tab === first[0] && (
         <BigDownloads key={id} id={id} waits={inside.waits!} />

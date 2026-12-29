@@ -19,7 +19,32 @@ def seen(folder, files):
     return recognise(Project(folder))[:2]
 
 
+LG = "from langgraph.graph import StateGraph\n"
+WORKERS = {"agents/__init__.py": "", "agents/writer.py": f"{LG}builder = StateGraph(dict)\ngraph = builder.compile()\n", "agents/zeta.py": f"{LG}builder = StateGraph(dict)\ngraph = builder.compile()\n"}
+BOTH = "from agents.writer import graph as writer\nfrom agents.zeta import graph as zeta\n"
+PY = "from pydantic_ai import Agent\n"
+SDK = "from agents import Agent, Runner\n"
+
+
 @pytest.mark.parametrize("files, found", [
+    # A node that is a whole agent, and one whose function calls an agent.
+    ({**WORKERS, "team/lead.py": f"{LG}{BOTH}lead = StateGraph(dict)\nlead.add_node('writer', writer)\nlead.add_node('zeta', zeta)\n"}, ("langgraph", "team.lead:lead")),
+    ({**WORKERS, "a/lead.py": f"{LG}{BOTH}def write(state):\n    return writer.invoke(state)\nlead = StateGraph(dict)\nlead.add_node(write)\n"}, ("langgraph", "a.lead:lead")),
+    # Made by functions, one in the other, and passed on by __init__.py.
+    ({"src/team/__init__.py": "from .helper import make_helper\n", "src/team/helper.py": "from langchain.agents import create_agent\ndef make_helper():\n    return create_agent('m')\n",
+      "src/build.py": f"{LG}from src.team import make_helper\ndef build():\n    g = StateGraph(dict)\n    g.add_node('h', make_helper())\n    return g\n"}, ("langgraph", "src.build:build")),
+    # langgraph.json names the workers first.
+    ({**WORKERS, "langgraph.json": '{"graphs": {"w": "./agents/writer.py:graph", "z": "./agents/zeta.py:graph", "t": "./lead.py:team"}}',
+      "lead.py": f"{LG}{BOTH}lead = StateGraph(dict)\nlead.add_node('writer', writer)\nteam = lead.compile()\n"}, ("langgraph", "lead:lead")),
+    # The first of langgraph.json stays when the one that uses others has nothing to do with it.
+    ({**WORKERS, "main.py": f"{LG}graph = StateGraph(dict).compile()\n", "langgraph.json": '{"graphs": {"main": "./main.py:graph", "z": "./agents/zeta.py:graph", "t": "./lead.py:lead"}}',
+      "lead.py": f"{LG}{BOTH}lead = StateGraph(dict)\nlead.add_node('zeta', zeta)\n"}, ("langgraph", "main:graph")),
+    # Called in a tool, handed over to, and handed over to each other.
+    ({"main.py": f"{PY}boss = Agent('m')\nhelper = Agent('m')\n@boss.tool\ndef look(ctx):\n    return helper.run_sync('x')\n"}, ("pydantic-ai", "main:boss")),
+    ({"main.py": f"{SDK}triage = Agent(name='t', handoffs=[])\nsales = Agent(name='s', handoffs=[triage])\nfaq = Agent(name='f', handoffs=[triage])\ntriage.handoffs = [sales, faq]\n"}, ("openai-agents", "main:triage")),
+    # Plain Python has them work in turn: then its function is the agent.
+    ({"main.py": f"{SDK}one = Agent(name='a')\ntwo = Agent(name='b')\nasync def answer(question: str):\n    x = await Runner.run(one, question)\n    return await Runner.run(two, x)\ndef main():\n    answer(input())\n"}, ("python", "dock_team:run")),
+    ({"main.py": f"{SDK}one = Agent(name='a')\ntwo = Agent(name='b')\ndef answer(name, age):\n    Runner.run_sync(one, name)\n    Runner.run_sync(two, age)\n"}, ("openai-agents", "main:two")),
     ({"graph.py": COMPILED}, ("langgraph", "graph:graph")),
     ({"main.py": "from langchain.agents import create_agent\nagent = create_agent('openai:gpt', tools=[])\n"}, ("langgraph", "main:agent")),
     ({"main.py": "from langgraph.prebuilt import create_react_agent\nagent = create_react_agent('openai:gpt', [])\n"}, ("langgraph", "main:agent")),

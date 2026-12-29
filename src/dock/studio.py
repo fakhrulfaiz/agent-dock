@@ -23,7 +23,7 @@ from starlette.routing import Route
 from dock import attachments, cases, checks, data, files, folders, forms, judge, keys, kinds, knowledge, limits, makers, making, needs, newer, notebooks, packing, pages, past, practice, programs, routes, sandbox, signing, starters, system, team, tracing, variables, versions, web, waiting
 from dock.agents import Agent, list_agents, load_agent
 from dock.apps import Apps
-from dock.bring import bring, bring_notebook, found_folder
+from dock.bring import bring, bring_notebook, choices, found_folder
 from dock.config import Settings
 from dock.edit import Project
 from dock.files import FileProblem
@@ -544,6 +544,21 @@ class Studio:
                     raise FileProblem(str(problem)) from None
             text = starters.with_setting(text, name, None if name == "record" and value else value)  # kept is what it is without the line
         return await self.rewrite(agent, ON_PAGE, files.write, agent.directory, "agent.yaml", text, version)
+
+    async def list_parts(self, request: Request, agent: Agent) -> dict:
+        """The agents in its code, as one of them may lead the others. Nothing is run."""
+        return await asyncio.to_thread(choices, Project(agent.directory), agent.entry)
+
+    async def choose_part(self, request: Request, body: dict) -> dict:
+        """Lets another agent of the same code answer."""
+        agent = self.agent_of(request)
+        found = await asyncio.to_thread(choices, Project(agent.directory), agent.entry)
+        one = next((one for one in found["agents"] if one["entry"] == body.get("entry")), None)
+        if one is None:
+            raise FileProblem("There is no such agent in this code")
+        now = await self.change(files.read, agent.directory, "agent.yaml")
+        text = starters.with_setting(starters.with_setting(now["text"], "entry", one["entry"]), "framework", one["framework"])
+        return await self.rewrite(agent, ON_PAGE, files.write, agent.directory, "agent.yaml", text, now["version"])
 
     # ---------- versions ----------
 
@@ -1239,6 +1254,8 @@ class Studio:
         one = "/agents/{agent_id}"
         return [
             Route("/agents", self.writes(self.create), methods=["POST"]),
+            Route(f"{one}/parts", self.reads(self.list_parts), methods=["GET"]),
+            Route(f"{one}/parts", self.writes(self.choose_part), methods=["PUT"]),
             Route(f"{one}/needs", self.reads(self.list_needs), methods=["GET"]),
             Route(f"{one}/needs", self.writes(self.start_needs), methods=["POST"]),
             Route(f"{one}/needs", self.writes(self.stop_needs), methods=["DELETE"]),

@@ -11,7 +11,7 @@ import tempfile
 import tomllib
 from pathlib import Path
 
-from dock import files, kinds, notebooks, starters
+from dock import files, kinds, notebooks, parts, starters
 from dock.config import Settings, allowed_variable
 from dock.edit import Project
 from dock.edit.source import called, option, text_in
@@ -23,6 +23,17 @@ from dock.kinds import program
 SECRET = re.compile(r"_(KEY|TOKEN|SECRET)$")
 EXAMPLES = (".env.example", ".env.sample", ".env.template", "env.example", ".env.dist")  # where projects name their keys, without the real ones
 CHAINED = re.compile(r"compile|with_config|(add|set)_\w+")  # StateGraph(…).add_node(…).compile() is still the graph
+
+MOST_PARTS = 40
+TEAM = "dock_team"  # the file for a team that plain Python leads
+TEAM_CODE = '''"""The whole team answers a message, and not one of its agents. Made by agent-dock."""
+
+from {module} import {name}
+
+
+{run} run(message, context):
+    return str({wait}{name}(message))
+'''
 
 
 def found_folder(path: str, settings: Settings) -> Path:
@@ -116,8 +127,11 @@ def from_notebook(source: Path, target: Path, only: str | None = None) -> tuple[
                         raise
                     continue  # a name below a file, for example; loading says what is missing
                 written.append(one)
-            seen = recognise(Project(target))
+            project = Project(target)
+            seen = recognise(project)
             if seen[3]:
+                for one, text in project.new.items():  # what leads a team
+                    files.write(target, one, text, None)
                 if not there(target, path):  # too large to be among the files, but it stays with the agent
                     (target / path).parent.mkdir(parents=True, exist_ok=True)
                     shutil.copyfile(source / path, target / path, follow_symlinks=False)
@@ -259,8 +273,7 @@ def with_ours(clause: str) -> bool:
     return version > (3, 12) if said[1][0] == "<" else version <= (3, 12) if said[1] == ">=" else version < (3, 12)
 
 
-def recognise(project: Project) -> tuple[str, str, list[str], bool]:
-    """(framework, entry, environment variables, whether it found them) as far as the code shows them. A guess, which loading then proves or not."""
+def trees_of(project: Project) -> dict[str, ast.Module]:
     trees = {}
     for one in files.listing(project.root):
         path = one["path"]
@@ -270,47 +283,97 @@ def recognise(project: Project) -> tuple[str, str, list[str], bool]:
                 trees[module.removesuffix(".__init__")] = ast.parse(project.read(path))
             except (SyntaxError, ValueError, FileProblem):
                 continue
-    best = (0, "python", "agent:run")
-    if served := of_server(project, trees):
-        return "langgraph", served, variables(trees.values()), True
+    return trees
+
+
+def agents_in(trees: dict[str, ast.Module]) -> tuple[list[parts.Part], parts.Uses]:
     own = {module.split(".")[0] for module in trees}  # a folder `agents` of the project is not the package of that name
-    for module, tree in trees.items():
+
+    def candidates(module: str, tree: ast.Module):
         imported = {n.module or "" for n in ast.walk(tree) if isinstance(n, ast.ImportFrom)} | {a.name for n in ast.walk(tree) if isinstance(n, ast.Import) for a in n.names}
         for key, kind in kinds.KINDS.items():
             made = tuple(
                 name for package, names in kind.made_by.items()
                 if package.split(".")[0] not in own and any(i == package or i.startswith(f"{package}.") for i in imported) for name in names
             )
-            if not made:
-                continue
-            sure, name = entry_in(tree, made)
-            sure = sure * 10 - module.count(".")
-            if name and sure > best[0]:
-                best = (sure, key, f"{module}:{name}")
-    if best[1] == "python":
-        found = next((m for m, t in trees.items() for n in t.body if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef)) and n.name == "run"), None)
-        best = (0, "python", f"{found}:run" if found else best[2])
-        return *best[1:], variables(trees.values()), found is not None
-    return *best[1:], variables(trees.values()), True
+            for sure, name in entries_in(tree, made) if made else ():
+                yield key, sure * 10 - module.count("."), name
+
+    return parts.read(trees, candidates)
 
 
-def of_server(project: Project, trees: dict[str, ast.Module]) -> str | None:
-    """The first graph that `langgraph.json` names, for LangGraph's own server."""
+def recognise(project: Project) -> tuple[str, str, list[str], bool]:
+    """(framework, entry, environment variables, whether it found them) as far as the code shows them. A guess, which loading then proves or not."""
+    trees = trees_of(project)
+    env = variables(trees.values())
+    found, uses = agents_in(trees)
+    if served := of_server(project, trees):
+        named = [uses.find(tuple(one.split(":"))) for one in served]
+        # The first is the one its server would show, unless another one has it work.
+        over = [n for n, place in enumerate(named) if place and named[0] in uses.all(place) and place not in uses.all(named[0])] if named[0] else []
+        at = max(over, key=lambda n: len(uses.all(named[n])), default=0)
+        return "langgraph", served[at], env, True
+    if found:
+        best = parts.leader(found, uses)
+        if (both := parts.together(found, uses, trees)) and both.takes and len(both.uses) > len(best.uses) + 1 and project.read(f"{TEAM}.py") is None:
+            module, name = both.place
+            project.new[f"{TEAM}.py"] = TEAM_CODE.format(module=module, name=name, run="async def" if both.waits else "def", wait="await " if both.waits else "")
+            return "python", f"{TEAM}:run", env, True
+        return best.kind, compiled(trees, best), env, True
+    run = next((m for m, t in trees.items() for n in t.body if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef)) and n.name == "run"), None)
+    return "python", f"{run}:run" if run else "agent:run", env, run is not None
+
+
+def choices(project: Project, entry: str) -> dict:
+    """The agents in the code, those that lead first. `now`: the entry in this list. `alone`: others work without it, so there is something to choose."""
+    trees = trees_of(project)
+    found, uses = agents_in(trees)
+    module, _, name = entry.partition(":")
+    now = uses.find((module, name))
+    near = {now, *(uses.all(now) if now else ())}
+    if now and not any(one.place == now for one in found):  # such as a graph that is compiled there
+        now = next((one.place for one in found if one.place in uses.direct(now)), now) if f"{TEAM}:run" != entry else now
+    tops = parts.leading(found)
+    listed = sorted(found, key=lambda one: (one not in tops, -len(one.uses)))[:MOST_PARTS]
+    return {
+        "now": next((compiled(trees, one) for one in listed if one.place == now), None), "alone": bool(now) and any(one.place not in near and one.sure > 10 for one in tops),
+        "agents": [{"entry": compiled(trees, one), "framework": one.kind, "uses": [":".join(place) for place in one.uses]} for one in listed],
+    }
+
+
+def compiled(trees: dict[str, ast.Module], part: parts.Part) -> str:
+    """Its entry. A graph that waits for a person at a step is taken as it is compiled."""
+    module, name = part.place
+    for node in trees[module].body:
+        if isinstance(node, ast.Assign) and isinstance(node.targets[0], ast.Name) and called(node.value) == "compile" and stops(node.value):
+            if getattr(getattr(node.value.func, "value", None), "id", "") == name:
+                return f"{module}:{node.targets[0].id}"
+    return part.entry
+
+
+def of_server(project: Project, trees: dict[str, ast.Module]) -> list[str]:
+    """The graphs that `langgraph.json` names, for LangGraph's own server."""
     try:
         graphs = json.loads(project.read("langgraph.json") or "{}").get("graphs")
-        first = next(iter(graphs.values()))
-        path, _, name = (first["path"] if isinstance(first, dict) else first).rpartition(":")
-    except (ValueError, AttributeError, KeyError, TypeError, StopIteration, FileProblem):
-        return None
-    module = path.removeprefix("./").removesuffix(".py").replace("/", ".").removesuffix(".__init__")
-    if module not in trees or not name.isidentifier():
-        return None
-    for node in trees[module].body:  # the graph before it is compiled can also be changed on the picture
+        named = [(one["path"] if isinstance(one, dict) else one).rpartition(":") for one in graphs.values()]
+    except (ValueError, AttributeError, KeyError, TypeError, FileProblem):
+        return []
+    found = []
+    for path, _, name in named:
+        module = path.removeprefix("./").removesuffix(".py").replace("/", ".").removesuffix(".__init__")
+        if module in trees and name.isidentifier():
+            found.append(f"{module}:{before_compiled(trees[module], name)}")
+    return found
+
+
+def before_compiled(tree: ast.Module, name: str) -> str:
+    """The graph before it is compiled, which can also be changed on the picture."""
+    for node in tree.body:
         if isinstance(node, ast.Assign) and getattr(node.targets[0], "id", "") == name and called(node.value) == "compile" and not stops(node.value):
             before = getattr(node.value.func.value, "id", "") if isinstance(node.value.func, ast.Attribute) else ""
-            if any(isinstance(n, ast.Assign) and getattr(n.targets[0], "id", "") == before and called(n.value) == "StateGraph" for n in trees[module].body):
-                return f"{module}:{before}"
-    return f"{module}:{name}"
+            if any(isinstance(n, ast.Assign) and getattr(n.targets[0], "id", "") == before and called(n.value) == "StateGraph" for n in tree.body):
+                return before
+    return name
 
 
 def stops(call: ast.AST) -> bool:
@@ -331,22 +394,20 @@ def only_a_base(node: ast.ClassDef) -> bool:
     return any(isinstance(n, ast.FunctionDef | ast.AsyncFunctionDef) and any(ast.unparse(d).endswith("abstractmethod") for d in n.decorator_list) for n in node.body)
 
 
-def entry_in(tree: ast.Module, made: tuple[str, ...]) -> tuple[int, str]:
-    """How sure it is, and the name: a variable of the file, a function that makes it, or anything that does."""
-    variables_ = [n.targets[0].id for n in tree.body if isinstance(n, ast.Assign) and isinstance(n.targets[0], ast.Name) and makes(n.value, made)]
-    if variables_:
-        for node in tree.body:
-            if isinstance(node, ast.Assign) and isinstance(node.targets[0], ast.Name) and called(node.value) == "compile" and stops(node.value):
-                return 3, node.targets[0].id
-        return 4 if "root_agent" in variables_ else 3, "root_agent" if "root_agent" in variables_ else variables_[-1]
+def entries_in(tree: ast.Module, made: tuple[str, ...]) -> list[tuple[int, str]]:
+    """The agents of a file, with how sure it is: variables, functions that make one, classes that do, or anything else."""
+    found = {n.targets[0].id: 4 if n.targets[0].id == "root_agent" else 3 for n in tree.body
+             if isinstance(n, ast.Assign) and isinstance(n.targets[0], ast.Name) and makes(n.value, made)}
     for node in tree.body:
-        if isinstance(node, ast.FunctionDef) and any(called(n) in made for n in ast.walk(node)):
-            return 2 if len(node.args.args) == len(node.args.defaults) else 1, node.name
-    for node in tree.body:  # a class with a method that makes it, such as the projects of CrewAI
-        if isinstance(node, ast.ClassDef) and any(called(n) in made for n in ast.walk(node)) and not only_a_base(node):
-            return 1, node.name
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and any(called(n) in made for n in ast.walk(node)):
+            found.setdefault(node.name, 2 if isinstance(node, ast.FunctionDef) and len(node.args.args) == len(node.args.defaults) else 1)
+        # a class with a method that makes it, such as the projects of CrewAI
+        elif isinstance(node, ast.ClassDef) and any(called(n) in made for n in ast.walk(node)) and not only_a_base(node):
+            found.setdefault(node.name, 1)
+    if found:
+        return [(sure, name) for name, sure in found.items()]
     rest = [n for n in tree.body if not (isinstance(n, ast.ClassDef) and only_a_base(n))]
-    return (1, "build") if any(called(n) in made for one in rest for n in ast.walk(one)) else (0, "")
+    return [(1, "build")] if any(called(n) in made for one in rest for n in ast.walk(one)) else []
 
 
 def variables(trees) -> list[str]:

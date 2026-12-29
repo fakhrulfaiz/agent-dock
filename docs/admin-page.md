@@ -306,6 +306,11 @@ Choose **Code I have**, then where the code is:
   in it, choose the folder of one.
 - **A notebook**: choose a `.ipynb` file of the device you are on, also a phone. For one on GitHub, paste its own address under **A Git address**.
 
+**Several agents in the code.** agent-dock reads who uses whom, and takes the one that leads: a graph with other agents as nodes, or that calls them in a node or a tool, or hands
+over to them. A node that is a whole agent shows on the graph with its own nodes inside. When plain Python has them work in turn, in a function that takes one text, that function
+answers, through a small file `dock_team.py`; then there is no graph. When some agents have nothing to do with the chosen one, a line above the graph lets you choose, and
+**Settings**, **Entry** always does. For a folder of examples, the choice is only a guess.
+
 agent-dock copies the files into `agents`. The original stays as it is. **Set up** installs its packages and runs its code as you, so do that only
 with code you trust. `.env` files, keys, databases and hidden files are left out.
 
