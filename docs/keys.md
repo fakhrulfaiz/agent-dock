@@ -7,7 +7,9 @@ An agent that asks a model, or uses an [MCP server](mcp-servers.md), needs a key
 
 Open the agent, then **Settings**. Fill in the value under **Environment variables**, for this agent. **Keys and accounts** has the keys of all agents. It works from the next message on, without a restart.
 
-**Keys and accounts**, below the list of agents, has the keys of each agent, and below them those for all agents:
+**Keys and accounts**, below the list of agents, has the keys for all agents, and below them one line for each agent, those that miss a key first. Open a line to
+see and change its keys. Search finds agents and names of keys; **Missing** shows only the agents that need one.
+
 
 - **Add key** saves a key before an agent needs it. Choose DeepSeek, OpenAI, Anthropic, Gemini, Firecrawl or something else, and paste the key. When you
   already have one for that provider, give the new one a word at the end, such as `DEEPSEEK_API_KEY_WORK`.

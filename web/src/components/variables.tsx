@@ -17,10 +17,13 @@ import {
 } from "@/components/ui/collapsible"
 import { Input, SecretInput } from "@/components/ui/input"
 import {
-  NativeSelect,
-  NativeSelectOptGroup,
-  NativeSelectOption,
-} from "@/components/ui/native-select"
+  Command,
+  CommandEmpty,
+  CommandGroup,
+  CommandInput,
+  CommandItem,
+  CommandList,
+} from "@/components/ui/command"
 import { filePath, get, messageOf, of, send } from "@/lib/api"
 import { dock } from "@/lib/dock"
 import type { Key, OwnKey } from "@/lib/types"
@@ -238,44 +241,43 @@ function UseSaved(props: {
   const same = all.filter((k) => plain(k.name) === plain(one.name))
   // What pages show to everybody may not be another key by mistake.
   const rest = PUBLIC.test(one.name) ? [] : all.filter((k) => !same.includes(k))
-  const owners = [...new Set(rest.map((k) => k.of))]
-  if (!all.length)
-    return <p className="text-xs text-muted-foreground">No other keys yet</p>
-  const option = (k: Saved, words: string) => (
-    <NativeSelectOption
+  if (!same.length && !rest.length)
+    return (
+      <p className="text-xs text-muted-foreground">
+        {all.length ? "No saved key with this name" : "No other keys yet"}
+      </p>
+    )
+  const item = (k: Saved) => (
+    <CommandItem
       key={`${k.agent}/${k.name}`}
       value={`${k.agent}/${k.name}`}
+      keywords={[k.name, k.of]}
+      onSelect={() => props.onUse({ agent: k.agent, name: k.name })}
     >
-      {words}
-    </NativeSelectOption>
+      <span className="grid min-w-0">
+        <span className="truncate font-mono text-xs">{k.name}</span>
+        <span className="truncate text-xs text-muted-foreground">{k.of}</span>
+      </span>
+    </CommandItem>
   )
   return (
-    <NativeSelect
-      autoFocus
-      aria-label={`Saved key to use for ${one.name}`}
-      className="w-full"
-      value=""
-      onChange={(e) => {
-        const [agent, name] = e.target.value.split("/")
-        props.onUse({ agent, name })
-      }}
+    <Command
+      label={`Saved key to use for ${one.name}`}
+      className="h-auto border"
     >
-      <NativeSelectOption value="" disabled>
-        {same.length || rest.length
-          ? "Choose a key"
-          : "No saved key with this name"}
-      </NativeSelectOption>
-      {same.length > 0 && (
-        <NativeSelectOptGroup label="Same name">
-          {same.map((k) => option(k, `${k.name} of ${k.of}`))}
-        </NativeSelectOptGroup>
-      )}
-      {owners.map((owner) => (
-        <NativeSelectOptGroup key={owner} label={owner}>
-          {rest.filter((k) => k.of === owner).map((k) => option(k, k.name))}
-        </NativeSelectOptGroup>
-      ))}
-    </NativeSelect>
+      <CommandInput autoFocus placeholder="Search keys or agents" />
+      <CommandList className="max-h-56">
+        <CommandEmpty>No match</CommandEmpty>
+        {same.length > 0 && (
+          <CommandGroup heading="Same name">{same.map(item)}</CommandGroup>
+        )}
+        {rest.length > 0 && (
+          <CommandGroup heading={same.length ? "Other keys" : undefined}>
+            {rest.map(item)}
+          </CommandGroup>
+        )}
+      </CommandList>
+    </Command>
   )
 }
 

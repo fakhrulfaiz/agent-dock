@@ -1,4 +1,9 @@
-import { PlusIcon, Trash2Icon } from "lucide-react"
+import {
+  ChevronRightIcon,
+  PlusIcon,
+  SearchIcon,
+  Trash2Icon,
+} from "lucide-react"
 import { useCallback, useEffect, useState } from "react"
 
 import { AddKey } from "@/components/add-key"
@@ -7,7 +12,17 @@ import { Card, Problem, Quiet } from "@/components/form"
 import { Prices } from "@/components/prices"
 import { Programs } from "@/components/programs"
 import { Button } from "@/components/ui/button"
+import {
+  Collapsible,
+  CollapsibleContent,
+  CollapsibleTrigger,
+} from "@/components/ui/collapsible"
 import { SecretInput } from "@/components/ui/input"
+import {
+  InputGroup,
+  InputGroupAddon,
+  InputGroupInput,
+} from "@/components/ui/input-group"
 import { Row as VariableRow, type Variable } from "@/components/variables"
 import { filePath, get, messageOf, of, send } from "@/lib/api"
 import { dock } from "@/lib/dock"
@@ -252,14 +267,14 @@ export function KeysPage() {
         )}
         <Card title="Keys" note={NOTE}>
           <Problem>{problem || (listed.locked ? LOCKED : "")}</Problem>
-          {listed.by_agent.map((one) => (
-            <KeysOf key={one.id} of={one} onChange={again} />
-          ))}
           {given.length > 0 && (
             <section className="grid gap-2">
               <h4 className="text-sm font-medium">For all agents</h4>
               <Rows keys={given} onChange={again} />
             </section>
+          )}
+          {listed.by_agent.length > 0 && (
+            <ByAgent all={listed.by_agent} onChange={again} />
           )}
           {!listed.by_agent.length && !given.length && (
             <p className="text-sm text-muted-foreground">No keys yet</p>
@@ -291,10 +306,126 @@ const Rows = (props: {
   </ul>
 )
 
-/** The keys of one agent: its own, those of all agents, or the one of another agent. */
-function KeysOf(props: { of: OfAgent; onChange: () => Promise<void> }) {
+const missingOf = (one: OfAgent) =>
+  one.variables.filter((v) => !v.from).length +
+  one.shared.filter((k) => !k.set).length
+const ownOf = (one: OfAgent) =>
+  one.variables.filter((v) => v.from === "agent").length
+
+const FEW = 10 // agents to see before "Show all"
+
+/** One line for each agent, those that miss a key first. A line opens to its keys. */
+function ByAgent(props: { all: OfAgent[]; onChange: () => Promise<void> }) {
+  const [words, setWords] = useState("")
+  const [only, setOnly] = useState(false)
+  const [full, setFull] = useState(false)
+  const [open, setOpen] = useState("")
+  // The order of the first look, so that a line stays where it is when its key is saved.
+  const [order] = useState(() =>
+    [...props.all]
+      .sort(
+        (a, b) =>
+          Number(missingOf(b) > 0) - Number(missingOf(a) > 0) ||
+          Number(ownOf(b) > 0) - Number(ownOf(a) > 0) ||
+          a.name.localeCompare(b.name)
+      )
+      .map((one) => one.id)
+  )
+  const place = (one: OfAgent) => {
+    const at = order.indexOf(one.id)
+    return at < 0 ? order.length : at
+  }
+  const missing = props.all.filter((one) => missingOf(one) > 0).length
+  const asked = words.trim().toLowerCase()
+  const found = props.all
+    .filter(
+      (one) =>
+        (!only || missingOf(one) > 0 || one.id === open) &&
+        [one.name, ...one.variables, ...one.shared].some((x) =>
+          (typeof x === "string" ? x : x.name).toLowerCase().includes(asked)
+        )
+    )
+    .sort((a, b) => place(a) - place(b))
+  const shown = full || asked ? found : found.slice(0, FEW)
+  return (
+    <section className="grid gap-2">
+      <div className="flex flex-wrap items-center gap-2">
+        <h4 className="mr-auto text-sm font-medium">
+          By agent{" "}
+          <span className="font-normal text-muted-foreground tabular-nums">
+            {props.all.length}
+          </span>
+        </h4>
+        {(missing > 0 || only) && (
+          <Button
+            size="sm"
+            variant={only ? "secondary" : "ghost"}
+            aria-pressed={only}
+            onClick={() => {
+              setOpen("")
+              setOnly(!only)
+            }}
+          >
+            Missing <span className="text-warn tabular-nums">{missing}</span>
+          </Button>
+        )}
+        {props.all.length > 5 && (
+          <InputGroup className="w-full sm:w-64">
+            <InputGroupAddon>
+              <SearchIcon />
+            </InputGroupAddon>
+            <InputGroupInput
+              aria-label="Search agents or keys"
+              placeholder="Search agents or keys"
+              value={words}
+              onChange={(e) => setWords(e.target.value)}
+              onKeyDown={(e) => e.key === "Escape" && setWords("")}
+            />
+          </InputGroup>
+        )}
+      </div>
+      {shown.length > 0 ? (
+        <ul className="divide-y overflow-hidden rounded-lg bg-well">
+          {shown.map((one) => (
+            <KeysOf
+              key={one.id}
+              of={one}
+              open={open === one.id}
+              onOpen={(now) => setOpen(now ? one.id : "")}
+              onChange={props.onChange}
+            />
+          ))}
+        </ul>
+      ) : (
+        <p className="text-sm text-muted-foreground">
+          {asked ? "No match" : "No agent misses a key"}
+        </p>
+      )}
+      {!asked && found.length > FEW && (
+        <Button
+          variant="ghost"
+          size="sm"
+          className="justify-self-start"
+          onClick={() => setFull(!full)}
+        >
+          {full ? "Show fewer" : `Show all ${found.length}`}
+        </Button>
+      )}
+    </section>
+  )
+}
+
+/** One agent as a line; open, its keys: its own, those of all agents, or the one of another agent. */
+function KeysOf(props: {
+  of: OfAgent
+  open: boolean
+  onOpen: (open: boolean) => void
+  onChange: () => Promise<void>
+}) {
   const { id, name, variables, shared } = props.of
   const [problem, setProblem] = useState("")
+  const missing = missingOf(props.of)
+  const own = ownOf(props.of)
   const act = async (method: "PUT" | "DELETE", key: string, body: object) => {
     setProblem("")
     try {
@@ -305,13 +436,26 @@ function KeysOf(props: { of: OfAgent; onChange: () => Promise<void> }) {
     }
   }
   return (
-    <section className="grid gap-2">
-      <h4 className="text-sm font-medium">
-        <a href={linkTo(id, "settings")} className="hover:underline">
-          {name}
-        </a>
-      </h4>
-      <div className="grid gap-3 rounded-lg bg-well p-3">
+    <Collapsible render={<li />} open={props.open} onOpenChange={props.onOpen}>
+      <CollapsibleTrigger className="flex min-h-10 w-full items-center gap-2 px-3 py-2 text-left text-sm outline-none hover:bg-accent/50 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset">
+        <ChevronRightIcon
+          aria-hidden
+          className={cn(
+            "size-4 shrink-0 text-muted-foreground transition-transform",
+            props.open && "rotate-90"
+          )}
+        />
+        <span className="min-w-0 flex-1 truncate">{name}</span>
+        <span
+          className={cn(
+            "shrink-0 text-xs tabular-nums",
+            missing ? "text-warn" : "text-muted-foreground"
+          )}
+        >
+          {missing ? `${missing} missing` : own ? `${own} own` : "Shared"}
+        </span>
+      </CollapsibleTrigger>
+      <CollapsibleContent className="grid gap-3 px-3 pt-1 pb-4 sm:pl-9">
         <Problem>{problem}</Problem>
         {variables.map((v) => (
           <VariableRow
@@ -335,8 +479,14 @@ function KeysOf(props: { of: OfAgent; onChange: () => Promise<void> }) {
             </span>
           </p>
         ))}
-      </div>
-    </section>
+        <a
+          href={linkTo(id, "settings")}
+          className="justify-self-start text-xs text-muted-foreground underline underline-offset-3 hover:text-foreground"
+        >
+          All settings
+        </a>
+      </CollapsibleContent>
+    </Collapsible>
   )
 }
 
@@ -396,17 +546,20 @@ function Row(props: {
             {others.length > 0 && (
               <>
                 . {props.besides ? "Also used by" : "Used by"}{" "}
-                {others.map((a, i) => (
-                  <span key={a.id}>
-                    {i > 0 && ", "}
-                    <a
-                      href={linkTo(a.id, "settings")}
-                      className="underline underline-offset-3"
-                    >
-                      {a.name}
-                    </a>
-                  </span>
-                ))}
+                {(others.length > 4 ? others.slice(0, 3) : others).map(
+                  (a, i) => (
+                    <span key={a.id}>
+                      {i > 0 && ", "}
+                      <a
+                        href={linkTo(a.id, "settings")}
+                        className="underline underline-offset-3"
+                      >
+                        {a.name}
+                      </a>
+                    </span>
+                  )
+                )}
+                {others.length > 4 && ` and ${others.length - 3} more`}
               </>
             )}
             {!agents.length &&
