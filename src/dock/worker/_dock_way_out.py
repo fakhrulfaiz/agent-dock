@@ -74,8 +74,8 @@ class Wrapped(importlib.abc.Loader):
 
 
 class Finder(importlib.abc.MetaPathFinder):
-    def __init__(self) -> None:
-        self.left = dict(CHANGES)
+    def __init__(self, changes: dict) -> None:
+        self.left = dict(changes)
 
     def find_spec(self, name, path=None, target=None):
         change = self.left.pop(name, None)  # asked once for each, so that it does not find itself
@@ -85,6 +85,11 @@ class Finder(importlib.abc.MetaPathFinder):
         return spec
 
 
+def change(changes: dict) -> None:
+    """Changes modules, by their name, once the agent's code imports them."""
+    sys.meta_path.insert(0, Finder(changes))
+
+
 def use() -> None:
     if os.environ.get("DOCK_FENCED") and os.environ.get("HTTPS_PROXY"):
-        sys.meta_path.insert(0, Finder())
+        change(CHANGES)

@@ -24,6 +24,7 @@ from pydantic import TypeAdapter, ValidationError
 
 import _dock_routes
 import dock_tools
+from _dock_calls import Calls, said
 from _dock_graph_view import describe_graph
 
 
@@ -205,6 +206,56 @@ class Used(BaseCallbackHandler):
             self.emit({"type": "used", "id": str(run_id), "result": "Error" if isinstance(error, GraphBubbleUp) else f"Error: {error}"})
 
 
+class Told(BaseCallbackHandler):
+    """Keeps what goes to models and tools and what comes back, with the step it belongs to."""
+
+    run_inline = True
+
+    def __init__(self, calls: Calls) -> None:
+        self.calls = calls
+
+    @staticmethod
+    def step(metadata) -> str | None:
+        space = (metadata or {}).get("langgraph_checkpoint_ns", "")
+        return space.rsplit(":", 1)[1] if ":" in space else None
+
+    @staticmethod
+    def message(one) -> dict:
+        role = {"human": "user", "ai": "assistant", "AIMessageChunk": "assistant"}.get(one.type, one.type)
+        return said(role, one.content, [(call["name"], call["args"]) for call in getattr(one, "tool_calls", None) or ()], one.name if one.type == "tool" else None)
+
+    def on_chat_model_start(self, serialized, messages, *, run_id, metadata=None, invocation_params=None, **kwargs) -> None:
+        given = invocation_params or {}
+        name = (metadata or {}).get("ls_model_name") or given.get("model") or given.get("model_name") or kwargs.get("name")
+        self.calls.begin(run_id, name, lambda: [self.message(one) for one in messages[0]], self.step(metadata))
+
+    def on_llm_start(self, serialized, prompts, *, run_id, metadata=None, **kwargs) -> None:
+        self.calls.begin(run_id, (metadata or {}).get("ls_model_name") or kwargs.get("name"), lambda: [said("user", prompts[0])], self.step(metadata))
+
+    def on_llm_end(self, response, *, run_id, **kwargs) -> None:
+        def gave():
+            [one, *_] = response.generations[0]
+            return [self.message(one.message) if hasattr(one, "message") else said("assistant", one.text)]
+
+        usage = getattr(getattr(response.generations[0][0], "message", None), "usage_metadata", None) if response.generations and response.generations[0] else None
+        counted = usage and {"input_tokens": usage.get("input_tokens", 0), "output_tokens": usage.get("output_tokens", 0), "cached_tokens": (usage.get("input_token_details") or {}).get("cache_read", 0)}
+        self.calls.end(run_id, gave, counted or None)
+
+    def on_llm_error(self, error, *, run_id, **kwargs) -> None:
+        self.calls.end(run_id, lambda: str(error), state="failed")
+
+    def on_tool_start(self, serialized, input_str, *, run_id, inputs=None, metadata=None, **kwargs) -> None:
+        name = kwargs.get("name") or (serialized or {}).get("name", "")
+        self.calls.begin(run_id, name, lambda: inputs if isinstance(inputs, dict) else input_str, self.step(metadata), "tool")
+
+    def on_tool_end(self, output, *, run_id, **kwargs) -> None:
+        self.calls.end(run_id, lambda: getattr(output, "content", output))
+
+    def on_tool_error(self, error, *, run_id, **kwargs) -> None:
+        asks = isinstance(error, GraphBubbleUp)
+        self.calls.end(run_id, None if asks else lambda: str(error), state="waiting" if asks else "failed")
+
+
 class Usage(BaseCallbackHandler):
     """Token counts by message id, so a message is never counted twice."""
 
@@ -343,11 +394,11 @@ class Adapter:
         return found
 
     async def run(self, request: dict, emit) -> None:
-        usage, tries = Usage(), Tries()
+        usage, tries, calls = Usage(), Tries(), Calls(emit, request)
         configurable = {"thread_id": request["context"]}
         if request.get("model"):
             configurable["model"] = request["model"]
-        config = {"configurable": configurable, "callbacks": [usage, tries, _dock_routes.Listener(), *([Used(emit)] if dock_tools.shows["tools"] else [])]}
+        config = {"configurable": configurable, "callbacks": [usage, tries, _dock_routes.Listener(), *([Used(emit)] if dock_tools.shows["tools"] else []), *([Told(calls)] if calls.on else [])]}
         again = request.get("again")
         if again:
             await self.branch(again, request["context"])

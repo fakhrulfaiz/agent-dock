@@ -154,10 +154,14 @@ async def run(adapter, command: dict, send) -> None:
     def emit(event: dict) -> None:
         if tries := event.get("tries"):
             event = {**event, "tries": [hide(text, command)[:300] for text in tries]}
-        if "got" in event or "gave" in event:  # what went in and out of a step leaves only when agent.yaml says so
+        if event["type"] != "trace" and ("got" in event or "gave" in event):  # what went in and out of a step leaves only when agent.yaml says so
             kept = {name: event[name] for name in ("got", "gave") if command.get("record") and event.get(name) is not None}
             event = {name: value for name, value in event.items() if name not in ("got", "gave")}
             event |= {name: hide(plain(value), command)[:MAX_SHOWN + 1] for name, value in kept.items()}
+        if event["type"] == "trace":
+            if not command.get("record"):
+                return
+            event = {name: cleaned(value, command) if name in ("got", "gave") else value for name, value in event.items() if value is not None}
         if event["type"] == "state" and (event := chosen(event["values"], command)) is None:
             return
         if event["type"] == "thought":
@@ -253,6 +257,23 @@ def hide(text: str, command: dict) -> str:
         if len(value) >= 6:
             text = text.replace(value, "***")
     return text
+
+
+def cleaned(value, command: dict):
+    """What went in or out of a call: messages as they are, anything else as text. Both without the values of the agent's variables."""
+    if not (isinstance(value, list) and value and isinstance(value[0], dict) and "role" in value[0]):
+        return hide(plain(value), command)[:MAX_SHOWN + 1]
+
+    def clean(one):
+        if isinstance(one, str):
+            return hide(one, command)
+        if isinstance(one, dict):
+            return {hide(str(name), command): clean(some) for name, some in one.items()}
+        if isinstance(one, (list, tuple)):
+            return [clean(some) for some in one]
+        return one if one is None or isinstance(one, (bool, int, float)) else hide(plain(one), command)
+
+    return clean(value)
 
 
 def adapter_of(command: dict):

@@ -152,7 +152,7 @@ def with_setting(text: str, name: str, value: str | list | dict | bool) -> str:
         return with_setting(text.replace("\r\n", "\n"), name, value).replace("\n", "\r\n")
     if isinstance(value, str):
         value = value.strip()
-    line = setting(name, value) if value else ""
+    line = setting(name, value) if value or value is False else ""
     lines = text.splitlines(keepends=True)
     start = next((i for i, one in enumerate(lines) if re.match(rf"{name}\s*:", one)), None)
     if start is None:

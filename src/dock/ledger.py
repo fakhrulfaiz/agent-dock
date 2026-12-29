@@ -27,6 +27,7 @@ DETAILS = {
     "files": "TEXT",  # that came with it or that it gave, see dock.attachments
     "spent": "TEXT",  # what it cost and how full the conversation is, when the program says so
     "origin": "TEXT",  # the run it goes on from, and the step it began with
+    "calls": "TEXT",  # of models and tools, see dock.tracing
 }
 # What stays of every run, for dock.past. Beside `started` and the others, as an older agent-dock empties those of older runs.
 KEPT = {
@@ -43,7 +44,7 @@ NUMBERS = """tokens_in=json_extract(usage, '$.input_tokens'), tokens_out=coalesc
 
 def opened(row: sqlite3.Row | dict) -> dict:
     """A run as the page gets it."""
-    run = {name: value for name, value in dict(row).items() if name not in KEPT or name in ("took", "source", "source_name")}
+    run = {name: value for name, value in dict(row).items() if name != "calls" and (name not in KEPT or name in ("took", "source", "source_name"))}
     run["usage"], run["where"] = json.loads(run["usage"] or "null"), json.loads(run.pop("place") or "null")
     run["spent"], run["caller"] = json.loads(run["spent"] or "null"), json.loads(run["caller"] or "null")
     run["origin"] = json.loads(run["origin"] or "null")
@@ -66,17 +67,19 @@ def keep_copy(db: sqlite3.Connection, path: Path) -> None:
 
 def forget_steps(db: sqlite3.Connection, before: float | None = None) -> int:
     """Deletes what went in and out of steps, of all runs or of those that began earlier, and says in how many runs there was something."""
-    changed = []
-    for run, steps in db.execute("SELECT id, steps FROM runs WHERE steps LIKE '%\"g%' AND started < ?", (before or time.time() + 1,)):
+    changed, before = [], before or time.time() + 1
+    asked = {run for [run] in db.execute("SELECT id FROM runs WHERE calls IS NOT NULL AND started < ?", (before,))}
+    for run, steps in db.execute("SELECT id, steps FROM runs WHERE steps LIKE '%\"g%' AND started < ?", (before,)):
         steps = json.loads(steps)
         if any("got" in step or "gave" in step for step in steps):
             changed.append((json.dumps([{k: v for k, v in step.items() if k not in ("got", "gave")} for step in steps]), run))
-    if changed:
+    if changed or asked:
         with db:
             db.execute("BEGIN")
+            db.execute("UPDATE runs SET calls=NULL WHERE calls IS NOT NULL AND started < ?", (before,))
             db.executemany("UPDATE runs SET steps=? WHERE id=?", changed)
         db.execute("PRAGMA wal_checkpoint(TRUNCATE)")
-    return len(changed)
+    return len(asked | {run for _, run in changed})
 
 
 def forget_old(state_dir: Path, before: float) -> None:
@@ -232,6 +235,10 @@ class Ledger:
         row = self.db.execute("SELECT * FROM runs WHERE id=? AND started IS NOT NULL", (run_id,)).fetchone()
         return opened(row) if row else None
 
+    def calls(self, run_id: str) -> list[dict]:
+        row = self.db.execute("SELECT calls FROM runs WHERE id=? AND started IS NOT NULL", (run_id,)).fetchone()
+        return json.loads(row["calls"] or "[]") if row else []
+
     def latest_of(self, task_id: str) -> dict | None:
         """The latest run of a task, which is what somebody who sent a message knows of it."""
         row = self.db.execute("SELECT * FROM runs WHERE task=? AND started IS NOT NULL ORDER BY rowid DESC", (task_id,)).fetchone()
@@ -260,14 +267,14 @@ class Ledger:
 
     def finish(self, run_id: str, status: str, output: str | None = None, usage: dict | None = None,
                steps: list[dict] | None = None, said: tuple[str, str] | None = None,
-               where: dict | None = None, ask: dict | None = None, spent: dict | None = None) -> None:
+               where: dict | None = None, ask: dict | None = None, spent: dict | None = None, calls: list[dict] | None = None) -> None:
         """`said`: the message and the whole reply, when they belong in the conversation kept here."""
         now = time.time()
         with self.db:
             self.db.execute("BEGIN")
             self.db.execute(
-                "UPDATE runs SET status=?, output=?, ended=?, usage=?, steps=?, place=?, ask=?, spent=? WHERE id=?",
-                (status, output, now, *(json.dumps(v) if v else None for v in (usage, steps, where, ask, spent)), run_id),
+                "UPDATE runs SET status=?, output=?, ended=?, usage=?, steps=?, place=?, ask=?, spent=?, calls=? WHERE id=?",
+                (status, output, now, *(json.dumps(v) if v else None for v in (usage, steps, where, ask, spent, calls)), run_id),
             )
             self.db.execute(f"UPDATE runs SET took=max(ended-started, {SHORTEST}), {NUMBERS} WHERE id=?", (run_id,))
             if said is not None:
@@ -276,7 +283,7 @@ class Ledger:
                 self.remember(context_id, "assistant", said[1])
             # Older rows stay, so that a repeated message is still known, and with their numbers, but without the message and the steps.
             old = self.db.execute(
-                "UPDATE runs SET started=NULL, message=NULL, steps=NULL, usage=NULL, place=NULL, ask=NULL, spent=NULL, caller=NULL, files=NULL, origin=NULL WHERE started IS NOT NULL AND id NOT IN "
+                "UPDATE runs SET started=NULL, message=NULL, steps=NULL, usage=NULL, place=NULL, ask=NULL, spent=NULL, caller=NULL, files=NULL, origin=NULL, calls=NULL WHERE started IS NOT NULL AND id NOT IN "
                 "(SELECT id FROM runs WHERE started IS NOT NULL ORDER BY rowid DESC LIMIT ?) RETURNING id", (HISTORY,),
             ).fetchall()
             if status == "input_required":

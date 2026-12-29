@@ -18,6 +18,7 @@ from pathlib import Path
 warnings.filterwarnings("ignore", module=r"google\.adk")  # that parts of it are new or old; not for the person
 
 import dock_tools
+from _dock_calls import Calls, said
 from _dock_points import Gone
 from google.adk.agents import BaseAgent, LlmAgent, LoopAgent, ParallelAgent, SequentialAgent
 from google.adk.agents.run_config import RunConfig, StreamingMode
@@ -285,11 +286,21 @@ def before_step(root, events: list, step: str) -> tuple[list, str, int]:
 # ---------- a run ----------
 
 
+def told(content) -> dict:
+    """A message of ADK, as the page shows it."""
+    parts = (content.parts or []) if hasattr(content, "parts") else []
+    answers = [part.function_response for part in parts if part.function_response]
+    texts = [part.text for part in parts if part.text and not part.thought] + ["[picture]" for part in parts if part.inline_data] + [as_text(words_of(one.response)) for one in answers]
+    role = "tool" if answers else "assistant" if getattr(content, "role", "") == "model" else "user"
+    return said(role, "\n".join(texts), [(part.function_call.name, part.function_call.args) for part in parts if part.function_call], answers[0].name if answers else None)
+
+
 class Steps(BasePlugin):
     """Says when an agent or a tool starts and ends, and shows pictures to the model."""
 
-    def __init__(self, emit, places: dict[str, str], root, begins: tuple[str, int] | None = None) -> None:
+    def __init__(self, emit, places: dict[str, str], root, calls: Calls, begins: tuple[str, int] | None = None) -> None:
         super().__init__(name="dock_steps")
+        self.calls = calls
         self.emit, self.places, self.root = emit, places, root
         self.around = chain_of(root)[:1] if isinstance(root, LoopAgent) else []  # who begins a round
         self.times = begins[1] - (begins[0] in self.around) if begins else -len(self.around)
@@ -344,10 +355,19 @@ class Steps(BasePlugin):
         if dock_tools.returning and replies(callback_context.agent_name, final_agents(self.root), self.places, self.root.name) and not llm_request.config.response_schema:
             llm_request.append_instructions([dock_tools.returning])
         show(llm_request)
+        name, system = callback_context.agent_name, getattr(llm_request.config, "system_instruction", None)
+        self.calls.begin(name, llm_request.model, lambda: [*([said("system", system if isinstance(system, str) else told(system)["text"])] if system else []), *map(told, llm_request.contents)], self.of_agent(name))
+
+    async def on_model_error_callback(self, *, callback_context, llm_request, error):
+        self.calls.end(callback_context.agent_name, lambda: str(error), state="failed")
 
     async def after_model_callback(self, *, callback_context, llm_response):
         if not llm_response.partial and llm_response.content and (words := "".join(part.text for part in llm_response.content.parts or [] if part.text and not part.thought)):
             self.wrote[callback_context.agent_name] = words
+        if not llm_response.partial:
+            used, failed = Usage(), llm_response.error_code and not llm_response.content
+            used.seen += [llm_response.usage_metadata] if llm_response.usage_metadata else []
+            self.calls.end(callback_context.agent_name, lambda: llm_response.error_message or str(llm_response.error_code) if failed else [told(llm_response.content)], used.total(), "failed" if failed else "done")
 
     async def before_tool_callback(self, *, tool, tool_args, tool_context):
         if dock_tools.shown(tool.name):
@@ -486,7 +506,7 @@ class Adapter:
             going = {"invocation_id": copied[-1].invocation_id}
             if isinstance(app.root_agent, Workflow):  # it says again what the nodes before gave
                 known = {e.node_info.path for e in copied if e.invocation_id == copied[-1].invocation_id and e.node_info.path}
-        steps = Steps(emit, self.picture.places, app.root_agent, begins if again else None)
+        steps = Steps(emit, self.picture.places, app.root_agent, Calls(emit, request), begins if again else None)
         app = app.model_copy(update={"plugins": [*app.plugins, steps], **({"resumability_config": ResumabilityConfig(is_resumable=True)} if again else {})})
         runner = Runner(app=app, session_service=self.sessions, auto_create_session=True)
         text = "\n\n".join(m["text"] for m in request["messages"])

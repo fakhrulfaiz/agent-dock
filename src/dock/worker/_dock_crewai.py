@@ -17,6 +17,7 @@ from collections.abc import Callable
 from pathlib import Path
 
 import dock_tools
+from _dock_calls import Calls, chat, said
 from _dock_points import Gone, Points
 
 # Importing CrewAI writes a login key and a settings folder into the home folder, and reads a saved
@@ -59,6 +60,8 @@ with alone_the_first_time(Path(os.environ["CREWAI_STORAGE_DIR"])):
 from crewai import Crew
 from crewai.events import (
     LLMCallCompletedEvent,
+    LLMCallFailedEvent,
+    LLMCallStartedEvent,
     TaskCompletedEvent,
     TaskFailedEvent,
     TaskStartedEvent,
@@ -90,12 +93,14 @@ class Run:
 
     current: contextvars.ContextVar[Run | None] = contextvars.ContextVar("dock_crew_run", default=None)
 
-    def __init__(self, emit: Callable[[dict], None], name: str = "", keep: Callable[[dict], None] | None = None) -> None:
+    def __init__(self, emit: Callable[[dict], None], name: str = "", keep: Callable[[dict], None] | None = None, calls: Calls | None = None) -> None:
         self.emit, self.name, self.keep = emit, name, keep
         self.tasks: list = []
         self.kept: dict = {}  # what to begin with when a task runs again
         self.lock = threading.Lock()
         self.usage: dict[str, UsageMetrics] = {}  # by event, as handlers run in several threads
+        self.calls = calls
+        self.others: dict[str, str] = {}  # the steps of tasks that members gave to each other, by the id of CrewAI
 
     def path(self, task) -> str:
         return "" if (at := self.place(task)) is None else f"task-{at}"
@@ -106,6 +111,11 @@ class Run:
     def step(self, task) -> str:
         """The id of its step. Work a member gave to another one is no task of the crew."""
         return f"{self.name}.{id(task) if (at := self.place(task)) is None else at}"
+
+    def step_of(self, event) -> str | None:
+        """The step of the task that a call is for."""
+        given = str(getattr(event, "task_id", None) or "")
+        return next((self.step(task) for task in self.tasks if str(task.id) == given), None) or self.others.get(given)
 
     def begin(self, inputs: dict, before: dict) -> None:
         self.kept = {"inputs": inputs, "names": names_of(self.tasks), "outputs": before}
@@ -142,6 +152,7 @@ if hasattr(llm_events, "LLMThinkingChunkEvent"):  # not in its older versions
 @crewai_event_bus.on(TaskStartedEvent)
 def task_started(source, event) -> None:
     if run := Run.current.get():
+        run.others[str(source.id)] = run.step(source)
         run.emit({
             "type": "step", "node": source.agent.role.strip(), "id": run.step(source), "path": run.path(source), "again": run.keep is not None and run.place(source) is not None,
             "state": "running", "got": "\n\n".join(text for text in (source.description, event.context) if text),
@@ -161,8 +172,30 @@ def task_failed(source, event) -> None:
         run.emit({"type": "node", "id": run.step(source), "state": "failed"})
 
 
+@crewai_event_bus.on(LLMCallStartedEvent)
+def model_asked(source, event) -> None:
+    if (run := Run.current.get()) and run.calls:
+        run.calls.begin(event.call_id, event.model or getattr(source, "model", None), lambda: chat(event.messages), run.step_of(event), at=event.timestamp.timestamp())
+
+
+def heard(event) -> list[dict]:
+    answer = event.response
+    if isinstance(answer, list):  # tools it wants to use
+        return chat([{"role": "assistant", "content": "", "tool_calls": [one if isinstance(one, dict) else one.model_dump() for one in answer]}])
+    return [said("assistant", answer if isinstance(answer, str) else getattr(answer, "content", None) or str(answer))]
+
+
+@crewai_event_bus.on(LLMCallFailedEvent)
+def model_failed(source, event) -> None:
+    if (run := Run.current.get()) and run.calls:
+        run.calls.end(event.call_id, lambda: str(event.error), state="failed", at=event.timestamp.timestamp())
+
+
 @crewai_event_bus.on(LLMCallCompletedEvent)
 def model_answered(source, event) -> None:
+    if (run := Run.current.get()) and run.calls:
+        spent = UsageMetrics.from_provider_dict(event.usage)
+        run.calls.end(event.call_id, lambda: heard(event), spent and {"input_tokens": spent.prompt_tokens, "output_tokens": spent.completion_tokens, "cached_tokens": spent.cached_prompt_tokens}, at=event.timestamp.timestamp())
     # Not crew.token_usage: that counts a model shared by two agents, or by two runs, twice.
     if (run := Run.current.get()) and (usage := UsageMetrics.from_provider_dict(event.usage)):
         run.usage[event.event_id] = usage
@@ -180,6 +213,10 @@ def tool_failed(source, event) -> None:
 
 def told(event, result) -> None:
     """At its end only: the event of its start cannot be told apart from that of another use."""
+    if (run := Run.current.get()) and run.calls:
+        began, ended = getattr(event, "started_at", None) or event.timestamp, getattr(event, "finished_at", None) or event.timestamp
+        run.calls.begin(event.event_id, event.tool_name, lambda: event.tool_args, run.step_of(event), "tool", at=began.timestamp())
+        run.calls.end(event.event_id, lambda: result, state="failed" if isinstance(event, ToolUsageErrorEvent) else "done", at=ended.timestamp())
     if (run := Run.current.get()) and dock_tools.shown(event.tool_name):
         given = event.tool_args if isinstance(event.tool_args, dict) else {"input": event.tool_args}
         run.emit({"type": "used", "id": event.event_id, "name": event.tool_name, "arguments": given, "result": result})
@@ -402,7 +439,7 @@ class Adapter:
         }}
 
     async def run(self, request: dict, emit) -> None:
-        run = Run(emit, request["run"], (lambda kept: self.points.keep(request["run"], request["context"], kept)) if self.points else None)
+        run = Run(emit, request["run"], (lambda kept: self.points.keep(request["run"], request["context"], kept)) if self.points else None, Calls(emit, request))
         text = "\n\n".join(m["text"] for m in request["messages"])
 
         def work() -> str:

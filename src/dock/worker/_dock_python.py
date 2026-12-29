@@ -8,7 +8,9 @@ import inspect
 import json
 import sys
 
+import _dock_way_out
 import dock_tools
+from _dock_calls import CHANGES, Calls, Latest
 
 
 class Problem(Exception):
@@ -38,6 +40,7 @@ class Context:
         self._end("done")
         self._steps, self._gave = self._steps + 1, None
         step = f"step-{self._steps}"
+        Latest.step = step
         self._emit({"type": "step", "node": name, "id": step, "path": step, "state": "running", "got": got})
 
     def gave(self, value) -> None:
@@ -97,6 +100,7 @@ class Adapter:
     async def load(self, config: dict) -> dict:
         sys.path.insert(0, config["agent_dir"])  # already the working directory
         self.returns = bool(config.get("returns"))
+        _dock_way_out.change(CHANGES)  # before its code imports them
         module, _, name = config["entry"].partition(":")
         self.function = getattr(importlib.import_module(module), name, None)
         if not callable(self.function):
@@ -112,6 +116,7 @@ class Adapter:
 
     async def run(self, request: dict, emit) -> None:
         context, pieces = Context(request, emit), []
+        Latest.calls, Latest.step = Calls(emit, request), None
 
         def piece(value) -> None:
             if value := text(value):

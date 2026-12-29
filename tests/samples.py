@@ -59,14 +59,19 @@ builder.add_edge("Work", END)
 
 CREWAI = """
 from crewai import Agent, Crew, Task
-from crewai.llms.base_llm import BaseLLM
+from crewai.events.types.llm_events import LLMCallType
+from crewai.llms.base_llm import BaseLLM, llm_call_context
 from act import act
 
 class Fake(BaseLLM):
     def call(self, messages, *args, from_task=None, **kwargs):
         text = from_task.description.split(": ", 1)[1]
-        act(text)
-        return f"Thought: done\\nFinal Answer: got {text}"
+        with llm_call_context():  # as real ones do
+            self._emit_call_started_event([{"role": "user", "content": text}], from_task=from_task)
+            act(text)
+            answer = f"Thought: done\\nFinal Answer: got {text}"
+            self._emit_call_completed_event(answer, LLMCallType.LLM_CALL, from_task=from_task)
+        return answer
 
 def build(model=None):
     worker = Agent(role="Work", goal="g", backstory="b", llm=Fake(model="fake"))

@@ -19,7 +19,7 @@ from starlette.requests import Request
 from starlette.responses import JSONResponse, Response
 from starlette.routing import Route
 
-from dock import attachments, cases, checks, data, files, folders, forms, judge, keys, kinds, knowledge, limits, makers, making, needs, newer, notebooks, packing, pages, past, programs, routes, sandbox, signing, starters, system, team, variables, versions, web, waiting
+from dock import attachments, cases, checks, data, files, folders, forms, judge, keys, kinds, knowledge, limits, makers, making, needs, newer, notebooks, packing, pages, past, programs, routes, sandbox, signing, starters, system, team, tracing, variables, versions, web, waiting
 from dock.agents import Agent, list_agents, load_agent
 from dock.apps import Apps
 from dock.bring import bring, bring_notebook, found_folder
@@ -288,6 +288,26 @@ class Studio:
             raise FileProblem("There is no such run", 404)
         return found
 
+    async def traced(self, request: Request, agent: Agent) -> tuple[bool, list[dict]]:
+        """The steps and calls of a run, and whether it still goes on."""
+        host, run_id = await self.host(agent), request.path_params["run_id"]
+        if live := next((run for run in host.executor.runs.values() if run.id == run_id), None):
+            return True, tracing.whole([{**step, **live.kept.get(step["id"], {})} for step in live.steps.values()], list(live.calls.known.values()))
+        if (found := host.ledger.details(run_id)) is None:
+            raise FileProblem("There is no such run", 404)
+        return False, tracing.whole(found["steps"], host.ledger.calls(run_id))
+
+    async def trace(self, request: Request, agent: Agent) -> dict:
+        live, items = await self.traced(request, agent)
+        return {"live": live, "items": tracing.outline(items)}
+
+    async def trace_item(self, request: Request, agent: Agent) -> dict:
+        _, items = await self.traced(request, agent)
+        found = next((one for one in items if one["id"] == request.path_params["item"]), None)
+        if found is None:
+            raise FileProblem("This step was not kept", 404)
+        return found
+
     async def conversation(self, request: Request, agent: Agent) -> dict:
         """What was said in one conversation, so the page can go on with it after a reload."""
         ledger, context_id = (await self.host(agent)).ledger, request.path_params["context_id"]
@@ -500,7 +520,7 @@ class Studio:
                         checks.fits(replace(agent, check=checks.read(value or None)))
                 except ValueError as problem:
                     raise FileProblem(str(problem)) from None
-            text = starters.with_setting(text, name, value)
+            text = starters.with_setting(text, name, None if name == "record" and value else value)  # kept is what it is without the line
         return await self.rewrite(agent, ON_PAGE, files.write, agent.directory, "agent.yaml", text, version)
 
     # ---------- versions ----------
@@ -1219,6 +1239,8 @@ class Studio:
             Route(f"{one}/runs", self.reads(self.history)),
             Route(f"{one}/runs/totals", self.reads(self.totals)),
             Route(f"{one}/runs/{{run_id}}", self.reads(self.run)),
+            Route(f"{one}/runs/{{run_id}}/trace", self.reads(self.trace)),
+            Route(f"{one}/runs/{{run_id}}/trace/{{item:path}}", self.reads(self.trace_item)),
             Route(f"{one}/conversations/{{context_id:path}}", self.reads(self.conversation)),
             Route(f"{one}/files", self.reads(self.list_files)),
             Route(f"{one}/pictures/{{path:path}}", self.picture, methods=["GET"]),

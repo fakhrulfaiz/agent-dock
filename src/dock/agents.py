@@ -59,7 +59,7 @@ class Agent:
     takes: dict | None = None  # JSON Schemas of what goes in and comes out, see dock.forms; None is text
     returns: dict | None = None
     accepts: list[str] = field(default_factory=list)  # types of files, see dock.attachments
-    record: bool = False  # what goes in and out of its steps is kept with its runs
+    record: bool = False  # what goes in and out of its steps, models and tools is kept with its runs, unless agent.yaml says no
     shows: pages.Shows = pages.Shows()  # what a page may see beside the reply
     page_state: dict | None = None  # the fields of the state that a page may change, as a JSON Schema
     page_tools: dict[str, Tool] = field(default_factory=dict)  # tools that a page carries out
@@ -246,8 +246,8 @@ def load_agent(agents_dir: Path, agent_id: str) -> Agent | None:
         agent.accepts = attachments.read(data.get("accepts"))
         if not isinstance(data.get("record"), bool | None):
             raise ValueError("record in agent.yaml must be true or false")
-        agent.record = bool(data.get("record"))
-        if agent.record and not agent.kind.code:
+        agent.record = agent.kind.code and data.get("record") is not False
+        if data.get("record") and not agent.kind.code:
             raise ValueError("What this kind of agent tells of its steps is always kept. Remove record")
         agent.shows, agent.page_tools = pages.read(data.get("shows")), pages.read_tools(data.get("page_tools"))
         if agent.shows.state and not agent.kind.state:

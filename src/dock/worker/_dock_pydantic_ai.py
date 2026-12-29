@@ -10,9 +10,11 @@ import json
 import os
 import sqlite3
 import sys
+import time
 from dataclasses import replace
 
 import dock_tools
+from _dock_calls import Calls, said
 from _dock_points import Gone, Points
 from pydantic_ai import Agent, DeferredToolRequests, DeferredToolResults, FunctionToolset, Tool, capture_run_messages
 from pydantic_ai.messages import (
@@ -146,6 +148,41 @@ def outcome(event):
     return event.part if hasattr(event, "part") else event.result
 
 
+def told_of(one) -> list[dict]:
+    """A request or an answer of Pydantic AI, as the page shows it."""
+    found = [said("system", one.instructions)] if getattr(one, "instructions", None) and one.kind == "request" else []
+    roles = {"system-prompt": "system", "user-prompt": "user", "tool-return": "tool", "retry-prompt": "tool"}
+    if one.kind == "request":
+        for part in one.parts:
+            text = part.content if part.part_kind in ("system-prompt", "user-prompt") else as_text(part.content)
+            found.append(said(roles.get(part.part_kind, "user"), text, name=getattr(part, "tool_name", None)))
+        return found
+    text = "".join(part.content for part in one.parts if part.part_kind == "text")
+    return [said("assistant", text, [(part.tool_name, part.args) for part in one.parts if part.part_kind == "tool-call"])]
+
+
+class Heard:
+    """Tells of each request once Pydantic AI has it among its messages, as it says nothing itself."""
+
+    def __init__(self, calls: Calls, messages: list, parent: str, model: str) -> None:
+        self.calls, self.messages, self.parent, self.model = calls, messages, parent, model
+        self.known, self.since = 0, time.time()
+
+    def look(self, now: list) -> None:
+        if not self.calls.on:
+            return
+        for at in range(self.known, len(now)):
+            one = now[at]
+            if at < len(self.messages):  # from earlier
+                continue
+            if one.kind == "request":
+                self.calls.begin("model", self.model, lambda: [m for before in now[:at + 1] for m in told_of(before)], self.parent, at=self.since)
+            else:
+                used = one.usage
+                self.calls.end("model", lambda: told_of(one), {"input_tokens": used.input_tokens, "output_tokens": used.output_tokens, "cached_tokens": used.cache_read_tokens})
+        self.known = len(now)
+
+
 class Adapter:
     FILES_IN_MESSAGE = True
 
@@ -220,11 +257,15 @@ class Adapter:
         begun = {"prompt": prompt, "before": len(messages)} if not calls else {"prompt": None, "before": calls}
         emit({"type": "step", "node": name, "id": me, "path": name, "state": "running", "got": prompt})
         told: list = []
+        heard = Heard(Calls(emit, request), messages, me, str(getattr(agent.model, "model_name", None) or agent.model or "model"))
         try:
             with capture_run_messages() as told:
                 async with entered(agent.run_stream_events(prompt, message_history=messages or None, toolsets=self.more or None, **self.pictures, **options)) as events:
                     async for event in events:
                         piece = ""
+                        heard.look(told)
+                        if isinstance(event, FunctionToolResultEvent):
+                            heard.since = time.time()
                         if isinstance(event, PartStartEvent) and isinstance(event.part, TextPart):
                             whole = whole or bool(streamed)
                             piece = event.part.content
@@ -250,6 +291,7 @@ class Adapter:
                             streamed += piece
                             emit({"type": "token", "text": piece})
                     result = events.result if hasattr(events, "result") else event.result  # in version 1 it is the last event
+                    heard.look(told)
         except BaseException as error:
             for step in [*open_.values(), me]:
                 emit({"type": "node", "id": step, "state": "failed" if isinstance(error, Exception) else "stopped"})

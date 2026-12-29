@@ -30,7 +30,7 @@ from a2a.utils.errors import UnsupportedOperationError
 from google.protobuf.json_format import MessageToDict, ParseDict
 from google.protobuf.struct_pb2 import Value
 
-from dock import attachments, forms
+from dock import attachments, forms, tracing
 from dock.agents import Agent, load_agent
 from dock.checks import Checking
 from dock.config import Settings
@@ -141,6 +141,7 @@ class Run:
         self.steps: dict[str, dict] = {}  # by the id of the piece of work
         self.record = False  # whether what goes in and out of them is kept
         self.kept: dict[str, dict] = {}  # that, by step. Apart from the steps, as those are sent to clients
+        self.calls = tracing.Calls()  # of models and tools, for the page only
         self.message = ""
         self.files: list[dict] = []  # as dock.attachments keeps them
         self.base = ""  # the address the service was asked under
@@ -463,7 +464,7 @@ class DockExecutor(AgentExecutor):
     async def _fail(self, run: Run, reply: Reply, text: str, where: dict | None = None) -> None:
         if run.accepted:
             self._pay(run)
-            self.ledger.finish(run.id, "failed", text, run.usage(run.worker.counted() if run.worker else None), steps=run.end_steps("failed"), where=where, spent=run.whole)
+            self.ledger.finish(run.id, "failed", text, run.usage(run.worker.counted() if run.worker else None), steps=run.end_steps("failed"), where=where, spent=run.whole, calls=run.calls.end("failed"))
         elif run.message:
             self.ledger.refuse(run.id, run.context_id, run.task_id, run.message, text, where, run.caller, run.source)
         log.warning("Message to %s failed: %s", self.agent_id, text)
@@ -607,6 +608,9 @@ class DockExecutor(AgentExecutor):
                 )
             elif kind == "node":
                 await reply.status(TaskState.TASK_STATE_WORKING, metadata={"node": run.note(event)})
+            elif kind == "trace":
+                if run.record:
+                    run.calls.take(event)
             elif kind == "plan":
                 await reply.status(TaskState.TASK_STATE_WORKING, metadata={"plan": event["entries"]})
             elif kind == "call":
@@ -665,7 +669,7 @@ class DockExecutor(AgentExecutor):
                 if len(self.paused) > MAX_PAUSED:
                     del self.paused[next(iter(self.paused))]
             self.ledger.finish(
-                run.id, "input_required", event["question"], usage, run.end_steps("waiting"), ask=event.get("ask"), spent=run.whole,
+                run.id, "input_required", event["question"], usage, run.end_steps("waiting"), ask=event.get("ask"), spent=run.whole, calls=run.calls.end("waiting"),
                 said=(work.message, event["question"]) if kept_here else None,
             )
             if run.worker.agent.kind.waits:
@@ -687,7 +691,7 @@ class DockExecutor(AgentExecutor):
             text = checking.told(text)
         if work.told and text.startswith(work.said[:work.told]):  # the rest was in the reply to an earlier message
             text, streamed = text[work.told:].lstrip("\n"), streamed[work.told:].lstrip("\n")
-        self.ledger.finish(run.id, "completed", text, usage, run.end_steps("done"), (work.message, answer) if kept_here else None, spent=run.whole)
+        self.ledger.finish(run.id, "completed", text, usage, run.end_steps("done"), (work.message, answer) if kept_here else None, spent=run.whole, calls=run.calls.end("done"))
         self._release(run)
         given = any(entry["by"] == "agent" for entry in run.files)  # then the whole reply comes last, for clients that show only the latest artifact
         if reply.started and streamed == text and not work.told and not given:
@@ -923,7 +927,7 @@ class DockExecutor(AgentExecutor):
             before = work.cost["amount"] if work.cost and work.cost["currency"] == cost["currency"] else 0
             work.cost = {**cost, "amount": round(before + cost["amount"], 9)}
         self._pay(run)
-        self.ledger.finish(run.id, "input_required", question, run.usage() if run.over else None, run.end_steps("waiting"), ask=ask, spent=run.whole)
+        self.ledger.finish(run.id, "input_required", question, run.usage() if run.over else None, run.end_steps("waiting"), ask=ask, spent=run.whole, calls=run.calls.end("waiting"))
         self._hold(run, question, work)
         self._release(run)
         await reply.status(TaskState.TASK_STATE_INPUT_REQUIRED, question, {**run.costs(), "ask": ask})
@@ -1004,7 +1008,7 @@ class DockExecutor(AgentExecutor):
                 await run.worker.cancel(run.work.id)
                 run.spend_rest()
                 self._pay(run)
-                self.ledger.finish(run.id, "cancelled", usage=run.usage(run.worker.counted()), steps=run.end_steps("stopped"), spent=run.whole)
+                self.ledger.finish(run.id, "cancelled", usage=run.usage(run.worker.counted()), steps=run.end_steps("stopped"), spent=run.whole, calls=run.calls.end("stopped"))
             self._release(run)
             await reply.status(TaskState.TASK_STATE_CANCELED)
         finally:

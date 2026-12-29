@@ -10,6 +10,7 @@ import sqlite3
 import sys
 
 import dock_tools
+from _dock_calls import Calls, chat, said
 from _dock_points import Gone, Points, packed, unpacked
 from agents import Agent, FunctionTool, Handoff, Model, ModelResponse, ModelSettings, RunConfig, RunHooks, Runner, RunState, Usage
 from agents.run_config import ModelInputData
@@ -170,8 +171,8 @@ for name in ("get_default_model_settings", "_get_request_settings", "_cleanup_on
 class Steps(RunHooks):
     """Says when an agent or a tool starts and ends, and keeps what each request to a model was, and its answer."""
 
-    def __init__(self, emit, known: set[str], said: str, run: str, asked: list[dict]) -> None:
-        self.emit, self.known, self.said, self.run = emit, known, said, run
+    def __init__(self, emit, known: set[str], text: str, run: str, asked: list[dict], calls: Calls) -> None:
+        self.emit, self.known, self.said, self.run, self.calls = emit, known, text, run, calls
         self.asked = asked  # `agent`, `items` and, once it is there, `answer`
         self.at: dict[str, list] = {}  # by the number of a step: which request it begins with, and whether with its answer
         self.count, self.agent = 0, ("", "")  # the name and the step of the one at work
@@ -184,7 +185,11 @@ class Steps(RunHooks):
             return ModelInputData(input=found.input, instructions="\n\n".join(filter(None, (found.instructions, dock_tools.returning))))
         return found
 
+    async def on_llm_start(self, context, agent, system_prompt, input_items) -> None:
+        self.calls.begin(agent.name, model_name(agent), lambda: [*([said("system", system_prompt)] if system_prompt else []), *chat(input_items)], self.agent[1])
+
     async def on_llm_end(self, context, agent, response) -> None:
+        self.calls.end(agent.name, lambda: chat(response.output), counted(response.usage))
         if self.asked:
             self.asked[-1]["answer"] = [item if isinstance(item, dict) else item.model_dump(mode="json", exclude_unset=True) for item in response.output]
 
@@ -299,7 +304,7 @@ class Adapter:
             if not items and request.get("history"):
                 text = f"Earlier in this conversation:\n{request['history']}\n\nNew message:\n{text}"
             given, agent = [*items, {"role": "user", "content": text}], team.get(last, first)
-        steps = Steps(emit, set(team), text, request["run"], asked)
+        steps = Steps(emit, set(team), text, request["run"], asked, Calls(emit, request))
         config = RunConfig(tracing_disabled=True, call_model_input_filter=steps.show, model_settings=ModelSettings(include_usage=True))
         streamed, whole, ended = "", False, False
         result = Runner.run_streamed(agent, given, hooks=steps, run_config=config, max_turns=ROUNDS)

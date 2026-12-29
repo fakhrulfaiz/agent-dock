@@ -1,0 +1,80 @@
+"""What went in and out of the steps of a run, and of the models and tools in them, as the page shows it: also while the run goes on. See docs/runs.md."""
+
+from __future__ import annotations
+
+import json
+import time
+
+from dock.limits import cost_of
+
+MOST = 1000  # calls of one run
+MOST_KEPT = 20_000  # characters of one side of a call
+MOST_OF_ALL = 2_000_000  # and of all calls of a run
+KINDS = ("model", "tool")
+COUNTS = ("input_tokens", "output_tokens", "cached_tokens")
+
+
+def message(one: dict) -> dict:
+    """Only what the page knows how to show, whoever sent it."""
+    calls = [{"name": str(call.get("name")), "arguments": call.get("arguments")} for call in one.get("calls") or () if isinstance(call, dict)]
+    skipped = one.get("skipped")
+    return {"role": str(one.get("role") or "")[:40], "text": str(one.get("text") or ""), **({"calls": calls} if calls else {}), **({"name": str(one["name"])[:200]} if one.get("name") else {}),
+            **({"skipped": skipped} if isinstance(skipped, int) else {})}
+
+
+def side(value) -> str | list | None:
+    if isinstance(value, list) and value and all(isinstance(one, dict) for one in value):
+        return [message(one) for one in value]
+    text = value if isinstance(value, str) else None if value is None else json.dumps(value, ensure_ascii=False)
+    return text and (text if len(text) <= MOST_KEPT else f"{text[:MOST_KEPT]}\n… (the rest was not kept)")
+
+
+class Calls:
+    """The calls of one run."""
+
+    def __init__(self) -> None:
+        self.known: dict[str, dict] = {}
+        self.size = 0
+
+    def take(self, event: dict) -> None:
+        """The start or the end of one."""
+        now = event["at"] if isinstance(event.get("at"), (int, float)) else time.time()
+        key = str(event.get("id"))
+        if (one := self.known.get(key)) is None:
+            if len(self.known) >= MOST:
+                return
+            kind = event.get("kind")
+            one = self.known[key] = {"id": key, "kind": kind if kind in KINDS else "tool", "name": str(event.get("name") or kind)[:200], "state": "running", "started": now,
+                                     **({"parent": str(event["parent"])} if event.get("parent") else {})}
+        for name in ("got", "gave"):
+            if (value := side(event.get(name))) and self.size < MOST_OF_ALL:
+                one[name] = value
+                self.size += len(value) if isinstance(value, str) else len(json.dumps(value))
+        if (state := event.get("state")) in ("done", "failed", "waiting", "stopped"):
+            one |= {"state": state, "seconds": round(max(0, now - one["started"]), 3)}
+        if isinstance(usage := event.get("usage"), dict):
+            one["usage"] = {name: usage[name] if isinstance(usage.get(name), int) else 0 for name in COUNTS}
+
+    def end(self, state: str) -> list[dict]:
+        """All of them, those still open closed with `state`."""
+        for one in self.known.values():
+            if one["state"] == "running":
+                one |= {"state": state, "seconds": round(max(0, time.time() - one["started"]), 3)}
+        return list(self.known.values())
+
+
+def whole(steps: list[dict], calls: list[dict]) -> list[dict]:
+    """The steps and the calls, in the order they began."""
+    known = {step["id"]: step["started"] for step in steps}
+    found = [{**step, "kind": "step"} for step in steps]
+    for one in calls:
+        above = one.get("parent") if one.get("parent") in known else None
+        # The process of the agent notes the time itself, so a call may seem to begin a little before its step.
+        found.append({**one, "cost": cost_of(one.get("usage"), one["name"]) if one["kind"] == "model" else None, "parent": above, "started": max(one["started"], known.get(above, 0))})
+    return sorted(found, key=lambda one: one["started"])
+
+
+def outline(items: list[dict]) -> list[dict]:
+    """Without what went in and out, which may be long. `has` names what there is to read."""
+    left_out = ("got", "gave", "work", "tries")
+    return [{**{name: value for name, value in one.items() if name not in left_out and value is not None}, "has": [name for name in left_out if one.get(name)]} for one in items]

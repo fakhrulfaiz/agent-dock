@@ -87,6 +87,13 @@ def checked(event: dict) -> dict:
         if kind == "call":
             field(event, "name", str)
             event = {"arguments": {}, **event}
+    elif kind == "trace":  # what it says of itself, only for the page: see dock.tracing
+        field(event, "id", str)
+        for name in ("name", "kind", "parent", "state"):
+            field(event, name, str, True)
+        for name in ("got", "gave"):
+            if not isinstance(event.get(name), str | list | None):
+                raise BadMessage(f"trace needs {name} as a text or a list of messages")
     elif kind == "file":
         field(event, "path", str)
         for name in ("id", "name"):
