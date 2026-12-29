@@ -17,6 +17,7 @@ import secrets
 import socket
 import sys
 import time
+from collections import Counter
 from collections.abc import AsyncIterator, Callable
 from pathlib import Path
 from urllib.parse import parse_qsl, urlencode, urlsplit
@@ -156,6 +157,7 @@ class Front:
         """`port_of`: the port of an agent's server, when it answers. `folder_of`: its pages, when they are only files. `direct_of`: the port of the
         database behind a page that connects to it from the browser."""
         self.settings, self.port_of, self.folder_of, self.direct_of = settings, port_of, folder_of, direct_of
+        self.sockets: Counter[str] = Counter()  # open connections, by place
         self.inner = None  # the service itself, for `ask`
         self.apps, self.choices, self.doors = Apps(settings.state_dir), Choices(settings.state_dir), Doors()
         self.port: int | None = None
@@ -378,11 +380,13 @@ class Front:
                 await (here.send_text(one) if isinstance(one, str) else here.send_bytes(one))
 
         async with there:
+            self.sockets[agent_id] += 1
             await here.accept(there.subprotocol)
             ways = {asyncio.create_task(out()), asyncio.create_task(back())}
             try:
                 await asyncio.wait(ways, return_when=asyncio.FIRST_COMPLETED)
             finally:
+                self.sockets[agent_id] -= 1
                 for way in ways:
                     way.cancel()
                 for ended in await asyncio.gather(*ways, return_exceptions=True):

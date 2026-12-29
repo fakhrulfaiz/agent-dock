@@ -95,7 +95,8 @@ class Studio:
         self.sign_ins = signing.SignIns()
         self.trials = Trials(settings.state_dir, servers)
         self.apps = Apps(settings.state_dir)
-        self.services = Services(settings.state_dir, lambda agent, say: set_up(agent, settings.state_dir, say), self.changed)
+        self.services = Services(settings.state_dir, lambda agent, say: set_up(agent, settings.state_dir, say), self.changed, lambda agent_id: load_agent(settings.agents_dir, agent_id))
+        needs.book.wake = self.services.wake
         self.loader = data.Loader(settings.state_dir, lambda agent, say, line, more: run_command(agent, settings.state_dir, say, line, LOAD_SECONDS, more), self.let_go, self.pool.retire)
         self.web = WebServers(settings.state_dir, self.services)
         self.front = Front(settings, lambda place: self.services.port_of(place) if "." in place else self.web.port_of(place), self.web.folder_of, self.services.direct_of)
@@ -386,6 +387,12 @@ class Studio:
 
     # ---------- what it needs ----------
 
+    def in_use(self, agent_id: str) -> bool:
+        """Whether something may ask its database now."""
+        app, job = self.web.running.get(agent_id), self.trials.jobs.get(agent_id)
+        return (self.pool.at_work(agent_id) or app is not None and app.task is not None and app.state != "ended" or self.loader.busy(agent_id) or job is not None and job.running
+                or self.mender.running(agent_id) or any(many > 0 and place.split(".")[0] == agent_id for place, many in self.front.sockets.items()))
+
     async def list_needs(self, request: Request, agent: Agent) -> dict:
         found = await self.services.about(agent) if agent.requires else []
         suggested = {"needs": {}, "setup": None, "others": []}
@@ -412,7 +419,10 @@ class Studio:
                 text = starters.with_setting(text, "setup", found["setup"])
             await self.rewrite(agent, ON_PAGE, files.write, agent.directory, "agent.yaml", text, now["version"])
             agent = self.agent_of(request)
-        self.services.begin(agent)
+        if agent.id in self.services.asleep:
+            await self.services.rouse(agent.id)
+        else:
+            self.services.begin(agent)
         self.changed(agent.id)
         return await self.list_needs(request, agent)
 

@@ -17,10 +17,11 @@ import time
 from dataclasses import replace
 from pathlib import Path, PurePosixPath
 
-from dock import attachments, fence, forms, heavy, keys, practice, system, team, variables, waiting
+from dock import attachments, fence, forms, heavy, needs, practice, system, team, variables, waiting
 from dock.agents import Agent, remember_load
 from dock.config import allowed_variable, base_env, file_bytes, number
 from dock.connections import Access, through
+from dock.files import FileProblem
 from dock.limits import Full, Gate, in_dollars, too_much
 from dock.messages import MAX_LINE, BadMessage, checked, explained
 from dock.sandbox import Relay, SandboxProblem, There, prepare
@@ -297,6 +298,11 @@ class Worker:
     async def start(self, checkpoint: Path, state_dir: Path | None = None, extra_env: dict | None = None, load_seconds: float | None = None, light: heavy.Light | None = None) -> None:
         """`load_seconds`: how long loading its code may take, once its packages are there. `light`: big packages and models have stand-ins."""
         foreign = self.agent.kind.command is not None  # not our worker
+        if self.agent.requires and needs.book.wake is not None:
+            try:
+                await needs.book.wake(self.agent.keys_of or self.agent.counted_as or self.agent.id)
+            except FileProblem as problem:
+                raise AgentError(str(problem)) from None
         self.files = checkpoint.with_name(f"{self.agent.id}.files")
         if self.agent.fenced:  # before anything of it runs, or is installed
             if problem := fence.unavailable():
@@ -942,6 +948,10 @@ class Pool:
         self._gates[worker.agent.id].leave()
         if worker.retired:
             self._sweep(worker.agent.id)
+
+    def at_work(self, agent_id: str) -> bool:
+        """Whether a process of it is there, or starts."""
+        return any(worker.alive for worker in self.workers.get(agent_id, ())) or any(task.get_name() == agent_id for task in self._starting)
 
     async def reap_forever(self) -> None:
         while True:

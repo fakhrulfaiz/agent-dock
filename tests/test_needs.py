@@ -62,7 +62,9 @@ echo "$@" >> "$LOG"
 case "$1" in
   inspect) [ -f "$HERE/$4" ] && echo true || exit 1;;
   run) while [ "$1" != --name ]; do shift; done; [ -n "$POSTGRES_PASSWORD" ] || exit 9; echo "$POSTGRES_PASSWORD" > "$HERE/$2";;
-  stop) rm -f "$HERE/$4";;
+  start) [ -f "$HERE/$2.off" ] && mv "$HERE/$2.off" "$HERE/$2";;
+  stop) if [ -f "$HERE/$4" ]; then mv "$HERE/$4" "$HERE/$4.off"; fi;;
+  rm) rm -f "$HERE/$3" "$HERE/$3.off";;
   exec) [ -f "$HERE/$2" ];;
 esac
 '''
@@ -116,6 +118,30 @@ def test_a_person_starts_it_and_the_agent_gets_the_values(desk, tmp_path):
     assert desk.http.post("/agents/desk/needs/erase", json={"confirm": "no"}).status_code == 400
     desk.http.post("/agents/desk/needs/erase", json={"confirm": "Desk"}).raise_for_status()
     assert "volume rm" in desk.told()
+
+
+def test_it_sleeps_while_nobody_uses_its_agent(desk):
+    desk.stop()
+    desk.extra["DOCK_IDLE_MINUTES"] = "0.05"
+    desk.start()
+    desk.http.post("/agents/desk/needs", json={}).raise_for_status()
+    state = lambda: about(desk)["needs"][0]["state"]  # noqa: E731
+    wait_until(lambda: state() == "running", 30)
+    wait_until(lambda: state() == "asleep", 30)
+    assert desk.told().count("run ") == 1 and "\nstart" not in desk.told()
+    said = desk.http.get("/agents/desk/data").json()["inside"][0]
+    assert said["asleep"] and not said["answers"]
+    desk.http.get("/agents/desk/inside", params={"fresh": "1"})  # its process starts, so it is woken up first
+    assert "\nstart" in desk.told() and desk.told().count("run ") == 1  # the same container
+    wait_until(lambda: state() == "asleep", 30)
+    desk.http.post("/agents/desk/needs", json={}).raise_for_status()
+    wait_until(lambda: state() == "running", 10)
+    wait_until(lambda: state() == "asleep", 30)
+    # After a start of agent-dock it is not woken up for nothing.
+    desk.stop()
+    desk.start()
+    assert state() == "asleep"
+    assert desk.http.request("DELETE", "/agents/desk/needs", json={}).json()["needs"][0]["state"] == "stopped"
 
 
 def test_the_compose_file(tmp_path):

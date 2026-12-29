@@ -377,6 +377,7 @@ def create_app(settings: Settings, token: str):
             reapers.append(asyncio.create_task(traces.send_forever()))
         reapers.append(asyncio.create_task(tells.forever()))
         reapers.append(asyncio.create_task(studio.start_chosen()))
+        reapers.append(asyncio.create_task(studio.services.rest_forever(settings.idle_seconds, studio.in_use)))
         try:
             async with connection.run(app):
                 yield

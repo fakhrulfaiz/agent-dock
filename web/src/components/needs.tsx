@@ -10,7 +10,7 @@ import { dock } from "@/lib/dock"
 import { cn } from "@/lib/utils"
 
 type Going = {
-  state: "stopped" | "starting" | "running" | "ended"
+  state: "stopped" | "starting" | "running" | "asleep" | "ended"
   problem: string
   log: string[]
 }
@@ -30,6 +30,7 @@ const WORDS = {
   stopped: "Stopped",
   starting: "Starting…",
   running: "Running",
+  asleep: "Asleep",
   ended: "Failed",
 }
 
@@ -82,6 +83,7 @@ export function Needs(props: { id: string; name: string; version: string }) {
     }
     setBusy(false)
   }
+  const asleep = found.needs.some((one) => one.state === "asleep")
   const failed = [...found.needs, found.setup].filter(
     (one) => one.state === "ended"
   )
@@ -147,12 +149,13 @@ export function Needs(props: { id: string; name: string; version: string }) {
       )}
       {dock.canEdit && listed.length > 0 && (
         <div className="flex flex-wrap items-center gap-2">
-          {(!on || failed.length > 0) && (
+          {(!on || asleep || failed.length > 0) && (
             <Button
               disabled={busy || goes || !found.docker}
               onClick={() => void act(() => send("POST", of(id, "/needs"), {}))}
             >
-              <PlayIcon /> {failed.length ? "Try again" : "Start"}
+              <PlayIcon />{" "}
+              {failed.length ? "Try again" : asleep ? "Wake" : "Start"}
             </Button>
           )}
           {on && (

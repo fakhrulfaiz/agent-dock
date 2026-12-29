@@ -15,8 +15,9 @@ import re
 import secrets
 import shutil
 import socket
+import time
 from collections import deque
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -53,6 +54,7 @@ class Need:
     gives: dict[str, str] = field(default_factory=dict)  # variables of the agent, with {host}, {port} and {secret}
     title: str = ""
     page: tuple[int, str] | None = None  # as in Known
+    sleep: bool = True  # stops while nobody uses its agent
 
 
 @dataclass(frozen=True)
@@ -92,7 +94,7 @@ KNOWN = (
           ("sh", "-c", 'cypher-shell --format plain -a bolt://127.0.0.1:7687 -u neo4j -p "${NEO4J_AUTH#neo4j/}" "MATCH (n) UNWIND labels(n) AS kind RETURN kind, count(*) AS many ORDER BY many DESC LIMIT 20"')),
 )
 TAGS = {"postgres": "17-alpine", "pgvector/pgvector": "pg17", "mysql": "8.4", "redis": "7-alpine", "mongo": "8", "qdrant/qdrant": "v1.15.4", "neo4j": "5-community"}
-FIELDS = {"page", "image", "port", "data", "environment", "command", "ready", "gives"}
+FIELDS = {"page", "sleep", "image", "port", "data", "environment", "command", "ready", "gives"}
 
 
 def known(image: str) -> Known | None:
@@ -124,10 +126,12 @@ def read(value) -> dict[str, Need]:
             raise ValueError(f"needs {name} in agent.yaml must say the port inside its container")
         if data is not None and not (isinstance(data, str) and re.fullmatch(r"/[\w.-]+(/[\w.-]+)*", data) and ".." not in data):
             raise ValueError(f"data of needs {name} in agent.yaml is the folder inside its container that is kept, such as /data")
+        if not isinstance(said.get("sleep", True), bool):
+            raise ValueError(f"sleep of needs {name} in agent.yaml must be true or false")
         environment = _texts(said.get("environment", usual.environment if usual else {}), name, "environment", VARIABLE_PATTERN.fullmatch)
         gives = _texts(said.get("gives", {}), name, "gives", allowed_variable)
         found[name] = Need(name, image, port, data, environment, _command(said.get("command"), name, "command"),
-                           _command(said["ready"], name, "ready") if "ready" in said else usual.ready if usual else (), gives, usual.title if usual else image, _page(said.get("page"), name))
+                           _command(said["ready"], name, "ready") if "ready" in said else usual.ready if usual else (), gives, usual.title if usual else image, _page(said.get("page"), name), said.get("sleep", True))
     return found
 
 
@@ -233,6 +237,7 @@ class Book:
     def __init__(self) -> None:
         self.path: Path | None = None
         self.on: dict[str, dict[str, int]] = {}  # agent: need: port
+        self.wake: Callable[[str], Awaitable[None]] | None = None  # see Services.wake; each process of an agent calls it before it starts
 
     def open(self, state_dir: Path) -> None:
         self.path, self.on = state_dir / "needs.json", {}
@@ -269,14 +274,18 @@ class Going:
     problem: str = ""
     lines: deque[str] = field(default_factory=lambda: deque(maxlen=LINES))
     task: asyncio.Task | None = None
+    again: bool = False  # it is woken up, with what it has
 
 
 class Services:
     """The containers. Each is made anew when it starts; what it keeps is in a volume."""
 
-    def __init__(self, state_dir: Path, setup: Callable, on_ready: Callable) -> None:
-        """`setup`: runs the command that makes the tables of an agent. `on_ready`: told the id of an agent when all it needs answers."""
-        self.setup, self.on_ready = setup, on_ready
+    def __init__(self, state_dir: Path, setup: Callable, on_ready: Callable, find: Callable[[str], Agent | None] = lambda agent_id: None) -> None:
+        """`setup`: runs the command that makes the tables of an agent. `on_ready`: told the id of an agent when all it needs answers. `find`: the agent with an id."""
+        self.setup, self.on_ready, self.find = setup, on_ready, find
+        self.asleep: set[str] = set()  # agents whose containers are stopped until somebody uses them
+        self.used: dict[str, float] = {}  # when
+        self.locks: dict[str, asyncio.Lock] = {}
         self.mark = hashlib.sha256(str(state_dir).encode()).hexdigest()[:8]  # two agent-docks on one computer have their own
         self.going: dict[tuple[str, str], Going] = {}
         self.places: dict[str, tuple[str, str, int, int | None]] = {}  # of the pages, for `Front`: the agent, the name, their port and that of the service, if they connect to it
@@ -289,7 +298,9 @@ class Services:
         for need in agent.requires.values():
             one, on = self.going.get((agent.id, need.name)), need.name in book.on.get(agent.id, {})
             state = one.state if one else "stopped"
-            if on and state != "starting":  # it may have ended since, or run from before agent-dock started
+            if on and agent.id in self.asleep and state != "ended":
+                state = "asleep"
+            elif on and state != "starting":  # it may have ended since, or run from before agent-dock started
                 state = "running" if await self._runs(self.container(agent.id, need.name)) else "ended"
             found.append({"name": need.name, "title": need.title, "image": need.image, "state": state if on or one else "stopped", "gives": list(need.gives), "on": on,
                           "problem": one.problem if one else "", "log": list(one.lines) if one and one.state != "running" else []})
@@ -302,6 +313,9 @@ class Services:
             usual = known(need.image)
             if usual is None or not usual.peek or need.name not in book.on.get(agent.id, {}):
                 continue
+            if agent.id in self.asleep:
+                found.append({"name": need.name, "title": need.title, "answers": False, "asleep": True, "has": []})
+                continue
             code, said = await _docker("exec", self.container(agent.id, need.name), *usual.peek, seconds=15)
             rows = [match for line in said.splitlines() if (match := re.fullmatch(r'"?([^"]+)"?, (\d+)', line.strip()))] if code == 0 else []
             found.append({"name": need.name, "title": need.title, "answers": code == 0, "has": [{"name": row[1], "many": int(row[2])} for row in rows]})
@@ -310,7 +324,7 @@ class Services:
     async def pages(self, agent: Agent) -> list[dict]:
         """Those that run and answer with a page: on any port that the image names, or on the one that agent.yaml says."""
         found = []
-        for need in agent.requires.values():
+        for need in agent.requires.values() if agent.id not in self.asleep else ():
             port, usual = book.on.get(agent.id, {}).get(need.name), known(need.image)
             if port is None or usual and not usual.page and not need.page:
                 continue
@@ -324,7 +338,10 @@ class Services:
 
     def _place(self, place: str) -> tuple[str, str, int, int | None] | None:
         found = self.places.get(place)
-        return found if found and found[1] in book.on.get(found[0], {}) else None
+        if not found or found[1] not in book.on.get(found[0], {}) or found[0] in self.asleep:
+            return None
+        self.used[found[0]] = time.monotonic()
+        return found
 
     def port_of(self, place: str) -> int | None:
         return found[2] if (found := self._place(place)) else None
@@ -344,6 +361,8 @@ class Services:
         """Starts all of them. Its values are there at once, though it takes a while until something answers."""
         if shutil.which("docker") is None:
             raise FileProblem(f"{', '.join(one.title for one in agent.requires.values())} needs Docker, which is not installed here. See https://docs.docker.com/engine/install/", 409)
+        self.asleep.discard(agent.id)
+        self.used[agent.id] = time.monotonic()
         for need in agent.requires.values():
             place = (agent.id, need.name)
             if (one := self.going.get(place)) and one.state == "starting":
@@ -360,6 +379,7 @@ class Services:
 
     async def ready(self, agent: Agent, say=lambda line: None) -> bool:
         """Waits until all that were started answer. Whether its tables were made just now."""
+        await self.wake(agent.id, say)
         one = self.going.get((agent.id, SETUP))
         if one is None or one.state == "running":
             return False
@@ -369,6 +389,75 @@ class Services:
         if one.state == "ended":
             raise FileProblem(one.problem, 409)
         return True
+
+    # ---------- asleep while nobody uses it ----------
+
+    async def rouse(self, agent_id: str) -> None:
+        """Starts what sleeps, and does not wait for it."""
+        self.used[agent_id] = time.monotonic()
+        if agent_id not in self.asleep:
+            return
+        async with self.locks.setdefault(agent_id, asyncio.Lock()):  # it may be going to sleep right now
+            agent = self.find(agent_id) if agent_id in self.asleep else None
+            if agent is None:
+                return
+            self.asleep.discard(agent_id)
+            log.info("Waking up what agent %s needs", agent_id)
+            on = book.on.get(agent_id, {})
+            for need in [one for one in agent.requires.values() if one.name in on]:
+                await self._cancel((agent_id, need.name))
+                one = self.going[(agent_id, need.name)] = Going(again=True)
+                one.task = asyncio.create_task(self._wake(agent, need, one))
+
+    async def wake(self, agent_id: str, say=lambda line: None) -> None:
+        """Before anything of an agent runs: what it needs answers again."""
+        await self.rouse(agent_id)
+        woken = [one for (owner, _), one in list(self.going.items()) if owner == agent_id and one.again]
+        if waiting := [one.task for one in woken if one.state == "starting"]:
+            say("Waking up what it needs")
+            await asyncio.wait(waiting)
+        if problem := next((one.problem for one in woken if one.state == "ended"), None):
+            raise FileProblem(problem, 409)
+
+    async def _wake(self, agent: Agent, need: Need, one: Going) -> None:
+        container = self.container(agent.id, need.name)
+        code, _ = await _docker("start", container)
+        if code:  # it is gone, or something else has its port now: a new one, with the same data
+            await self._start(agent, need, one)
+        else:
+            try:
+                await self._answers(container, need, book.on[agent.id][need.name], keys.keys.hidden(agent.id, need.name) or "", one)
+                one.state = "running"
+            except (FileProblem, OSError) as problem:
+                one.problem, one.state = str(problem), "ended"
+                log.error("%s of agent %s could not wake up: %s", need.name, agent.id, problem)
+        if one.state == "ended":
+            self.asleep.add(agent.id)  # the next message tries again
+
+    async def rest(self, idle_seconds: float, busy: Callable[[str], bool]) -> None:
+        """Stops what was not used for a while. The containers stay, so waking up is quick."""
+        now = time.monotonic()
+        for agent_id in [one for one in book.on if one not in self.asleep]:
+            if busy(agent_id) or any(owner == agent_id and one.state == "starting" for (owner, _), one in self.going.items()):
+                self.used[agent_id] = now
+            if now - self.used.setdefault(agent_id, now) < idle_seconds or (agent := self.find(agent_id)) is None:
+                continue
+            names = [name for name in book.on[agent_id] if name in agent.requires]
+            if not names or not all(agent.requires[name].sleep for name in names):
+                continue
+            self.asleep.add(agent_id)  # from here on a message waits for the lock, and then wakes it up
+            async with self.locks.setdefault(agent_id, asyncio.Lock()):
+                log.info("Stopping what agent %s needs, as nobody uses it", agent_id)
+                for name in names:
+                    await _docker("stop", "--time", "20", self.container(agent_id, name))
+
+    async def rest_forever(self, idle_seconds: float, busy: Callable[[str], bool]) -> None:
+        while True:
+            await asyncio.sleep(min(30.0, max(idle_seconds / 4, 0.1)))
+            try:
+                await self.rest(idle_seconds, busy)
+            except Exception:  # it must go on for the others
+                log.exception("What agents need could not be stopped")
 
     async def _set_up(self, agent: Agent, one: Going) -> None:
         try:
@@ -391,6 +480,7 @@ class Services:
 
     async def stop(self, agent: Agent) -> None:
         """What it has saved stays."""
+        self.asleep.discard(agent.id)
         await self._cancel((agent.id, SETUP))
         for name in {*agent.requires, *book.on.get(agent.id, {})}:
             await self._halt(agent.id, name)
@@ -419,10 +509,13 @@ class Services:
             keys.keys.unhide(agent.id, name)
 
     async def resume(self, agents: list[Agent]) -> None:
-        """Those that were on and are not there, for instance after Docker was started again."""
+        """Those that were on and are not there, for instance after Docker was started again. They sleep until somebody uses them."""
         for agent in agents:
             on = book.on.get(agent.id, {})
             if on and agent.requires and not agent.problem and not all([await self._runs(self.container(agent.id, name)) for name in on]):
+                if all(need.sleep for need in agent.requires.values()):
+                    self.asleep.add(agent.id)
+                    continue
                 try:
                     self.begin(agent)
                 except FileProblem as problem:

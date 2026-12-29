@@ -9,7 +9,13 @@ Under **Settings**, **Needs** shows what was found in the compose file of the pr
 3. waits until it answers
 4. runs `setup`, which makes the tables
 
-It goes on when agent-dock stops, and starts again with your computer. **Stop** keeps the data. The bin deletes it.
+**Stop** keeps the data. The bin deletes it.
+
+## Asleep
+
+A database takes memory also when nobody asks it anything. So it stops when its agent was not used for 15 minutes (`DOCK_IDLE_MINUTES`), and starts again before the next message, which then takes some seconds longer. **Wake** starts it now, to look into it.
+
+It stays awake while the agent has a process, while its web app runs, while data is loaded, and while its own page is open. A program outside of agent-dock that uses it is not seen. For that, write `sleep: false`.
 
 Starting the web app of the agent starts this too, unless you filled in the variables yourself: then your own database is used.
 
@@ -33,6 +39,7 @@ setup: python manage.py migrate --noinput
 | `environment` | Variables for the container itself |
 | `command` | What follows the image, when it needs that |
 | `ready` | A command in the container that succeeds once it answers. Without one, its port has to be open |
+| `sleep` | `false` when it must never stop by itself |
 | `page` | Where its own page is, such as `9001` or `8080/ui`. Needed only when the image does not name that port |
 
 Postgres (also pgvector, PostGIS and TimescaleDB), MySQL, MariaDB, Redis, Valkey, MongoDB, Qdrant and Neo4j (with APOC) need only `image` and `gives`. Their user and database are called `app`, for Neo4j `neo4j`.

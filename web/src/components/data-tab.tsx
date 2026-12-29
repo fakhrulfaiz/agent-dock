@@ -1,5 +1,6 @@
 // What an agent answers from: where it is from, where it is kept, how much is there, and the button that loads it.
 import {
+  PlayIcon,
   DownloadIcon,
   FilePlusIcon,
   SquareIcon,
@@ -34,6 +35,7 @@ type Data = {
     name: string
     title: string
     answers: boolean
+    asleep?: boolean
     has: { name: string; many: number }[]
   }[]
   pages: NeedPage[]
@@ -92,6 +94,18 @@ export function DataTab({ agent }: { agent: Agent }) {
       return found
     })
 
+  /** Its database stops while nobody uses the agent. This looks into it again. */
+  const wake = async () => {
+    await send("POST", of(id, "/needs"), {})
+    let found = await get<Data>(of(id, "/data"))
+    for (let tries = 0; tries < 60; tries++) {
+      if (found.inside.every((one) => one.answers)) break
+      await new Promise((done) => setTimeout(done, 1000))
+      found = await get<Data>(of(id, "/data"))
+    }
+    return found
+  }
+
   if (!data)
     return (
       <div className="p-4 text-sm text-muted-foreground">
@@ -110,11 +124,22 @@ export function DataTab({ agent }: { agent: Agent }) {
             <Row name="Kept in">{data.stores.join(", ")}</Row>
             {data.inside.map((one) => (
               <Row key={one.name} name={`In ${one.title}`}>
-                {!one.answers
-                  ? "It does not answer"
-                  : one.has
-                      .map((kind) => `${kind.many} ${kind.name}`)
-                      .join(", ") || "Nothing yet"}
+                {one.asleep ? (
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    disabled={busy}
+                    onClick={() => void act(wake)}
+                  >
+                    <PlayIcon /> {busy ? "Waking up…" : "Wake"}
+                  </Button>
+                ) : !one.answers ? (
+                  "It does not answer"
+                ) : (
+                  one.has
+                    .map((kind) => `${kind.many} ${kind.name}`)
+                    .join(", ") || "Nothing yet"
+                )}
               </Row>
             ))}
             {data.kept.map((one) => (
