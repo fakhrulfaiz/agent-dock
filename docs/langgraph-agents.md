@@ -109,6 +109,11 @@ Give names to choose from, and the person sees them as buttons:
 
 A person can still write something else, so treat what you do not know as a no. On the picture, **Add router** with **Decided by** a person writes this for you.
 
+## What the graph chose
+
+When a function of `add_conditional_edges` picks the next node, the chat shows it as a step, such as **Chose graphrag**. When a model was asked for it, open the step to read what
+it answered. Nothing has to be added to the code. That a model called a tool, or that the graph ended, is not told apart.
+
 ## Streaming the reply
 
 The reply appears word by word when it comes from a model call in the last node: one with a single

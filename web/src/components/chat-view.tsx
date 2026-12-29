@@ -8,6 +8,7 @@ import {
 import { useRef } from "react"
 
 import { useAttaching } from "@/components/attaching"
+import { isChoice } from "@/lib/progress"
 import { RepairButton } from "@/components/run-actions"
 import { Attached, Files } from "@/components/attachments"
 import { Reply } from "@/components/markdown"
@@ -542,7 +543,12 @@ function Told({ steps, running }: { steps: Turn["steps"]; running: boolean }) {
       <TraceCollapsibleTrigger>
         <TraceLine>
           <TraceTitle className={cn(wrong && "text-destructive")}>
-            {steps.length} steps{wrong ? `, ${wrong} failed` : ""}
+            {[
+              `${steps.length} steps${wrong ? `, ${wrong} failed` : ""}`,
+              ...steps
+                .filter((s) => isChoice(s) && s.name !== "Chose to end")
+                .map((s) => s.name),
+            ].join(" · ")}
           </TraceTitle>
         </TraceLine>
       </TraceCollapsibleTrigger>

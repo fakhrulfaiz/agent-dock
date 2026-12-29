@@ -17,12 +17,16 @@ const endOf = (s: Step) =>
   s.seconds === undefined ? Infinity : s.started + s.seconds
 const graphOf = (s: Step) => s.path.slice(0, -s.name.length)
 
+/** What a graph chose at a fork, which is told as a step but is no node (_dock_routes.py). */
+export const isChoice = (s: Step) => s.path.endsWith(" →")
+
 export function progressOf(
   picture: Picture,
-  steps: Step[],
+  all: Step[],
   completed: boolean,
   crew?: Crew
 ): Progress {
+  const steps = all.filter((s) => !isChoice(s))
   const nodes = new Map<string, Lit>()
   for (const s of steps) {
     const before = nodes.get(s.path)

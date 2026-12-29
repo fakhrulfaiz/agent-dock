@@ -159,6 +159,8 @@ async def run(adapter, command: dict, send) -> None:
             return
         if event["type"] == "thought":
             event = {**event, "text": hide(event["text"], command)}
+        if (work := event.get("work")) and work.get("output"):
+            event = {**event, "work": {**work, "output": hide(work["output"], command)}}
         if event["type"] == "used":
             event = {**event, **({"arguments": seen(event["arguments"], command)} if "arguments" in event else {}),
                      **({"result": hide(plain(event["result"]), command)[:MAX_SEEN]} if "result" in event else {})}

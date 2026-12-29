@@ -22,6 +22,7 @@ from langgraph.graph.state import CompiledStateGraph
 from langgraph.types import Command
 from pydantic import TypeAdapter, ValidationError
 
+import _dock_routes
 import dock_tools
 from _dock_graph_view import describe_graph
 
@@ -273,8 +274,10 @@ class Adapter:
         directory = config["agent_dir"]
         os.chdir(directory)
         sys.path.insert(0, directory)
+        _dock_routes.listen()  # before the graph is made
         compiled = await graph_of(config["entry"])
         builder = self.builder = compiled.builder
+        _dock_routes.plain.update(name for name, node in builder.nodes.items() if type(node.runnable).__name__ == "ToolNode")
         self.directory = Path(directory)
         inputs = fields_of(builder.input_schema)
         outputs = fields_of(builder.output_schema)
@@ -344,7 +347,7 @@ class Adapter:
         configurable = {"thread_id": request["context"]}
         if request.get("model"):
             configurable["model"] = request["model"]
-        config = {"configurable": configurable, "callbacks": [usage, tries, *([Used(emit)] if dock_tools.shows["tools"] else [])]}
+        config = {"configurable": configurable, "callbacks": [usage, tries, _dock_routes.Listener(), *([Used(emit)] if dock_tools.shows["tools"] else [])]}
         again = request.get("again")
         if again:
             await self.branch(again, request["context"])
@@ -374,6 +377,7 @@ class Adapter:
             graph_input = {**self.set_by_page(request, state.values), **graph_input}
         before = {m.id for m in state.values.get("messages", [])} if self.output == "messages" else set()
 
+        _dock_routes.telling.set(emit)
         active: dict[str, str] = {}  # task id -> node, of the graph itself
         inside: set[str] = set()  # the same for graphs inside it
         streamed, streamed_id = "", None
