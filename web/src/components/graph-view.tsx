@@ -909,6 +909,24 @@ function Bench(props: {
       >
         Open the code
       </a>
+      {dock.kindOf(props.agent).code !== false &&
+        props.agent.framework === "langgraph" && (
+          <>
+            {" or "}
+            <button
+              type="button"
+              className="text-primary underline underline-offset-3"
+              onClick={() =>
+                dock.ask(
+                  props.agent.id,
+                  `Rewrite how this graph is built, with the same nodes and lines, so that it can be changed on its picture: one builder = StateGraph(State), at the top of a file or in one function that returns it, then one builder.add_node, add_edge or add_conditional_edges on each line, with no loops or conditions around them. Now: ${problem}`
+                )
+              }
+            >
+              ask a coding agent
+            </button>
+          </>
+        )}
     </p>
   )
 }

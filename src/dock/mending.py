@@ -57,6 +57,21 @@ def request(problem: str, where: dict | None, changed: list[str], before: list[s
     return "\n\n".join(parts)
 
 
+def values_request(missing: list[str], use: str | None, changed: list[str], detail: str) -> str:
+    """For an agent that only lacks values the person does not have."""
+    parts = [f"This agent has no value for {', '.join(missing)}, and the person has none to give. Change it so that it works without: "
+             + (f"where it asks a model, let it use the provider whose key is in {use}. That is the person's choice, so take no other one."
+                if use else "let it use a provider whose key is there, and do without what it can do without.")
+             + " Take the names it no longer needs out of env in agent.yaml, and leave only what nothing else can do.",
+             "Then follow one plain chat message through the code, as only its text and a thread_id come in. Where a step reads something else from its config or its state, "
+             "such as a tenant or a user, give that a sensible default. Change as little as this needs."]
+    if detail:
+        parts.append(f"Loading it without them says: {detail}")
+    if changed:
+        parts.append(f"Files that were changed already, by tries before this one: {', '.join(changed)}")
+    return "\n\n".join([*parts, LIGHT, "Nobody is there to answer. When it cannot be done, change nothing and say why."])
+
+
 @dataclass
 class Job:
     doing: str | None = "loading"  # or "repairing"
@@ -98,7 +113,8 @@ class Mender:
     def repairing(self, agent_id: str) -> bool:
         return self.running(agent_id) and self.jobs[agent_id].doing == "repairing"
 
-    def start(self, agent: Agent, money: float, repair: bool = False, whole: bool = False) -> dict:
+    def start(self, agent: Agent, money: float, repair: bool = False, whole: bool = False, values: bool = False, use: str | None = None) -> dict:
+        """`values`: repair it also when it only lacks values, with `use` as the key for its model."""
         if self.closed:
             raise FileProblem("agent-dock is ending", 503)
         if self.running(agent.id):
@@ -106,7 +122,7 @@ class Mender:
         if repair and self.helper.busy(agent):
             raise FileProblem(BUSY, 409)
         job = self.jobs[agent.id] = Job(whole=whole)
-        job.task = asyncio.create_task(self._work(job, agent, money, repair))
+        job.task = asyncio.create_task(self._work(job, agent, money, repair, values, use))
         return job.for_page()
 
     def state(self, agent_id: str) -> dict | None:
@@ -136,9 +152,9 @@ class Mender:
 
     # ---------- the job ----------
 
-    async def _work(self, job: Job, agent: Agent, money: float, repair: bool) -> None:
+    async def _work(self, job: Job, agent: Agent, money: float, repair: bool, values: bool, use: str | None) -> None:
         try:
-            await self._set_up(job, agent, money, repair)
+            await self._set_up(job, agent, money, repair, values, use)
         except (FileProblem, AgentError, Wrong) as problem:
             job.finish("failed", str(problem))
         except Exception:
@@ -153,9 +169,13 @@ class Mender:
             raise asyncio.CancelledError
         return found
 
-    async def _set_up(self, job: Job, agent: Agent, money: float, repair: bool) -> None:
+    async def _set_up(self, job: Job, agent: Agent, money: float, repair: bool, values: bool, use: str | None) -> None:
         found = await self._load(agent, job.whole)
-        if found["ok"] or found.get("needs"):
+        lacks = agent.missing() if repair and values and (found["ok"] or found.get("needs")) else []
+        detail = found.get("detail") or ""
+        if lacks:
+            found = {"problem": f"Needs values: {', '.join(lacks)}", "where": None}
+        elif found["ok"] or found.get("needs"):
             return job.finish("ready")
         job.found(found)
         try:
@@ -181,7 +201,10 @@ class Mender:
             entry = await self.helper.host(agent)
             if self.helper.busy(agent):
                 return job.finish("failed", BUSY)
-            state, said = await self.ask(job, agent, entry, money, request(job.problem, job.where, [c["path"] for c in before], seen[:-1], agent.missing()))
+            files = [c["path"] for c in before]
+            # When its change does not load, the next try is about that.
+            text = values_request(lacks, use, files, detail) if lacks and number == 1 else request(job.problem, job.where, files, seen[:-1], agent.missing())
+            state, said = await self.ask(job, agent, entry, money, text)
             after = (await self.change(self.helper.changes, agent))["changes"]
             job.files = [c["path"] for c in after]
             if state == "limit":
@@ -199,7 +222,8 @@ class Mender:
             if after and (changed or number == 1):
                 found = await self.helper.check(agent, job.whole)
                 if found["ok"] or found.get("needs"):
-                    return job.finish("repaired")
+                    left = await self.change(self.helper.lacks, agent) if lacks else []
+                    return job.finish("repaired", f"Still needs {', '.join(left)}" if left else "")
             if not changed:
                 return job.finish("failed", f"The coding agent changed nothing{f': {said}' if said else ''}")
             job.found(found)

@@ -32,8 +32,11 @@ MAKERS = {
     "anthropic": Maker("Anthropic", "ANTHROPIC_API_KEY", "https://platform.claude.com/settings/keys", "/v1/models", "https://api.anthropic.com", "x-api-key",
                        (("anthropic-version", "2023-06-01"),)),
     "gemini": Maker("Gemini", "GOOGLE_API_KEY", "https://aistudio.google.com/apikey", "/v1beta/models", header="x-goog-api-key", others=("GEMINI_API_KEY",)),
+    "groq": Maker("Groq", "GROQ_API_KEY", "https://console.groq.com/keys", "/models", "https://api.groq.com/openai/v1"),
     "firecrawl": Maker("Firecrawl", "FIRECRAWL_API_KEY", "https://www.firecrawl.dev/app/api-keys", "/v2/team/credit-usage", "https://api.firecrawl.dev"),
 }
+
+MODELS = MAKERS.keys() - {"firecrawl"}  # those with models that can write
 
 
 def maker_of(name: str) -> str | None:
@@ -42,7 +45,7 @@ def maker_of(name: str) -> str | None:
 
 
 def listed() -> list[dict]:
-    return [{"id": key, "name": m.name, "variable": m.variable, "page": m.page} for key, m in MAKERS.items()]
+    return [{"id": key, "name": m.name, "variable": m.variable, "page": m.page, "models": key in MODELS} for key, m in MAKERS.items()]
 
 
 async def attempt(name: str) -> dict:

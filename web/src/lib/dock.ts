@@ -14,6 +14,7 @@ import type {
   RunState,
   Provider,
   SetUpJob,
+  SetUpHow,
   Starter,
   Step,
   Where,
@@ -263,7 +264,7 @@ class Dock extends Watched {
   }
 
   /** Loads a new agent. With `repair` the coding agent repairs its copy when it does not load, with `whole` big downloads come too. */
-  async setUp(id: string, how: { repair?: boolean; whole?: boolean } = {}) {
+  async setUp(id: string, how: SetUpHow = {}) {
     const typed = Number(this.repairLimit || NaN)
     const money = typed >= 0 && typed <= 100 ? typed : 0.1
     const { job } = await send<{ job: SetUpJob }>("POST", of(id, "/set-up"), {

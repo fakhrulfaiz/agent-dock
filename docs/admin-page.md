@@ -325,6 +325,10 @@ what a try costs, so there only the number of tries and the time limit it.
 - **It works now**: nothing in the agent has changed yet. **See changes**, then **Save**, which puts them into the agent and loads it.
 - Not repaired: you see the problem and why it stopped, with **Repair with …** and **Try again**. What was changed stays in the copy.
 
+**It needs a key that you do not have.** The line above the agent names it, with two ways out: **Fill in**, or choose another model's key that is there already and press
+**Change it with …**. The coding agent then changes the code, the packages and `agent.yaml` to that provider, in its copy, with the same tries and limit as a repair. Nothing changes
+before you press **Save**. agent-dock does not know whether an account has money left. With Claude Code the cost is known only at the end of a try, so one try can cost more than the limit.
+
 Loading the copy runs what the coding agent wrote, with the keys of the agent, before you have looked at it: see [Security](security.md#asking-a-coding-agent).
 Without a coding agent you only see the problem. After a restart of agent-dock the agent is still not set up, and the changes are still in the copy.
 
@@ -386,6 +390,8 @@ To use a coding agent outside this page, see [Connect a coding agent](connect-a-
 On the graph you can add, change, connect and remove parts. The page writes the change into your Python code, and shows you
 that code before anything is saved.
 
+- The graph may be made at the top of a file or in a function, also in another file than the entry, such as `graph = build_graph().compile()`. A graph that is built with loops or conditions
+  is left to the code: **ask a coding agent** has it written another way.
 - **Add** a node, an agent, a task or a member: fill in what it is and where it belongs. A node can be
   your own function, written right there, one from a file of the agent, a model with a prompt, tools, or a question to a person. **File** can be a new one, such as `steps.py`.
 - **Pull a line** from a node to an empty place: a new node after it. To another node: connects them.

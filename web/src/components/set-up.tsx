@@ -10,12 +10,13 @@ import { useEffect, useState, type ReactNode } from "react"
 import { Problem } from "@/components/form"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
+import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select"
 import { get, messageOf, of, send } from "@/lib/api"
 import { dock } from "@/lib/dock"
 import type { Edited, FileChange } from "@/lib/edits"
 import { bytes, money } from "@/lib/format"
 import { linkTo } from "@/lib/route"
-import type { Agent, Waits } from "@/lib/types"
+import type { Agent, Key, Maker, Waits } from "@/lib/types"
 import { useWatched } from "@/lib/watched"
 
 const dollars = (amount: number) => money({ amount, currency: "USD" })
@@ -43,31 +44,7 @@ export function SetUp({ agent }: { agent: Agent }) {
     }
     setDoing(false)
   }
-  const save = async () => {
-    const found = await get<Found>(of(id, "/ask/changes"))
-    // A change of the check of each answer has to be seen first.
-    if (found.check) return dock.seeChanges(id, true)
-    const unsaved = found.changes.find((c) => {
-      const draft = dock.drafts.get(`${id} ${c.path}`)
-      return draft && draft.text !== draft.saved
-    })
-    if (unsaved)
-      throw new Error(
-        `${unsaved.path} has text in Code that is not saved. Save it there first`
-      )
-    if (found.changes.length) {
-      const shown = Object.fromEntries(
-        found.changes.map((c) => [c.path, [c.version, c.becomes]])
-      )
-      const done = await send<Edited>("POST", of(id, "/ask/save"), { shown })
-      dock.dropFiles(
-        id,
-        done.changes.map((c) => c.path)
-      )
-      await dock.refresh()
-    }
-    await dock.setUp(id, { whole: dock.setUpOf(id)?.whole })
-  }
+  const save = () => saveRepair(id)
 
   if (job?.doing === "repairing")
     return (
@@ -204,6 +181,33 @@ const Middle = ({ children }: { children: React.ReactNode }) => (
   </div>
 )
 
+/** Puts what the coding agent did into the agent, and loads it. */
+async function saveRepair(id: string) {
+  const found = await get<Found>(of(id, "/ask/changes"))
+  // A change of the check of each answer has to be seen first.
+  if (found.check) return dock.seeChanges(id, true)
+  const unsaved = found.changes.find((c) => {
+    const draft = dock.drafts.get(`${id} ${c.path}`)
+    return draft && draft.text !== draft.saved
+  })
+  if (unsaved)
+    throw new Error(
+      `${unsaved.path} has text in Code that is not saved. Save it there first`
+    )
+  if (found.changes.length) {
+    const shown = Object.fromEntries(
+      found.changes.map((c) => [c.path, [c.version, c.becomes]])
+    )
+    const done = await send<Edited>("POST", of(id, "/ask/save"), { shown })
+    dock.dropFiles(
+      id,
+      done.changes.map((c) => c.path)
+    )
+    await dock.refresh()
+  }
+  await dock.setUp(id, { whole: dock.setUpOf(id)?.whole })
+}
+
 /** The most that a repair may cost. Only shown beside its button, as nothing else asks a model. */
 const Limit = () => (
   <label
@@ -241,7 +245,8 @@ function useRepair(id: string) {
   }, [id])
   return {
     who,
-    repair: (whole: boolean) => dock.setUp(id, { repair: true, whole }),
+    repair: (whole: boolean, use?: string, values = false) =>
+      dock.setUp(id, { repair: true, whole, values, use }),
   }
 }
 
@@ -325,6 +330,175 @@ export function BigDownloads({ id, waits }: { id: string; waits: Waits }) {
     )
   return (
     <div className="flex flex-wrap items-center gap-3 border-b px-4 py-2 text-sm">
+      {shown}
+      <Problem>{wrong}</Problem>
+    </div>
+  )
+}
+
+/** Above an agent that has no value for some names: type them, or have it changed to a key that is there. */
+export function MissingValues(props: {
+  agent: Agent
+  names: string[]
+  detail?: string
+}) {
+  const { agent, names, detail } = props
+  const { id } = agent
+  useWatched(dock)
+  const { who, repair } = useRepair(id)
+  const [listed, setListed] = useState<{ keys: Key[]; makers: Maker[] }>()
+  const [picked, setPicked] = useState("")
+  const [doing, setDoing] = useState(false)
+  const [wrong, setWrong] = useState("")
+  const job = dock.setUpOf(id)
+  useEffect(() => void dock.followSetUp(id), [id])
+  useEffect(() => {
+    get<{ keys: Key[]; makers: Maker[] }>("/keys").then(setListed, () => {}) // then only Fill in is left
+  }, [])
+
+  const act = async (work: () => Promise<unknown>) => {
+    setDoing(true)
+    setWrong("")
+    try {
+      await work()
+    } catch (error) {
+      setWrong(messageOf(error))
+    }
+    setDoing(false)
+  }
+  const models = listed?.makers.filter((m) => m.models) ?? []
+  const there =
+    listed?.keys.filter(
+      (k) =>
+        k.from &&
+        !names.includes(k.name) &&
+        models.some((m) => m.id === k.maker)
+    ) ?? []
+  const forModel = names.some((n) =>
+    models.some((m) => n === m.variable || n.startsWith(`${m.variable}_`))
+  )
+  const use = picked || there[0]?.name
+  const nameOf = (key: Key) => {
+    const maker = models.find((m) => m.id === key.maker)!
+    return key.name === maker.variable
+      ? maker.name
+      : `${maker.name} (${key.name})`
+  }
+
+  let shown: ReactNode
+  if (job?.doing)
+    shown = (
+      <>
+        <span className="flex min-w-0 items-center gap-2">
+          <LoaderCircleIcon
+            aria-hidden
+            className="size-4 animate-spin text-primary motion-reduce:animate-none"
+          />
+          <span role="status">
+            {job.doing === "loading"
+              ? "Loading it…"
+              : `${job.by || who} is changing it, try ${job.round} of ${job.most}…`}
+          </span>
+        </span>
+        {job.doing === "repairing" && (
+          <Button size="sm" variant="ghost" onClick={() => dock.watchSetUp(id)}>
+            Watch
+          </Button>
+        )}
+        <Button
+          size="sm"
+          variant="outline"
+          disabled={doing}
+          onClick={() => void act(() => dock.stopSetUp(id))}
+        >
+          <SquareIcon /> Stop
+        </Button>
+      </>
+    )
+  else if (job?.end === "repaired")
+    shown = (
+      <>
+        <span role="status">
+          Changed and loaded{job.why && `. ${job.why}`}
+          {job.cost !== null && ` · ${dollars(job.cost)}`}
+        </span>
+        <Button
+          size="sm"
+          variant="outline"
+          onClick={() => dock.seeChanges(id, true)}
+        >
+          See changes
+        </Button>
+        <Button
+          size="sm"
+          disabled={doing}
+          onClick={() => void act(() => saveRepair(id))}
+        >
+          Save
+        </Button>
+      </>
+    )
+  else
+    shown = (
+      <>
+        <span className="wrap-anywhere text-warn">
+          Needs {names.join(", ")}
+        </span>
+        <Button
+          size="sm"
+          variant="outline"
+          nativeButton={false}
+          render={<a href={linkTo(id, "settings", "variables")} />}
+        >
+          Fill in
+        </Button>
+        {who && (forModel ? there.length > 0 : !!listed) && (
+          <>
+            {forModel && (
+              <NativeSelect
+                size="sm"
+                aria-label="Use another key"
+                value={use}
+                onChange={(e) => setPicked(e.target.value)}
+              >
+                {there.map((k) => (
+                  <NativeSelectOption key={k.name} value={k.name}>
+                    Use {nameOf(k)}
+                  </NativeSelectOption>
+                ))}
+              </NativeSelect>
+            )}
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={doing}
+              onClick={() =>
+                void act(() => repair(false, forModel ? use : undefined, true))
+              }
+            >
+              <WrenchIcon /> Change it with {who}
+            </Button>
+            <Limit />
+          </>
+        )}
+        {(job?.end === "failed" || job?.end === "stopped") && job.why && (
+          <span
+            role="alert"
+            className="basis-full wrap-anywhere text-destructive"
+          >
+            {job.why}
+          </span>
+        )}
+        {detail && (
+          <details className="basis-full text-xs text-muted-foreground">
+            <summary className="cursor-pointer">What happened</summary>
+            <span className="wrap-anywhere">{detail}</span>
+          </details>
+        )}
+      </>
+    )
+  return (
+    <div className="flex flex-wrap items-center gap-x-3 gap-y-2 border-b px-4 py-2 text-sm">
       {shown}
       <Problem>{wrong}</Problem>
     </div>

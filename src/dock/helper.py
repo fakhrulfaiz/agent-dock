@@ -13,7 +13,7 @@ from dataclasses import replace
 from pathlib import Path
 from urllib.parse import urlsplit
 
-from dock import files, kinds, knowledge, system, waiting
+from dock import files, keys, kinds, knowledge, system, waiting
 from dock.agents import Agent, TESTS, TEST_FILES, leaves_its_place, list_agents, load_agent
 from dock.config import Settings
 from dock.files import FileProblem
@@ -233,7 +233,7 @@ class Helper:
             python = packages / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
             parts.append(f"The installed packages of the agent are in {packages}. Read and search them to see how a library really works, and check your work with them: "
                          f"run {python} in the folder of the copy. Install packages yourself only when you change which ones it needs, and then only try the new ones. They are large.")
-        has = [name for name in dict.fromkeys((*agent.env, *MAKERS)) if agent.value_of(agent.key_for(name))]
+        has = [name for name in dict.fromkeys((*agent.env, *(one.variable for one in MAKERS.values()), *sorted(name for name in keys.keys.saved if "/" not in name))) if agent.value_of(agent.key_for(name))]
         parts.append(f"Variables that have a value already: {', '.join(has) or 'none'}. You see only their names.")
         parts.append("Lists of the official pages, if you can read the web:\n" + "\n".join(f"- {name}: {address}" for name, address in knowledge.sources().items()))
         return "\n\n".join(parts)
@@ -352,6 +352,11 @@ class Helper:
         # It loads with the sites the person allowed, whatever the copy asks for.
         return await inspect(replace(copy, name=agent.name, limits=agent.limits, counted_as=agent.id, network=agent.network), self.settings.state_dir, self.servers,
                              light=not whole and waiting.held(self.settings.state_dir, agent.id) is not None, **({"seconds": INSTALL_TIMEOUT} if whole else {}))
+
+    def lacks(self, agent: Agent) -> list[str]:
+        """The names without a value that the copy still asks for."""
+        copy = load_agent(self.place(agent), COPY)
+        return [name for name in replace(copy, counted_as=agent.id).missing() if not agent.value_of(name)] if copy and not copy.problem else []
 
     def save(self, agent: Agent, shown, trash: Path) -> dict:
         """Puts the changes into the agent, if they are still exactly those that were shown."""

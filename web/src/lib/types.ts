@@ -96,6 +96,14 @@ export type SetUpJob = {
   whole: boolean // also what is big to download
 }
 
+/** `values`: repair it also when it only lacks values, with the key `use` for its model. */
+export type SetUpHow = {
+  repair?: boolean
+  whole?: boolean
+  values?: boolean
+  use?: string
+}
+
 export type FormField = {
   name: string
   kind: string // text, number, whole number, yes or no, list, object, choice or json
@@ -297,7 +305,13 @@ export type Kind = {
 /** A provider whose key agent-dock can keep to itself. */
 export type Provider = { id: string; name: string; variable: string }
 /** Who gives out a key, and its usual name. */
-export type Maker = { id: string; name: string; variable: string; page: string }
+export type Maker = {
+  id: string
+  name: string
+  variable: string
+  page: string
+  models: boolean
+}
 export type Key = {
   name: string
   maker: string | null

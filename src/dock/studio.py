@@ -1054,7 +1054,7 @@ class Studio:
 
     async def start_set_up(self, request: Request, body: dict) -> dict:
         """Loads the agent, and with `repair` has a coding agent repair a copy of it when it does not load, for at most `money` US dollars.
-        Big packages and models are left out, unless `whole`."""
+        With `values` also when it only lacks values, and then `use` names the key for its model. Big packages and models are left out, unless `whole`."""
         agent, money, repair = self.agent_of(request), body.get("money", MONEY), body.get("repair", False)
         if isinstance(money, bool) or not isinstance(money, int | float) or not 0 <= money <= 100:
             raise FileProblem("money is a number of US dollars from 0 to 100")
@@ -1062,12 +1062,16 @@ class Studio:
             raise FileProblem("Send repair as true or false")
         if not isinstance(whole := body.get("whole", False), bool):
             raise FileProblem("Send whole as true or false")
+        if not isinstance(values := body.get("values", False), bool):
+            raise FileProblem("Send values as true or false")
+        if (use := body.get("use")) is not None and (not isinstance(use, str) or makers.maker_of(use) not in makers.MODELS or not agent.value_of(use)):
+            raise FileProblem("Send use as the name of a model's key that has a value")
         if agent.id in self.pool.leaving:
             raise FileProblem("The agent is being deleted", 409)
         if repair and self.suggester.running(agent.id):
             raise FileProblem(WORKING, 409)
         self.pool.refresh(agent)  # on Windows its packages cannot change while idle processes have them
-        return {"job": self.mender.start(agent, money, repair, whole)}
+        return {"job": self.mender.start(agent, money, repair, whole, values, use)}
 
     async def stop_set_up(self, request: Request, body: dict) -> dict:
         agent = self.agent_of(request)

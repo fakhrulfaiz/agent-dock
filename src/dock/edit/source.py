@@ -5,6 +5,7 @@ from __future__ import annotations
 import ast
 import re
 import sys
+import textwrap
 
 from dock.files import FileProblem
 
@@ -58,6 +59,7 @@ class Source:
         self.imports: dict[str, set[str]] = {}  # by module, what it still needs
         self.modules: set[str] = set()
         self.ends: list[str] = []
+        self.inside: ast.FunctionDef | ast.AsyncFunctionDef | None = None  # the function whose lines are changed, such as one that builds a graph
         self.others: set[str] = set()  # whole lines of other imports, such as `import numpy as np`
 
     # ---------- places ----------
@@ -90,8 +92,12 @@ class Source:
     def replace(self, node: ast.AST, text: str) -> None:
         self.changes.append((*self.span(node), text))
 
+    def placed(self, node: ast.AST, text: str) -> str:
+        """Lines beside a line of `inside` start where that one does."""
+        return textwrap.indent(text, " " * node.col_offset) if self.inside and node in self.inside.body else text
+
     def replace_lines(self, node: ast.AST, text: str) -> None:
-        self.changes.append((*self.whole_lines(node), text))
+        self.changes.append((*self.whole_lines(node), self.placed(node, text)))
 
     def drop(self, node: ast.AST) -> None:
         """Removes a statement, and the empty lines before it when it stood apart."""
@@ -107,10 +113,13 @@ class Source:
 
     def add_after(self, node: ast.AST, text: str) -> None:
         _, end = self.whole_lines(node)
+        text = self.placed(node, text)
         self.changes.append((end, end, text if self.text[:end].endswith("\n") else "\n" + text))
 
     def put_before(self, node: ast.AST, code: str) -> None:
         """Adds functions or constants before a statement, apart from what is around them."""
+        if self.inside and node in self.inside.body:
+            node = self.inside
         above = self.text[:self.whole_lines(node)[0]]
         self.add_before(node, "\n" * (3 - len(above) + len(above.rstrip("\n")) if above.strip() else 0) + code + "\n\n")
 
@@ -194,8 +203,9 @@ class Source:
     # ---------- names ----------
 
     def bound(self) -> set[str]:
-        """The names the file has at its top level."""
-        found = set()
+        """The names the file has at its top level, and those of `inside`, which would hide them."""
+        inside = ast.walk(self.inside) if self.inside else ()
+        found = {n.id for n in inside if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Store)}
         for node in self.tree.body:
             if isinstance(node, (ast.Import, ast.ImportFrom)):
                 found |= {(a.asname or a.name).split(".")[0] for a in node.names}

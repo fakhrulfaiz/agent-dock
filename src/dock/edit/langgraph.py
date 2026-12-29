@@ -31,18 +31,68 @@ def unusual(what: str) -> FileProblem:
     return FileProblem(f"This graph is built in a way that can only be changed in the code: {what}", 422)
 
 
+def assigns(node: ast.stmt) -> str | None:
+    """The one name that a line gives a value."""
+    targets = node.targets if isinstance(node, ast.Assign) else [node.target] if isinstance(node, ast.AnnAssign) and node.value else []
+    return targets[0].id if len(targets) == 1 and isinstance(targets[0], ast.Name) else None
+
+
 class Editor:
     def __init__(self, agent, project: Project) -> None:
         self.agent, self.project = agent, project
-        module, _, self.builder = agent.entry.partition(":")
-        path = project.module(module)
-        if path is None:
+        module, _, self.start = agent.entry.partition(":")
+        self.first = project.module(module)
+        if self.first is None:
             raise unusual(f"{module} is not a file of this agent")
-        self.source = project.source(path)
         self.read()
 
+    def find(self) -> tuple[Source, ast.FunctionDef | ast.AsyncFunctionDef | None, ast.stmt]:
+        """Where the graph is made: the file, the function when it is made in one, and the line. The entry may be that graph compiled, or what a function
+        gives back, also from another file."""
+        path, name = self.first, self.start
+        for _ in range(8):
+            source = self.project.source(path)
+            body = source.tree.body
+            function = next((n for n in body if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef)) and n.name == name), None)
+            if function:
+                made = [n for n in function.body if assigns(n) and called(n.value) == "StateGraph"]
+                given = [n.value for n in function.body if isinstance(n, ast.Return) and n.value]
+                if len(made) == 1 and given and {n.id for one in given for n in ast.walk(one) if isinstance(n, ast.Name)} & {assigns(made[0])}:
+                    return source, function, made[0]
+                given = given[0] if len(given) == 1 and not made else None
+                if isinstance(given, ast.Name):
+                    given = next((n.value for n in function.body if assigns(n) == given.id), None)
+            else:
+                found = [n for n in body if assigns(n) == name]
+                given = found[0].value if len(found) == 1 else None
+                if given is not None and called(given) == "StateGraph":
+                    return source, None, found[0]
+            while isinstance(given, ast.Call) and isinstance(given.func, ast.Attribute) and given.func.attr in ("compile", "with_config"):
+                given = given.func.value
+            if isinstance(given, ast.Call):
+                given = given.func
+            if isinstance(given, ast.Name):
+                name = given.id
+            elif function or found:
+                break
+            if any(assigns(n) == name or isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef)) and n.name == name for n in body):
+                continue
+            brought = next(((n, a.name) for n in body if isinstance(n, ast.ImportFrom) for a in n.names if (a.asname or a.name) == name), None)
+            if brought is None:
+                break
+            node, name = brought
+            above = path.split("/")[:-1]
+            above = above[:len(above) - node.level + 1] if node.level else []
+            path = self.project.module(".".join([*above, *([node.module] if node.module else [])]))
+            if path is None:
+                break
+        raise unusual(f"{self.first} has no line such as {self.start} = StateGraph(State)")
+
     def read(self) -> None:
-        source, builder = self.source, self.builder
+        source, inside, self.made = self.find()
+        self.source = source
+        source.inside, self.builder = inside, assigns(self.made)
+        builder, self.body = self.builder, inside.body if inside else source.tree.body
         self.nodes: dict[str, ast.Expr] = {}
         self.does: dict[str, ast.expr | None] = {}  # what a node runs
         self.edges: dict[tuple[str, str], ast.Expr] = {}  # those that are always taken
@@ -50,17 +100,12 @@ class Editor:
         self.targets: dict[str, set[str] | None] = {}  # of decisions; None when the code does not list them
         self.joined: set[str] = set()  # nodes in an edge that waits for several
         self.waits: list[tuple[str, str]] = []  # the same, by pair
-        made = [n for n in source.tree.body if isinstance(n, (ast.Assign, ast.AnnAssign)) and called(n.value) == "StateGraph"
-                and [getattr(t, "id", "") for t in (n.targets if isinstance(n, ast.Assign) else [n.target])] == [builder]]
-        if len(made) != 1:
-            raise unusual(f"{source.path} has no line such as {builder} = StateGraph(State)")
-        self.made = made[0]
         calls = {}
-        for statement in source.tree.body:
+        for statement in self.body:
             call = statement.value if isinstance(statement, ast.Expr) else None
             if isinstance(call, ast.Call) and isinstance(call.func, ast.Attribute) and getattr(call.func.value, "id", "") == builder:
                 calls[call.func] = (statement, call)
-        for node in ast.walk(source.tree):
+        for node in ast.walk(inside or source.tree):
             if isinstance(node, ast.Attribute) and node.attr in BUILDS and node not in calls:
                 if getattr(node.value, "id", "") == builder or isinstance(node.value, ast.Call):
                     raise unusual(f"line {node.lineno} of {source.path}")
@@ -481,7 +526,6 @@ class Editor:
     def again(self) -> None:
         """Reads the new text, which must say exactly what was asked for."""
         self.project.write(self.source.path, self.source.done())
-        self.source = self.project.source(self.source.path)
         nodes, edges, ways = self.want_nodes, self.want_edges, self.want_ways
         self.read()
         if (set(self.nodes), set(self.edges), {n: r.goes() for n, r in self.routers.items()}) != (nodes, edges, ways):
@@ -779,7 +823,7 @@ class Editor:
             there = self.written(start) if start not in self.routers else None
             if there and any(called(c) in ("Command", "Send") and any(text_in(n) == at for n in ast.walk(c)) for c in ast.walk(there[1])):
                 raise FileProblem(f"{start} says itself that {at} comes next, in {there[0].path}. Change that in the code first", 422)
-        for statement in source.tree.body:
+        for statement in self.body:
             call = statement.value if isinstance(statement, ast.Expr) else None
             if not isinstance(call, ast.Call) or not isinstance(call.func, ast.Attribute) or getattr(call.func.value, "id", "") != self.builder:
                 continue

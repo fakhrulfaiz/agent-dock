@@ -444,6 +444,42 @@ def test_a_state_in_a_file_of_its_own(server, tmp_path):
     assert "city" not in (folder / "shared.py").read_text(encoding="utf-8")
 
 
+BUILT = GRAPH.partition("builder =")
+BUILT = f"{BUILT[0]}\ndef build(name=None):\n    \"\"\"The graph.\"\"\"\n" + "".join(f"    {line}\n" for line in (BUILT[1] + BUILT[2]).strip().split("\n")) + "\n    # Compiled elsewhere.\n    return builder\n"
+
+
+def test_a_graph_that_a_function_in_another_file_makes(server, tmp_path):
+    folder = write_agent(tmp_path / "agents", "one", "from parts.made import build\n\nbuilder = build().compile()\n", "input: text\noutput: text\n")
+    (folder / "parts").mkdir()
+    (folder / "parts/__init__.py").write_text("", encoding="utf-8")
+    (folder / "parts/made.py").write_text(BUILT, encoding="utf-8")
+    dock = server({"DOCK_EDIT": "1"})
+    bench = Bench(dock, "one")
+    assert dock.http.get(bench.url).json()["file"] == "parts/made.py"
+    [change] = bench.do("between", "shout → end", name="check", what="function")
+    assert change["path"] == "parts/made.py" and '    builder.add_node("check", check)\n' in change["after"]
+    nodes, lines = bench.graph()
+    assert nodes == {"shout", "check", "end"} and {"shout → check", "check → end"} <= lines
+    assert reply_of(dock.send("one", "c", "hi")) == "HI!"
+    bench.do("rename", "check", name="look")
+    bench.do("remove", "look")
+    assert (folder / "parts/made.py").read_text(encoding="utf-8").strip() == BUILT.strip()
+    bench.do("between", "shout → end", name="check", what="function")
+    ways = [{"name": "again", "to": "check", "test": "contains", "text": "nothing"}]
+    bench.do("router_between", "check → end", name="choose", how="rule", reads="text", ways=ways, otherwise="end", rounds="2")
+    bench.do("ways", "choose", ways=ways, otherwise="end", rounds="4")
+    assert "check → choose" in bench.graph()[1] and reply_of(dock.send("one", "d", "hi")) == "HI!"
+    bench.do("remove", "choose")
+    assert "choose" not in (folder / "parts/made.py").read_text(encoding="utf-8").lower() and bench.graph()[0] == {"shout", "check", "end"}
+
+
+def test_a_graph_that_is_compiled_under_another_name(server, tmp_path):
+    folder = write_agent(tmp_path / "agents", "one", GRAPH.replace("builder", "made") + "\nbuilder = made.compile()\n", "input: text\noutput: text\n")
+    dock = server({"DOCK_EDIT": "1"})
+    Bench(dock, "one").do("remove", "shout")
+    assert reply_of(dock.send("one", "c", "hi")) == "hi!" and "made.compile()" in (folder / "graph.py").read_text(encoding="utf-8")
+
+
 def test_a_graph_that_is_built_in_another_way_is_left_to_the_code(server, tmp_path):
     write_agent(tmp_path / "agents", "one", GRAPH.replace('builder.add_node("end", end)', 'for name in ["end"]:\n    builder.add_node(name, end)'))
     dock = server({"DOCK_EDIT": "1"})

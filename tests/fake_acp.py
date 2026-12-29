@@ -80,7 +80,7 @@ def prompt(number, session, text):
             f.write(text)
     text = text.rsplit("The request:", 1)[-1].strip()  # what the service says before it is not for this one
     # What Set up writes itself, a test cannot say: then this does the next command of the list beside the folder.
-    if text.startswith(("This agent does not load", "Suggest tests")) and (script := Path("../script")).is_file():
+    if text.startswith(("This agent does not load", "This agent has no value", "Suggest tests")) and (script := Path("../script")).is_file():
         with open("../asked", "a", encoding="utf-8") as f:
             f.write(json.dumps(text) + "\n")
         if commands := json.loads(script.read_text(encoding="utf-8")):

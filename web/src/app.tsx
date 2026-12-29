@@ -24,7 +24,7 @@ import { NewAgentForm } from "@/components/new-agent-form"
 import { Publish } from "@/components/publish"
 import { RunsTab } from "@/components/runs-tab"
 import { DataTab } from "@/components/data-tab"
-import { BigDownloads, SetUp } from "@/components/set-up"
+import { BigDownloads, MissingValues, SetUp } from "@/components/set-up"
 import { SettingsTab } from "@/components/settings-tab"
 import { AppTab, BringsApp } from "@/components/web-server"
 import { SignIn } from "@/components/sign-in"
@@ -604,44 +604,24 @@ function Main(props: {
           )}
         </Strip>
       )}
-      {missing.length > 0 && (
+      {missing.length > 0 && !dock.canEdit && (
         <Strip>
-          Needs values: {missing.join(", ")}.{" "}
-          {dock.canEdit ? (
-            <a
-              className="font-medium underline underline-offset-3"
-              href={linkTo(id, "settings", "variables")}
-            >
-              Fill in
-            </a>
-          ) : (
-            "Set them where you start Agent dock, then start it again."
-          )}
-          {!look?.busy && inside?.detail && (
-            <details className="mt-1">
-              <summary className="cursor-pointer">What happened</summary>
-              {inside.detail}
-              {asks && !asking && (
-                <>
-                  {" "}
-                  <button
-                    type="button"
-                    className="font-medium underline underline-offset-3"
-                    onClick={() =>
-                      dock.ask(
-                        id,
-                        `This agent does not load: ${inside.detail}. Repair it, so that it loads without real values.`
-                      )
-                    }
-                  >
-                    Ask a coding agent to repair it
-                  </button>
-                </>
-              )}
-            </details>
-          )}
+          Needs values: {missing.join(", ")}. Set them where you start Agent
+          dock, then start it again.
         </Strip>
       )}
+      {!isNew &&
+        dock.canEdit &&
+        (missing.length > 0 ||
+          job?.doing === "repairing" ||
+          job?.end === "repaired") && (
+          <MissingValues
+            key={id}
+            agent={agent}
+            names={missing}
+            detail={look?.busy ? undefined : inside?.detail}
+          />
+        )}
       {(tab === first[0] || tab === "code" || tab === "settings") &&
         inside?.warnings?.map((words) => <Strip key={words}>{words}</Strip>)}
       {dock.justSetUp.has(id) && !isNew && !agent.app && tab === first[0] && (

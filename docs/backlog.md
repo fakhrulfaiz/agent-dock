@@ -201,3 +201,11 @@ It is there for every kind of agent, see [sandbox.md](sandbox.md). What is left:
 - **A framework of our own.** agent-dock runs agents made with others.
 - **Code from LangGraph's own server** (`langgraph-api`). Its licence does not allow this use.
 - **Running unknown code without asking.** Importing never starts an agent by itself.
+
+## Projects with several agents, and files that code writes
+
+Tried on 2026-12-29 with samples of our own: a repository with three graphs in `langgraph.json`, and a notebook with two.
+
+- Only one graph becomes the agent: the first of `langgraph.json`, or the best guess in a notebook. The page does not say that there are others, and there is no choice. Wanted: a list to choose from, also later under Settings. Size **M**.
+- A file that the code writes itself, such as `open("out/report.md", "w")`, stays in the agent's folder. The chat does not show it, and the next message writes over it. Only `give_file` shows one. Wanted: files that a run wrote are listed with that run, for the owner first, as they can hold what other people wrote. Size **M**.
+- The money limit of a repair is checked while a try runs, but Claude Code says its cost only at the end: a try with a limit of $0.10 cost $0.38. Size **S**.

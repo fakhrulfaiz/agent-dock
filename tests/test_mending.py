@@ -86,6 +86,22 @@ def test_no_model_is_asked_when_only_values_are_missing(new):
     assert not (place / "lines").exists()
 
 
+def test_an_agent_that_lacks_a_key_is_changed_to_one_that_is_there(new, tmp_path):
+    dock, folder, place = new(TALK, extra="env: [OPENAI_API_KEY]\n", script=["write agent.yaml name: Talk\nframework: langgraph\nentry: graph:builder\nenv: [GROQ_API_KEY]\n"])
+    press(dock)
+    assert ended(dock)["end"] == "ready" and state(dock) == "needs_key"
+    assert press(dock, values=True, use="GROQ_API_KEY").status_code == 400  # it has no value
+    for name in ("GROQ_API_KEY", "SHOP_KEY"):
+        assert dock.http.put(f"/keys/{name}", json={"value": "made-up"}).status_code == 200
+    assert press(dock, values=True, use="SHOP_KEY").status_code == 400  # no model takes it
+    assert press(dock, values=True, use="GROQ_API_KEY").status_code == 200
+    done = ended(dock)
+    assert (done["end"], done["why"], done["files"]) == ("repaired", "", ["agent.yaml"]), done
+    [told] = asked(place)
+    assert "no value for OPENAI_API_KEY" in told and "whose key is in GROQ_API_KEY" in told
+    assert "OPENAI_API_KEY" in (folder / "agent.yaml").read_text(encoding="utf-8")
+
+
 def test_the_same_problem_again_ends_it(new):
     dock, _, place = new(script=[f"write graph.py {BROKEN}# again\n", f"write graph.py {TALK}"])
     press(dock)
