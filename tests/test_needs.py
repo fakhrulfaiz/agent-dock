@@ -127,3 +127,10 @@ def test_the_compose_file(tmp_path):
         (tmp_path / "compose.yaml").write_text(plan["together"]["compose"])
         done = subprocess.run(["docker", "compose", "-f", str(tmp_path / "compose.yaml"), "config", "-q"], env=os.environ | {"DOCK_TOKEN": "a", "DB_SECRET": "b", "GROQ_API_KEY": "c"}, capture_output=True, text=True)
         assert done.returncode == 0, done.stderr
+
+
+def test_neo4j_comes_with_what_langchain_needs(tmp_path):
+    (tmp_path / "pyproject.toml").write_text('[project]\ndependencies = ["neo4j", "langchain"]\n', encoding="utf-8")
+    found = needs.suggest(tmp_path, ["NEO4J_URI", "NEO4J_USERNAME", "NEO4J_PASSWORD", "NEO4J_DATABASE"])["needs"]
+    assert found["neo4j"]["gives"] == {"NEO4J_URI": "bolt://{host}:{port}", "NEO4J_USERNAME": "neo4j", "NEO4J_PASSWORD": "{secret}", "NEO4J_DATABASE": "neo4j"}
+    assert needs.read(found)["neo4j"].environment["NEO4J_PLUGINS"] == '["apoc"]'

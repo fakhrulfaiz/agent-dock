@@ -59,7 +59,7 @@ export function useRunActions(agent: Agent, run: WholeRun | null) {
 }
 
 /** Puts what happened into the request to the coding agent. A person reads it and sends it. */
-async function repair(agent: Agent, run: WholeRun, wrong?: string) {
+async function repair(agent: Agent, run: { id: string }, wrong?: string) {
   const { text } = await send<{ text: string }>(
     "POST",
     of(agent.id, "/repair"),
@@ -68,7 +68,9 @@ async function repair(agent: Agent, run: WholeRun, wrong?: string) {
   dock.begin(agent.id, text)
 }
 
-function RepairButton({ agent, run }: { agent: Agent; run: WholeRun }) {
+/** For a message that failed, in Runs and in the chat. */
+export function RepairButton(props: { agent: Agent; run: { id: string } }) {
+  const { agent, run } = props
   const [problem, setProblem] = useState("")
   return (
     <>

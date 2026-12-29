@@ -232,6 +232,11 @@ class Ledger:
         row = self.db.execute("SELECT * FROM runs WHERE id=? AND started IS NOT NULL", (run_id,)).fetchone()
         return opened(row) if row else None
 
+    def latest_of(self, task_id: str) -> dict | None:
+        """The latest run of a task, which is what somebody who sent a message knows of it."""
+        row = self.db.execute("SELECT * FROM runs WHERE task=? AND started IS NOT NULL ORDER BY rowid DESC", (task_id,)).fetchone()
+        return opened(row) if row else None
+
     def runs_in(self, context_id: str) -> list[dict]:
         """The latest runs of one conversation, oldest first."""
         rows = self.db.execute(

@@ -18,6 +18,7 @@ import { Watched } from "./watched"
 
 export type Turn = {
   id: string
+  task?: string // of a message sent from this page, whose run has another id
   said: string
   from: Origin | null // the earlier run whose rest this is
   steps: Step[]
@@ -385,7 +386,7 @@ export class Chat extends Watched {
 
   /** Takes in one event; says whether more will come. */
   private take(turn: Turn, result: Event["result"]): boolean {
-    if (result.task) this.task = result.task.id
+    if (result.task) this.task = turn.task = result.task.id
     if (result.artifactUpdate) {
       const { append, artifact, metadata } = result.artifactUpdate
       if (metadata?.file) {

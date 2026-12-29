@@ -80,8 +80,11 @@ KNOWN = (
           r"MONGO(?:DB)?", "mongodb://app:{secret}@{host}:{port}/?authSource=admin",
           {"MONGO_INITDB_ROOT_USERNAME": "app", "MONGO_INITDB_ROOT_PASSWORD": "{secret}"}, "app", ("pymongo", "motor")),
     Known("Qdrant", ("qdrant/qdrant",), 6333, "/qdrant/storage", (), r"QDRANT", "http://{host}:{port}", packages=("qdrant-client", "langchain-qdrant")),
+    # LangChain reads the schema of a graph with APOC, which the image has and turns on when asked.
+    Known("Neo4j", ("neo4j",), 7687, "/data", ("sh", "-c", 'cypher-shell -a bolt://127.0.0.1:7687 -u neo4j -p "${NEO4J_AUTH#neo4j/}" "RETURN 1"'),
+          r"NEO4J", "bolt://{host}:{port}", {"NEO4J_AUTH": "neo4j/{secret}", "NEO4J_PLUGINS": '["apoc"]'}, "neo4j", ("neo4j", "langchain-neo4j")),
 )
-TAGS = {"postgres": "17-alpine", "pgvector/pgvector": "pg17", "mysql": "8.4", "redis": "7-alpine", "mongo": "8", "qdrant/qdrant": "v1.15.4"}
+TAGS = {"postgres": "17-alpine", "pgvector/pgvector": "pg17", "mysql": "8.4", "redis": "7-alpine", "mongo": "8", "qdrant/qdrant": "v1.15.4", "neo4j": "5-community"}
 FIELDS = {"image", "port", "data", "environment", "command", "ready", "gives"}
 
 
@@ -173,7 +176,7 @@ def _gives(one: Known, names: list[str]) -> dict[str, str]:
     found = {}
     for name in names:
         if match := said.fullmatch(name):
-            value = ("{host}", "{port}", one.user, "{secret}" if one.user else None, "app" if one.user else None, one.url)[match.lastindex - 1]
+            value = ("{host}", "{port}", one.user, "{secret}" if one.user else None, one.user, one.url)[match.lastindex - 1]
             if value:
                 found[name] = value
     return found

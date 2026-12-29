@@ -158,7 +158,7 @@ needs:
 setup: python manage.py migrate --noinput
 ```
 
-- Postgres, MySQL, Redis, MongoDB and Qdrant need no more than this. User and database are `app`; Redis has no password. Any other image also takes `port` (inside its container), `data` (the
+- Postgres, MySQL, Redis, MongoDB, Qdrant and Neo4j (with APOC) need no more than this: leave `environment` out. User and database are `app`, for Neo4j `neo4j`; Redis has no password. Any other image also takes `port` (inside its container), `data` (the
   folder in it that is kept), `environment`, `command` and `ready` (a command in the container that succeeds once it answers).
 - It cannot have folders of the computer, more rights, or an image that has to be built. Do not list the program itself: that is `serve`.
 - `setup` makes the tables. It runs each time, so it must do nothing when they are there. Only a command of this project; no example data.

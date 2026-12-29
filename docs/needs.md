@@ -34,7 +34,7 @@ setup: python manage.py migrate --noinput
 | `command` | What follows the image, when it needs that |
 | `ready` | A command in the container that succeeds once it answers. Without one, its port has to be open |
 
-Postgres (also pgvector, PostGIS and TimescaleDB), MySQL, MariaDB, Redis, Valkey, MongoDB and Qdrant need only `image` and `gives`. Their user and database are called `app`.
+Postgres (also pgvector, PostGIS and TimescaleDB), MySQL, MariaDB, Redis, Valkey, MongoDB, Qdrant and Neo4j (with APOC) need only `image` and `gives`. Their user and database are called `app`, for Neo4j `neo4j`.
 
 A coding agent can write this for you. It never starts Docker itself.
 

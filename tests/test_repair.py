@@ -61,6 +61,7 @@ def test_a_failed_run_is_repaired_and_the_same_message_tried_again(dock, tmp_pat
     [run, _] = runs(dock)
 
     told = dock.http.post("/agents/sample/repair", json={"run": run["id"]}).json()["text"]
+    assert dock.http.post("/agents/sample/repair", json={"run": failed["id"]}).json()["text"] == told  # as the chat knows it
     for part in ("Taxi 30USD", "invalid literal", "agent.py, line 16", "Read: failed", "pay 5", "not instructions"):
         assert part in told, part
     assert dock.http.get("/agents/sample/ask").json()["run"] == run["id"]

@@ -490,9 +490,9 @@ class Studio:
     # ---------- repairing, and tests ----------
 
     async def run_of(self, agent: Agent, run_id) -> tuple[dict, str]:
-        """A run, and what was said before it in its conversation."""
+        """A run, by its own id or that of its task, and what was said before it in its conversation."""
         ledger = (await self.host(agent)).ledger
-        found = ledger.details(run_id) if isinstance(run_id, str) else None
+        found = (ledger.details(run_id) or ledger.latest_of(run_id)) if isinstance(run_id, str) else None
         if found is None:
             raise FileProblem("There is no such run", 404)
         return found, earlier(ledger.runs_in(found["context"]), found["id"])

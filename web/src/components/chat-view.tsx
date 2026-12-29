@@ -8,6 +8,7 @@ import {
 import { useRef } from "react"
 
 import { useAttaching } from "@/components/attaching"
+import { RepairButton } from "@/components/run-actions"
 import { Attached, Files } from "@/components/attachments"
 import { Reply } from "@/components/markdown"
 import { ModelPicker } from "@/components/model-picker"
@@ -449,6 +450,15 @@ export function Answer(props: {
             )}
           </p>
         )}
+        {turn.problem &&
+          turn.state === "failed" &&
+          props.chat.agent === agent.id &&
+          dock.canEdit &&
+          dock.kindOf(agent).code !== false && (
+            <div className="flex flex-wrap items-center gap-2">
+              <RepairButton agent={agent} run={{ id: turn.task ?? turn.id }} />
+            </div>
+          )}
         <Spent
           words={[
             turn.state === "cancelled" && "Stopped",
