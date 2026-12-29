@@ -5,7 +5,7 @@ import {
   SquareIcon,
   WrenchIcon,
 } from "lucide-react"
-import { useEffect, useState } from "react"
+import { useEffect, useState, type ReactNode } from "react"
 
 import { Problem } from "@/components/form"
 import { Button } from "@/components/ui/button"
@@ -13,9 +13,9 @@ import { Input } from "@/components/ui/input"
 import { get, messageOf, of, send } from "@/lib/api"
 import { dock } from "@/lib/dock"
 import type { Edited, FileChange } from "@/lib/edits"
-import { money } from "@/lib/format"
+import { bytes, money } from "@/lib/format"
 import { linkTo } from "@/lib/route"
-import type { Agent } from "@/lib/types"
+import type { Agent, Waits } from "@/lib/types"
 import { useWatched } from "@/lib/watched"
 
 const dollars = (amount: number) => money({ amount, currency: "USD" })
@@ -28,6 +28,7 @@ export function SetUp({ agent }: { agent: Agent }) {
   const [doing, setDoing] = useState(false) // a press is on its way
   const [wrong, setWrong] = useState("")
   const look = dock.look(id)
+  const { who, repair } = useRepair(id)
   const job = dock.setUpOf(id)
   // One may be under way from before this page was loaded.
   useEffect(() => void dock.followSetUp(id), [id])
@@ -65,7 +66,7 @@ export function SetUp({ agent }: { agent: Agent }) {
       )
       await dock.refresh()
     }
-    await dock.setUp(id, false)
+    await dock.setUp(id, { whole: dock.setUpOf(id)?.whole })
   }
 
   if (job?.doing === "repairing")
@@ -135,6 +136,7 @@ export function SetUp({ agent }: { agent: Agent }) {
   const problem = ended?.problem || look?.inside?.problem || ""
   const where = ended?.problem ? ended.where : look?.inside?.where
   const place = where && `${where.file}:${Math.round(where.line)}`
+  const waits = look?.inside?.waits
   const why = ended?.why || (ended?.end === "stopped" ? "Stopped" : "")
   return (
     <Middle>
@@ -153,6 +155,7 @@ export function SetUp({ agent }: { agent: Agent }) {
       ) : (
         <p>Set up installs its packages and runs its code.</p>
       )}
+      {waits && look?.inside?.needs && <Install id={id} waits={waits} />}
       {why && (
         <p className="text-xs wrap-anywhere text-muted-foreground">
           {why}
@@ -162,42 +165,25 @@ export function SetUp({ agent }: { agent: Agent }) {
       {dock.canEdit && (
         <>
           <div className="flex flex-wrap justify-center gap-2">
-            {problem && (
+            {problem && !look?.inside?.needs && who && (
               <Button
                 variant="outline"
-                onClick={() =>
-                  dock.ask(
-                    id,
-                    `This agent does not load: ${problem}${place ? ` (${place})` : ""}. Repair it, or write a small file that wraps the code.`
-                  )
-                }
+                disabled={doing}
+                onClick={() => void act(() => repair(!!ended?.whole))}
               >
-                <WrenchIcon /> Repair
+                <WrenchIcon /> Repair with {who}
               </Button>
             )}
             <Button
               disabled={doing}
-              onClick={() => void act(() => dock.setUp(id))}
+              onClick={() =>
+                void act(() => dock.setUp(id, { whole: ended?.whole }))
+              }
             >
               <DownloadIcon /> {problem || ended ? "Try again" : "Set up"}
             </Button>
           </div>
-          <label
-            className="flex items-center gap-1.5 text-xs text-muted-foreground"
-            title="The most that repairing may cost. With a subscription the cost is not known, so only the tries limit it"
-          >
-            Stops at $
-            <Input
-              type="number"
-              min={0}
-              max={100}
-              step={0.05}
-              aria-label="Limit for repairing, in US dollars"
-              className="h-7 w-20"
-              value={dock.repairLimit}
-              onChange={(e) => (dock.repairLimit = e.target.value)}
-            />
-          </label>
+          {problem && !look?.inside?.needs && who && <Limit />}
         </>
       )}
       <Problem>{wrong}</Problem>
@@ -217,3 +203,130 @@ const Middle = ({ children }: { children: React.ReactNode }) => (
     {children}
   </div>
 )
+
+/** The most that a repair may cost. Only shown beside its button, as nothing else asks a model. */
+const Limit = () => (
+  <label
+    className="flex items-center gap-1.5 text-xs text-muted-foreground"
+    title="The most that repairing may cost. With a subscription the cost is not known, so only the tries limit it"
+  >
+    up to $
+    <Input
+      type="number"
+      min={0}
+      max={100}
+      step={0.05}
+      aria-label="Limit for repairing, in US dollars"
+      className="h-7 w-20"
+      value={dock.repairLimit}
+      onChange={(e) => (dock.repairLimit = e.target.value)}
+    />
+  </label>
+)
+
+/** The coding agent that would repair it, and a press that starts it. */
+function useRepair(id: string) {
+  const [who, setWho] = useState("")
+  useEffect(() => {
+    let gone = false
+    get<{ choices: { id: string; name: string }[]; choice: string | null }>(
+      of(id, "/ask")
+    ).then(
+      (found) =>
+        gone ||
+        setWho(found.choices.find((c) => c.id === found.choice)?.name ?? ""),
+      () => {} // then there is no button
+    )
+    return () => void (gone = true)
+  }, [id])
+  return {
+    who,
+    repair: (whole: boolean) => dock.setUp(id, { repair: true, whole }),
+  }
+}
+
+/** The button for what is big to download. */
+function Install({ id, waits }: { id: string; waits: Waits }) {
+  const [wrong, setWrong] = useState("")
+  const names = [...waits.packages.map((one) => one.name), ...waits.models]
+  if (!dock.canEdit) return null
+  return (
+    <>
+      <Button
+        size="sm"
+        title={names.join(", ")}
+        onClick={() => {
+          setWrong("")
+          dock
+            .setUp(id, { whole: true })
+            .catch((error) => setWrong(messageOf(error)))
+        }}
+      >
+        <DownloadIcon /> Install {names.slice(0, 2).join(", ")}
+        {names.length > 2 && ` and ${names.length - 2} more`}
+        {waits.size > 0 && ` (${bytes(waits.size)})`}
+      </Button>
+      <Problem>{wrong}</Problem>
+    </>
+  )
+}
+
+/** Above the graph of an agent that was seen without its big downloads. */
+export function BigDownloads({ id, waits }: { id: string; waits: Waits }) {
+  useWatched(dock)
+  const { who, repair } = useRepair(id)
+  const [wrong, setWrong] = useState("")
+  const job = dock.setUpOf(id)
+  useEffect(() => void dock.followSetUp(id), [id])
+  const run = (work: Promise<unknown>) =>
+    void work.catch((error) => setWrong(messageOf(error)))
+  let shown: ReactNode
+  if (job?.doing)
+    shown = (
+      <>
+        <LoaderCircleIcon
+          aria-hidden
+          className="size-4 animate-spin text-primary motion-reduce:animate-none"
+        />
+        <span role="status">Installing…</span>
+        <Button
+          size="sm"
+          variant="outline"
+          onClick={() => run(dock.stopSetUp(id))}
+        >
+          <SquareIcon /> Stop
+        </Button>
+      </>
+    )
+  else
+    shown = (
+      <>
+        {job?.end === "failed" && job.problem ? (
+          <span role="alert" className="wrap-anywhere text-destructive">
+            {job.problem}
+          </span>
+        ) : (
+          <span>To chat, it needs a big download.</span>
+        )}
+        <Install id={id} waits={waits} />
+        {job?.end === "failed" && job.problem && who && dock.canEdit && (
+          <>
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => run(repair(job.whole))}
+            >
+              <WrenchIcon /> Repair with {who}
+            </Button>
+            <Limit />
+          </>
+        )}
+      </>
+    )
+  return (
+    <div className="flex flex-wrap items-center gap-3 border-b px-4 py-2 text-sm">
+      {shown}
+      <Problem>{wrong}</Problem>
+    </div>
+  )
+}

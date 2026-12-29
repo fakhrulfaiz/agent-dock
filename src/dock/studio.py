@@ -901,16 +901,19 @@ class Studio:
         return {"job": self.mender.state(agent.id)}
 
     async def start_set_up(self, request: Request, body: dict) -> dict:
-        """Loads the agent, and with `repair` has a coding agent repair a copy of it when it does not load, for at most `money` US dollars."""
-        agent, money, repair = self.agent_of(request), body.get("money", MONEY), body.get("repair", True)
+        """Loads the agent, and with `repair` has a coding agent repair a copy of it when it does not load, for at most `money` US dollars.
+        Big packages and models are left out, unless `whole`."""
+        agent, money, repair = self.agent_of(request), body.get("money", MONEY), body.get("repair", False)
         if isinstance(money, bool) or not isinstance(money, int | float) or not 0 <= money <= 100:
             raise FileProblem("money is a number of US dollars from 0 to 100")
         if not isinstance(repair, bool):
             raise FileProblem("Send repair as true or false")
+        if not isinstance(whole := body.get("whole", False), bool):
+            raise FileProblem("Send whole as true or false")
         if agent.id in self.pool.leaving:
             raise FileProblem("The agent is being deleted", 409)
         self.pool.refresh(agent)  # on Windows its packages cannot change while idle processes have them
-        return {"job": self.mender.start(agent, money, repair)}
+        return {"job": self.mender.start(agent, money, repair, whole)}
 
     async def stop_set_up(self, request: Request, body: dict) -> dict:
         agent = self.agent_of(request)

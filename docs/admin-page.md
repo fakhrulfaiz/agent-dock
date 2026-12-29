@@ -309,14 +309,18 @@ with code you trust. `.env` files, keys, databases and hidden files are left out
 The new agent is **Not set up**: you can read its code and settings, and nothing of it is installed or run. **Set up** installs its packages and loads it. When it
 loads, or only keys and other values are missing, that is all, and no model is asked. When it brings a web app, a link to start that follows.
 
-When it does not load, the coding agent that you chose under [Ask](#ask-a-coding-agent), with its model, repairs it in its copy, and the copy is loaded. It gets up
-to 3 tries, each in a new conversation that is told the problem, the files changed already and the problems before. This goes on when you close the page. **Stop**
-ends it, **Watch** shows the try under way. It also ends when a problem comes back, when the coding agent changes nothing or asks something, after 15 minutes for one
-try, or at the limit under **Stops at $** (0.10 US dollars unless you change it; 0 means no coding agent). With a subscription nobody knows what a try costs, so there
-only the number of tries and the time limit it.
+**Big downloads come last.** Packages of 100 MB and more (such as PyTorch), what only they need, and models that run on this computer are left out at first. Stand-ins that
+do nothing take their place, so the graph shows in seconds. **Install** above the graph names them with the size of the packages; the size of a model is not known before.
+You can chat once they are there. What a package does while the code loads is not real until then, so a graph that is built from the answer of a local model can look different after **Install**.
+
+When it does not load, press **Repair with …**. The coding agent that you chose under [Ask](#ask-a-coding-agent), with its model, repairs it in its copy, and the copy is
+loaded, also without the big downloads. Only this asks a model. It gets up to 3 tries, each in a new conversation that is told the problem, the files changed already and
+the problems before. This goes on when you close the page. **Stop** ends it, **Watch** shows the try under way. It also ends when a problem comes back, when the coding agent
+changes nothing or asks something, after 15 minutes for one try, or at the limit beside the button (0.10 US dollars unless you change it). With a subscription nobody knows
+what a try costs, so there only the number of tries and the time limit it.
 
 - **It works now**: nothing in the agent has changed yet. **See changes**, then **Save**, which puts them into the agent and loads it.
-- Not repaired: you see the problem and why it stopped, with **Repair** (opens **Ask**) and **Try again**. What was changed stays in the copy.
+- Not repaired: you see the problem and why it stopped, with **Repair with …** and **Try again**. What was changed stays in the copy.
 
 Loading the copy runs what the coding agent wrote, with the keys of the agent, before you have looked at it: see [Security](security.md#asking-a-coding-agent).
 Without a coding agent you only see the problem. After a restart of agent-dock the agent is still not set up, and the changes are still in the copy.
@@ -345,7 +349,7 @@ always gives the same files. With several notebooks it is the first one with an 
 - `getpass`, the secrets of Google Colab and keys written in the code read the settings of the agent instead. A key is not copied into the new files. The notebook
   itself is not changed, so a key written in it is still there: remove it before you give the folder to somebody, and better make a new key.
 
-Only Python notebooks of up to 20 MB. The text cells are not copied into the code, and it stays one file. When the agent does not load, **Set up** repairs it as above.
+Only Python notebooks of up to 20 MB. The text cells are not copied into the code, and it stays one file. When the agent does not load, **Repair with …** helps as above.
 
 ### Ask a coding agent
 

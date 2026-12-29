@@ -93,9 +93,9 @@ your files or the keys of agent-dock, and reaches only the sites of its models, 
 and for Gemini CLI, agent-dock allows only reading and a few simple commands in the copy. Choose **Asks me** to see every command, and do so
 for code from somebody you do not trust: a file or a web page can try to talk the coding agent into something.
 
-**Set up** of an agent that does not load asks the coding agent by itself, and then loads its copy to see whether that worked. So code that the coding agent wrote runs,
+**Repair with …** asks the coding agent, and then loads its copy to see whether that worked. So code that the coding agent wrote runs,
 with the keys of the agent and behind a fence only when `agent.yaml` of the copy asks for one, before you have looked at the changes. The agent itself changes only
-when you press **Save**. For code that you do not trust, set **Stops at $** to 0, and use **Ask**, where you read the changes first.
+when you press **Save**. For code that you do not trust, use **Ask** instead, where you read the changes first.
 
 ## Other programs
 

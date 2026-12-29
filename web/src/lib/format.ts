@@ -28,6 +28,12 @@ export function duration(seconds: number) {
   return `${Math.floor(seconds / 60)} min ${Math.floor(seconds % 60)} s`
 }
 
+/** Of a download, as in 2.1 GB. */
+export const bytes = (size: number) =>
+  size >= 1e9
+    ? `${(size / 1e9).toFixed(1)} GB`
+    : `${Math.max(1, Math.round(size / 1e6))} MB`
+
 /** An amount as the program reported it. Not every currency is a real one: some count credits. */
 export function money({ amount, currency }: Spending): string {
   const few = amount > 0 && amount < 0.01

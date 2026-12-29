@@ -28,7 +28,7 @@ def new(server, tmp_path):
 
 
 def press(dock, **body):
-    return dock.http.post("/agents/talk/set-up", json=body)
+    return dock.http.post("/agents/talk/set-up", json={"repair": True, **body})
 
 
 def job(dock):

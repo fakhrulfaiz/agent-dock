@@ -243,7 +243,9 @@ export function ChatView(props: { agent: Agent; onHide?: () => void }) {
             aria-label="Message"
             placeholder={
               agent.state === "new"
-                ? "Set it up first"
+                ? dock.look(agent.id)?.inside?.waits
+                  ? "Install its big download first"
+                  : "Set it up first"
                 : `Message ${agent.name}`
             }
             disabled={agent.state === "new"}

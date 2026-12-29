@@ -107,6 +107,10 @@ async def serve(inbox: asyncio.Queue, send) -> None:
                 kept = os.path.join(command["agent_dir"], "src")
                 if os.path.isdir(kept) and not os.path.exists(os.path.join(kept, "__init__.py")):
                     sys.path.insert(0, kept)  # as many projects do, which name their modules without `src`
+                if command.get("stand_ins"):
+                    import _dock_stand_ins
+
+                    _dock_stand_ins.use(command["stand_ins"])
                 module = importlib.import_module(command["adapter"])
                 adapter = module.Adapter()
                 info = await adapter.load(command)

@@ -30,6 +30,9 @@ MINUTES = 15  # for one try, so that one whose cost nobody knows ends too
 LOOK = 0.5  # seconds between looks at what a try costs so far
 SAID = 500  # characters of what the coding agent said or asked
 LOCKED = "Set up is repairing this agent. Stop that first"
+LIGHT = """While an agent is set up, packages that are big to download (such as torch) and models that run on this computer are not there: stand-ins that do nothing take
+their place, so that its graph shows first. The person has them installed later with a button. So do not install or download them yourself, and do not take them
+out of the code or of pyproject.toml. Code that needs a real one while it is imported belongs in the function that uses it."""
 BUSY = "The coding agent is busy in Ask. Answer or stop it there first"
 
 
@@ -46,6 +49,7 @@ def request(problem: str, where: dict | None, changed: list[str], before: list[s
         parts.append(f"Files that were changed already, by tries before this one: {', '.join(changed)}")
     if before:
         parts.append("Problems before this one, so do not go back to what caused them:\n" + "\n".join(f"- {one}" for one in before))
+    parts.append(LIGHT)
     parts.append("Nobody is there to answer. When only a person can do what is left, such as giving a key or a password, change nothing and say what.")
     return "\n\n".join(parts)
 
@@ -62,6 +66,7 @@ class Job:
     cost: float | None = None
     conversation: str = ""  # of the try, in Ask
     by: str = ""  # the coding agent and its model
+    whole: bool = False  # also what is big to download
     task: asyncio.Task | None = None
 
     def found(self, found: dict) -> None:
@@ -71,7 +76,7 @@ class Job:
         self.doing, self.end, self.why = None, end, why
 
     def for_page(self) -> dict:
-        names = ("doing", "round", "end", "why", "problem", "where", "files", "cost", "conversation", "by")
+        names = ("doing", "round", "end", "why", "problem", "where", "files", "cost", "conversation", "by", "whole")
         return {**{name: getattr(self, name) for name in names}, "most": MOST}
 
 
@@ -90,14 +95,14 @@ class Mender:
     def repairing(self, agent_id: str) -> bool:
         return self.running(agent_id) and self.jobs[agent_id].doing == "repairing"
 
-    def start(self, agent: Agent, money: float, repair: bool = True) -> dict:
+    def start(self, agent: Agent, money: float, repair: bool = False, whole: bool = False) -> dict:
         if self.closed:
             raise FileProblem("agent-dock is ending", 503)
         if self.running(agent.id):
             raise FileProblem("It is being set up already", 409)
         if repair and self.helper.busy(agent):
             raise FileProblem(BUSY, 409)
-        job = self.jobs[agent.id] = Job()
+        job = self.jobs[agent.id] = Job(whole=whole)
         job.task = asyncio.create_task(self._work(job, agent, money, repair))
         return job.for_page()
 
@@ -137,16 +142,16 @@ class Mender:
             log.exception("Agent %s could not be set up", agent.id)
             job.finish("failed", "agent-dock could not go on. Its log says why")
 
-    async def _load(self, agent: Agent) -> dict:
+    async def _load(self, agent: Agent, whole: bool) -> dict:
         if agent.problem:  # agent.yaml cannot be read, so there is nothing to start
             return waiting.tried(self.inspector.state_dir, agent.id, {"ok": False, "problem": agent.problem, "where": {"file": "agent.yaml", "line": 1}})
-        found = await self.inspector.look(agent, fresh=True)
+        found = await self.inspector.look(agent, fresh=True, whole=whole)
         if asyncio.current_task().cancelling():  # the look was closed together with this job
             raise asyncio.CancelledError
         return found
 
     async def _set_up(self, job: Job, agent: Agent, money: float, repair: bool) -> None:
-        found = await self._load(agent)
+        found = await self._load(agent, job.whole)
         if found["ok"] or found.get("needs"):
             return job.finish("ready")
         job.found(found)
@@ -189,7 +194,7 @@ class Mender:
             changed = after != before
             # The first time also what was there before the job may have repaired it.
             if after and (changed or number == 1):
-                found = await self.helper.check(agent)
+                found = await self.helper.check(agent, job.whole)
                 if found["ok"] or found.get("needs"):
                     return job.finish("repaired")
             if not changed:

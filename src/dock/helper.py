@@ -9,12 +9,12 @@ from collections.abc import Callable
 from dataclasses import replace
 from pathlib import Path
 
-from dock import files, kinds, knowledge, system
+from dock import files, kinds, knowledge, system, waiting
 from dock.agents import TEST_FILES, TESTS, Agent, list_agents, load_agent
 from dock.config import Settings
 from dock.files import FileProblem
 from dock.makers import MAKERS
-from dock.process import Pool, environment_of, forget_packages, inspect, offered
+from dock.process import INSTALL_TIMEOUT, Pool, environment_of, forget_packages, inspect, offered
 from dock.servers import Servers
 
 MARK = "best.json"  # the texts of the copy, to go back to
@@ -305,14 +305,15 @@ class Helper:
                 (copy / path).parent.mkdir(parents=True, exist_ok=True)
                 (copy / path).write_bytes(files.encode(text))
 
-    async def check(self, agent: Agent) -> dict:
-        """Loads the copy, which runs its code. Returns what is in it, or what is wrong."""
+    async def check(self, agent: Agent, whole: bool = False) -> dict:
+        """Loads the copy, which runs its code. Returns what is in it, or what is wrong. For an agent that is not set up, big downloads are left out unless `whole`."""
         copy = load_agent(self.place(agent), COPY)
         if copy is None:
             return {"ok": False, "problem": "There is no agent.yaml", "where": None}
         if copy.problem:
             return {"ok": False, "problem": copy.problem, "where": {"file": "agent.yaml", "line": 1}}
-        return await inspect(replace(copy, name=agent.name, limits=agent.limits, counted_as=agent.id), self.settings.state_dir, self.servers)
+        return await inspect(replace(copy, name=agent.name, limits=agent.limits, counted_as=agent.id), self.settings.state_dir, self.servers,
+                             light=not whole and waiting.held(self.settings.state_dir, agent.id) is not None, **({"seconds": INSTALL_TIMEOUT} if whole else {}))
 
     def save(self, agent: Agent, shown, trash: Path) -> dict:
         """Puts the changes into the agent, if they are still exactly those that were shown."""

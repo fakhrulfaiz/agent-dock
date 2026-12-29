@@ -76,6 +76,15 @@ page_tools:             # the page carries these out; the agent uses them like t
   show_map: {about: Shows a place on the map of the page, takes: {place: text}}
 ```
 
+## Big packages and models that run on this computer
+
+The person sees the graph first, and installs what is big (torch and the like, models from Hugging Face) later with a button on the page. Until then stand-ins that do
+nothing take their place while the agent loads. So:
+
+- Never download a model or install such a package yourself, and do not take one out that the code needs.
+- Load a model inside the function that uses it, once, and never while the file is imported. The graph itself must be made without it.
+- In new code use a model over an API with a key that the person has, unless they ask for one that runs here.
+
 ## Ways in
 
 The agent is the graph, crew, function or program itself. agent-dock gives each one these ways in, so code around it that only offers it to people, such

@@ -58,6 +58,7 @@ export type SetUpJob = {
   cost: number | null // US dollars, when known
   conversation: string // of the latest try, in Ask
   by: string // the coding agent and its model
+  whole: boolean // also what is big to download
 }
 
 export type FormField = {
@@ -160,9 +161,16 @@ export type Crew = {
     tools: Tool[]
   }[]
 }
+export type Waits = {
+  packages: { name: string; size: number }[]
+  models: string[]
+  size: number // of the packages, in bytes
+}
+
 export type Inside = {
   ok: boolean
   abilities?: string[] // what its process can do; missing when it does not load
+  waits?: Waits // big downloads that are not there yet; stand-ins took their place
   checking?: boolean // kept from before; the service looks again behind it
   problem?: string
   needs?: string[] // it could not load for want of these values

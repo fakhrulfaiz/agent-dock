@@ -28,7 +28,7 @@ import { KeysPage } from "@/components/keys"
 import { NewAgentForm } from "@/components/new-agent-form"
 import { Publish } from "@/components/publish"
 import { RunsTab } from "@/components/runs-tab"
-import { SetUp } from "@/components/set-up"
+import { BigDownloads, SetUp } from "@/components/set-up"
 import { SettingsTab } from "@/components/settings-tab"
 import { AppTab, BringsApp } from "@/components/web-server"
 import { SignIn } from "@/components/sign-in"
@@ -431,6 +431,14 @@ function Main(props: {
     if (before.current && !signedOut) void dock.open(id, true)
     before.current = signedOut
   }, [id, signedOut])
+  // Its graph shows before its big downloads are there. A repair has the whole place.
+  const job = dock.setUpOf(id)
+  const seen =
+    isNew &&
+    !!inside?.ok &&
+    !!inside.waits &&
+    job?.doing !== "repairing" &&
+    job?.end !== "repaired"
   const place =
     inside?.where && `${inside.where.file}:${Math.round(inside.where.line)}`
   return (
@@ -629,10 +637,15 @@ function Main(props: {
       {dock.justSetUp.has(id) && !isNew && !agent.app && tab === first[0] && (
         <BringsApp key={id} id={id} />
       )}
+      {seen && tab === first[0] && (
+        <BigDownloads key={id} id={id} waits={inside.waits!} />
+      )}
       <Elsewhere agent={agent} />
       <div className="relative flex min-h-0 flex-1">
         <div className="min-w-0 flex-1">
-          {isNew && ["graph", "work", "app"].includes(tab) ? (
+          {isNew &&
+          !(seen && tab !== "app") &&
+          ["graph", "work", "app"].includes(tab) ? (
             <SetUp agent={agent} />
           ) : (
             <>

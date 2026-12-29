@@ -325,6 +325,8 @@ def options(agent) -> dict:
         home = account_folder(program, agent.account) if program.place else trimming.opencode_home()
         less = program.trim(home, agent.walls.home / ".without-setup" if agent.boxed else state_dir() / "ask-state" / "without-setup")
         env, args, meta = trimming.together(env, less.env), (*args, *less.args), less.meta
+        if ((less.meta or {}).get("claudeCode") or {}).get("options", {}).get("model"):  # the model of the person's own settings
+            env = env | program.one_model
     more = {}
     if agent.decides:
         scratch = agent.directory / "scratch"  # beside the copy
