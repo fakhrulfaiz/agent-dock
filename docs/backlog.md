@@ -108,9 +108,10 @@ Things that work for one and not yet for the others. A line goes away when it wo
 |---|---|---|
 | **Set up that repairs, further** | S | Keep the job over a restart. A Stop while it first installs. More [public agents](public-agents.md), also with a framework that is not known here |
 | **Big downloads, further** | S | Show how much is there while they install, and the size of a model from Hugging Face. Agents in a sandbox still install everything at once. Set up fails where a stand-in cannot do what the code asks of it while it loads |
-| **Suggest tests** | S | A button under **Tests**: a coding agent proposes some from the code and from past runs, and the person ticks the ones to keep. In a conversation of its own, not the one that repairs the code |
+| **Suggest tests, further** | S | Also from past runs, when the person allows that they are read. More than 8. Another limit than $0.25 |
 | **Improve, further** | S each | Go on when the page is closed. A limit in tokens and money, not only in rounds. Refuse a round when a test that always passed fails now, even when more pass in all. Hear what goes in and out of the steps, not only the reply. First check with a real Claude, Codex, OpenCode and Gemini CLI how well it goes |
-| **More on the picture** | S each | LangGraph: parallel work with `Send`; removing a node that a condition written by hand leads to; the question of a router changed in the form and not in its code. A condition whose code returns the names of nodes, without a list of ways |
+| **Try one node alone** | S to M | LangGraph: fill in the state it reads, run only that node, see what it writes. Now it takes a run, a pause before the node and its state changed |
+| **More on the picture** | S each | Rename and Duplicate for the other frameworks. LangGraph: a router renamed; parallel work with `Send`; removing a node that a condition written by hand leads to; the question of a router changed in the form and not in its code. A condition whose code returns the names of nodes, without a list of ways |
 | **More from the code editor** | S to M each | Suggestions from the installed packages, with a language server such as `ty`, run by the service only while **Code** is open. Comparing with an earlier version. How long a step took, beside its name. Firefox and Safari were not tried |
 | **OpenAPI description** | S | Of the routes for apps, checked by a test, with a page on which ready client to use. No SDK of our own until somebody misses it |
 

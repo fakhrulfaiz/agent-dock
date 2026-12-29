@@ -129,7 +129,7 @@ class Bench:
 
     def picture(self):
         inside = self.http.get(f"/agents/{self.agent}/inside").json()
-        assert inside["ok"], inside
+        assert inside["ok"], inside["problem"]
         return inside
 
     def graph(self):
@@ -605,3 +605,74 @@ def test_a_picture_is_shown_and_nothing_else_by_that_way(tmp_path):
         with pytest.raises(files.FileProblem) as refused:
             files.picture(root, path)
         assert status in (None, refused.value.status), path
+
+
+WAYS = """
+from typing import Literal, TypedDict
+from langgraph.graph import END, START, StateGraph
+
+class State(TypedDict):
+    text: str
+
+def look(state):
+    return {}
+
+def way(state) -> Literal["short", "long"]:
+    return "long" if len(state["text"]) > 3 else "short"
+
+def listed(state):
+    return "long" if len(state["text"]) > 5 else END
+
+def short(state):
+    return {"text": state["text"] + " short"}
+
+def long(state):
+    return {"text": state["text"] + " long"}
+
+builder = StateGraph(State)
+builder.add_node(look)
+builder.add_node("short", short)
+builder.add_node("long", long)
+builder.add_edge(START, "look")
+builder.add_conditional_edges("look", way)
+builder.add_conditional_edges("short", listed, ["long", END])
+builder.add_edge("long", END)
+"""
+
+
+def test_a_node_gets_another_name_and_a_copy(server, tmp_path):
+    folder = write_agent(tmp_path / "agents", "one", WAYS, "input: text\noutput: text\n")
+    (folder / "tests.yaml").write_text("- message: hi\n  uses: [long]\n", encoding="utf-8")
+    dock = server({"DOCK_EDIT": "1"})
+    bench = Bench(dock, "one")
+    assert bench.ask("rename", "long").status_code == 400 and bench.ask("rename", "long", name="short").status_code == 400
+    note = bench.ask("rename", "long", name="tall").json()["note"]
+    assert "A test names long" in note and "still names" in note  # what `listed` answers, which goes on to work
+    bench.do("rename", "long", name="tall")
+    bench.do("rename", "look", name="begin")
+    nodes, lines = bench.graph()
+    assert nodes == {"begin", "short", "tall"} and {"begin → tall", "begin → short", "short → tall", "tall → __end__"} <= lines
+    assert reply_of(dock.send("one", "a", "hello")) == "hello long" and reply_of(dock.send("one", "b", "hi")) == "hi short long"
+
+    bench.do("copy", "tall", name="taller", after="tall")
+    assert {"tall → taller", "taller → __end__"} <= bench.graph()[1]
+    assert reply_of(dock.send("one", "c", "hello")) == "hello long long"
+    bench.do("code", "taller", code='def taller(state):\n    return {"text": state["text"] + " more"}\n')
+    assert reply_of(dock.send("one", "d", "hello")) == "hello long more"
+
+
+def test_a_copy_has_a_prompt_of_its_own_and_a_router_follows_a_name(server, tmp_path):
+    folder = write_agent(tmp_path / "agents", "one", CHAT)
+    (folder / "langchain_fake.py").write_text(MODEL, encoding="utf-8")
+    dock = server({"DOCK_EDIT": "1"})
+    bench = Bench(dock, "one")
+    bench.do("add", name="advise", what="model", prompt="Be kind.", after="talk")
+    bench.do("copy", "advise", name="check", after="advise")
+    bench.do("change", "check", prompt="Be strict.")
+    code = (folder / "graph.py").read_text(encoding="utf-8")
+    assert code.count('"Be kind."') == code.count('"Be strict."') == 1
+    bench.do("router", name="choose", how="rule", after="check", reads="messages", rounds="5", otherwise="__end__", ways=[{"name": "again", "to": "advise", "text": "again", "test": "contains"}])
+    bench.do("rename", "advise", name="help")
+    nodes, lines = bench.graph()
+    assert nodes == {"talk", "help", "check", "choose"} and {"talk → help", "help → check", "choose → help"} <= lines
+    assert reply_of(dock.send("one", "a", "hi")) == "Money."

@@ -38,6 +38,7 @@ from dock.servers import OWN_SCREEN, Server, ServerProblem, Servers
 from dock.servers import read as read_servers
 from dock.serving import LOAD_SECONDS, WebServers, run_command, set_up
 from dock.trials import Job, Side, Trials, earlier, report, side_by_side, two_sides
+from dock.suggesting import WISH, WORKING, Suggester
 from dock.ways import Ways, Wrong, read_body
 
 log = logging.getLogger("dock")
@@ -102,6 +103,7 @@ class Studio:
         self.front = Front(settings, lambda place: self.services.port_of(place) if "." in place else self.web.port_of(place), self.web.folder_of, self.services.direct_of)
         self.repositories = Repositories(settings.state_dir / "brought")
         self.mender = Mender(self.inspector, helper, ways, self.change)
+        self.suggester = Suggester(self.mender, helper, self.change)
 
     # ---------- what every route does ----------
 
@@ -716,6 +718,27 @@ class Studio:
         await self.change(cases.replace, agent.directory, body.get("tests"), version, self.settings.file_bytes)
         return await self.tests(request, agent)
 
+    async def suggested_tests(self, request: Request, agent: Agent) -> dict:
+        return {"job": self.suggester.state(agent.id)}
+
+    async def suggest_tests(self, request: Request, body: dict) -> dict:
+        """Has the coding agent read the agent and think of tests. Nothing is kept: the page shows them, and a person saves some."""
+        agent, wish = self.agent_of(request), body.get("wish") or ""
+        if not isinstance(wish, str) or len(wish) > WISH:
+            raise FileProblem(f"wish is a text of at most {WISH} characters")
+        if agent.id in self.pool.leaving:
+            raise FileProblem("The agent is being deleted", 409)
+        return {"job": self.suggester.start(agent, wish.strip())}
+
+    async def stop_suggesting(self, request: Request, body: dict) -> dict:
+        """Ends it, or forgets what was suggested."""
+        agent = self.agent_of(request)
+        if self.suggester.running(agent.id):
+            await self.suggester.stop(agent.id)
+        else:
+            self.suggester.forget(agent.id)
+        return {"job": self.suggester.state(agent.id)}
+
     # ---------- prices ----------
 
     async def list_prices(self, request: Request) -> JSONResponse:
@@ -1041,6 +1064,8 @@ class Studio:
             raise FileProblem("Send whole as true or false")
         if agent.id in self.pool.leaving:
             raise FileProblem("The agent is being deleted", 409)
+        if repair and self.suggester.running(agent.id):
+            raise FileProblem(WORKING, 409)
         self.pool.refresh(agent)  # on Windows its packages cannot change while idle processes have them
         return {"job": self.mender.start(agent, money, repair, whole)}
 
@@ -1050,9 +1075,11 @@ class Studio:
         return {"job": self.mender.state(agent.id)}
 
     def not_repairing(self, agent: Agent) -> None:
-        """While Set up works in the copy, nobody else does."""
+        """While Set up works in the copy, or a coding agent reads it to suggest tests, nobody else does."""
         if self.mender.repairing(agent.id):
             raise FileProblem(LOCKED, 409)
+        if self.suggester.running(agent.id):
+            raise FileProblem(WORKING, 409)
 
     # ---------- asking a coding agent ----------
 
@@ -1075,7 +1102,7 @@ class Studio:
             sent = await read_body(request, attachments.body_limit(self.settings.file_bytes))
             agent = self.agent_of(request)
             entry = await self.helper.host(agent)
-            if self.mender.repairing(agent.id) and is_message(sent):  # stopping the try from there still works
+            if is_message(sent):  # stopping a try from there still works
                 self.not_repairing(agent)
         except (FileProblem, Wrong) as problem:
             return JSONResponse({"error": str(problem)}, problem.status)
@@ -1158,6 +1185,8 @@ class Studio:
             # First its processes: Windows does not move a folder that is in use.
             await self.mender.stop(agent.id)
             self.mender.forget(agent.id)
+            await self.suggester.stop(agent.id)
+            self.suggester.forget(agent.id)
             await self.inspector.close(agent.id)
             if entry is not None:
                 await entry.executor.close_questions("The agent was deleted")
@@ -1281,6 +1310,9 @@ class Studio:
             Route(f"{one}/trial", self.writes(self.stop_trial), methods=["DELETE"]),
             Route(f"{one}/tests", self.reads(self.tests), methods=["GET"]),
             Route(f"{one}/tests", self.writes(self.keep_test), methods=["POST"]),
+            Route(f"{one}/tests/suggested", self.reads(self.suggested_tests), methods=["GET"]),
+            Route(f"{one}/tests/suggested", self.writes(self.suggest_tests), methods=["POST"]),
+            Route(f"{one}/tests/suggested", self.writes(self.stop_suggesting), methods=["DELETE"]),
             Route(f"{one}/tests/practice", self.reads(self.practice_of), methods=["GET"]),
             Route(f"{one}/tests/practice", self.writes(self.save_practice), methods=["PUT"]),
             Route(f"{one}/tests", self.writes(self.save_tests, files=True), methods=["PUT"]),

@@ -400,7 +400,9 @@ that code before anything is saved.
 - **New tool**: a function that a model can call. The first line between three quotes tells the model what it does.
 - The **+** on a line puts a node or a router there, or removes the line.
 - To connect two nodes, drag from the point under one node to the other. With the keyboard, open the node and choose **Connect to**.
-- Click a node to change its prompt, code, ways, instructions or tools, or to remove it.
+- Click a node to change its prompt, code, ways, instructions or tools, or to remove it. For a long prompt or code, **Open large** gives it a window.
+- **Rename** (LangGraph, under **⋯** on a node): its name in the graph and on every line. Its function keeps its name. A router cannot be renamed here.
+- **Duplicate** (LangGraph, under **⋯**, for a node with a function of its own): the same node once more, with its own function and prompt, so changing one leaves the other as it is.
 
 After **Save** you can still press **Undo**, until you make the next change. When conversations wait for an answer in a node that you remove, the page says how many
 before you save: they may not go on afterwards. A change in **Code**, by a coding agent or in your own editor can do the same. Then the page says so as soon as the agent is loaded, and **Check that it loads** under **Ask** says it before you save.

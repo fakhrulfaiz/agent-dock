@@ -385,6 +385,7 @@ def create_app(settings: Settings, token: str):
             for reaper in reapers:
                 reaper.cancel()
             await studio.mender.close()  # first, as it stops its own messages
+            await studio.suggester.close()
             await ways.close()
             tells.close()
             await helper.close()

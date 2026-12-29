@@ -181,7 +181,7 @@ class Mender:
             entry = await self.helper.host(agent)
             if self.helper.busy(agent):
                 return job.finish("failed", BUSY)
-            state, said = await self._ask(job, agent, entry, money, request(job.problem, job.where, [c["path"] for c in before], seen[:-1], agent.missing()))
+            state, said = await self.ask(job, agent, entry, money, request(job.problem, job.where, [c["path"] for c in before], seen[:-1], agent.missing()))
             after = (await self.change(self.helper.changes, agent))["changes"]
             job.files = [c["path"] for c in after]
             if state == "limit":
@@ -209,12 +209,12 @@ class Mender:
         job.finish("failed", f"It was not repaired in {MOST} tries")
 
     @staticmethod
-    def _over(job: Job, money: float) -> bool:
+    def _over(job, money: float) -> bool:
         return job.cost is not None and job.cost > 0 and job.cost >= money
 
-    async def _ask(self, job: Job, agent: Agent, entry, money: float, text: str) -> tuple[str, str]:
-        """One try: a message to the coding agent in a conversation of its own. Returns how it ended, and what it said or asked."""
-        conversation = job.conversation = f"set-up-{secrets.token_hex(8)}"
+    async def ask(self, job, agent: Agent, entry, money: float, text: str, name: str = "set-up", longest: int = SAID) -> tuple[str, str]:
+        """One try: a message to the coding agent in a conversation of its own. Returns how it ended, and what it said or asked. `job` keeps `conversation` and `cost`."""
+        conversation = job.conversation = f"{name}-{secrets.token_hex(8)}"
         talk = self.ways.talk(agent, entry, conversation, str(uuid.uuid4()), text, None, inside={ATTENDED: False})
         ending = asyncio.create_task(talk.end())
         earlier, mine, until = job.cost, None, time.monotonic() + MINUTES * 60
@@ -238,7 +238,7 @@ class Mender:
             # The reply is read as text, whatever the agent that is repaired returns.
             found = self.ways.outcome(replace(agent, returns=None), ending.result(), talk)
             said = str(found.get("question") or found.get("problem") or found.get("output") or "").strip()
-            return found["state"], said if len(said) <= SAID else f"{said[:SAID]}…"
+            return found["state"], said if len(said) <= longest else f"{said[:longest]}…"
         finally:
             ending.cancel()
             # Also a question is closed: nobody would see it, and it would hold the coding agent.

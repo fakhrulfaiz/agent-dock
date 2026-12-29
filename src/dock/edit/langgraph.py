@@ -8,7 +8,7 @@ import re
 
 from dock.edit import Action, Field, Offers, Project, filled, model_fields, servers_field, tools_field
 from dock.edit.pieces import (
-    Piece, change_function, file_field, found_functions, function_in, good_name, new_tool, put_function, text_of, tool_fields,
+    Piece, change_function, file_field, found_functions, function_in, good_name, names_of, new_tool, put_function, text_of, tool_fields,
 )
 from dock.edit.routers import NOTHING, RULES, Router, chooser, routers_in
 from dock.edit.source import Source, called, from_server, names_in, option, text_in
@@ -146,6 +146,10 @@ class Editor:
                 mine.append(Action("limits", "Retries and time", fields))
             if others and name not in self.routers:
                 mine.append(Action("connect", "Connect to", [Field("to", "Then goes to", "choice", choices=others)]))
+            if name not in self.routers:
+                mine.append(Action("rename", "Rename", [Field("name", "Name", value=name)]))
+                if (there := self.written(name)) and "Command" not in names_of(there[1], False):  # one that says itself where to go would lead there too
+                    mine.append(Action("copy", "Duplicate", [Field("name", "Name", value=self.free(name)), Field("after", "Comes after", "choice", name, choices=places)]))
             mine.append(Action("remove", "Remove node", self.instead_fields(name)))
         inside = [Action("between", "Add node here", self.add_fields([])), Action("router_between", "Add router here", self.router_fields([]))]
         for a, b in self.edges:
@@ -579,7 +583,8 @@ class Editor:
         self.source.replace(router.most.value, str(router.rounds))
         if router.config:
             self.source.need("langchain_core.runnables", "RunnableConfig")
-        self.source.replace_lines(router.function, router.node_code(style, self.typed()))
+        # Its own first argument, as the class of the state may be made below it by now.
+        self.source.replace_lines(router.function, router.node_code(style, self.source.of(router.function.args.args[0])))
         self.source.replace_lines(self.nodes[router.name], router.line_code(self.builder, self.words))
         self.want_ways[router.name] = router.goes()
 
@@ -720,18 +725,130 @@ class Editor:
     def do_add(self, at: str, values: dict) -> str:
         if values["what"] == "tools":
             return self.give_tools(self.new_name(values["name"]), values)
-        after = self.after(values["after"])
         name = self.new_name(values["name"], values)
         self.make_node(name, values)
-        if part := self.tool_part(values["after"]):
-            return self.put_between(name, values["after"], part[2])
+        return self.put_after(name, values["after"])
+
+    def put_after(self, name: str, before: str) -> str:
+        """The lines of a new node that comes after another one."""
+        after = self.after(before)
+        if part := self.tool_part(before):
+            return self.put_between(name, before, part[2])
         if len(after) == 1:
-            return self.put_between(name, values["after"], after[0])
-        pairs = [(values["after"], name), (name, END)]
+            return self.put_between(name, before, after[0])
+        pairs = [(before, name), (name, END)]
         self.add_edges(pairs)
         self.want({name}, pairs)
-        others = len(after) > 1 or values["after"] in self.decisions
-        return f"{name} runs beside the others that follow {NAMES.get(values['after'], values['after'])}" if others else ""
+        others = len(after) > 1 or before in self.decisions
+        return f"{name} runs beside the others that follow {NAMES.get(before, before)}" if others else ""
+
+    def do_copy(self, at: str, values: dict) -> str:
+        """The same node once more, with a function and a prompt of its own, so that changing one leaves the other as it is."""
+        there, function = self.written(at)
+        name, text = self.new_name(values["name"]), text_of(there, function)
+        prompt = self.prompt(at)
+        made = next((s for s in self.source.tree.body if isinstance(s, ast.Assign) and s.value is prompt), None) if prompt is not None else None
+        if made is not None:
+            own, piece = self.constant(f"{name.upper()}_PROMPT"), Source("The code", text)
+            for used in piece.used(made.targets[0].id):
+                piece.replace(used, own)
+            text = f"{own} = {self.source.of(prompt)}\n\n\n{piece.done()}"
+        put_function(self.project, self.source, Piece(text, name), there.path, self.made if there is self.source else None)
+        self.source.add_after(self.last(self.nodes.values()), f"{self.builder}.add_node({literal(name)}, {name})\n")
+        return self.put_after(name, values["after"])
+
+    def do_rename(self, at: str, values: dict) -> str:
+        """Another name in the graph. What a condition of the author answers stays as it is, and is led to the new name."""
+        new, source, does = values["name"], self.source, self.does[at]
+        if new == at:
+            raise FileProblem("Write another name")
+        self.new_name(new, {"function": f":{does.id}"} if isinstance(does, ast.Name) else None)
+        done: set[int] = set()  # constants that are taken care of
+
+        def put(node: ast.expr | None) -> None:
+            for one in node.elts if isinstance(node, (ast.List, ast.Tuple)) else [node]:
+                if text_in(one) == at:
+                    source.replace(one, literal(new))
+                    done.add(id(one))
+
+        for start, ends in self.targets.items():
+            own = self.written(start) if start in self.nodes else None
+            if start not in self.routers and ends and at in ends and option(self.nodes[start].value if start in self.nodes else self.made.value, "destinations") is not None:
+                raise FileProblem(f"{start} says itself that {at} comes next{f', in {own[0].path}' if own else ''}. Change that in the code first", 422)
+        for start in self.nodes:
+            there = self.written(start) if start not in self.routers else None
+            if there and any(called(c) in ("Command", "Send") and any(text_in(n) == at for n in ast.walk(c)) for c in ast.walk(there[1])):
+                raise FileProblem(f"{start} says itself that {at} comes next, in {there[0].path}. Change that in the code first", 422)
+        for statement in source.tree.body:
+            call = statement.value if isinstance(statement, ast.Expr) else None
+            if not isinstance(call, ast.Call) or not isinstance(call.func, ast.Attribute) or getattr(call.func.value, "id", "") != self.builder:
+                continue
+            what, given = call.func.attr, [*call.args, *(k.value for k in call.keywords)]
+            if what == "add_node" and statement is self.nodes[at]:
+                first = call.args[0] if call.args else option(call, "node")
+                if isinstance(first, ast.Name) and first is does:
+                    start, _ = source.span(first)
+                    source.changes.append((start, start, f"{literal(new)}, " if call.args else f"{literal(new)}, action="))
+                else:
+                    put(first)
+            elif what in ("add_edge", "set_entry_point", "set_finish_point"):
+                for one in given:
+                    put(one)
+            elif what in ("add_conditional_edges", "set_conditional_entry_point"):
+                self.rename_ways(statement, at, new, put, done)
+        moved = {(new if a == at else a, new if b == at else b): (a, b) for a, b in self.edges if at in (a, b)}
+        self.want({new}, moved, without=at, gone=moved.values())
+        for name, router in self.routers.items():
+            if at in router.targets():
+                self.aim(name, at, new)
+                self.want_ways[name] = router.goes()
+        skip = {n for r in self.routers.values() for s in (r.table, r.function, r.choose, self.nodes[r.name]) if s is not None for n in range(s.lineno, s.end_lineno + 1)}
+        other = next((n for n in ast.walk(source.tree) if text_in(n) == at and id(n) not in done and n.lineno not in skip), None)
+        notes = [f"Line {other.lineno} of {source.path} still names {at}"] if other else []
+        if any(at in one.uses + one.avoids for one in self.tests()):
+            notes.append(f"A test names {at}. Change that under Tests too")
+        return ". ".join(notes)
+
+    def rename_ways(self, statement: ast.Expr, old: str, new: str, put, done: set[int]) -> None:
+        """The line of a condition that starts at a node, or can lead to it."""
+        source, call = self.source, statement.value
+        entry = call.func.attr == "set_conditional_entry_point"
+        arg = lambda i, name: call.args[i] if len(call.args) > i else option(call, name)
+        path, ends = arg(0 if entry else 1, "path"), arg(1 if entry else 2, "path_map")
+        if not entry:
+            put(arg(0, "source"))
+        if isinstance(ends, ast.Dict):
+            for key, to in zip(ends.keys, ends.values):
+                put(to)
+                done.add(id(key))
+            return
+        if isinstance(ends, (ast.List, ast.Tuple)):
+            answers = ends.elts
+        elif ends is None and getattr(path, "id", "") == "tools_condition":
+            if old == "tools":
+                source.set_option(call, "path_map", f'{{"tools": {literal(new)}, {self.words(END)}: {self.words(END)}}}')
+            return
+        else:
+            there = function_in(self.project, source, path.id) if isinstance(path, ast.Name) else None
+            back = there[1].returns if there else None
+            listed = back.slice if isinstance(back, ast.Subscript) and getattr(back.value, "id", getattr(back.value, "attr", "")) == "Literal" else None
+            answers = listed.elts if isinstance(listed, ast.Tuple) else [listed] if listed is not None else []
+            if ends is not None or not answers or any(text_in(one) is None for one in answers):
+                raise FileProblem(f"Line {statement.lineno} of {source.path} does not list where it can go, which may be {old}. Change the name in the code", 422)
+            if there[0] is source:
+                done.update(id(n) for n in ast.walk(there[1]))
+        done.update(map(id, answers))
+        if any(text_in(one) == old for one in answers):
+            text = "{" + ", ".join(f"{literal(one.value) if ends is None else source.of(one)}: {literal(new) if text_in(one) == old else self.words(one.value) if ends is None else source.of(one)}" for one in answers) + "}"
+            source.replace(ends, text) if ends is not None else source.set_option(call, "path_map", text)
+
+    def tests(self) -> list:
+        from dock import cases  # which knows the agents, which know this editor
+
+        try:
+            return cases.read(self.project.root)[0]
+        except FileProblem:
+            return []
 
     def do_between(self, at: str, values: dict) -> str:
         a, _, b = at.partition(" → ")

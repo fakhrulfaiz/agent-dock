@@ -295,7 +295,7 @@ export function TestResults(props: { agent: string; trial: Trial }) {
   const { results, running } = trial
   const passed = results.filter((r) => r.passed).length
   return (
-    <div className="grid gap-2">
+    <div className="grid grid-cols-[minmax(0,1fr)] gap-2">
       <p role="status" className="text-sm font-medium">
         {running ? (
           <Progress trial={trial} />
@@ -309,9 +309,12 @@ export function TestResults(props: { agent: string; trial: Trial }) {
             : trial.version !== null && `, version ${trial.version}`}
         </span>
       </p>
-      <ul className="grid gap-2.5">
+      <ul className="grid grid-cols-[minmax(0,1fr)] gap-2.5">
         {results.map((r, i) => (
-          <li key={i} className="grid gap-0.5 text-sm">
+          <li
+            key={i}
+            className="grid grid-cols-[minmax(0,1fr)] gap-0.5 text-sm"
+          >
             <span className="flex items-center gap-2">
               <Mark result={r} />
               <span className="min-w-0 truncate">{lineOf(r.message)}</span>

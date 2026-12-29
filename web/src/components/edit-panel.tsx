@@ -1,11 +1,18 @@
 // One change of the picture: what to fill in, then the code it makes, then saved.
-import { ArrowLeftIcon, PlusIcon, XIcon } from "lucide-react"
+import { ArrowLeftIcon, Maximize2Icon, PlusIcon, XIcon } from "lucide-react"
 import { useEffect, useRef, useState } from "react"
 
 import { Check, Field, Problem } from "@/components/form"
 import { Editor } from "@/components/code-editor"
 import { Diff } from "@/components/steps"
 import { Button } from "@/components/ui/button"
+import {
+  Dialog,
+  DialogClose,
+  DialogContent,
+  DialogTitle,
+  DialogTrigger,
+} from "@/components/ui/dialog"
 import { Input } from "@/components/ui/input"
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select"
 import { Textarea } from "@/components/ui/textarea"
@@ -259,6 +266,7 @@ function Control(props: {
 }) {
   const { field, onChange } = props
   const { type, label, note, required, choices, now } = field
+  const [large, setLarge] = useState(false)
   if (type === "tools") {
     const on = now as string[]
     // Tools of the agent's own code stay as they are; the note says so.
@@ -285,17 +293,25 @@ function Control(props: {
   if (type === "ways")
     return <Ways field={field} value={now as Way[]} onChange={onChange} />
   const value = now as string
+  const editor = (
+    <Editor
+      path="new.py"
+      text={value}
+      onChange={onChange}
+      onSave={() => setLarge(false)}
+    />
+  )
   if (type === "code")
     return (
       <div role="group" aria-label={label} className="grid gap-1.5">
-        <p className="text-xs font-medium text-muted-foreground">{label}</p>
+        <div className="flex items-center justify-between">
+          <p className="text-xs font-medium text-muted-foreground">{label}</p>
+          <Large label={label} isOpen={large} onOpen={setLarge}>
+            {editor}
+          </Large>
+        </div>
         <div className="flex h-64 resize-y overflow-hidden rounded-md bg-well">
-          <Editor
-            path="new.py"
-            text={value}
-            onChange={onChange}
-            onSave={() => {}}
-          />
+          {!large && editor}
         </div>
         {note && <p className="text-xs text-muted-foreground">{note}</p>}
       </div>
@@ -314,13 +330,27 @@ function Control(props: {
     <Field label={required ? label : `${label} (optional)`} note={note}>
       {(id) =>
         type === "text" ? (
-          <Textarea
-            id={id}
-            required={required}
-            rows={6}
-            value={value}
-            onChange={(e) => onChange(e.target.value)}
-          />
+          <div className="relative">
+            <Textarea
+              id={id}
+              required={required}
+              rows={6}
+              className="pr-9"
+              value={value}
+              onChange={(e) => onChange(e.target.value)}
+            />
+            <div className="absolute top-1 right-1">
+              <Large label={label} isOpen={large} onOpen={setLarge}>
+                <Textarea
+                  aria-label={label}
+                  autoFocus
+                  className="h-full max-h-none resize-none border-0 text-base leading-relaxed"
+                  value={value}
+                  onChange={(e) => onChange(e.target.value)}
+                />
+              </Large>
+            </div>
+          </div>
         ) : type === "choice" ? (
           <NativeSelect
             id={id}
@@ -354,6 +384,43 @@ function Control(props: {
         )
       }
     </Field>
+  )
+}
+
+/** Room for a long prompt or for code. What is typed there is in the form at once. */
+function Large(props: {
+  label: string
+  isOpen: boolean
+  onOpen: (open: boolean) => void
+  children: React.ReactNode
+}) {
+  return (
+    <Dialog open={props.isOpen} onOpenChange={props.onOpen}>
+      <DialogTrigger
+        render={
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon-xs"
+            aria-label={`Open ${props.label} large`}
+            title="Open large"
+          />
+        }
+      >
+        <Maximize2Icon />
+      </DialogTrigger>
+      <DialogContent className="h-[min(52rem,calc(100dvh-2rem))] grid-rows-[auto_minmax(0,1fr)_auto] sm:max-w-[min(64rem,calc(100%-4rem))]">
+        <DialogTitle>{props.label}</DialogTitle>
+        <div className="flex min-h-0 overflow-hidden rounded-md bg-well">
+          {props.children}
+        </div>
+        <DialogClose
+          render={<Button type="button" className="justify-self-end" />}
+        >
+          Done
+        </DialogClose>
+      </DialogContent>
+    </Dialog>
   )
 }
 

@@ -29,8 +29,17 @@ A model does not always say the same, so choose words that any good reply has, s
 Keep one from a run with **Keep as test**, or write one under **Tests**. **Run all tests** sends them one after the other, each in a new conversation.
 Run them after a change, also before you save what a coding agent did.
 
-A coding agent that you **Ask** does not get your tests, so it cannot write code that fits only their words. To let one write tests, use
-[a coding agent outside this page](connect-a-coding-agent.md).
+A coding agent that you **Ask** does not get your tests, so it cannot write code that fits only their words.
+
+### Let a coding agent suggest tests
+
+Under **Tests**, press **Suggest tests**, and say what matters most if you like. The [coding agent chosen in Ask](admin-page.md#ask-a-coding-agent) reads the code and suggests
+up to 8 tests. Untick those you do not want, press **Add**, look at them, and press **Save**. Nothing is saved before that.
+
+- It gets the code and your words, not your runs and not the tests you have. One with the same message as yours is left out.
+- It costs at most $0.25, when the coding agent tells its cost, and ends after 15 minutes. It does not run your agent.
+- It does this in a conversation of its own, so **Ask** and **Improve** do not know these tests from it. What it changes in its copy meanwhile is taken back. **Ask** waits until it is done.
+- It can misread what your agent is for, and it is told to avoid messages that send or delete something, which is no guarantee. Read them before you run them.
 
 They are in `tests.yaml` in the agent's folder, so they can go into git with it:
 

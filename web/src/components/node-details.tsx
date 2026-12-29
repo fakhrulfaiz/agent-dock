@@ -1,5 +1,6 @@
 import {
   CheckIcon,
+  CopyIcon,
   EllipsisIcon,
   PauseIcon,
   PencilIcon,
@@ -200,7 +201,9 @@ export function NodeDetails(props: {
         ? Trash2Icon
         : a.id === "connect"
           ? SplineIcon
-          : PencilIcon,
+          : a.id === "copy"
+            ? CopyIcon
+            : PencilIcon,
       onPick: () => props.onAction(a.id),
     }))
   if (props.onAsk)

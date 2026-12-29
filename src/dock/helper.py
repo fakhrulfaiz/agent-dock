@@ -328,10 +328,14 @@ class Helper:
             raise FileProblem("Nothing was remembered to go back to") from None
         if kept["base"] != self.note(agent).get("base", {}):  # going back would also undo what a person did there
             raise FileProblem("The agent was changed meanwhile. Look at the changes, or start over", 409)
+        self.restore(agent, kept["texts"])
+
+    def restore(self, agent: Agent, kept: dict[str, str]) -> None:
+        """Gives the copy these texts again, by path."""
         copy, now = self.copy_of(agent), texts(self.copy_of(agent))
-        for path in now.keys() - kept["texts"].keys():
+        for path in now.keys() - kept.keys():
             (copy / path).unlink()
-        for path, text in kept["texts"].items():
+        for path, text in kept.items():
             if path not in now or now[path]["text"] != text:
                 (copy / path).parent.mkdir(parents=True, exist_ok=True)
                 (copy / path).write_bytes(files.encode(text))

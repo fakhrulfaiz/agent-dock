@@ -15,6 +15,7 @@ import { Check, Field, Problem, Quiet } from "@/components/form"
 import { ObjectForm } from "@/components/object-form"
 import { PracticeAnswers } from "@/components/practice-answers"
 import { MoreChecks } from "@/components/test-checks"
+import { SuggestTests } from "@/components/suggest-tests"
 import {
   PracticeButton,
   REAL,
@@ -169,7 +170,7 @@ export function TestsTab(props: { agent: Agent; chosen: string }) {
     setTyped(shown.map((t, i) => (i === at ? { ...t, ...some } : t)))
   return (
     <div className="h-full overflow-y-auto">
-      <div className="grid max-w-4xl gap-4 p-4">
+      <div className="grid max-w-4xl grid-cols-[minmax(0,1fr)] gap-4 p-4">
         {shown.length > 0 && (
           <p className="max-w-prose text-sm text-muted-foreground">{REAL}</p>
         )}
@@ -409,6 +410,13 @@ export function TestsTab(props: { agent: Agent; chosen: string }) {
             </div>
           )}
         </form>
+        {canEdit && dock.kindOf(agent).code !== false && (
+          <SuggestTests
+            key={id}
+            agent={id}
+            onAdd={(tests) => setTyped([...shown, ...tests.map(typedOf)])}
+          />
+        )}
       </div>
     </div>
   )
