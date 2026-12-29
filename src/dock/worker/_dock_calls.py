@@ -269,7 +269,7 @@ def watched(kind) -> None:
                 answer = await create(self, *args, **more)
             except BaseException as error:
                 if calls:
-                    calls.end(key, lambda: str(error), state="failed" if isinstance(error, Exception) else "stopped")
+                    calls.end(key, lambda text=str(error): text, state="failed" if isinstance(error, Exception) else "stopped")
                 raise
             if calls:
                 ended(calls, key, answer, more.get("stream") is True)
@@ -284,7 +284,7 @@ def watched(kind) -> None:
                 answer = create(self, *args, **more)
             except BaseException as error:
                 if calls:
-                    calls.end(key, lambda: str(error), state="failed" if isinstance(error, Exception) else "stopped")
+                    calls.end(key, lambda text=str(error): text, state="failed" if isinstance(error, Exception) else "stopped")
                 raise
             if calls:
                 ended(calls, key, answer, more.get("stream") is True)

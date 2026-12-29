@@ -296,7 +296,7 @@ class Adapter:
                     heard.look(told)
         except BaseException as error:
             heard.look(told)
-            heard.calls.end("model", lambda: str(error), state="failed" if isinstance(error, Exception) else "stopped")
+            heard.calls.end("model", lambda text=str(error): text, state="failed" if isinstance(error, Exception) else "stopped")
             for step in [*open_.values(), me]:
                 emit({"type": "node", "id": step, "state": "failed" if isinstance(error, Exception) else "stopped"})
             raise
