@@ -10,6 +10,7 @@ import { useEffect, useRef } from "react"
 import { Listing } from "@/components/code"
 import { State } from "@/components/state"
 import { Tries } from "@/components/steps"
+import { StepInOut } from "@/components/trace-view"
 import { Button } from "@/components/ui/button"
 import type { EditAction, SharedField } from "@/lib/edits"
 import { duration } from "@/lib/format"
@@ -63,10 +64,11 @@ function Tools({ tools }: { tools: Tool[] }) {
 function InRun(props: {
   agent: Agent
   steps: Step[]
+  run?: string | null
   problem: string
   where: Where | null
 }) {
-  const { agent, steps, problem, where } = props
+  const { agent, steps, run, problem, where } = props
   const place = where && `${where.file}:${Math.round(where.line)}`
   const several = steps.length > 1
   return (
@@ -89,6 +91,14 @@ function InRun(props: {
               )}
             </span>
             <Tries step={s} />
+            {run && i >= Math.min(steps.length, 50) - 3 && (
+              <StepInOut
+                key={`${run} ${s.state}`}
+                agent={agent.id}
+                run={run}
+                step={s.id}
+              />
+            )}
           </li>
         ))}
         {!steps.length && (
@@ -150,6 +160,7 @@ export function NodeDetails(props: {
   crew?: Crew
   path: string
   steps: Step[] // of the run that is shown
+  run?: string | null // that run, or its task
   problem: string
   where: Where | null
   actions: EditAction[]
@@ -245,6 +256,7 @@ export function NodeDetails(props: {
           <InRun
             agent={props.agent}
             steps={steps.filter((s) => s.path === path)}
+            run={props.run}
             problem={props.problem}
             where={where}
           />

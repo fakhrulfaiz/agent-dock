@@ -6,6 +6,7 @@ left out.
 
 from __future__ import annotations
 
+import ast
 import contextlib
 import functools
 import itertools
@@ -39,8 +40,16 @@ def words(content) -> str:
 
 
 def said(role: str, text="", calls=(), name: str | None = None) -> dict:
-    calls = [{"name": str(tool), "arguments": opened(given)} for tool, given in calls]
+    calls = [{"name": str(bare(tool)), "arguments": opened(bare(given))} for tool, given in calls]
     return {"role": role, "text": words(text), **({"calls": calls} if calls else {}), **({"name": str(name)} if name else {})}
+
+
+def bare(given):
+    """CrewAI has the texts of a call in quotes, as Python writes them."""
+    if isinstance(given, str) and len(given) > 1 and given[0] == given[-1] and given[0] in "'\"":
+        with contextlib.suppress(ValueError, SyntaxError):
+            return ast.literal_eval(given)
+    return given
 
 
 def opened(given):

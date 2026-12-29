@@ -4,7 +4,7 @@ An agent can fail on a message, or answer it wrongly. This page is about finding
 
 You need [editing](admin-page.md#editing). It works for every agent with code of its own, so not for a [coding agent](coding-agents.md).
 
-To see what went wrong inside, turn on [what goes in and out of steps](agent-yaml.md#what-goes-in-and-out-of-steps) and send the message again.
+To see what went wrong inside, open the run under **Runs** and read [what went in and out of each step](agent-yaml.md#what-goes-in-and-out-of-steps).
 
 ## Repair a run
 

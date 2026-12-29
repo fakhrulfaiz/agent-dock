@@ -13,7 +13,7 @@ Write the whole address, which usually ends with `/v1/traces`. Then start agent-
 |---|---|
 | `DOCK_TRACES_URL` | Where traces go |
 | `DOCK_TRACES_HEADERS` | What the tool needs to let you in: `Authorization=Basic%20abc`, with commas between several. Write a space as `%20` and a comma as `%2C` |
-| `DOCK_TRACES_TEXT` | `1` also sends the message, the reply, and [what went in and out of steps](agent-yaml.md#what-goes-in-and-out-of-steps) for agents that keep that |
+| `DOCK_TRACES_TEXT` | `1` also sends the message, the reply, and [what went in and out of steps](agent-yaml.md#what-goes-in-and-out-of-steps) unless the agent has `record: false` |
 
 ## What is sent
 

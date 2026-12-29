@@ -24,7 +24,7 @@ env: [DEEPSEEK_API_KEY]
 | `output` | found by itself | The field shown as the reply. LangGraph only |
 | `takes`, `returns` | text | The fields of the message and of the reply, for apps that send and want JSON. [See below](#json-in-and-out). Not for a coding agent |
 | `accepts` | [by kind](files.md#what-an-agent-takes) | The types of files it takes, such as `[image/*, application/pdf]`. See [Files and pictures](files.md) |
-| `record` | `false` | `true` keeps [what goes in and out of each step](#what-goes-in-and-out-of-steps) with the runs. Not for a coding agent |
+| `record` | `true` | `false` does not keep [what goes in and out of steps, models and tools](#what-goes-in-and-out-of-steps). Not for a coding agent |
 | `shows` | none | Fields of the state and tools, and the thoughts of the model, that [a web page may see](web-page.md#let-the-page-see-more) |
 | `page_state` | none | Fields of the state that [a web page may change](web-page.md#let-the-page-change-something) |
 | `page_tools` | none | Tools that [a web page carries out](web-page.md#tools-that-your-page-carries-out) for the agent |
@@ -98,21 +98,23 @@ is refused with a sentence that names the field. How apps use it is in [Use an a
 
 ## What goes in and out of steps
 
-agent-dock keeps the names and times of steps. With `record: true`, or in **Settings** under **Runs**, it also keeps what each step was given and what it returned. That helps to find out
-which step went wrong. It is shown under **Runs**, when you open a step below **What it did**.
+Open a run under **Runs** to see its steps, and in them each call of a model or a tool, with the time each took. Press one to read what went in and what came out: the messages a model
+got and its answer, its tokens and what they cost. While the agent still works, the steps come in one by one. A press on a box of the graph shows the same for that step.
 
-| Kind | What is kept |
-|---|---|
-| LangGraph | The state a node was given, and what it returned |
-| CrewAI | The task with the results it builds on, and its output |
-| Google ADK, Pydantic AI, OpenAI Agents SDK | What an agent was told and what it said, and the arguments and answers of tools |
-| Python function | `context.step("Search", query)` and `context.gave(result)` |
-| JavaScript, Go | `run.step("Search", query)` and `run.gave(result)`, `run.Step("Search", query)` and `run.Gave(result)` |
+| Kind | Steps | Models and tools in them |
+|---|---|---|
+| LangGraph | The state a node was given, and what it returned | Models and tools of LangChain |
+| CrewAI | The task with the results it builds on, and its output | Models and tools |
+| Google ADK, Pydantic AI, OpenAI Agents SDK | What an agent was told and what it said, and the arguments and answers of tools | Models |
+| Python function | `context.step("Search", query)` and `context.gave(result)` | Models that it asks with the packages of OpenAI and Anthropic |
+| JavaScript, Go | `run.step("Search", query)` and `run.gave(result)`, `run.Step("Search", query)` and `run.Gave(result)` | |
+| Coding agents | Commands with their output, and changes of files | What they send to their model is not known: they do not tell |
 
-- This can be private: whatever people write to the agent is in it. It is off until you turn it on.
-- It stays in the `state` folder for 14 days, and only with the latest 200 runs. [`DOCK_RECORD_DAYS`](settings.md) changes the days. It keeps up to 20,000 characters for each side of a step. Apps do not get it. The values of the keys in `env` are left out for all kinds
-  but programs in other languages.
-- When you press **Repair**, it is part of the text you see before it is sent to the coding agent.
+- This can be private: whatever people write to the agent is in it. `record: false`, or **Settings**, **Runs**, turns it off for an agent. For a coding agent it cannot be turned off.
+- It stays in the `state` folder for 14 days, and only with the latest 200 runs. [`DOCK_RECORD_DAYS`](settings.md) changes the days. It keeps up to 20,000 characters for each side of a step or
+  call. Of a long conversation the first message and the latest ones are kept.
+- Apps do not get it. The values of the keys in `env` are left out for all kinds but programs in other languages.
+- When you press **Repair**, that of the steps is part of the text you see before it is sent to the coding agent.
 - **Delete what was kept** in **Settings** removes it from all runs. Turning it off only stops keeping more.
 
 ## Environment variables

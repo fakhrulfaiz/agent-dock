@@ -72,7 +72,7 @@ above works without a change.
 | | |
 |---|---|
 | `context.step("Searching")` | Shows what the function does now. The step before it is done |
-| `context.step("Search", query)`, `context.gave(found)` | The same, with what goes into the step and what came out. Kept only with [`record: true`](agent-yaml.md#what-goes-in-and-out-of-steps) |
+| `context.step("Search", query)`, `context.gave(found)` | The same, with what goes into the step and what came out. Kept [unless you turn it off](agent-yaml.md#what-goes-in-and-out-of-steps) |
 | `context.data` | With [`takes`](agent-yaml.md#json-in-and-out) in `agent.yaml`: the message as a `dict`. With `returns`, return a `dict` |
 | `context.files` | The [files](files.md) that came with the message: `name`, `type`, `size` and `path` |
 | `context.file("chart.png")` | Gives the person a file |

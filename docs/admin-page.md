@@ -119,12 +119,13 @@ Runs that an older agent-dock had already shortened have no time, tokens or cost
 
 ### Look at a run
 
-Open one to see its steps and the reply. Click a step to see it on the graph.
+Open one to see its steps, and the calls of models and tools in them, with the time each took. Press one to read [what went in and what came out](agent-yaml.md#what-goes-in-and-out-of-steps).
+While the agent still works, they come in one by one. **Run** at the top is the message and the reply. The arrow keys go up and down, and fold a step. The second button above the list shows the steps along the time they took. **JSON** shows a side as it was sent.
 
-- **Show on graph** paints the run onto the graph.
+- **Show on graph** (icon) paints the run onto the graph.
 - **Open conversation**, or **Answer**, shows its messages in the chat, so you can go on from there.
 - **Run again** sends the same message in a new conversation.
-- The round arrow beside a step runs that step and those after it again. See [Run again from a step](run-again.md).
+- **Run again from here**, at a step, runs that step and those after it again. See [Run again from a step](run-again.md).
 - **Repair**, or **This is wrong**, asks a coding agent to find out why. **Keep as test** keeps the message. See [Repair and test an agent](tests.md).
 
 Most of this needs the message, so an older run has only its reply.
@@ -138,6 +139,8 @@ With `DOCK_TOKEN`. The [token of an app](use-from-your-app.md#a-token-for-your-a
 | `GET /agents/<id>/runs` | `runs`, the latest first, and `more`: whether older ones match too |
 | `GET /agents/<id>/runs/totals` | `totals`, `days`, and `choices`: what the filters can be |
 | `GET /agents/<id>/runs/<run>` | One run with all that is kept of it |
+| `GET /agents/<id>/runs/<run>/trace` | `items`: its steps and the calls of models and tools, without their texts, and `live`: whether it still works |
+| `GET /agents/<id>/runs/<run>/trace/<item>` | One of them, with `got` and `gave` |
 
 Both of the first two take these, all optional:
 

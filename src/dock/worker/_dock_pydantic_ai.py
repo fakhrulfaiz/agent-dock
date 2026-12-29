@@ -154,6 +154,8 @@ def told_of(one) -> list[dict]:
     roles = {"system-prompt": "system", "user-prompt": "user", "tool-return": "tool", "retry-prompt": "tool"}
     if one.kind == "request":
         for part in one.parts:
+            if not hasattr(part, "content"):  # a change of settings, which it puts there too
+                continue
             text = part.content if part.part_kind in ("system-prompt", "user-prompt") else as_text(part.content)
             found.append(said(roles.get(part.part_kind, "user"), text, name=getattr(part, "tool_name", None)))
         return found
@@ -177,7 +179,7 @@ class Heard:
                 continue
             if one.kind == "request":
                 self.calls.begin("model", self.model, lambda: [m for before in now[:at + 1] for m in told_of(before)], self.parent, at=self.since)
-            else:
+            elif getattr(one, "state", "") != "interrupted":  # that one ends with the error of the run
                 used = one.usage
                 self.calls.end("model", lambda: told_of(one), {"input_tokens": used.input_tokens, "output_tokens": used.output_tokens, "cached_tokens": used.cache_read_tokens})
         self.known = len(now)
@@ -293,6 +295,8 @@ class Adapter:
                     result = events.result if hasattr(events, "result") else event.result  # in version 1 it is the last event
                     heard.look(told)
         except BaseException as error:
+            heard.look(told)
+            heard.calls.end("model", lambda: str(error), state="failed" if isinstance(error, Exception) else "stopped")
             for step in [*open_.values(), me]:
                 emit({"type": "node", "id": step, "state": "failed" if isinstance(error, Exception) else "stopped"})
             raise

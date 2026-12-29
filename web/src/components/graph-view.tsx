@@ -740,6 +740,7 @@ function Board({ agent, inside }: { agent: Agent; inside: Inside }) {
             crew={inside.crew}
             path={open.path}
             steps={steps}
+            run={pinned?.run ?? foreign?.task ?? chat.task}
             problem={wrong?.problem ?? ""}
             where={wrong?.where ?? null}
             actions={offers?.nodes[open.path] ?? []}

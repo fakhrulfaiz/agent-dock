@@ -70,6 +70,7 @@ export type Board = {
 
 /** An earlier run, shown on the graph until the next message. */
 export type Pinned = {
+  run: string
   steps: Step[]
   state: RunState
   started: number
@@ -235,6 +236,7 @@ class Dock extends Watched {
   /** Paints an earlier run on the graph, with one of its nodes open. */
   pin(id: string, run: WholeRun, seconds: number, picked: string | null) {
     this.pinned.set(id, {
+      run: run.id,
       steps: run.steps,
       state: run.status as RunState,
       started: run.started,

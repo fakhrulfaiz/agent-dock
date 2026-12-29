@@ -288,18 +288,18 @@ class Studio:
             raise FileProblem("There is no such run", 404)
         return found
 
-    async def traced(self, request: Request, agent: Agent) -> tuple[bool, list[dict]]:
-        """The steps and calls of a run, and whether it still goes on."""
+    async def traced(self, request: Request, agent: Agent) -> tuple[dict, list[dict]]:
+        """The steps and calls of a run, or of the latest run of a task, as that is what the chat knows."""
         host, run_id = await self.host(agent), request.path_params["run_id"]
-        if live := next((run for run in host.executor.runs.values() if run.id == run_id), None):
-            return True, tracing.whole([{**step, **live.kept.get(step["id"], {})} for step in live.steps.values()], list(live.calls.known.values()))
-        if (found := host.ledger.details(run_id)) is None:
+        if live := next((run for run in host.executor.runs.values() if run_id in (run.id, run.task_id)), None):
+            return {"run": live.id, "live": True}, tracing.whole([{**step, **live.kept.get(step["id"], {})} for step in live.steps.values()], list(live.calls.known.values()))
+        if (found := host.ledger.details(run_id) or host.ledger.latest_of(run_id)) is None:
             raise FileProblem("There is no such run", 404)
-        return False, tracing.whole(found["steps"], host.ledger.calls(run_id))
+        return {"run": found["id"], "live": False}, tracing.whole(found["steps"], host.ledger.calls(found["id"]))
 
     async def trace(self, request: Request, agent: Agent) -> dict:
-        live, items = await self.traced(request, agent)
-        return {"live": live, "items": tracing.outline(items)}
+        about, items = await self.traced(request, agent)
+        return {**about, "items": tracing.outline(items)}
 
     async def trace_item(self, request: Request, agent: Agent) -> dict:
         _, items = await self.traced(request, agent)

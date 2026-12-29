@@ -731,7 +731,7 @@ function Settings(loaded: Loaded) {
       {kind.code && (
         <Group title="Runs" folds>
           <Field
-            label="Input and output of each step"
+            label="Input and output of steps, models and tools"
             note={values.record ? "Can hold private messages" : null}
           >
             {(id) => (

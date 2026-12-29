@@ -1,14 +1,17 @@
 """What went in and out of steps, models and tools is kept unless record in agent.yaml says no, is shown while a run goes on, and can be deleted."""
 
+import ast
 import json
 import sqlite3
+import subprocess
 import textwrap
 import threading
 
 import pytest
 
 from dock.kinds import KINDS
-from helpers import reply_of, wait_until, write_agent
+from dock.process import uv_path
+from helpers import EXAMPLES, reply_of, wait_until, write_agent
 from samples import ENVIRONMENTS, write_sample
 
 MODELS = ("crewai", "adk", "pydantic-ai", "openai-agents")  # whose sample asks a model
@@ -188,3 +191,15 @@ def test_models_of_a_python_function_also_while_they_work(server, tmp_path):
     found, [_, model] = asked_of(dock, "one")
     assert found["live"] and model["state"] == "running" and model["got"][0]["text"] == "slow one" and "gave" not in model
     waiting.join()
+
+
+def test_a_message_of_pydantic_ai_without_a_text(pydantic_ai_environment):
+    code = """
+import sys; sys.path.insert(0, "src/dock/worker")
+from types import SimpleNamespace as Some
+from _dock_pydantic_ai import told_of
+parts = [Some(part_kind="model-settings-delta"), Some(part_kind="user-prompt", content="hello")]
+print(told_of(Some(kind="request", instructions="Be short", parts=parts)))
+"""
+    said = subprocess.run([uv_path(), "run", "--quiet", "--no-sync", "--project", EXAMPLES / "reminders", "python", "-c", code], capture_output=True, text=True, cwd=EXAMPLES.parent, check=True).stdout
+    assert ast.literal_eval(said.strip().splitlines()[-1]) == [{"role": "system", "text": "Be short"}, {"role": "user", "text": "hello"}]

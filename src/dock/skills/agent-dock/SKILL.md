@@ -25,7 +25,7 @@ env: [DEEPSEEK_API_KEY]     # the names of the variables it needs; NAME=OTHER gi
 # serve: {command: "python app.py --port {port}", port_variable: PORT}  # its web app, see below. Or {folder: ui}: pages that are only files
 # needs: {db: {image: "postgres:17-alpine", gives: {DATABASE_URL: "postgresql://app:{secret}@{host}:{port}/app"}}}  # a database beside it, see below. Not together with runs_in. Never take runs_in out for it, that is up to the person: say that it needs a database
 # setup: python manage.py migrate --noinput   # makes the tables, each time before they are used
-# record: true             # keeps what goes in and out of each step with the runs. It can be private: only when the person wants it
+# record: false            # does not keep what goes in and out of steps, models and tools with the runs. Only when the person wants that
 # runs_in: sandbox          # in a sandbox, away from the person's files. Needs Agentry Sandbox. Also desktop: with a screen, and tools to see and use it (server screen). Needs a model that can see
 # network: [api.deepseek.com]  # only with runs_in: what it can reach: add the sites that the code reads, and tell the person which. Or none. Packages are installed before. With a connection its model needs no entry
 # connection: deepseek      # instead of its key in env: agent-dock keeps the key and passes requests on. Also openai and gemini. The code finds DEEPSEEK_API_KEY and DEEPSEEK_BASE_URL (OPENAI_API_KEY and OPENAI_BASE_URL, GOOGLE_API_KEY and GOOGLE_GEMINI_BASE_URL) in its environment and must use both

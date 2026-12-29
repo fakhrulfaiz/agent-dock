@@ -30,10 +30,32 @@ export type Step = {
   parent?: string // the step it is inside of
   again?: boolean // whether a run can begin with it; without a word, when it is inside of none
   tries?: string[] // why earlier tries failed
-  got?: string // what went in, kept only when agent.yaml says so
+  got?: string // what went in, unless agent.yaml says no
   gave?: string // and what came out
   since?: number // when it started, by the clock of this page
 }
+/** A step of a run, or a call of a model or a tool in one. */
+export type TraceItem = Omit<Step, "path" | "got" | "gave"> & {
+  path?: string
+  kind: "step" | "model" | "tool"
+  usage?: Usage
+  cost?: { amount: number; currency: string }
+}
+export type TraceOutline = {
+  run: string
+  live: boolean
+  items: (TraceItem & { has: string[] })[]
+}
+export type TraceMessage = {
+  role: string
+  text: string
+  name?: string
+  calls?: { name: string; arguments: unknown }[]
+  skipped?: number // that many were left out here
+}
+export type TraceSide = string | TraceMessage[]
+/** One with all that went in and out. */
+export type TraceWhole = TraceItem & { got?: TraceSide; gave?: TraceSide }
 export type PlanEntry = { text: string; state: string }
 export type Ask = {
   text: string

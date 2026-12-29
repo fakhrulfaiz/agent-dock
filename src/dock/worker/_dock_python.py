@@ -33,7 +33,7 @@ class Context:
         self._shown, self._used, self._given = dict(self.page), 0, False
 
     def step(self, name: str, got=None) -> None:
-        """Says what the function does now. The step before it is done. `got`, what goes into it, is kept only with `record: true` in agent.yaml."""
+        """Says what the function does now. The step before it is done. `got`, what goes into it, is kept unless agent.yaml has `record: false`."""
         name = " ".join(str(name).split())[:200]
         if not name:
             raise ValueError("A step needs a name")
@@ -44,7 +44,7 @@ class Context:
         self._emit({"type": "step", "node": name, "id": step, "path": step, "state": "running", "got": got})
 
     def gave(self, value) -> None:
-        """What came out of the step. Kept only with `record: true` in agent.yaml."""
+        """What came out of the step. Kept unless agent.yaml has `record: false`."""
         self._gave = value
 
     def use(self, tool: str, **arguments) -> str:
