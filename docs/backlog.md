@@ -110,7 +110,6 @@ Things that work for one and not yet for the others. A line goes away when it wo
 | **Big downloads, further** | S | Show how much is there while they install, and the size of a model from Hugging Face. Agents in a sandbox still install everything at once. Set up fails where a stand-in cannot do what the code asks of it while it loads |
 | **Suggest tests** | S | A button under **Tests**: a coding agent proposes some from the code and from past runs, and the person ticks the ones to keep. In a conversation of its own, not the one that repairs the code |
 | **Improve, further** | S each | Go on when the page is closed. A limit in tokens and money, not only in rounds. Refuse a round when a test that always passed fails now, even when more pass in all. Hear what goes in and out of the steps, not only the reply. First check with a real Claude, Codex, OpenCode and Gemini CLI how well it goes |
-| **Saved answers of tools in a try** | M | So that a try sends no second mail |
 | **More on the picture** | S each | LangGraph: parallel work with `Send`; removing a node that a condition written by hand leads to; the question of a router changed in the form and not in its code. A condition whose code returns the names of nodes, without a list of ways |
 | **More from the code editor** | S to M each | Suggestions from the installed packages, with a language server such as `ty`, run by the service only while **Code** is open. Comparing with an earlier version. How long a step took, beside its name. Firefox and Safari were not tried |
 | **OpenAPI description** | S | Of the routes for apps, checked by a test, with a page on which ready client to use. No SDK of our own until somebody misses it |
@@ -155,7 +154,6 @@ It is there for every kind of agent, see [sandbox.md](sandbox.md). What is left:
 
 | Item | Size | Notes |
 |---|---|---|
-| **Run records** | M | Message, steps, questions and answers, result, time and cost of each run |
 | **Totals of all agents** | M | [Runs](admin-page.md#totals) has them for one agent. **Activity** still shows the last 50 messages: each agent has a database of its own, so search, older pages and totals over all need a way to join them |
 | **More about runs** | S each | Search in the message of a run after the last 200: it is deleted today, so first decide whether to keep a short part. A click on a bar that shows this day. Dates of your own. The runs as a file for a spreadsheet. A cost for runs from before the price was set |
 | **Much more than 100,000 runs** | S | Search reads every reply, about a second for 100,000. SQLite has an index for words, which would need more space |
