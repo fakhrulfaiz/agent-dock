@@ -1,5 +1,6 @@
 """An agent from a Git address. The server is the one that comes with git, on this computer."""
 
+import json
 import os
 import subprocess
 import sys
@@ -8,6 +9,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import pytest
 
+from dock import repositories
 from dock.files import FileProblem
 from dock.repositories import Address, read
 from helpers import reply_of, said, write_agent
@@ -201,3 +203,11 @@ def test_what_an_address_may_be():
     for wrong in ("", "http://example.com/a/b", "file:///etc", "git@github.com:a/b.git", "ext::sh -c touch", "--upload-pack=x", "https://me:secret@github.com/a/b", f"{repository}#-x", "https://github.com"):
         with pytest.raises(FileProblem):
             read(wrong)
+
+
+def test_pages_that_are_left_behind_are_named(tmp_path):
+    for name, text in {"backend": {}, "frontend": {"dependencies": {"next": "16"}}, "tools": {"dependencies": {"left-pad": "1"}}}.items():
+        (tmp_path / name).mkdir()
+        (tmp_path / name / "package.json").write_text(json.dumps(text), encoding="utf-8")
+    assert repositories.pages_beside(tmp_path, "backend", ["backend", "frontend", "tools"]) == ["frontend"]
+    assert repositories.pages_beside(tmp_path, "frontend", ["backend", "frontend", "tools"]) == []

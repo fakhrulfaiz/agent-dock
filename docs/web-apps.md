@@ -12,7 +12,7 @@ address that the code puts together while it runs is missing there; it works all
 
 agent-dock also knows how to start Streamlit. The web app gets the same variables as the agent, and its model through the same connection, with the same limits.
 
-It is off until you press **Start** under **Settings**, **Web app**. How agent-dock starts it: [A web app](agent-yaml.md#a-web-app) in `agent.yaml`.
+It is off until you press **Start** under **Settings**, **Web app**. When it is only an API, the card says so and opens the page where the API describes itself, such as `/docs`. **Check it with a coding agent**, below the log, gives the log to your [coding agent](admin-page.md#ask-a-coding-agent), also when the app runs: it says what is wrong and what is harmless, and repairs its copy. How agent-dock starts it: [A web app](agent-yaml.md#a-web-app) in `agent.yaml`.
 
 ## Who can open it
 

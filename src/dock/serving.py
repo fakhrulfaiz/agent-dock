@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import asyncio
-import contextlib
 import logging
 import os
 import shutil
@@ -11,8 +10,6 @@ import socket
 from collections import deque
 from collections.abc import Callable
 from pathlib import Path
-
-import httpx
 
 from dock import fence, system, waiting
 from dock.agents import Agent
@@ -29,6 +26,7 @@ SETUP_SECONDS = 600
 LOAD_SECONDS = 3600  # for data: a model may be asked for each part of it
 LINES = 200  # of its log that are kept
 LINE = 2000  # characters of one
+GUIDES = ("/docs", "/redoc", "/swagger", "/api/docs", "/api/")  # where APIs usually describe themselves
 
 
 def free_port() -> int:
@@ -96,6 +94,7 @@ class Running:
         self.state = "starting"  # running, ended
         self.problem = ""
         self.pages = False  # whether it has pages to look at, or only an API
+        self.guide = ""  # of an API without pages: where it describes itself
         self.lines: deque[str] = deque(maxlen=LINES)
         self.task: asyncio.Task | None = None
 
@@ -108,8 +107,8 @@ class WebServers:
     def about(self, agent_id: str) -> dict:
         one = self.running.get(agent_id)
         if one is None:
-            return {"state": "stopped", "port": None, "problem": "", "pages": False, "log": []}
-        return {"state": one.state, "port": one.port, "problem": one.problem, "pages": one.pages, "log": list(one.lines)}
+            return {"state": "stopped", "port": None, "problem": "", "pages": False, "guide": "", "log": []}
+        return {"state": one.state, "port": one.port, "problem": one.problem, "pages": one.pages, "guide": one.guide, "log": list(one.lines)}
 
     async def start(self, agent: Agent) -> None:
         if (one := self.running.get(agent.id)) and one.state != "ended":
@@ -225,6 +224,11 @@ class WebServers:
                 group.kill()
                 return
             one.pages = await has_pages(one.port)
+            if not one.pages:
+                for path in GUIDES:
+                    if await has_pages(one.port, path):
+                        one.guide = path
+                        break
             one.state = "running"
             return
 

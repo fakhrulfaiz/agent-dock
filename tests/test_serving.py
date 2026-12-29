@@ -16,6 +16,7 @@ import http.server, os, sys
 class Page(http.server.BaseHTTPRequestHandler):
     def do_GET(self):
         self.send_response(200)
+        self.send_header("Content-Type", "text/html" if self.path == "/docs" else "text/plain")
         self.end_headers()
         self.wfile.write(f"{os.environ.get('SITE_NAME')} {os.environ.get('DOCK_TOKEN')}".encode())
 
@@ -45,6 +46,7 @@ def test_a_person_starts_it_and_it_ends(server, tmp_path, extra):
     dock.http.put("/agents/shop/variables/SITE_NAME", json={"value": "my shop"})
     assert dock.http.post("/agents/shop/server", json={}).status_code == 200
     found = wait_until(lambda: (now := state(dock))["state"] == "running" and now, 30)
+    assert (found["pages"], found["guide"]) == (False, "/docs")  # only an API, with a page about itself
     import httpx
 
     assert httpx.get(f"http://127.0.0.1:{found['port']}/", timeout=10).text == "my shop None"  # the variables it lists, and no token

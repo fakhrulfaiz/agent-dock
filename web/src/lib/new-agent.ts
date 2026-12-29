@@ -28,6 +28,7 @@ export type Looked = {
   commit: string
   folder: string
   folders: string[] // those that look like an agent
+  pages: string[] // folders with pages that are not brought
   files: { path: string; size: number }[]
   agent: {
     framework: string

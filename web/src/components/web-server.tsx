@@ -22,6 +22,7 @@ type State = {
   port: number | null
   problem: string
   pages: boolean
+  guide: string // where an API without pages describes itself
   address: string | null
   public: boolean
   web_port: number | null
@@ -37,8 +38,31 @@ const serveOf = (typed: string, port_variable: string) =>
       : { command: typed, port_variable }
 
 /** Lets the person in once: the app is on another port, which has no sign-in of its own. */
-const enter = async (id: string) =>
-  (await send<{ url: string }>("POST", of(id, "/server/open"), {})).url
+const enter = async (id: string, path = "") => {
+  const { url } = await send<{ url: string }>(
+    "POST",
+    of(id, "/server/open"),
+    {}
+  )
+  if (!path) return url
+  const at = new URL(url)
+  at.pathname = at.pathname.replace(/\/$/, "") + path
+  return at.href
+}
+
+/** What a coding agent is told about it, also when it runs and something is wrong. */
+const lookAt = (found: State, command: string) =>
+  [
+    `Look at the web app of this agent. ${
+      found.state !== "running"
+        ? `It does not run${found.problem && `: ${found.problem}`}.`
+        : found.pages
+          ? "It runs."
+          : "It runs, but there is no page at its address."
+    } Its command is: ${command}. The end of its log:`,
+    found.log.slice(-30).join("\n"),
+    "Say in a few words what is wrong, if anything, and what is harmless. Repair what is wrong. When its pages are elsewhere, such as in another folder of the repository that this code came from, say where, and how they can be added.",
+  ].join("\n")
 
 type Place = { path: string; file: string; line: number }
 type Has = { made_with: string; pages: Place[]; api: Place[] }
@@ -209,20 +233,6 @@ export function WebServer(props: {
     <div ref={card} className="scroll-mt-4">
       <Card title="Web app" folds={!found.command && !found.suggested && !goes}>
         <Problem>{problem || found.problem}</Problem>
-        {found.problem && !problem && !goes && dock.canEdit && (
-          <Button
-            variant="outline"
-            className="justify-self-start"
-            onClick={() =>
-              dock.ask(
-                id,
-                `The web app of this agent does not start: ${found.problem}. Its command is: ${command}. The end of its log:\n${found.log.slice(-15).join("\n")}\nRepair it.`
-              )
-            }
-          >
-            <WrenchIcon /> Repair
-          </Button>
-        )}
         {has?.made_with && (
           <>
             <p className="text-sm">
@@ -291,12 +301,17 @@ export function WebServer(props: {
         )}
         {found.state === "running" && (
           <>
+            {!found.pages && (
+              <p className="text-sm text-muted-foreground">
+                Only an API: there is no page at its address
+              </p>
+            )}
             {found.address ? (
               <div className="flex items-center gap-2">
                 <div className="min-w-0 flex-1">
                   <Line text={found.address} />
                 </div>
-                {found.pages && (
+                {(found.pages || found.guide) && (
                   <Button
                     variant="outline"
                     onClick={() => {
@@ -304,7 +319,7 @@ export function WebServer(props: {
                       const page = window.open("", "_blank")
                       void act(async () => {
                         try {
-                          const url = await enter(id)
+                          const url = await enter(id, found.guide)
                           if (page) {
                             page.opener = null
                             page.location.href = url
@@ -316,7 +331,7 @@ export function WebServer(props: {
                       })
                     }}
                   >
-                    <ExternalLinkIcon /> Open
+                    <ExternalLinkIcon /> {found.pages ? "Open" : "Open its API"}
                   </Button>
                 )}
               </div>
@@ -347,6 +362,21 @@ export function WebServer(props: {
             {found.log.slice(-40).join("\n")}
           </pre>
         )}
+        {(found.log.length > 0 || found.problem) &&
+          found.state !== "starting" &&
+          dock.canEdit && (
+            <Button
+              variant="outline"
+              className="justify-self-start"
+              onClick={() => {
+                // Another look has a new log, and nothing that a person typed is lost.
+                dock.begin(id, lookAt(found, command))
+              }}
+            >
+              <WrenchIcon />{" "}
+              {found.problem ? "Repair" : "Check it with a coding agent"}
+            </Button>
+          )}
       </Card>
     </div>
   )

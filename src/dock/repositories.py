@@ -6,6 +6,8 @@ Nothing of it is run or installed here. Git gets the code of one commit, without
 from __future__ import annotations
 
 import asyncio
+import contextlib
+import json
 import logging
 import os
 import re
@@ -31,6 +33,7 @@ LARGEST = 300 * 1024 * 1024
 KEPT = 6  # repositories that somebody looks at
 MOST = 200  # folders that are offered
 SIGNS = {"agent.yaml", "pyproject.toml", "requirements.txt", "langgraph.json", "go.mod", "package.json", "Cargo.toml"}
+PAGES = {"next", "vite", "react-scripts", "nuxt", "astro", "@sveltejs/kit", "@angular/core", "@remix-run/react", "gatsby"}
 HERE = {"127.0.0.1", "localhost", "::1"}
 TRY = "agent"  # the id it has while a person looks at it
 
@@ -201,7 +204,7 @@ class Repositories:
         source, notebook = source_of(code, folder)
         folders += [folder] * (notebook is not None)
         shutil.rmtree(seen, ignore_errors=True)
-        found = {"folder": folder, "folders": [*([""] if whole or loose or not folders else []), *folders], "files": [], "agent": None, "problem": None}
+        found = {"folder": folder, "folders": [*([""] if whole or loose or not folders else []), *folders], "files": [], "agent": None, "problem": None, "pages": pages_beside(code, folder, folders)}
         if not folder and folders and not whole and not (loose and chosen):
             return found | {"problem": "Choose the folder with the agent"}
         (seen / TRY).mkdir(parents=True)
@@ -257,6 +260,19 @@ def folders_in(root: Path) -> list[str]:
         if relative.parts and (SIGNS & set(names) or any(n.lower().endswith(".ipynb") and files.allowed(n) for n in names)):
             found.append(relative.as_posix())
     return sorted(found)[:MOST]
+
+
+def pages_beside(root: Path, folder: str, folders: list[str]) -> list[str]:
+    """Folders with the pages of a web app that are not brought along with `folder`."""
+    found = []
+    for one in folders if folder else []:
+        if one == folder or one.startswith(f"{folder}/") or folder.startswith(f"{one}/"):
+            continue
+        with contextlib.suppress(OSError, ValueError, AttributeError, TypeError):
+            about = json.loads((root / one / "package.json").read_text(encoding="utf-8")[:200_000])
+            if PAGES & {*(about.get("dependencies") or {}), *(about.get("devDependencies") or {})}:
+                found.append(one)
+    return found[:5]
 
 
 def clear(folder: Path) -> None:

@@ -123,6 +123,12 @@ export function Repository(props: {
               {looked.problem}
             </p>
           )}
+          {looked.agent && looked.pages.length > 0 && (
+            <p className="text-sm text-warn">
+              The pages in {looked.pages.join(", ")} are not brought: only the
+              agent and its API
+            </p>
+          )}
           {looked.agent && <Found of={looked} agent={looked.agent} />}
         </>
       )}
