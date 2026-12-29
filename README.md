@@ -158,6 +158,7 @@ Read [what that allows](docs/security.md#editing-on-the-page) first.
 | [Run again from a step](docs/run-again.md) | Begin with the step that failed instead of the whole message |
 | [Check each answer](docs/check-answers.md) | An answer that is not right goes back to the agent before you get it |
 | [Repair and test an agent](docs/tests.md) | From a failed run to a change that works, and going back |
+| [Ten agents from GitHub](docs/public-agents.md) | What happened when agents of other people were taken in |
 | [Limits](docs/limits.md) | How long an agent may work, and how many tokens and how much money it may use |
 | [Security](docs/security.md) | Read this before you put it on a server |
 | [Architecture](docs/architecture.md) | How it works inside |
