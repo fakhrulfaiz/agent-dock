@@ -2,6 +2,7 @@
 import type { Crew, Graph, GraphEdge, GraphNode } from "./types"
 
 const RANK = 60
+const LANE = 24 // between two lines that run sideways in the same room
 const GAP = 32
 const HEIGHT = 52
 const PAD = 16
@@ -33,7 +34,7 @@ export type Line = {
   to: string
   d: string
   tip: { x: number; y: number; to: "down" | "up" | "left" } | null
-  label: { text: string; x: number; y: number } | null
+  label: { text: string; x: number; y: number } | null // from its left side
   maybe: boolean
   link: boolean // who does a task, not an order
   middle: { x: number; y: number } // where it can be opened for one more node
@@ -49,15 +50,14 @@ type Cell = {
   x: number
   y: number
   i: number
+  beside?: number // room at its right for a line back to itself
   up: Cell[]
   down: Cell[]
 }
+type Drawn = Omit<Line, "id" | "d"> & { points: Point[] }
 type Part = {
   cells: Cell[]
-  lines: (Omit<Line, "id" | "d" | "middle"> & {
-    points: Point[]
-    loop?: boolean
-  })[]
+  lines: Drawn[]
   left: number
   width: number
   height: number
@@ -103,6 +103,10 @@ function arrange(graph: Graph): Part {
     else pairs.set(key, { ...e })
   }
   const edges = [...pairs.values()]
+
+  for (const e of edges)
+    if (e.from === e.to)
+      cells.get(e.from)!.beside = 34 + (e.label ? wide(e.label, SUB) + 12 : 0)
 
   // An edge back to a node we are still coming from closes a loop: it is laid out the other way round.
   const out = new Map([...cells.keys()].map((id) => [id, [] as GraphEdge[]]))
@@ -204,7 +208,7 @@ function arrange(graph: Graph): Part {
     let x = 0
     for (const c of row) {
       c.x = x + c.w / 2
-      x += c.w + GAP
+      x += c.w + (c.beside ?? 0) + GAP
     }
     for (const c of row) c.x -= (x - GAP) / 2
   }
@@ -214,7 +218,8 @@ function arrange(graph: Graph): Part {
         const near = turn > 16 ? [...c.up, ...c.down] : turn % 2 ? c.down : c.up
         return near.length ? mean(near, (m) => m.x) : c.x
       })
-      const room = (i: number) => (row[i - 1].w + row[i].w) / 2 + GAP
+      const room = (i: number) =>
+        (row[i - 1].w + row[i].w) / 2 + (row[i - 1].beside ?? 0) + GAP
       const left = [...wish]
       const right = [...wish]
       for (let i = 1; i < row.length; i += 1)
@@ -224,13 +229,26 @@ function arrange(graph: Graph): Part {
       row.forEach((c, i) => (c.x = (left[i] + right[i]) / 2))
     }
   }
-  // Nodes hang from the top of their rank, so lines below a small one run beside a tall one, not behind it.
-  const tops: number[] = []
-  let y = 0
-  for (const row of ranks) {
-    tops.push(y)
-    for (const c of row) c.y = y
-    y += Math.max(...row.map((c) => c.h)) + RANK
+  // A long line goes straight past the ranks between its ends, where there is room for that in all of them.
+  for (const { via } of down) {
+    const bends = via.slice(1, -1)
+    const free = (x: number) =>
+      bends.every((bend) =>
+        ranks
+          .find((row) => row.includes(bend))!
+          .every(
+            (c) =>
+              c === bend ||
+              x < c.x - c.w / 2 - 14 ||
+              x > c.x + c.w / 2 + (c.beside ?? 0) + 14
+          )
+      )
+    const far = (x: number) =>
+      Math.abs(x - via[0].x) + Math.abs(x - via.at(-1)!.x)
+    const [x] = [via[0].x, via.at(-1)!.x, ...bends.map((c) => c.x)]
+      .filter(free)
+      .sort((a, b) => far(a) - far(b))
+    if (x !== undefined) for (const bend of bends) bend.x = x
   }
 
   // Lines leave and arrive side by side, in the order of where they go.
@@ -263,17 +281,61 @@ function arrange(graph: Graph): Part {
     list.forEach((p, i) => p.set(cell.x + (i - (list.length - 1) / 2) * step))
   }
 
-  const lines: Part["lines"] = down.map(({ edge, via, turned, x0, x1, a }) => {
+  // A line that is nearly straight becomes straight.
+  const alone = (cell: Cell, side: string, x: number) =>
+    ends.get(`${cell.id} ${side}`)!.list.length === 1 &&
+    Math.abs(x - cell.x) < cell.w / 2 - 14
+  for (const line of down) {
+    const { via } = line
+    let x = line.x0
+    for (const bend of via.slice(1, -1)) {
+      if (Math.abs(bend.x - x) < 14) bend.x = x
+      x = bend.x
+    }
+    if (Math.abs(line.x1 - x) > 60) continue
+    if (alone(via.at(-1)!, "up", x)) line.x1 = x
+    else if (via.length === 2 && alone(via[0], "down", line.x1))
+      line.x0 = line.x1
+  }
+
+  // Lines that run sideways between the same two ranks and would touch get a height of their own.
+  const runs: Run[][] = ranks.map(() => [])
+  for (const line of down) {
+    let x = line.x0
+    line.via.slice(1).forEach((cell, i) => {
+      const to = i === line.via.length - 2 ? line.x1 : cell.x
+      if (Math.abs(to - x) > 0.5)
+        runs[rank.get(line.a)! + i].push({ line, from: x, to, lane: 0 })
+      x = to
+    })
+  }
+  const lanes = runs.map(inLanes)
+
+  // Nodes hang from the top of their rank, so lines below a small one run beside a tall one, not behind it.
+  const tops: number[] = []
+  let y = 0
+  ranks.forEach((row, i) => {
+    tops.push(y)
+    for (const c of row) c.y = y
+    y += Math.max(...row.map((c) => c.h)) + RANK + (lanes[i] - 1) * LANE
+  })
+
+  const lines: Drawn[] = down.map((line) => {
+    const { edge, via, turned, x0, x1, a } = line
     const first = via[0]
     const from = rank.get(a)!
     // Straight down through a rank, sideways only in the room between two ranks.
     const points: Point[] = [[x0, first.y + first.h]]
     let x = x0
-    let side = 0
     via.slice(1).forEach((cell, i) => {
       const to = i === via.length - 2 ? x1 : cell.x
-      side = tops[from + i + 1] - RANK / 2 + (turned ? 9 : 0)
-      if (Math.abs(to - x) > 0.5) points.push([x, side], [to, side])
+      const gap = from + i
+      const run = runs[gap].find((one) => one.line === line)
+      if (run) {
+        const bottom = tops[gap + 1] - RANK / 2
+        const side = bottom - (lanes[gap] - 1 - run.lane) * LANE
+        points.push([x, side], [to, side])
+      }
       x = to
     })
     points.push([x1, via.at(-1)!.y])
@@ -284,15 +346,8 @@ function arrange(graph: Graph): Part {
       to: edge.to,
       points,
       tip: { x: tipX, y: tipY, to: turned ? "up" : "down" },
-      label: edge.label
-        ? {
-            text: edge.label,
-            // A line back over other nodes has its name beside them, away from the lines that end there.
-            ...(turned && via.length > 2
-              ? { x: via[1].x, y: via[1].y + HEIGHT / 2 }
-              : { x: Math.abs(x1 - x0) > 40 ? (x0 + x1) / 2 : x1, y: side }),
-          }
-        : null,
+      middle: { x: 0, y: 0 },
+      label: edge.label ? { text: edge.label, x: 0, y: 0 } : null,
       maybe: Boolean(edge.conditional),
       link: false,
     }
@@ -305,7 +360,6 @@ function arrange(graph: Graph): Part {
     lines.push({
       from: e.from,
       to: e.to,
-      loop: true,
       points: [
         [right, middle - 9],
         [right + 22, middle - 9],
@@ -313,11 +367,22 @@ function arrange(graph: Graph): Part {
         [right, middle + 9],
       ],
       tip: { x: right, y: middle + 9, to: "left" },
-      label: e.label ? { text: e.label, x: right + 24, y: middle } : null,
+      middle: { x: 0, y: 0 },
+      label: e.label ? { text: e.label, x: 0, y: 0 } : null,
       maybe: Boolean(e.conditional),
       link: false,
     })
   }
+
+  setNames(
+    lines,
+    [...cells.values()].map((c) => [
+      c.x - c.w / 2,
+      c.y,
+      c.x + c.w / 2,
+      c.y + c.h,
+    ])
+  )
 
   let least = 0
   let most = 0
@@ -329,8 +394,7 @@ function arrange(graph: Graph): Part {
   for (const { points, label } of lines) {
     for (const [px] of points) reach(px, px)
     if (!label) continue
-    const half = wide(label.text, SUB) / 2 + 6
-    reach(label.x - half, label.x + half)
+    reach(label.x, label.x + wide(label.text, SUB) + 5)
   }
   return {
     cells: [...cells.values()],
@@ -338,6 +402,100 @@ function arrange(graph: Graph): Part {
     left: least,
     width: most - least,
     height: y - RANK,
+  }
+}
+
+type Run = { line: unknown; from: number; to: number; lane: number }
+
+/** Gives each run a lane, the first at the top, so that few of them cross. Returns how many lanes there are. */
+function inLanes(runs: Run[]): number {
+  const span = (a: Run) => [Math.min(a.from, a.to), Math.max(a.from, a.to)]
+  const touch = (a: Run, b: Run) => {
+    const [[a0, a1], [b0, b1]] = [span(a), span(b)]
+    return a0 < b1 + 12 && b0 < a1 + 12
+  }
+  const inside = (x: number, a: Run) => span(a)[0] < x && x < span(a)[1]
+  /** What it costs when `a` is above `b`: crossings, and most of all lines on top of each other. */
+  const cost = (a: Run, b: Run) =>
+    Number(inside(a.to, b)) +
+    Number(inside(b.from, a)) +
+    (Math.abs(a.to - b.from) < 6 ? 5 : 0)
+  const order = [...runs].sort((a, b) => span(a)[0] - span(b)[0])
+  for (let turn = 0; turn < order.length; turn += 1)
+    for (let i = 1; i < order.length; i += 1) {
+      const [a, b] = [order[i - 1], order[i]]
+      if (cost(a, b) > cost(b, a)) [order[i - 1], order[i]] = [b, a]
+    }
+  order.forEach((run, i) => {
+    const above = order.slice(0, i).filter((other) => touch(run, other))
+    run.lane = Math.max(-1, ...above.map((other) => other.lane)) + 1
+  })
+  return Math.max(0, ...runs.map((run) => run.lane)) + 1
+}
+
+type Box = [number, number, number, number] // left, top, right, bottom
+
+/** The room of the button on a line, and of the name beside it. */
+function around(
+  x: number,
+  y: number,
+  label: { text: string } | null,
+  left = false
+): Box {
+  const side = label ? wide(label.text, SUB) + 20 : 11
+  return [x - (left ? side : 11), y - 11, x + (left ? 11 : side), y + 11]
+}
+
+/** Puts the button and the name of each line where they cover no node, no other line and no other name, as near to its middle as possible. */
+function setNames(lines: Drawn[], nodes: Box[]) {
+  const hit = (a: Box, b: Box) =>
+    a[0] < b[2] && b[0] < a[2] && a[1] < b[3] && b[1] < a[3]
+  const pieces = lines.map(({ points }) =>
+    points.slice(1).map(([x, y], i): Box => {
+      const [px, py] = points[i]
+      return [
+        Math.min(x, px) - 1,
+        Math.min(y, py) - 1,
+        Math.max(x, px) + 1,
+        Math.max(y, py) + 1,
+      ]
+    })
+  )
+  const taken: Box[] = []
+  // Those with a name need the most room, so they choose first.
+  const turns = lines
+    .map((line, i) => ({ line, i }))
+    .sort((a, b) => Number(!!b.line.label) - Number(!!a.line.label))
+  for (const { line, i } of turns) {
+    const { points } = line
+    const half = halfway(points)
+    const others = pieces.flatMap((list, j) => (j === i ? [] : list))
+    let best = { cost: Infinity, x: half.x, y: half.y, left: false }
+    const judge = (x: number, y: number, left = false) => {
+      const box = around(x, y, line.label, left)
+      const cost =
+        (left ? 6 : 0) +
+        Math.hypot(x - half.x, y - half.y) +
+        1000 * nodes.filter((one) => hit(box, one)).length +
+        1000 * taken.filter((one) => hit(box, one)).length +
+        300 * others.filter((one) => hit(box, one)).length
+      if (cost < best.cost) best = { cost, x, y, left }
+      if (line.label && !left) judge(x, y, true)
+    }
+    judge(half.x, half.y)
+    points.slice(1).forEach(([x, y], k) => {
+      const [px, py] = points[k]
+      const steps = Math.ceil(Math.hypot(x - px, y - py) / 8)
+      for (let n = 0; n <= steps; n += 1)
+        judge(px + ((x - px) * n) / steps, py + ((y - py) * n) / steps)
+    })
+    line.middle = { x: best.x, y: best.y }
+    if (line.label) {
+      const [x0] = around(best.x, best.y, line.label, best.left)
+      line.label.x = best.left ? x0 + 5 : best.x + 15
+      line.label.y = best.y
+    }
+    taken.push(around(best.x, best.y, line.label, best.left))
   }
 }
 
@@ -395,13 +553,22 @@ export function graphPicture(graph: Graph): Picture {
       const left = x + (c.w - c.inner.width) / 2 - c.inner.left
       put(c.inner, left, y + HEAD + PAD, `${path}:`)
     }
-    for (const { points, tip, label, from, to, maybe, link } of part.lines)
+    for (const {
+      points,
+      middle,
+      tip,
+      label,
+      from,
+      to,
+      maybe,
+      link,
+    } of part.lines)
       lines.push({
         id: `${above}${from} → ${to}`,
         from: above + from,
         to: above + to,
         d: rounded(points.map(([x, y]) => [x + dx, y + dy])),
-        middle: halfway(points.map(([x, y]) => [x + dx, y + dy])),
+        middle: { x: middle.x + dx, y: middle.y + dy },
         tip: tip && { ...tip, x: tip.x + dx, y: tip.y + dy },
         label: label && { ...label, x: label.x + dx, y: label.y + dy },
         maybe,

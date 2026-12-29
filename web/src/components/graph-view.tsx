@@ -246,9 +246,8 @@ function Drawn({ id, target, data }: EdgeProps<DrawnEdge>) {
       {label && (
         <text
           // Beside the button on the line, not under it.
-          x={actions ? middle.x + 15 : label.x}
-          y={(actions ? middle.y : label.y) + 4}
-          textAnchor={actions ? "start" : "middle"}
+          x={label.x}
+          y={label.y + 4}
           className="fill-muted-foreground stroke-background stroke-4 text-xs [paint-order:stroke]"
         >
           {label.text}
