@@ -132,7 +132,8 @@ def test_an_agent_uses_the_key_of_another(server, tmp_path):
     put("shop", {"value": "two"})
     assert (reply_of(dock.send("work", "c", "hi")), reply_of(dock.send("third", "c", "hi"))) == ("owt", "owt")
     [seen] = dock.http.get("/keys").json()["own"]
-    assert (seen["agent"]["id"], [one["id"] for one in seen["users"]], seen["group"]) == ("shop", ["work", "third"], "Other")
+    assert (seen["agent"]["id"], [one["id"] for one in seen["users"]]) == ("shop", ["work", "third"])
+    assert [(one["id"], [v["name"] for v in one["variables"]]) for one in dock.http.get("/keys").json()["by_agent"]] == [(name, ["SHOP_API_KEY"]) for name in ("shop", "third", "work")]
     assert dock.http.get("/agents/work/variables").json()["variables"][0]["same_as"] == {"agent": "shop", "name": "SHOP_API_KEY"}
     assert put("shop", same("third")).status_code == 400  # not in a circle
     assert put("work", same("", "DOCK_TOKEN")).status_code == 400

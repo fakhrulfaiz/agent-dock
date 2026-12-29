@@ -8,17 +8,23 @@ import { Prices } from "@/components/prices"
 import { Programs } from "@/components/programs"
 import { Button } from "@/components/ui/button"
 import { SecretInput } from "@/components/ui/input"
+import { Row as VariableRow, type Variable } from "@/components/variables"
 import { filePath, get, messageOf, of, send } from "@/lib/api"
 import { dock } from "@/lib/dock"
 import { linkTo } from "@/lib/route"
-import { groupsOf } from "@/lib/groups"
-import type { Inside, Key, Maker, OwnKey } from "@/lib/types"
+import type { Inside, Key, Maker } from "@/lib/types"
 import { cn } from "@/lib/utils"
 
+type OfAgent = {
+  id: string
+  name: string
+  variables: Variable[]
+  shared: { name: string; set: boolean }[] // for its connection or its MCP servers
+}
 type Listed = {
   locked: boolean
   keys: Key[]
-  own: OwnKey[]
+  by_agent: OfAgent[]
   makers: Maker[]
 }
 
@@ -217,6 +223,7 @@ export function KeysPage() {
     await load()
     await dock.refresh()
   }
+  const given = listed.keys.filter((k) => k.from)
   return (
     <div className="h-full overflow-y-auto">
       <div className="grid max-w-4xl gap-6 p-6">
@@ -245,24 +252,16 @@ export function KeysPage() {
         )}
         <Card title="Keys" note={NOTE}>
           <Problem>{problem || (listed.locked ? LOCKED : "")}</Problem>
-          {listed.keys.length || listed.own.length ? (
-            groupsOf([...listed.keys, ...listed.own]).map(([group, all]) => (
-              <section key={group} className="grid gap-2">
-                <h4 className="text-sm font-medium text-muted-foreground">
-                  {group}
-                </h4>
-                <ul className="divide-y rounded-lg bg-well">
-                  {all.map((key) =>
-                    "agent" in key ? (
-                      <OwnRow key={`${key.agent.id}/${key.name}`} of={key} />
-                    ) : (
-                      <Row key={key.name} of={key} onChange={again} />
-                    )
-                  )}
-                </ul>
-              </section>
-            ))
-          ) : (
+          {listed.by_agent.map((one) => (
+            <KeysOf key={one.id} of={one} onChange={again} />
+          ))}
+          {given.length > 0 && (
+            <section className="grid gap-2">
+              <h4 className="text-sm font-medium">For all agents</h4>
+              <Rows keys={given} onChange={again} />
+            </section>
+          )}
+          {!listed.by_agent.length && !given.length && (
             <p className="text-sm text-muted-foreground">No keys yet</p>
           )}
         </Card>
@@ -292,30 +291,54 @@ const Rows = (props: {
   </ul>
 )
 
-const Link = ({ id, name }: { id: string; name: string }) => (
-  <a href={linkTo(id, "settings")} className="underline underline-offset-3">
-    {name}
-  </a>
-)
-
-/** A key of one agent. It is changed there. */
-const OwnRow = ({ of }: { of: OwnKey }) => (
-  <li className="px-3 py-2.5">
-    <p className="font-mono text-xs leading-5 font-medium wrap-anywhere">
-      {of.name}
-    </p>
-    <p className="text-xs text-muted-foreground">
-      Of <Link {...of.agent} />
-      {of.users.length > 0 && ". Also used by "}
-      {of.users.map((one, i) => (
-        <span key={one.id}>
-          {i > 0 && ", "}
-          <Link {...one} />
-        </span>
-      ))}
-    </p>
-  </li>
-)
+/** The keys of one agent: its own, those of all agents, or the one of another agent. */
+function KeysOf(props: { of: OfAgent; onChange: () => Promise<void> }) {
+  const { id, name, variables, shared } = props.of
+  const [problem, setProblem] = useState("")
+  const act = async (method: "PUT" | "DELETE", key: string, body: object) => {
+    setProblem("")
+    try {
+      await send(method, of(id, `/variables/${key}`), body)
+      await props.onChange()
+    } catch (error) {
+      setProblem(messageOf(error))
+    }
+  }
+  return (
+    <section className="grid gap-2">
+      <h4 className="text-sm font-medium">
+        <a href={linkTo(id, "settings")} className="hover:underline">
+          {name}
+        </a>
+      </h4>
+      <div className="grid gap-3 rounded-lg bg-well p-3">
+        <Problem>{problem}</Problem>
+        {variables.map((v) => (
+          <VariableRow
+            key={v.name}
+            id={id}
+            one={v}
+            onSave={(body) => act("PUT", v.name, body)}
+            onRemove={() => act("DELETE", v.name, {})}
+          />
+        ))}
+        {shared.map((one) => (
+          <p key={one.name} className="font-mono text-xs wrap-anywhere">
+            {one.name}
+            <span
+              className={cn(
+                "block font-sans",
+                one.set ? "text-muted-foreground" : "text-warn"
+              )}
+            >
+              {one.set ? "Saved for all agents" : "Missing"}
+            </span>
+          </p>
+        ))}
+      </div>
+    </section>
+  )
+}
 
 type Tried = { works: boolean | null; says: string }
 

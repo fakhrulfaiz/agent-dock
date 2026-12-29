@@ -842,7 +842,7 @@ class Studio:
                 if keys.keys.own(agent.id, name):  # it has a value of its own, or uses that of another
                     if (there := keys.keys.same_as(agent.id, name)) is None:
                         if variables.is_secret(name) or makers.maker_of(name):
-                            own.append({"name": name, "group": variables.group_of(name), "agent": {"id": agent.id, "name": agent.name},
+                            own.append({"name": name, "agent": {"id": agent.id, "name": agent.name},
                                         "users": [{"id": one, "name": names[one]} for one in dict.fromkeys(one for one, _ in keys.keys.users_of(name, agent.id)) if one in names]})
                     elif not there[0]:
                         users.setdefault(there[1], []).append({"id": agent.id, "name": agent.name, "for": for_it})
@@ -854,7 +854,15 @@ class Studio:
                 users.setdefault(name, []).append({"id": agent.id, "name": agent.name, "for": for_it})
             if agent.judge and (name := agent.judge.connection.key) not in agent.variables:
                 users.setdefault(name, []).append({"id": agent.id, "name": agent.name, "for": []})
-        return JSONResponse({"locked": keys.keys.locked, "makers": makers.listed(), "own": own, "keys": [{"name": name, "group": variables.group_of(name), "maker": makers.maker_of(name), "from": keys.keys.origin(name), "agents": users[name]} for name in sorted(users)]})
+        by_agent = []
+        for agent in listed:
+            mine = [one for one in self.described(agent) if (one["secret"] or one["maker"]) and not one["need"] and not one["later"] and one["from"] != "code"]
+            there = {one["key"] for one in mine} | {agent.key_for(name) for name in agent.env}
+            # A connection, an MCP server and a judge take shared keys only.
+            shared = [name for name in dict.fromkeys((*agent.variables, *([agent.judge.connection.key] if agent.judge else []))) if name not in there]
+            if mine or shared:
+                by_agent.append({"id": agent.id, "name": agent.name, "variables": mine, "shared": [{"name": name, "set": bool(keys.value(name))} for name in shared]})
+        return JSONResponse({"by_agent": by_agent, "locked": keys.keys.locked, "makers": makers.listed(), "own": own, "keys": [{"name": name, "maker": makers.maker_of(name), "from": keys.keys.origin(name), "agents": users[name]} for name in sorted(users)]})
 
     async def set_key(self, request: Request, body: dict) -> dict:
         await self.change(keys.keys.put, request.path_params["name"], body.get("value"))
@@ -867,8 +875,14 @@ class Studio:
         return {}
 
     async def list_variables(self, request: Request, agent: Agent) -> dict:
-        """Those of env, each with whether it has a value, and those the code reads that are not in env. A secret value is never sent."""
-        found, free = [], await asyncio.to_thread(agent.without)
+        """Those of env, each with whether it has a value, and those the code reads that are not in env."""
+        found = await asyncio.to_thread(self.described, agent)
+        read = await asyncio.to_thread(variables.read_by_code, agent.directory) if agent.framework in kinds.KINDS else []
+        return {"variables": found, "suggested": [name for name in read if name not in agent.env]}
+
+    def described(self, agent: Agent) -> list[dict]:
+        """The variables of env. A secret value is never sent."""
+        found, free = [], agent.without()
         for name in agent.env:
             key = agent.key_for(name)
             own, shared = keys.keys.own(agent.id, key), keys.value(key)
@@ -877,15 +891,14 @@ class Studio:
             if giver:
                 own = agent.value_of(key)
             found.append({
-                "name": name, "key": key, "group": giver or variables.group_of(name), "same_as": self.said_of(keys.keys.same_as(agent.id, key)), "need": giver, "secret": secret, "maker": makers.maker_of(key),
+                "name": name, "key": key, "same_as": self.said_of(keys.keys.same_as(agent.id, key)), "need": giver, "secret": secret, "maker": makers.maker_of(key),
                 "from": "need" if giver else "agent" if own else keys.keys.origin(key) if shared else "file" if name in agent.values else "code" if name in free else None,
                 "later": next((one.title for one in agent.requires.values() if name in one.gives), None),  # filled in once that is started
                 # Only what was typed on the page: what the service was started with stays there.
                 "value": None if secret else own or keys.keys.saved.get(key) or (None if shared else agent.values.get(name)),
                 "default": free.get(name, ""),
             })
-        read = await asyncio.to_thread(variables.read_by_code, agent.directory) if agent.framework in kinds.KINDS else []
-        return {"variables": found, "suggested": [name for name in read if name not in agent.env]}
+        return found
 
     def said_of(self, there: tuple[str, str] | None) -> dict | None:
         """Where a key comes from, for a person."""

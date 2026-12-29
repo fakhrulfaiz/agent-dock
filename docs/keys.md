@@ -5,10 +5,9 @@ An agent that asks a model, or uses an [MCP server](mcp-servers.md), needs a key
 
 ## On the page
 
-Open the agent, then **Settings**. Fill in the value under **Environment variables**, or **Set** it under **Keys**, which sets the key for all
-agents that name it. It works from the next message on, without a restart.
+Open the agent, then **Settings**. Fill in the value under **Environment variables**, for this agent. **Keys and accounts** has the keys of all agents. It works from the next message on, without a restart.
 
-**Keys and accounts**, below the list of agents, has all keys and says which agents use them:
+**Keys and accounts**, below the list of agents, has the keys of each agent, and below them those for all agents:
 
 - **Add key** saves a key before an agent needs it. Choose DeepSeek, OpenAI, Anthropic, Gemini, Firecrawl or something else, and paste the key. When you
   already have one for that provider, give the new one a word at the end, such as `DEEPSEEK_API_KEY_WORK`.
@@ -25,11 +24,8 @@ Good to know:
 
 ## A value for one agent
 
-In **Settings** of an agent, **Environment variables** sets the value of each name in `env`. What is not a key of a known provider, such as
-`POSTGRES_HOST` or a password, is saved for that agent only: another agent that lists the same name does not get it. It counts before a shared value
+In **Settings** of an agent, **Environment variables** sets the value of each name in `env`, for that agent only: another agent that lists the same name does not get it. It counts before a shared value
 of the same name. It goes when the agent is deleted. Values for one agent do not reach its MCP servers, connection or judge.
-
-Variables are grouped by service, such as Models, Database or Supabase, by their names.
 
 ## The same key for several agents
 
@@ -40,7 +36,7 @@ A variable that is written into pages, such as `NEXT_PUBLIC_SUPABASE_URL`, can o
 
 ## Different keys for different agents
 
-The key of a provider such as OpenAI is shared by all agents. To give one agent another, press the key button and choose **Another key, for this agent only**.
+What you type under an agent is for that agent only, also the key of a provider such as OpenAI. **Add key** on the page **Keys and accounts** saves one for all agents. An agent uses its own first.
 
 A connection, an MCP server or a judge takes shared keys only. In **Settings**, **Keys**, choose **Another key…** and give it a name such as `Work`. Other agents can then choose it from the same
 list. **Shared key** goes back to the key that all agents get. For a [coding agent](coding-agents.md) you can choose this when you make it.

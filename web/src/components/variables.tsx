@@ -23,14 +23,12 @@ import {
 } from "@/components/ui/native-select"
 import { filePath, get, messageOf, of, send } from "@/lib/api"
 import { dock } from "@/lib/dock"
-import { groupsOf } from "@/lib/groups"
 import type { Key, OwnKey } from "@/lib/types"
 import { cn } from "@/lib/utils"
 
-type Variable = {
+export type Variable = {
   name: string
   key: string // the name of the key it gets
-  group: string // the service it belongs to
   same_as: { agent: string; name: string } | null // whose value it uses
   secret: boolean // its value never comes to the page
   maker: string | null // a key of a known provider, which all agents share
@@ -124,6 +122,20 @@ export function Variables(props: {
   const { variables, suggested } = listed
   if (!variables.length && !suggested.length) return null
   const missing = variables.filter((v) => !v.from && !v.later).length
+  const filled = variables.filter((v) => v.need)
+  const row = (v: Variable) => (
+    <Row
+      key={v.name}
+      id={id}
+      one={v}
+      onSave={(body) =>
+        act(() => send("PUT", of(id, `/variables/${v.name}`), body))
+      }
+      onRemove={() =>
+        act(() => send("DELETE", of(id, `/variables/${v.name}`), {}))
+      }
+    />
+  )
   const shown = open ?? (missing > 0 || !!props.open)
   return (
     <Collapsible
@@ -148,23 +160,8 @@ export function Variables(props: {
       </h3>
       <CollapsibleContent className="grid gap-3 border-t p-4">
         <Problem>{problem}</Problem>
-        {groupsOf(variables).map(([group, all]) => (
-          <Group key={group} name={group} all={all}>
-            {all.map((v) => (
-              <Row
-                key={v.name}
-                id={id}
-                one={v}
-                onSave={(body) =>
-                  act(() => send("PUT", of(id, `/variables/${v.name}`), body))
-                }
-                onRemove={() =>
-                  act(() => send("DELETE", of(id, `/variables/${v.name}`), {}))
-                }
-              />
-            ))}
-          </Group>
-        ))}
+        {variables.filter((v) => !v.need).map(row)}
+        {filled.length > 0 && <Filled all={filled}>{filled.map(row)}</Filled>}
         {suggested.length > 0 && (
           <div className="flex flex-wrap items-center gap-2">
             <span className="text-xs text-muted-foreground">In the code</span>
@@ -189,36 +186,22 @@ export function Variables(props: {
   )
 }
 
-/** Those of one service. What fills itself in stays closed. */
-function Group(props: {
-  name: string
-  all: Variable[]
-  children: React.ReactNode
-}) {
-  const [open, setOpen] = useState(() => !props.all.every((v) => v.need))
-  return (
-    <Collapsible open={open} onOpenChange={setOpen}>
-      <h4>
-        <CollapsibleTrigger className="flex w-full items-center gap-1.5 rounded-md py-1 text-left text-sm font-medium outline-none focus-visible:ring-2 focus-visible:ring-ring">
-          <ChevronRightIcon
-            aria-hidden
-            className={cn(
-              "size-3.5 text-muted-foreground transition-transform",
-              open && "rotate-90"
-            )}
-          />
-          {props.name}
-          <span className="font-normal text-muted-foreground">
-            {props.all.length}
-          </span>
-        </CollapsibleTrigger>
-      </h4>
-      <CollapsibleContent className="grid gap-3 py-2 pl-5">
-        {props.children}
-      </CollapsibleContent>
-    </Collapsible>
-  )
-}
+/** Those that a database or so fills in: nothing to do there. */
+const Filled = (props: { all: Variable[]; children: React.ReactNode }) => (
+  <Collapsible>
+    <CollapsibleTrigger className="group flex w-full items-center gap-1.5 rounded-md py-1 text-left text-sm text-muted-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring">
+      <ChevronRightIcon
+        aria-hidden
+        className="size-3.5 transition-transform group-data-[panel-open]:rotate-90"
+      />
+      {props.all.length} filled in by{" "}
+      {[...new Set(props.all.map((v) => v.need))].join(", ")}
+    </CollapsibleTrigger>
+    <CollapsibleContent className="grid gap-3 pt-2">
+      {props.children}
+    </CollapsibleContent>
+  </Collapsible>
+)
 
 const PUBLIC = /^(NEXT_PUBLIC|VITE|REACT_APP|PUBLIC|NUXT_PUBLIC|GATSBY)_/
 const plain = (name: string) => name.replace(PUBLIC, "")
@@ -230,7 +213,6 @@ function UseSaved(props: {
   id: string
   one: Variable
   onUse: (same_as: { agent: string; name: string }) => void
-  onOnly: (() => void) | null // a key of its own beside a shared one
 }) {
   const { id, one } = props
   const [all, setAll] = useState<Saved[] | null>(null)
@@ -257,7 +239,7 @@ function UseSaved(props: {
   // What pages show to everybody may not be another key by mistake.
   const rest = PUBLIC.test(one.name) ? [] : all.filter((k) => !same.includes(k))
   const owners = [...new Set(rest.map((k) => k.of))]
-  if (!all.length && !props.onOnly)
+  if (!all.length)
     return <p className="text-xs text-muted-foreground">No other keys yet</p>
   const option = (k: Saved, words: string) => (
     <NativeSelectOption
@@ -274,21 +256,15 @@ function UseSaved(props: {
       className="w-full"
       value=""
       onChange={(e) => {
-        if (e.target.value === "+") return props.onOnly?.()
         const [agent, name] = e.target.value.split("/")
         props.onUse({ agent, name })
       }}
     >
       <NativeSelectOption value="" disabled>
-        {same.length || rest.length || props.onOnly
+        {same.length || rest.length
           ? "Choose a key"
           : "No saved key with this name"}
       </NativeSelectOption>
-      {props.onOnly && (
-        <NativeSelectOption value="+">
-          Another key, for this agent only
-        </NativeSelectOption>
-      )}
       {same.length > 0 && (
         <NativeSelectOptGroup label="Same name">
           {same.map((k) => option(k, `${k.name} of ${k.of}`))}
@@ -303,7 +279,8 @@ function UseSaved(props: {
   )
 }
 
-function Row(props: {
+/** One variable, with a field for its value and the way to the key of another agent. */
+export function Row(props: {
   id: string
   one: Variable
   onSave: (body: object) => Promise<void>
@@ -312,7 +289,6 @@ function Row(props: {
   const { one } = props
   const [typed, setTyped] = useState<string | null>(null)
   const [choosing, setChoosing] = useState(false)
-  const [only, setOnly] = useState(false) // not for the other agents that use this name
   const value = typed ?? one.value ?? ""
   const Field = one.secret ? SecretInput : Input
   return (
@@ -321,13 +297,12 @@ function Row(props: {
       className="grid items-center gap-x-3 gap-y-1 min-[700px]:grid-cols-[minmax(0,14rem)_minmax(0,1fr)]"
       onSubmit={async (e) => {
         e.preventDefault()
-        await props.onSave(only ? { value, only } : { value })
+        await props.onSave({ value, only: true })
         setTyped(null)
-        setOnly(false)
       }}
     >
       <label
-        htmlFor={`var-${one.name}`}
+        htmlFor={`var-${props.id}-${one.name}`}
         className="min-w-0 font-mono text-xs wrap-anywhere"
       >
         {one.name}
@@ -350,16 +325,14 @@ function Row(props: {
       </label>
       <div className="flex min-w-0 items-center gap-2">
         <Field
-          id={`var-${one.name}`}
+          id={`var-${props.id}-${one.name}`}
           className="min-w-0 flex-1 font-mono text-xs"
           placeholder={
-            only
-              ? "Key for this agent only"
-              : one.from === "code"
-                ? one.default
-                : one.from && !one.value
-                  ? "Saved"
-                  : ""
+            one.from === "code"
+              ? one.default
+              : one.from && !one.value
+                ? "Saved"
+                : ""
           }
           disabled={!dock.canEdit || !!one.need}
           value={value}
@@ -425,15 +398,6 @@ function Row(props: {
               setTyped(null)
               void props.onSave({ same_as })
             }}
-            onOnly={
-              one.maker
-                ? () => {
-                    setChoosing(false)
-                    setOnly(true)
-                    setTyped("")
-                  }
-                : null
-            }
           />
         </div>
       )}
