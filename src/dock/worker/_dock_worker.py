@@ -22,6 +22,7 @@ import threading
 import time
 import traceback
 
+import _dock_way_out
 import dock_tools
 
 PROTOCOL = 1  # of docs/design/contract.md; the service has the same number
@@ -86,6 +87,7 @@ def main() -> None:
         die()
 
     dock_tools.start(send)
+    _dock_way_out.use()
     threading.Thread(target=read, daemon=True).start()
     loop.run_until_complete(serve(inbox, send))
 

@@ -193,7 +193,7 @@ class Fence:
         uv_python = env.get("UV_PYTHON_INSTALL_DIR") or str(Path.home() / ".local/share/uv/python")
         return ours | {
             "HOME": str(self.walls.home), "TMPDIR": "/tmp", "UV_PYTHON_INSTALL_DIR": uv_python, "UV_PYTHON_DOWNLOADS": "never", "UV_LINK_MODE": "copy",
-            "HTTP_PROXY": proxy, "HTTPS_PROXY": proxy, "http_proxy": proxy, "https_proxy": proxy, "NODE_USE_ENV_PROXY": "1",
+            "HTTP_PROXY": proxy, "HTTPS_PROXY": proxy, "http_proxy": proxy, "https_proxy": proxy, "NODE_USE_ENV_PROXY": "1", "DOCK_FENCED": "1",
             "NO_PROXY": "127.0.0.1,localhost,::1", "no_proxy": "127.0.0.1,localhost,::1",
         } | {name: os.environ[name] for name in TOOLCHAINS if name in os.environ}
 
