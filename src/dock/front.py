@@ -24,7 +24,7 @@ from urllib.parse import parse_qsl, urlencode, urlsplit
 import httpx
 from starlette.requests import Request
 from starlette.responses import HTMLResponse, JSONResponse, RedirectResponse, Response, StreamingResponse
-from starlette.websockets import WebSocket
+from starlette.websockets import WebSocket, WebSocketDisconnect
 
 from dock import files
 from dock.apps import PREFIX, Apps
@@ -161,6 +161,7 @@ class Front:
         self.port: int | None = None
         self.problem = ""
         self.way = httpx.AsyncHTTPTransport(trust_env=False, limits=httpx.Limits(max_connections=None))  # not a client: that follows, remembers cookies and logs
+        self.narrow: dict[str, httpx.AsyncHTTPTransport] = {}
         self.server = self.task = None
         self.opening = asyncio.Lock()
 
@@ -187,7 +188,8 @@ class Front:
         if self.server is not None:
             self.server.should_exit = True
             await asyncio.gather(self.task, return_exceptions=True)
-        await self.way.aclose()
+        for way in (self.way, *self.narrow.values()):
+            await way.aclose()
 
     def base(self, request: Request) -> str | None:
         """Where the person who asks reaches the port: what DOCK_WEB_URL says, or the same host. Behind https nobody can know."""
@@ -315,13 +317,22 @@ class Front:
         scheme = {"ws": "http", "wss": "https"}.get(request.url.scheme, request.url.scheme)
         return [*kept, (b"x-forwarded-prefix", f"/{agent_id}/app".encode()), (b"x-forwarded-proto", scheme.encode()), (b"x-forwarded-host", host.encode("latin-1"))]
 
+    def way_to(self, place: str) -> httpx.AsyncHTTPTransport:
+        """A service such as Neo4j has few threads for its page and gets stuck when a browser asks for everything at once, which it does over HTTP/2. So it
+        gets no more connections than a browser would open to it."""
+        if "." not in place:
+            return self.way
+        if place not in self.narrow:
+            self.narrow[place] = httpx.AsyncHTTPTransport(trust_env=False, limits=httpx.Limits(max_connections=6))
+        return self.narrow[place]
+
     async def pass_on(self, request: Request, agent_id: str, port: int, rest: bytes, page: str | None) -> Response:
         query = request.scope["query_string"]
         has_body = "content-length" in request.headers or "transfer-encoding" in request.headers
         asked = httpx.Request(request.method, httpx.URL(scheme="http", host="127.0.0.1", port=port, raw_path=rest + (b"?" + query if query else b"")),
                               headers=self.inwards(request, agent_id, port), content=request.stream() if has_body else None, extensions={"timeout": {"connect": 10}})
         try:
-            got = await self.way.handle_async_request(asked)
+            got = await self.way_to(agent_id).handle_async_request(asked)
         except httpx.TransportError as error:
             log.info("The app of %s did not answer: %s", agent_id, error)
             return JSONResponse({"error": "This app did not answer"}, 502)
@@ -377,7 +388,7 @@ class Front:
                 for ended in await asyncio.gather(*ways, return_exceptions=True):
                     if isinstance(ended, Exception) and not isinstance(ended, ConnectionClosed):
                         log.info("The connection to the app of %s ended: %r", agent_id, ended)
-        with contextlib.suppress(RuntimeError):  # the browser closed it first
+        with contextlib.suppress(RuntimeError, WebSocketDisconnect):  # the browser closed it first
             await here.close(there.close_code if there.close_code in (1000, 1001) or (there.close_code or 0) >= 3000 else 1000)
 
 
