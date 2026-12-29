@@ -323,6 +323,7 @@ export type Key = {
 /** A key with a value for one agent, which others may use too. */
 export type OwnKey = {
   name: string
+  maker: string | null // whose key it is, as for Key
   agent: { id: string; name: string }
   users: { id: string; name: string }[]
 }

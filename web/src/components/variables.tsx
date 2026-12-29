@@ -54,9 +54,9 @@ const random = () =>
 
 const FROM = {
   need: "Filled in",
-  agent: "Saved for this agent",
-  page: "Saved for all agents",
-  start: "From the start of Agent dock",
+  agent: "This agent only",
+  page: "Shared key",
+  start: "Shared key",
   file: "From agent.yaml",
   code: "Optional",
 }
@@ -209,54 +209,97 @@ const Filled = (props: { all: Variable[]; children: React.ReactNode }) => (
 const PUBLIC = /^(NEXT_PUBLIC|VITE|REACT_APP|PUBLIC|NUXT_PUBLIC|GATSBY)_/
 const plain = (name: string) => name.replace(PUBLIC, "")
 
-type Saved = { agent: string; of: string; name: string }
+type Saved = {
+  agent: string // empty: shared
+  of: string
+  name: string
+  maker: string | null
+  now: boolean // the one it gets already
+}
 
-/** The keys that are saved already: those with this name first, then the shared ones and those of each agent. */
+/** The words as they stand somewhere in the name of the key or the agent, not letters here and there. */
+const has = (_: string, asked: string, words?: string[]) => {
+  const text = (words ?? []).join(" ").toLowerCase()
+  return asked
+    .toLowerCase()
+    .split(/\s+/)
+    .every((word) => text.includes(word))
+    ? 1
+    : 0
+}
+
+/** The keys that are saved already, with a check at the one in use: those with this name first, then others that may fit. */
 function UseSaved(props: {
   id: string
   one: Variable
   onUse: (same_as: { agent: string; name: string }) => void
+  onShared: () => void // back to the shared key of its own name
 }) {
   const { id, one } = props
   const [all, setAll] = useState<Saved[] | null>(null)
+  const [problem, setProblem] = useState("")
   useEffect(() => {
     get<{ keys: Key[]; own: OwnKey[] }>("/keys").then(
       ({ keys, own }) =>
         setAll([
+          ...own.map((k) => ({
+            agent: k.agent.id,
+            of: k.agent.id === id ? "This agent only" : k.agent.name,
+            name: k.name,
+            maker: k.maker,
+            now:
+              k.agent.id === id
+                ? k.name === one.key
+                : k.users.some((u) => u.id === id) &&
+                  one.same_as?.agent === k.agent.name &&
+                  one.same_as.name === k.name,
+          })),
           ...keys
-            .filter((k) => k.from && k.name !== one.key)
-            .map((k) => ({ agent: "", of: "All agents", name: k.name })),
-          ...own
-            .filter((k) => k.agent.id !== id || k.name !== one.key)
+            .filter((k) => k.from)
             .map((k) => ({
-              agent: k.agent.id,
-              of: k.agent.name,
+              agent: "",
+              of: k.agents.length
+                ? `Shared, used by ${k.agents.length} ${k.agents.length === 1 ? "agent" : "agents"}`
+                : "Shared, not used yet",
               name: k.name,
+              maker: k.maker,
+              now: one.same_as
+                ? !one.same_as.agent && one.same_as.name === k.name
+                : one.from !== "agent" && k.name === one.key,
             })),
         ]),
-      () => setAll([])
+      (error) => setProblem(messageOf(error))
     )
-  }, [id, one.key])
-  if (!all) return null
-  const same = all.filter((k) => plain(k.name) === plain(one.name))
-  // What pages show to everybody may not be another key by mistake.
-  const rest = PUBLIC.test(one.name) ? [] : all.filter((k) => !same.includes(k))
+  }, [id, one.key, one.from, one.same_as])
+  if (!all) return problem ? <Problem>{problem}</Problem> : null
+  const same = all.filter((k) => plain(k.name) === plain(one.name) || k.now)
+  // What pages show to everybody may not be another key by mistake, and the key
+  // of a provider can only be one of a provider.
+  const rest = PUBLIC.test(one.name)
+    ? []
+    : all.filter((k) => !same.includes(k) && (!one.maker || k.maker))
   if (!same.length && !rest.length)
-    return (
-      <p className="text-xs text-muted-foreground">
-        {all.length ? "No saved key with this name" : "No other keys yet"}
-      </p>
-    )
+    return <p className="text-xs text-muted-foreground">No saved key fits</p>
   const item = (k: Saved) => (
     <CommandItem
       key={`${k.agent}/${k.name}`}
       value={`${k.agent}/${k.name}`}
       keywords={[k.name, k.of]}
-      onSelect={() => props.onUse({ agent: k.agent, name: k.name })}
+      data-checked={k.now}
+      onSelect={() =>
+        !k.agent && k.name === one.key
+          ? props.onShared()
+          : props.onUse({ agent: k.agent, name: k.name })
+      }
+      disabled={k.now}
+      className={k.now ? "opacity-100!" : undefined}
     >
       <span className="grid min-w-0">
         <span className="truncate font-mono text-xs">{k.name}</span>
-        <span className="truncate text-xs text-muted-foreground">{k.of}</span>
+        <span className="truncate text-xs text-muted-foreground">
+          {k.of}
+          {k.now && ". In use now"}
+        </span>
       </span>
     </CommandItem>
   )
@@ -264,17 +307,16 @@ function UseSaved(props: {
     <Command
       label={`Saved key to use for ${one.name}`}
       className="h-auto border"
+      filter={has}
     >
-      <CommandInput autoFocus placeholder="Search keys or agents" />
+      {same.length + rest.length > 5 && (
+        <CommandInput autoFocus placeholder="Search keys or agents" />
+      )}
       <CommandList className="max-h-56">
         <CommandEmpty>No match</CommandEmpty>
-        {same.length > 0 && (
-          <CommandGroup heading="Same name">{same.map(item)}</CommandGroup>
-        )}
+        {same.length > 0 && <CommandGroup>{same.map(item)}</CommandGroup>}
         {rest.length > 0 && (
-          <CommandGroup heading={same.length ? "Other keys" : undefined}>
-            {rest.map(item)}
-          </CommandGroup>
+          <CommandGroup heading="Other keys">{rest.map(item)}</CommandGroup>
         )}
       </CommandList>
     </Command>
@@ -317,7 +359,7 @@ export function Row(props: {
           {one.need
             ? `From ${one.need}`
             : one.same_as
-              ? `Same as ${one.same_as.name === one.name ? "" : `${one.same_as.name} of `}${one.same_as.agent || "all agents"}`
+              ? `Same as ${one.same_as.name === one.name ? "" : `${one.same_as.name} of `}${one.same_as.agent || "the shared key"}`
               : one.from
                 ? FROM[one.from]
                 : one.later
@@ -333,7 +375,7 @@ export function Row(props: {
             one.from === "code"
               ? one.default
               : one.from && !one.value
-                ? "Saved"
+                ? "••••••••"
                 : ""
           }
           disabled={!dock.canEdit || !!one.need}
@@ -367,7 +409,7 @@ export function Row(props: {
           <Button
             variant="ghost"
             size="icon"
-            title="Use a saved key"
+            title={one.from ? "Change to another saved key" : "Use a saved key"}
             aria-label={`Use a saved key for ${one.name}`}
             aria-expanded={choosing}
             onClick={() => setChoosing(!choosing)}
@@ -399,6 +441,11 @@ export function Row(props: {
               setChoosing(false)
               setTyped(null)
               void props.onSave({ same_as })
+            }}
+            onShared={() => {
+              setChoosing(false)
+              setTyped(null)
+              void props.onRemove()
             }}
           />
         </div>

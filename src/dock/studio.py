@@ -842,7 +842,7 @@ class Studio:
                 if keys.keys.own(agent.id, name):  # it has a value of its own, or uses that of another
                     if (there := keys.keys.same_as(agent.id, name)) is None:
                         if variables.is_secret(name) or makers.maker_of(name):
-                            own.append({"name": name, "agent": {"id": agent.id, "name": agent.name},
+                            own.append({"name": name, "maker": makers.maker_of(name), "agent": {"id": agent.id, "name": agent.name},
                                         "users": [{"id": one, "name": names[one]} for one in dict.fromkeys(one for one, _ in keys.keys.users_of(name, agent.id)) if one in names]})
                     elif not there[0]:
                         users.setdefault(there[1], []).append({"id": agent.id, "name": agent.name, "for": for_it})

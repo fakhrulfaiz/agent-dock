@@ -475,7 +475,7 @@ function KeysOf(props: {
                 one.set ? "text-muted-foreground" : "text-warn"
               )}
             >
-              {one.set ? "Saved for all agents" : "Missing"}
+              {one.set ? "Shared key" : "Missing"}
             </span>
           </p>
         ))}
@@ -483,7 +483,7 @@ function KeysOf(props: {
           href={linkTo(id, "settings")}
           className="justify-self-start text-xs text-muted-foreground underline underline-offset-3 hover:text-foreground"
         >
-          All settings
+          {shared.length > 0 ? "Change in Settings" : "All settings"}
         </a>
       </CollapsibleContent>
     </Collapsible>
@@ -562,8 +562,7 @@ function Row(props: {
                 {others.length > 4 && ` and ${others.length - 3} more`}
               </>
             )}
-            {!agents.length &&
-              ". No agent uses it yet. Choose it in the Settings of an agent"}
+            {!agents.length && ". No agent uses it yet"}
           </p>
           <p
             role="status"
