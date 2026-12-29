@@ -10,7 +10,7 @@ from pathlib import Path
 
 import yaml
 
-from dock import attachments, checks, connections, fence, forms, judge, keys, limits, needs, pages, sandbox, team, variables, waiting
+from dock import attachments, checks, connections, data as data_of, fence, forms, judge, keys, limits, needs, pages, sandbox, team, variables, waiting
 from dock.config import allowed_variable, words
 from dock.files import TEST_FILES, TESTS, leads_out, made_by_tool
 from dock.kinds import DEFAULT, KINDS, Kind
@@ -74,6 +74,7 @@ class Agent:
     optional: list[str] = field(default_factory=list)  # names of env that it works without
     requires: dict[str, needs.Need] = field(default_factory=dict)  # what runs beside it, such as a database
     setup: str | None = None  # a command that makes its tables, each time before they are used
+    data: data_of.Data | None = None  # what it answers from
     trimmed: bool = False  # it starts without the person's own skills, plugins and connected tools
     decides: bool = False  # it goes on without asking for ordinary work
     boxed: bool = False  # and behind a fence, where every command may run, as it changes only the copy
@@ -259,6 +260,9 @@ def load_agent(agents_dir: Path, agent_id: str) -> Agent | None:
             raise ValueError("needs and setup in agent.yaml work for an agent with code that runs on this computer, without a fence")
         if agent.setup and not words(agent.setup):
             raise ValueError("setup in agent.yaml must be a command")
+        agent.data = data_of.read(data.get("data"))
+        if agent.data and agent.data.load and (not agent.kind.code or agent.runs_in):
+            raise ValueError("load under data in agent.yaml works for an agent with code that runs on this computer, without a fence")
         agent.kind.check(agent)
         if agent.token and not any(one.split("=", 1)[0] == agent.token for one in agent.env):
             agent.env = [*agent.env, agent.token]

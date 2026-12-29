@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import os
 import shutil
 from collections.abc import Callable
 from dataclasses import replace
@@ -55,11 +56,11 @@ that kind. End with a short list: what you changed, what you checked and confirm
 
 The request:"""
 
-DECIDES = """Check your work: install the packages into your scratch folder (the variable DOCK_SCRATCH; uv is set to use it), import the graph,
+DECIDES = """Check your work: when no packages are installed yet, install them into your scratch folder (the variable DOCK_SCRATCH; uv is set to use it). Import the graph,
 run a small script. Reading, searching and simple commands go by themselves; anything else may need a yes of the person, so do not try what you
 know will be refused."""
 
-BOXED = """Check your work: install the packages into your scratch folder (the variable DOCK_SCRATCH; uv is set to use it), import the graph,
+BOXED = """Check your work: when no packages are installed yet, install them into your scratch folder (the variable DOCK_SCRATCH; uv is set to use it). Import the graph,
 run a small script. Every command runs without a question, as you are in a box: you can write only this folder, the scratch folder and /tmp, and reach
 only the sites of packages, of documentation and GitHub. What the box refuses stays refused, so do not look for a way around it."""
 
@@ -201,7 +202,9 @@ class Helper:
         if others:
             parts.append(f"Guides of the other frameworks, to read when you need one, are in {folder}: {', '.join(f'{one}.md' for one in others)}.")
         if (packages := environment_of(agent)).is_dir():
-            parts.append(f"The installed packages of the agent are in {packages}. Read and search them to see how a library really works.")
+            python = packages / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
+            parts.append(f"The installed packages of the agent are in {packages}. Read and search them to see how a library really works, and check your work with them: "
+                         f"run {python} in the folder of the copy. Install packages yourself only when you change which ones it needs, and then only try the new ones. They are large.")
         has = [name for name in dict.fromkeys((*agent.env, *MAKERS)) if agent.value_of(agent.key_for(name))]
         parts.append(f"Variables that have a value already: {', '.join(has) or 'none'}. You see only their names.")
         parts.append("Lists of the official pages, if you can read the web:\n" + "\n".join(f"- {name}: {address}" for name, address in knowledge.sources().items()))

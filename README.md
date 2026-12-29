@@ -139,6 +139,7 @@ Read [what that allows](docs/security.md#editing-on-the-page) first.
 | [Agents that ask other agents](docs/other-agents.md) | One agent uses another as a tool or as a node of its graph |
 | [Files and pictures](docs/files.md) | What each kind of agent takes, and how to give a file back |
 | [Web apps](docs/web-apps.md) | The pages and the API that an agent's code brings, and who may open them |
+| [What an agent answers from](docs/data.md) | Which texts it searches, where they come from, and how to load them |
 | [What an agent needs](docs/needs.md) | A database beside an agent, here and where you publish it |
 | [MCP servers](docs/mcp-servers.md) | Tools of other programs for your agents, and which ask you first |
 | [Run with a fence](docs/fence.md) | An agent on this computer that sees only its own folder and the sites you allow (Linux) |

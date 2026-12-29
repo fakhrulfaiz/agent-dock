@@ -19,13 +19,14 @@ from dock.agents import Agent
 from dock.config import words
 from dock.connections import through
 from dock.files import FileProblem
-from dock.needs import Services
+from dock.needs import Services, has_pages
 from dock.process import AgentError, agent_env, connected, environment_of, interpreter
 from dock.variables import may_be_secret, stand_in
 
 log = logging.getLogger("dock")
 
 SETUP_SECONDS = 600
+LOAD_SECONDS = 3600  # for data: a model may be asked for each part of it
 LINES = 200  # of its log that are kept
 LINE = 2000  # characters of one
 
@@ -34,16 +35,6 @@ def free_port() -> int:
     with socket.socket() as one:
         one.bind(("127.0.0.1", 0))
         return one.getsockname()[1]
-
-
-async def has_pages(port: int) -> bool:
-    """Whether its first address shows a page, or leads to one, such as a sign-in."""
-    try:
-        async with httpx.AsyncClient(trust_env=False, timeout=10) as client:
-            async with client.stream("GET", f"http://127.0.0.1:{port}/", headers={"Accept": "text/html"}) as answer:
-                return 300 <= answer.status_code < 400 or (answer.is_success or answer.status_code == 401) and "html" in answer.headers.get("content-type", "")
-    except httpx.HTTPError:
-        return False
 
 
 async def surroundings(agent: Agent, state_dir: Path, say: Callable[[str], None]) -> dict[str, str]:
@@ -59,34 +50,38 @@ async def surroundings(agent: Agent, state_dir: Path, say: Callable[[str], None]
 
 async def set_up(agent: Agent, state_dir: Path, say: Callable[[str], None]) -> None:
     """Runs `setup` of agent.yaml, for example to make the tables of a database."""
-    if not agent.setup:
-        return
+    if agent.setup:
+        await run_command(agent, state_dir, say, agent.setup, SETUP_SECONDS)
+
+
+async def run_command(agent: Agent, state_dir: Path, say: Callable[[str], None], line: str, seconds: float, more: dict[str, str] | None = None) -> None:
+    """Runs a command of agent.yaml in the folder of the agent, with its packages and variables. `say` gets each line of its output."""
     # A key of a model is not needed for tables, but the code may ask for it as it loads.
     names = [*agent.unfilled(), *([agent.connection.provider.variable] if agent.connection else [])]
-    env = {name: stand_in(name) for name in names} | await surroundings(agent, state_dir, say)
-    command = words(agent.setup)
+    env = {name: stand_in(name) for name in names} | await surroundings(agent, state_dir, say) | (more or {})
+    command = words(line)
     if (found := shutil.which(command[0], path=env.get("PATH"))) is None:
         raise AgentError(f"There is no program {command[0]}")
-    say(agent.setup)
+    say(line)
     process, group = await system.start(*system.tied([found, *command[1:]]), merged=True, env=env, cwd=agent.directory, stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE)
     try:
         secrets = [value for name in agent.env if may_be_secret(name) and name not in agent.values and len(value := agent.value_of(agent.key_for(name)) or "") >= 6]
         tail: deque[str] = deque(maxlen=5)
-        async with asyncio.timeout(SETUP_SECONDS):
+        async with asyncio.timeout(seconds):
             rest = b""
             while data := await process.stdout.read(65536):
                 *lines, rest = (rest + data).split(b"\n")
-                for line in lines + ([rest] if process.stdout.at_eof() and rest else []):
-                    text = line.decode("utf-8", "replace").rstrip("\r")[:LINE]
+                for one in lines + ([rest] if process.stdout.at_eof() and rest else []):
+                    text = one.decode("utf-8", "replace").rstrip("\r")[:LINE]
                     for value in secrets:
                         text = text.replace(value, "***")
                     tail.append(text)
                     say(text)
             code = await process.wait()
         if code:
-            raise AgentError(f"{agent.setup} ended with code {code}" + (f": {tail[-1]}" if tail else ""))
+            raise AgentError(f"{line} ended with code {code}" + (f": {tail[-1]}" if tail else ""))
     except TimeoutError:
-        raise AgentError(f"{agent.setup} took longer than {SETUP_SECONDS // 60} minutes") from None
+        raise AgentError(f"{line} took longer than {seconds // 60:.0f} minutes") from None
     finally:
         group.kill()
         await group.gone()

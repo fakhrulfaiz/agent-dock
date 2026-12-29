@@ -140,6 +140,24 @@ const { state, output, question, problem } = await answer.json()
 
 and `.dock/ag-ui` word by word. These need no token: never put one in a page. Put what the agent answers in the page as text (`textContent`), not as HTML.
 
+## What it answers from
+
+An agent that searches its own texts (Milvus, Chroma, Qdrant, FAISS, Neo4j…) gets `data`. The person sees it under **Data**, and presses **Load data** there.
+
+```yaml
+data:
+  about: 20 papers about AI agents from arXiv, and the files you add   # what is in it and where it comes from, in one line
+  load: python load.py       # runs in the folder of the agent, with its packages and variables
+  files: true                # only when load reads the files that the person adds: they are in the folder of the variable DOCK_DATA
+```
+
+- Move the loading out of the agent into a small file of its own, which uses the same functions for the store and the embeddings. The agent then only reads. When the store is empty it says so in its
+  answer: "There is no data yet. Press Load data." It loads nothing while a person waits for an answer.
+- With `files: true` read PDF, Markdown, text and CSV, each by its own way, and skip a file that cannot be read with a line that names it.
+- It can be pressed again: replace what is there, or skip what is known. Never load the same twice.
+- Print a line for each part, and as the last line what is there now: `20 papers and 3 files, 143 parts`. End with an error when nothing was loaded.
+- Never run it yourself when it asks a paid model. The person presses the button.
+
 ## A database, or another service
 
 Write what the code needs under `needs`, from its compose file, its packages and the variables it reads. The person starts it with **Start** under
@@ -160,6 +178,7 @@ setup: python manage.py migrate --noinput
 
 - Postgres, MySQL, Redis, MongoDB, Qdrant and Neo4j (with APOC) need no more than this: leave `environment` out. User and database are `app`, for Neo4j `neo4j`; Redis has no password. Any other image also takes `port` (inside its container), `data` (the
   folder in it that is kept), `environment`, `command` and `ready` (a command in the container that succeeds once it answers).
+- Its own page is found by itself on any port that the image names. For another port add `page: 8080/ui`.
 - It cannot have folders of the computer, more rights, or an image that has to be built. Do not list the program itself: that is `serve`.
 - `setup` makes the tables. It runs each time, so it must do nothing when they are there. Only a command of this project; no example data.
 - **The same code runs here and where the person publishes it; only the values change.** So a fixed address, port, user or password of a service, such as `localhost:5432`, becomes a variable that the

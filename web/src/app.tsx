@@ -1,6 +1,7 @@
 import {
   AppWindowIcon,
   CodeXmlIcon,
+  DatabaseIcon,
   FlaskConicalIcon,
   GitCommitVerticalIcon,
   HistoryIcon,
@@ -28,6 +29,7 @@ import { KeysPage } from "@/components/keys"
 import { NewAgentForm } from "@/components/new-agent-form"
 import { Publish } from "@/components/publish"
 import { RunsTab } from "@/components/runs-tab"
+import { DataTab } from "@/components/data-tab"
 import { BigDownloads, SetUp } from "@/components/set-up"
 import { SettingsTab } from "@/components/settings-tab"
 import { AppTab, BringsApp } from "@/components/web-server"
@@ -398,6 +400,9 @@ function Main(props: {
     ...(agent.app === "pages"
       ? ([["app", "App", AppWindowIcon]] as Part[])
       : []),
+    ...(dock.look(id)?.inside?.data
+      ? ([["data", "Data", DatabaseIcon]] as Part[])
+      : []),
     ["runs", "Runs", HistoryIcon],
     ...(dock.kindOf(agent).code === false
       ? []
@@ -655,6 +660,7 @@ function Main(props: {
           )}
           {tab === "code" && <CodeTab agent={agent} rest={rest} />}
           {tab === "app" && <AppTab key={id} id={id} name={agent.name} />}
+          {tab === "data" && <DataTab key={id} agent={agent} />}
           {tab === "runs" && <RunsTab key={id} agent={agent} chosen={rest} />}
           {tab === "tests" && <TestsTab agent={agent} chosen={rest} />}
           {tab === "versions" && <VersionsTab agent={agent} chosen={rest} />}

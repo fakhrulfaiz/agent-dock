@@ -90,12 +90,12 @@ def test_a_graph_is_shown_as_it_is_and_its_nodes_report_during_a_run(server, tmp
     path.write_text(path.read_text().replace("env: [NOT_SET_YET]\n", ""))
     seen = [e["statusUpdate"]["metadata"]["node"] for e in service.stream("loop", "c", "a.")
             if "node" in e.get("statusUpdate", {}).get("metadata", {})]
-    assert [n["path"] for n in seen if n["state"] == "running"] == ["think", "sub", "sub:small", "think", "ask"]
+    assert [n["path"] for n in seen if n["state"] == "running"] == ["think", "think →", "sub", "sub:small", "think", "think →", "ask"]
     assert [n["state"] for n in seen if n["path"] == "ask"] == ["running", "waiting"]
     [run] = service.http.get("/agents/loop/runs").json()["runs"]
     assert (run["message"], run["status"], run["output"]) == ("a.", "input_required", "Really?")
     steps = service.http.get(f"/agents/loop/runs/{run['id']}").json()["steps"]
-    assert [s["name"] for s in steps] == ["think", "sub", "small", "think", "ask"] and all("seconds" in s for s in steps)
+    assert [s["name"] for s in steps] == ["think", "Chose sub", "sub", "small", "think", "Chose ask", "ask"] and all("seconds" in s for s in steps)
 
 
 def test_the_large_example_runs_side_by_side_and_only_its_own_edges_are_shown(server, tmp_path):

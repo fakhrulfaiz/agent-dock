@@ -32,6 +32,7 @@ env: [DEEPSEEK_API_KEY]
 | `models` | none | The models a caller may choose. A [coding agent](coding-agents.md#models) without it offers all its program has |
 | `needs` | none | [What runs beside it](needs.md), such as a database |
 | `setup` | none | A command that makes its tables, see [needs](needs.md#tables) |
+| `data` | none | [What it answers from](data.md), and the command that loads it |
 | `serve` | none | Its [web app](#a-web-app) |
 | `env` | none | Environment variables the agent may see. `NAME=OTHER` gives it the [key](keys.md#different-keys-for-different-agents) `OTHER` as `NAME` |
 | `values` | none | Plain values for variables, such as `LLM_MODEL: deepseek-chat`. A value typed on the page counts first. Keys and passwords are refused here |

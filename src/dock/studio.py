@@ -19,7 +19,7 @@ from starlette.requests import Request
 from starlette.responses import JSONResponse, Response
 from starlette.routing import Route
 
-from dock import attachments, cases, checks, files, folders, forms, judge, keys, kinds, knowledge, limits, makers, making, needs, newer, notebooks, packing, pages, past, programs, routes, sandbox, signing, starters, system, team, variables, versions, web, waiting
+from dock import attachments, cases, checks, data, files, folders, forms, judge, keys, kinds, knowledge, limits, makers, making, needs, newer, notebooks, packing, pages, past, programs, routes, sandbox, signing, starters, system, team, variables, versions, web, waiting
 from dock.agents import Agent, list_agents, load_agent
 from dock.apps import Apps
 from dock.bring import bring, bring_notebook, found_folder
@@ -35,7 +35,7 @@ from dock.process import Inspector, Pool, forget_packages
 from dock.repositories import Repositories
 from dock.servers import OWN_SCREEN, Server, ServerProblem, Servers
 from dock.servers import read as read_servers
-from dock.serving import WebServers, set_up
+from dock.serving import LOAD_SECONDS, WebServers, run_command, set_up
 from dock.trials import Job, Side, Trials, earlier, report, side_by_side, two_sides
 from dock.ways import Ways, Wrong, read_body
 
@@ -95,6 +95,7 @@ class Studio:
         self.trials = Trials(settings.state_dir, servers)
         self.apps = Apps(settings.state_dir)
         self.services = Services(settings.state_dir, lambda agent, say: set_up(agent, settings.state_dir, say), self.changed)
+        self.loader = data.Loader(settings.state_dir, lambda agent, say, line, more: run_command(agent, settings.state_dir, say, line, LOAD_SECONDS, more), self.let_go, self.pool.retire)
         self.web = WebServers(settings.state_dir, self.services)
         self.front = Front(settings, self.web.port_of, self.web.folder_of)
         self.repositories = Repositories(settings.state_dir / "brought")
@@ -211,6 +212,7 @@ class Studio:
             "check": agent.check.written() if agent.check else None, "judge": agent.judge.for_page() if agent.judge else None,
             **{name: {"fields": forms.fields(schema), "short": forms.is_short(schema)} for name, schema in (("takes", agent.takes), ("returns", agent.returns), ("page_state", agent.page_state))},
             "missing": agent.missing(), "runs_in": agent.runs_in, "network": agent.network,
+            "data": not agent.problem and await asyncio.to_thread(data.has, agent),
             "shows": {"state": [one for one in agent.shows.state if one not in forms.names(agent.page_state)], "tools": list(agent.shows.tools), "reasoning": agent.shows.reasoning},
             "page_tools": [{"name": t.name, "about": t.description, "fields": forms.fields(t.schema), "schema": None if t.schema == pages.NOTHING or forms.is_short(t.schema) else t.schema} for t in agent.page_tools.values()],
             "limits": {**agent.limits.for_page(), "usual": {**limits.usual().for_page(), "at_once": None if agent.kind.shared else agent.kind.processes or self.settings.crew_processes}, "used": limits.book.used(agent.id), "paid": limits.book.paid(agent.id), "checked": None},
@@ -363,7 +365,7 @@ class Studio:
         if not agent.requires and agent.kind.code and not agent.runs_in and not agent.problem:
             read = await asyncio.to_thread(variables.read_by_code, agent.directory)
             suggested = await asyncio.to_thread(needs.suggest, agent.directory, list(dict.fromkeys((*agent.env, *read))))
-        return {"needs": found, "docker": shutil.which("docker") is not None, "command": agent.setup, "setup": self.services.setting_up(agent.id), "others": suggested["others"],
+        return {"needs": found, "pages": await self.services.pages(agent) if any(one["state"] == "running" for one in found) else [], "docker": shutil.which("docker") is not None, "command": agent.setup, "setup": self.services.setting_up(agent.id), "others": suggested["others"],
                 "suggested": [{"name": name, "title": needs.known(one["image"]).title, "image": one["image"], "gives": list(one.get("gives", {}))} for name, one in suggested["needs"].items()],
                 "suggested_setup": suggested["setup"]}
 
@@ -404,6 +406,49 @@ class Studio:
         await self.services.erase(agent)
         self.changed(agent.id)
         return await self.list_needs(request, agent)
+
+    # ---------- its data ----------
+
+    async def let_go(self, agent: Agent) -> None:
+        """Before data is loaded: a store in a file can be open in one process only, so those of the agent end first."""
+        await self.services.ready(agent)
+        self.pool.retire(agent.id)
+        await self.pool.settled(agent.id)
+
+    async def list_data(self, request: Request, agent: Agent) -> dict:
+        return {**await asyncio.to_thread(self.loader.about, agent), "inside": await self.services.inside(agent), "pages": await self.services.pages(agent)}
+
+    async def sign_in_need(self, request: Request, body: dict) -> dict:
+        return self.services.sign_in(self.agent_of(request), body.get("name"))
+
+    async def load_data(self, request: Request, body: dict) -> dict:
+        agent = self.agent_of(request)
+        if agent.problem:
+            raise FileProblem(agent.problem, 422)
+        if waiting.held(self.settings.state_dir, agent.id):
+            raise FileProblem(waiting.WORDS, 409)
+        if missing := agent.unfilled():
+            raise FileProblem(f"Needs values: {', '.join(missing)}", 409)
+        entry = self.hosted.get(agent.id)
+        if entry is not None and entry.executor.runs:
+            raise FileProblem("The agent is working. Wait until it is done", 409)
+        self.loader.begin(agent)
+        return await self.list_data(request, agent)
+
+    async def stop_data(self, request: Request, body: dict) -> dict:
+        agent = self.agent_of(request)
+        await self.loader.stop(agent.id)
+        return await self.list_data(request, agent)
+
+    async def add_data(self, request: Request, body: dict) -> dict:
+        agent = self.agent_of(request)
+        await asyncio.to_thread(self.loader.add, agent, body.get("name"), body.get("data"))
+        return await self.list_data(request, agent)
+
+    async def remove_data(self, request: Request, body: dict) -> dict:
+        agent = self.agent_of(request)
+        await asyncio.to_thread(self.loader.remove, agent, body.get("name"))
+        return await self.list_data(request, agent)
 
     # ---------- changing ----------
 
@@ -1034,6 +1079,7 @@ class Studio:
                 await entry.executor.close_questions("The agent was deleted")
             await self.trials.stop(agent.id)
             await self.web.stop(agent.id)
+            await self.loader.stop(agent.id)
             await self.services.stop(agent)
             self.trials.forget(agent.id)
             self.front.doors.shut(agent.id)
@@ -1080,6 +1126,12 @@ class Studio:
             Route(f"{one}/needs", self.writes(self.start_needs), methods=["POST"]),
             Route(f"{one}/needs", self.writes(self.stop_needs), methods=["DELETE"]),
             Route(f"{one}/needs/erase", self.writes(self.erase_needs), methods=["POST"]),
+            Route(f"{one}/data", self.reads(self.list_data), methods=["GET"]),
+            Route(f"{one}/data", self.writes(self.load_data), methods=["POST"]),
+            Route(f"{one}/data", self.writes(self.stop_data), methods=["DELETE"]),
+            Route(f"{one}/needs/sign-in", self.writes(self.sign_in_need), methods=["POST"]),
+            Route(f"{one}/data/files", self.writes(self.add_data, most=2 * data.LARGEST), methods=["POST"]),
+            Route(f"{one}/data/files", self.writes(self.remove_data), methods=["DELETE"]),
             Route("/skills", self.list_skills, methods=["GET"]),
             Route(f"{one}/skills", self.reads(self.skills_for), methods=["GET"]),
             Route("/apps", self.list_apps, methods=["GET"]),

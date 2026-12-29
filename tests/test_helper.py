@@ -6,6 +6,8 @@ from pathlib import Path
 import pytest
 
 from dock import fence
+from dock.agents import load_agent
+from dock.helper import Helper
 from helpers import reply_of, state_of, wait_until, write_agent
 from samples import fake_programs
 from test_connect import TALK
@@ -327,6 +329,14 @@ def test_the_skills_of_what_the_code_uses(tmp_path):
     (tmp_path / "graph.py").write_text("def broken(\n", encoding="utf-8")
     (tmp_path / "pyproject.toml").write_text('[project]\ndependencies = ["google-adk==1.0"]\n', encoding="utf-8")
     assert knowledge.used_by(tmp_path, "python")[-1] == "adk"
+
+
+def test_it_checks_its_work_with_the_installed_packages(tmp_path):
+    folder = write_agent(tmp_path, "talk", TALK)
+    agent = load_agent(tmp_path, "talk")
+    assert "installed packages of the agent" not in Helper.guide(agent, tmp_path / "guides")
+    (folder / ".venv").mkdir()
+    assert f"run {folder / '.venv'}" in Helper.guide(agent, tmp_path / "guides")
 
 
 @pytest.mark.parametrize("own_setup", [False, True])

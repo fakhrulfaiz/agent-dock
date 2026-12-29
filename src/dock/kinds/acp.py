@@ -394,7 +394,7 @@ def needs(agent) -> fence.Needs:
     program, folder = PROGRAMS[agent.program], folder_of(agent)
     folder.mkdir(exist_ok=True)
     return fence.Needs(
-        write=[folder], read=[*([home(agent.program)] if bin_of(agent.program).is_dir() else []), *([agent.packages] if agent.boxed and agent.packages else [])],
+        write=[folder], read=[*([home(agent.program)] if bin_of(agent.program).is_dir() else []), *([agent.packages] if agent.packages else [])],
         files=[] if agent.env else [(signin_file(agent), agent.walls.home / program.signin[1])],
         tools=["node", "git", *(found(name, agent.program) or name for name, _ in program.needs)],
     )
@@ -436,7 +436,7 @@ def helper(choice: str, agents: list, agent_id: str, directory: Path, rules: str
         id=agent_id, directory=directory, name=own.name if own else PROGRAMS[program].name, framework="acp", program=program,
         model=own.model if own else None, models=own.models if own else [], keys_of=own.id if own else "-", env=own.env if own else [], other_keys=own.other_keys if own else {}, account=own.account if own else None, rules=rules, edits=True, trimmed=trimmed,
         decides=decides, agents_dir=agents_dir,
-        boxed=box, packages=packages if box else None, runs_in=fence.PLACE if box or fenced else None, network=own.network if fenced else PROGRAMS[program].boxes(own) if box else None,
+        boxed=box, packages=packages if box or fenced else None, runs_in=fence.PLACE if box or fenced else None, network=own.network if fenced else PROGRAMS[program].boxes(own) if box else None,
         limits=Limits(own.limits.minutes if own else None, own.limits.tokens if own else None), counted_as=f"{agent_id}/ask",
     )
 

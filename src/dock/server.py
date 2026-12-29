@@ -391,6 +391,7 @@ def create_app(settings: Settings, token: str):
                 await entry.close()
             await studio.sign_ins.close()
             await studio.front.close()
+            await studio.loader.close()
             await studio.web.close()
             await studio.services.close()
             await studio.trials.close()

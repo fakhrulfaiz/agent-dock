@@ -1,11 +1,15 @@
 """What an agent needs beside itself: what the code says, what a person starts, and the values that come from it."""
 
+import asyncio
 import json
 import os
 import shutil
 import subprocess
 import textwrap
 import time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from threading import Thread
+from types import SimpleNamespace
 
 import pytest
 import yaml
@@ -46,7 +50,7 @@ def test_what_the_code_needs(tmp_path):
 
 @pytest.mark.parametrize("wrong", [
     {"db": {"image": "postgres", "volumes": ["/:/host"]}}, {"db": {"image": "postgres", "privileged": True}}, {"db": {"image": "--privileged"}}, {"db": {"image": "some/thing"}},
-    {"../db": {"image": "postgres"}}, {"db": {"image": "postgres", "data": "../x"}}, {"db": {"image": "postgres", "gives": {"DOCK_TOKEN": "x"}}}, {"db": {"image": "postgres", "environment": {"a b": "x"}}}, ["db"],
+    {"db": {"image": "postgres", "page": "9001/{secret}"}}, {"db": {"image": "postgres", "page": 0}}, {"../db": {"image": "postgres"}}, {"db": {"image": "postgres", "data": "../x"}}, {"db": {"image": "postgres", "gives": {"DOCK_TOKEN": "x"}}}, {"db": {"image": "postgres", "environment": {"a b": "x"}}}, ["db"],
 ])
 def test_what_nobody_can_ask_for(wrong):
     with pytest.raises(ValueError):
@@ -134,3 +138,34 @@ def test_neo4j_comes_with_what_langchain_needs(tmp_path):
     found = needs.suggest(tmp_path, ["NEO4J_URI", "NEO4J_USERNAME", "NEO4J_PASSWORD", "NEO4J_DATABASE"])["needs"]
     assert found["neo4j"]["gives"] == {"NEO4J_URI": "bolt://{host}:{port}", "NEO4J_USERNAME": "neo4j", "NEO4J_PASSWORD": "{secret}", "NEO4J_DATABASE": "neo4j"}
     assert needs.read(found)["neo4j"].environment["NEO4J_PLUGINS"] == '["apoc"]'
+
+
+def test_the_page_of_any_service(tmp_path, monkeypatch):
+    """Whatever port of a container answers with a page is offered. A database without one is not asked."""
+    class Pages(BaseHTTPRequestHandler):
+        def do_GET(self):
+            self.send_response(200 if self.path == "/" else 404)
+            self.send_header("Content-Type", "text/html")
+            self.end_headers()
+
+        def log_message(self, *args): pass
+
+    web = ThreadingHTTPServer(("127.0.0.1", 0), Pages)
+    Thread(target=web.serve_forever, daemon=True).start()
+    asked = []
+
+    async def docker(*command, **more):
+        asked.append(command)
+        if command[0] == "image":
+            return 0, "9000/tcp 9001/tcp 53/udp "
+        return 0, f"9000/tcp -> 127.0.0.1:{needs._free_port()}\n9001/tcp -> 127.0.0.1:{web.server_port}\n"
+
+    monkeypatch.setattr(needs, "_docker", docker)
+    monkeypatch.setattr(needs.book, "on", {"a": {"files": 5000, "db": 5001}})
+    wanted = needs.read({"files": {"image": "some/files:1", "port": 9000}, "db": {"image": "postgres:17"}})
+    services = needs.Services(tmp_path, None, None)
+    agent = SimpleNamespace(id="a", requires=wanted)
+    found = asyncio.run(services.pages(agent))
+    web.shutdown()
+    assert found == [{"name": "files", "title": "some/files:1", "port": 9001, "address": f"http://localhost:{web.server_port}/"}] and len(asked) == 1
+    assert asyncio.run(needs._ports(wanted["files"])) == [9001] and asyncio.run(needs._ports(wanted["db"])) == []

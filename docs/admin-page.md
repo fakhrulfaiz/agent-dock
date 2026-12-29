@@ -172,7 +172,7 @@ The fields of [`agent.yaml`](agent-yaml.md) and the packages.
 is never shown again; a plain value such as a model or a host is. **Optional** ones may stay empty: the code has its own value, which the field shows, or works without. **From agent.yaml** are plain values in the file, which a coding agent can fill in. It never sees or asks for your keys. A key of a known provider such as DeepSeek is shared by all agents; every other value
 is for this agent only. **In the code** lists names that the code reads and `env` does not have, each with a button that adds it.
 
-**Needs** shows [what the agent needs beside itself](needs.md), such as a database, and starts it in Docker.
+**Needs** shows [what the agent needs beside itself](needs.md), such as a database, starts it in Docker and leads to its own page. The tab **Data** shows [what it answers from](data.md).
 
 **Web app** starts the [pages or the API](web-apps.md) that the agent's code brings. It lists what it found in the code before anything runs: what it is made with, the pages, and the addresses of the API. Enter the command, or keep the one suggested, and press **Start**. It shows
 the address, the last lines of its log, and a switch that lets anyone with the address use it. With pages, the agent also gets an **App** tab.

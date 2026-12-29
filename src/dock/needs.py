@@ -21,6 +21,7 @@ from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+import httpx
 import yaml
 
 from dock import keys
@@ -51,6 +52,7 @@ class Need:
     ready: tuple[str, ...] = ()  # a command in the container that succeeds once it answers
     gives: dict[str, str] = field(default_factory=dict)  # variables of the agent, with {host}, {port} and {secret}
     title: str = ""
+    page: tuple[int, str] | None = None  # as in Known
 
 
 @dataclass(frozen=True)
@@ -65,12 +67,15 @@ class Known:
     environment: dict[str, str] = field(default_factory=dict)
     user: str | None = None
     packages: tuple[str, ...] = ()  # which show that the code uses it
+    page: tuple[int, str] | None = None  # its own page: the port in the container, and the path, with {port} for that of the service itself
+    peek: tuple[str, ...] = ()  # a command in the container that says what is in it: a name, a comma and a number on each line
 
 
 KNOWN = (
     Known("Postgres", ("postgres", "pgvector/pgvector", "postgis/postgis", "timescale/timescaledb"), 5432, "/var/lib/postgresql/data", ("pg_isready", "-h", "127.0.0.1", "-U", "app"),
           r"POSTGRES(?:QL)?|PG|DB|DATABASE|SQL", "postgresql://app:{secret}@{host}:{port}/app",
-          {"POSTGRES_USER": "app", "POSTGRES_PASSWORD": "{secret}", "POSTGRES_DB": "app"}, "app", ("psycopg", "psycopg2", "psycopg2-binary", "psycopg-binary", "asyncpg", "pgvector")),
+          {"POSTGRES_USER": "app", "POSTGRES_PASSWORD": "{secret}", "POSTGRES_DB": "app"}, "app", ("psycopg", "psycopg2", "psycopg2-binary", "psycopg-binary", "asyncpg", "pgvector"),
+          peek=("psql", "-h", "127.0.0.1", "-U", "app", "-d", "app", "-Atc", "SELECT relname || ', ' || n_live_tup FROM pg_stat_user_tables ORDER BY n_live_tup DESC LIMIT 20")),
     Known("MySQL", ("mysql", "mariadb"), 3306, "/var/lib/mysql", ("sh", "-c", 'mysqladmin ping -h 127.0.0.1 -uapp -p"$MYSQL_PASSWORD" || mariadb-admin ping -h 127.0.0.1 -uapp -p"$MYSQL_PASSWORD"'),
           r"MYSQL|MARIADB|DB|DATABASE|SQL", "mysql://app:{secret}@{host}:{port}/app",
           {"MYSQL_USER": "app", "MYSQL_PASSWORD": "{secret}", "MYSQL_DATABASE": "app", "MYSQL_RANDOM_ROOT_PASSWORD": "yes"}, "app", ("mysqlclient", "pymysql", "aiomysql", "mysql-connector-python")),
@@ -79,13 +84,15 @@ KNOWN = (
     Known("MongoDB", ("mongo",), 27017, "/data/db", ("mongosh", "--quiet", "--eval", "db.runCommand({ping: 1})"),
           r"MONGO(?:DB)?", "mongodb://app:{secret}@{host}:{port}/?authSource=admin",
           {"MONGO_INITDB_ROOT_USERNAME": "app", "MONGO_INITDB_ROOT_PASSWORD": "{secret}"}, "app", ("pymongo", "motor")),
-    Known("Qdrant", ("qdrant/qdrant",), 6333, "/qdrant/storage", (), r"QDRANT", "http://{host}:{port}", packages=("qdrant-client", "langchain-qdrant")),
+    Known("Qdrant", ("qdrant/qdrant",), 6333, "/qdrant/storage", (), r"QDRANT", "http://{host}:{port}", packages=("qdrant-client", "langchain-qdrant"), page=(6333, "/dashboard")),
     # LangChain reads the schema of a graph with APOC, which the image has and turns on when asked.
     Known("Neo4j", ("neo4j",), 7687, "/data", ("sh", "-c", 'cypher-shell -a bolt://127.0.0.1:7687 -u neo4j -p "${NEO4J_AUTH#neo4j/}" "RETURN 1"'),
-          r"NEO4J", "bolt://{host}:{port}", {"NEO4J_AUTH": "neo4j/{secret}", "NEO4J_PLUGINS": '["apoc"]'}, "neo4j", ("neo4j", "langchain-neo4j")),
+          r"NEO4J", "bolt://{host}:{port}", {"NEO4J_AUTH": "neo4j/{secret}", "NEO4J_PLUGINS": '["apoc"]'}, "neo4j", ("neo4j", "langchain-neo4j"),
+          (7474, "/browser/?connectURL=bolt%3A%2F%2Fneo4j%40localhost%3A{port}"),
+          ("sh", "-c", 'cypher-shell --format plain -a bolt://127.0.0.1:7687 -u neo4j -p "${NEO4J_AUTH#neo4j/}" "MATCH (n) UNWIND labels(n) AS kind RETURN kind, count(*) AS many ORDER BY many DESC LIMIT 20"')),
 )
 TAGS = {"postgres": "17-alpine", "pgvector/pgvector": "pg17", "mysql": "8.4", "redis": "7-alpine", "mongo": "8", "qdrant/qdrant": "v1.15.4", "neo4j": "5-community"}
-FIELDS = {"image", "port", "data", "environment", "command", "ready", "gives"}
+FIELDS = {"page", "image", "port", "data", "environment", "command", "ready", "gives"}
 
 
 def known(image: str) -> Known | None:
@@ -120,8 +127,16 @@ def read(value) -> dict[str, Need]:
         environment = _texts(said.get("environment", usual.environment if usual else {}), name, "environment", VARIABLE_PATTERN.fullmatch)
         gives = _texts(said.get("gives", {}), name, "gives", allowed_variable)
         found[name] = Need(name, image, port, data, environment, _command(said.get("command"), name, "command"),
-                           _command(said["ready"], name, "ready") if "ready" in said else usual.ready if usual else (), gives, usual.title if usual else image)
+                           _command(said["ready"], name, "ready") if "ready" in said else usual.ready if usual else (), gives, usual.title if usual else image, _page(said.get("page"), name))
     return found
+
+
+def _page(value, name: str) -> tuple[int, str] | None:
+    if value is None:
+        return None
+    if isinstance(value, bool) or not (match := re.fullmatch(r"(\d{1,5})(/[^\s{}]*)?", str(value))) or not 0 < int(match[1]) < 65536:
+        raise ValueError(f"page of needs {name} in agent.yaml is a port inside its container, with a path if it has one, such as 9001 or 8080/ui")
+    return int(match[1]), match[2] or "/"
 
 
 def _texts(value, name: str, what: str, good) -> dict[str, str]:
@@ -279,6 +294,40 @@ class Services:
                           "problem": one.problem if one else "", "log": list(one.lines) if one and one.state != "running" else []})
         return found
 
+    async def inside(self, agent: Agent) -> list[dict]:
+        """What is in those that run, as far as that is known here: how many of each kind."""
+        found = []
+        for need in agent.requires.values():
+            usual = known(need.image)
+            if usual is None or not usual.peek or need.name not in book.on.get(agent.id, {}):
+                continue
+            code, said = await _docker("exec", self.container(agent.id, need.name), *usual.peek, seconds=15)
+            rows = [match for line in said.splitlines() if (match := re.fullmatch(r'"?([^"]+)"?, (\d+)', line.strip()))] if code == 0 else []
+            found.append({"name": need.name, "title": need.title, "answers": code == 0, "has": [{"name": row[1], "many": int(row[2])} for row in rows]})
+        return found
+
+    async def pages(self, agent: Agent) -> list[dict]:
+        """Those that run and answer with a page: on any port that the image names, or on the one that agent.yaml says."""
+        found = []
+        for need in agent.requires.values():
+            port, usual = book.on.get(agent.id, {}).get(need.name), known(need.image)
+            if port is None or usual and not usual.page and not need.page:
+                continue
+            code, said = await _docker("port", self.container(agent.id, need.name), seconds=15)
+            for inside, outside in dict(re.findall(r"^(\d+)/tcp -> 127\.0\.0\.1:(\d+)$", said, re.MULTILINE) if code == 0 else ()).items():
+                path = next((path for page in (need.page, usual and usual.page) if page and page[0] == int(inside) for path in [page[1]]), "/")
+                if await has_pages(int(outside), path.split("?")[0]):
+                    found.append({"name": need.name, "title": need.title, "port": int(inside), "address": f"http://localhost:{outside}{filled(path, 'localhost', port, '')}"})
+        return found
+
+    def sign_in(self, agent: Agent, name) -> dict:
+        """What the page of one asks for: the password was made up here, so nobody knows it."""
+        need = agent.requires.get(name) if isinstance(name, str) else None
+        if need is None or need.name not in book.on.get(agent.id, {}):
+            raise FileProblem("It does not run", 404)
+        uses = any("{secret}" in text for text in (*need.environment.values(), *need.command))
+        return {"user": usual.user if (usual := known(need.image)) else None, "password": keys.keys.hidden(agent.id, name) if uses else None}
+
     def begin(self, agent: Agent) -> None:
         """Starts all of them. Its values are there at once, though it takes a while until something answers."""
         if shutil.which("docker") is None:
@@ -397,7 +446,7 @@ class Services:
             one.lines.append(f"Starting {need.image}")
             code, said = await _docker(
                 "run", "--detach", "--name", container, "--label", f"agent-dock={self.mark}", "--restart", "unless-stopped", "--security-opt", "no-new-privileges",
-                "--publish", f"127.0.0.1:{port}:{need.port}", *(("--volume", f"{container}:{need.data}") if need.data else ()),
+                "--publish", f"127.0.0.1:{port}:{need.port}", *(part for other in await _ports(need) for part in ("--publish", f"127.0.0.1::{other}")), *(("--volume", f"{container}:{need.data}") if need.data else ()),
                 *(part for name in inside for part in ("--env", name)),  # the values are not in the list of programs of this computer
                 need.image, *(filled(word, "127.0.0.1", need.port, secret) for word in need.command), env=inside, seconds=120)
             if code:
@@ -423,6 +472,27 @@ class Services:
         _, said = await _docker("logs", "--tail", "15", container)
         one.lines.extend(line[:LINE].replace(secret, "***") for line in said.splitlines())
         raise FileProblem("It ended by itself" if not await self._runs(container) else f"It did not answer within {READY_SECONDS} seconds")
+
+
+async def has_pages(port: int, path: str = "/") -> bool:
+    """Whether this address shows a page, or leads to one, such as a sign-in."""
+    try:
+        async with httpx.AsyncClient(trust_env=False, timeout=10) as client:
+            async with client.stream("GET", f"http://127.0.0.1:{port}{path}", headers={"Accept": "text/html"}) as answer:
+                return 300 <= answer.status_code < 400 or (answer.is_success or answer.status_code == 401) and "html" in answer.headers.get("content-type", "")
+    except (httpx.HTTPError, httpx.InvalidURL):
+        return False
+
+
+async def _ports(need: Need) -> list[int]:
+    """The other ports that it listens on, as its image says: its own page may be at one of them."""
+    _, said = await _docker("image", "inspect", "--format", "{{range $port, $_ := .Config.ExposedPorts}}{{$port}} {{end}}", need.image)
+    named = [int(one.removesuffix("/tcp")) for one in said.split() if re.fullmatch(r"\d{1,5}(/tcp)?", one)]
+    usual = known(need.image)
+    if usual and not usual.page:
+        named = []
+    more = [page[0] for page in (need.page, usual and usual.page) if page]
+    return [one for one in dict.fromkeys([*more, *named]) if one != need.port][:10]
 
 
 async def _speaks(port: int) -> bool:

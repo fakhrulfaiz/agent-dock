@@ -2,6 +2,7 @@ import { PlayIcon, SquareIcon, Trash2Icon } from "lucide-react"
 import { useCallback, useEffect, useState } from "react"
 
 import { Card, Problem } from "@/components/form"
+import { NeedPages, type NeedPage } from "@/components/need-pages"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { get, messageOf, of, send } from "@/lib/api"
@@ -21,6 +22,7 @@ type Needs = {
   setup: Going
   suggested: Found[]
   suggested_setup: string | null
+  pages: NeedPage[]
   others: string[] // of its compose file, which nobody here knows
 }
 
@@ -122,6 +124,7 @@ export function Needs(props: { id: string; name: string; version: string }) {
           )}
         </div>
       ))}
+      <NeedPages id={id} pages={found.pages} />
       {command && (
         <p className="text-xs wrap-anywhere text-muted-foreground">
           Then runs <code className="font-mono">{command}</code>

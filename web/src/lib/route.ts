@@ -7,6 +7,7 @@ export type Tab =
   | "app"
   | "runs"
   | "tests"
+  | "data"
   | "versions"
   | "settings"
   | "publish"

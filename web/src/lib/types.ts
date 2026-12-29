@@ -179,6 +179,7 @@ export type Inside = {
   warnings?: string[]
   env: { name: string; key: string; set: boolean }[] // `key`: the name of the key it gets
   connection: { id: string; variable: string; key: string } | null // its model is asked through agent-dock
+  data?: boolean // whether it has something that it answers from
   runs_in: string | null // one of the places; null is this computer as you are
   network: string[] | null // the addresses it may reach from there; null is all of the internet, and with a fence none that is listed
   shows: { state: string[]; tools: string[]; reasoning: boolean } // what a web page may see

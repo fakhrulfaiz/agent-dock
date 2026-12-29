@@ -33,10 +33,18 @@ setup: python manage.py migrate --noinput
 | `environment` | Variables for the container itself |
 | `command` | What follows the image, when it needs that |
 | `ready` | A command in the container that succeeds once it answers. Without one, its port has to be open |
+| `page` | Where its own page is, such as `9001` or `8080/ui`. Needed only when the image does not name that port |
 
 Postgres (also pgvector, PostGIS and TimescaleDB), MySQL, MariaDB, Redis, Valkey, MongoDB, Qdrant and Neo4j (with APOC) need only `image` and `gives`. Their user and database are called `app`, for Neo4j `neo4j`.
 
 A coding agent can write this for you. It never starts Docker itself.
+
+## Its own page
+
+Many of these have a page, such as Neo4j and Qdrant. agent-dock opens every port that the image names on `127.0.0.1` and looks which one answers with a page. **Page of …**, under Needs and under
+[Data](data.md), gives its address, and the user and password that were made up. It opens only on the computer that runs agent-dock.
+
+One that started before this was there has to be stopped and started once.
 
 ## Tables
 
