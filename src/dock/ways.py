@@ -24,7 +24,7 @@ from starlette.requests import Request
 from starlette.responses import JSONResponse
 from starlette.routing import Route
 
-from dock import attachments, forms, pages
+from dock import attachments, forms, pages, wrote
 from dock.agents import Agent
 from dock.executor import BUSY, MAX_ID
 from dock.past import SOURCE, came_from
@@ -354,7 +354,7 @@ class Ways:
         if known := entry.ledger.details(run):
             self.own(request, entry, known["context"])
             found = entry.ledger.file(run, request.path_params["file"])
-        if found is None or not found[1].is_file():
+        if found is None or not found[1].is_file() or (found[0]["by"] == wrote.BY and request.scope.get("app_id")):  # those are for the owner
             raise Wrong("There is no such file any more", 404)
         return attachments.download(found[0]["name"], found[0]["type"], found[1])
 

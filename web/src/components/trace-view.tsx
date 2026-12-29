@@ -17,7 +17,7 @@ import {
 } from "lucide-react"
 import { useEffect, useMemo, useState } from "react"
 
-import { Files } from "@/components/attachments"
+import { Files, Written } from "@/components/attachments"
 import { Reply } from "@/components/markdown"
 import { ObjectText } from "@/components/object-form"
 import { State, StateIcon } from "@/components/state"
@@ -575,6 +575,7 @@ function Whole(props: {
           <Files agent={agent.id} files={by("agent")} />
         </Part>
       )}
+      <Written agent={agent.id} files={by("code")} />
       {end && <StatePart of={end} />}
       <ChangedFiles steps={props.steps} />
     </div>

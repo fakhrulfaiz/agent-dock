@@ -11,7 +11,7 @@ import { useRef } from "react"
 import { useAttaching } from "@/components/attaching"
 import { isChoice } from "@/lib/progress"
 import { RepairButton } from "@/components/run-actions"
-import { Attached, Files } from "@/components/attachments"
+import { Attached, Files, Written } from "@/components/attachments"
 import { Reply } from "@/components/markdown"
 import { ModelPicker } from "@/components/model-picker"
 import { ObjectForm, ObjectText } from "@/components/object-form"
@@ -450,6 +450,10 @@ export function Answer(props: {
         <Files
           agent={props.chat.agent}
           files={turn.files.filter((f) => f.by === "agent")}
+        />
+        <Written
+          agent={props.chat.agent}
+          files={turn.files.filter((f) => f.by === "code")}
         />
         {turn.question && turn.ask && turn.asked === "closed" ? (
           <TraceCollapsible>

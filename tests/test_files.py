@@ -40,7 +40,7 @@ builder.add_edge("Work", END)
 SEE = {
     "langgraph": lambda agents: write_agent(agents, "sample", LANGGRAPH),
     "crewai": lambda agents: write_crew(agents, "sample", CREWAI.replace("from act import act\n", "").replace(
-        "        act(text)\n", "").replace("    def call(", "    def supports_multimodal(self):\n        return True\n\n    def call(").replace("got {text}", "saw [{str(messages).count('data:image/png')}, {str(messages).count('data:application/pdf')}]")),
+        "            act(text)\n", "").replace("    def call(", "    def supports_multimodal(self):\n        return True\n\n    def call(").replace("got {text}", "saw [{str(messages).count('data:image/png')}, {str(messages).count('data:application/pdf')}]")),
     "adk": lambda agents: write_with(agents, "sample", ADK.replace("from act import act, asyncio\n", "").replace("        await act(text, asyncio.sleep)\n", "").replace(
         "text = request.contents[-1].parts[-1].text", "kinds = [p.inline_data.mime_type for c in request.contents for p in c.parts if p.inline_data]").replace(
         "got {text}", "saw {[kinds.count(k) for k in ('image/png', 'application/pdf')]}"), "language-desk", "adk"),

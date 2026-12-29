@@ -30,7 +30,7 @@ from a2a.utils.errors import UnsupportedOperationError
 from google.protobuf.json_format import MessageToDict, ParseDict
 from google.protobuf.struct_pb2 import Value
 
-from dock import attachments, forms, tracing
+from dock import attachments, forms, tracing, wrote
 from dock.agents import Agent, load_agent
 from dock.checks import Checking
 from dock.config import Settings
@@ -99,6 +99,7 @@ class Work:
         self.team: Team | None = None
         self.context = ""  # its conversation
         self.attended = False  # a person is there
+        self.folder: wrote.Look | None = None  # its folder before it began, to see what its code writes there
         self.trace = run_id  # the run of a person or an app that all this belongs to
         self.shows: tuple[str, ...] = ()  # tools whose details a page may see
         self.ending: set[asyncio.Task] = set()
@@ -608,6 +609,7 @@ class DockExecutor(AgentExecutor):
         elif kept_here and history and not known:
             self.ledger.remember(run.context_id, "user", f"Earlier in this conversation:\n{history}")
         earlier_said = self.ledger.conversation(run.context_id) if kept_here and not run.work else []
+        before = await asyncio.to_thread(wrote.look, agent.directory) if run.record and not run.work and not agent.folder else None
         run.work = run.work or Work(run.id, run.worker.run(
             run.id, context=run.context_id, messages=new, model=model or agent.model, attended=run.attended,
             resume=bool(known and known["waiting_task"]), history=None if known else history, **data,
@@ -621,6 +623,7 @@ class DockExecutor(AgentExecutor):
         work, worker = run.work, run.worker
         paused = self.paused.pop(run.context_id, None)
         if not question:
+            work.folder = before
             work.sent, work.earlier = new[-1].get("files") or [], earlier_said
             if known and known["waiting_task"] and paused:
                 paused.asked(known["question"] or "", run.message)
@@ -662,6 +665,8 @@ class DockExecutor(AgentExecutor):
                 await run.cancel_sent.wait()  # the conversation stays busy until the work has stopped
                 return
             kind = event["type"]
+            if kind in ("done", "interrupt", "error") and work.folder is not None:
+                await self._wrote(run, reply, agent)
             if checking:
                 checking.note(event)
             if kind == "step":
@@ -687,7 +692,7 @@ class DockExecutor(AgentExecutor):
                     await self._fail(run, reply, problem)
                     return
             elif kind == "thought":
-                if event["text"] and (agent.shows.reasoning or run.source == "page"):  # whoever is on our own page may see all of the agent
+                if event["text"] and (agent.shows.reasoning or run.source and run.source[0] == "page"):  # whoever is on our own page may see all of the agent
                     await reply.status(TaskState.TASK_STATE_WORKING, metadata={"thought": event["text"]})
             elif kind == "state":
                 if (values := to_page(agent, event["values"])) != run.values:
@@ -860,6 +865,20 @@ class DockExecutor(AgentExecutor):
         if "id" in event:
             worker.answer(work.id, event["id"], True, entry["name"])
         return None
+
+    async def _wrote(self, run: Run, reply: Reply, agent: Agent) -> None:
+        """What its code wrote into its folder, for the owner."""
+        try:
+            kept, run.work.folder = await asyncio.to_thread(wrote.taken, agent, run.work.folder, run.files, self.files / run.id, self.settings.file_bytes)
+        except OSError:
+            log.exception("The files that %s wrote could not be kept", agent.id)
+            return
+        if not kept:
+            return
+        run.files += kept
+        self.ledger.keep_files(run.id, run.files)
+        if run.source and run.source[0] == "page":
+            await reply.status(TaskState.TASK_STATE_WORKING, metadata={"files": [attachments.shown(entry, run.id) for entry in kept]})
 
     async def _fenced(self, run: Run, reply: Reply, text: str) -> None:
         """What the fence refused, as a step of the run."""

@@ -56,6 +56,7 @@ type Event = {
       status: { state: string; message?: { parts: Part[] } }
       metadata?: {
         plan?: PlanEntry[]
+        files?: RunFile[] // that its code wrote
         node?: Partial<Step> & { id: string }
         step?: string
         usage?: Turn["usage"]
@@ -433,6 +434,7 @@ export class Chat extends Watched {
     if (!result.statusUpdate) return true
     const { status, metadata: meta } = result.statusUpdate
     if (meta?.plan) turn.plan = meta.plan
+    if (meta?.files) turn.files = [...turn.files, ...meta.files]
     if (meta?.thought) {
       turn.thoughts +=
         (turn.thinking || !turn.thoughts ? "" : "\n\n") + meta.thought

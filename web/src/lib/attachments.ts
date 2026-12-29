@@ -9,6 +9,11 @@ export const MOST = 10
 export const isPicture = (type: string) =>
   ["image/png", "image/jpeg", "image/gif", "image/webp"].includes(type)
 
+/** Those that can be read here. HTML and SVG show as their text, and never run. */
+export const isText = (type: string) =>
+  type.startsWith("text/") ||
+  /^(application\/(json|yaml|xml|toml|x-yaml)|image\/svg\+xml)$/.test(type)
+
 export const sizeOf = (bytes: number) =>
   bytes < 1024
     ? `${bytes} bytes`
@@ -76,7 +81,7 @@ export async function download(agent: string, file: RunFile) {
   const url = URL.createObjectURL(await load(agent, file))
   const link = document.createElement("a")
   link.href = url
-  link.download = file.name
+  link.download = file.name.split("/").at(-1)!
   link.click()
   setTimeout(() => URL.revokeObjectURL(url), 10_000)
 }

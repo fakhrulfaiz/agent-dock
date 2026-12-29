@@ -74,6 +74,17 @@ async def report(state: State):
 - Do not change the files under `path`.
 - With a LangGraph graph that calls its model without LangChain, the model gets text files, but no pictures.
 
+### Files that your code only saves
+
+Code from elsewhere often just writes a file, such as `open("out/report.md", "w")`. agent-dock compares the agent's folder before and after each message and keeps a copy of what is new
+or changed with that run: in the chat on the page of agent-dock and under **Runs**, as **Files it wrote, only for you**, to read or download. The next message may write over the file
+itself, but not over the copy.
+
+- Only you see them. Apps and shared chats do not get them, as nobody decided to give them away. Use `give_file` for a file that everyone who asks should get.
+- Up to 20 for each run, and none larger than a file may be. Logs, databases, keys and hidden files are left out, and so are files outside the agent's folder, such as in `/tmp`.
+- When an agent works on two messages at the same time, a file can show with both.
+- Not for coding agents, which show their changes under **Work**, not for an agent in a sandbox, and not with `record: false`.
+
 An agent can pass files on to [another agent](other-agents.md): `ask_agent("reader", "What is in it?", files=["bill.pdf"])`. These are names of files that came with the message or that
 it gave. What the other agent gives goes to the person too.
 

@@ -1,9 +1,9 @@
-import { DownloadIcon, FileTextIcon, XIcon } from "lucide-react"
+import { DownloadIcon, EyeIcon, FileTextIcon, XIcon } from "lucide-react"
 import { useEffect, useState } from "react"
 
 import { Button } from "@/components/ui/button"
 import { messageOf } from "@/lib/api"
-import { download, isPicture, load, sizeOf } from "@/lib/attachments"
+import { download, isPicture, isText, load, sizeOf } from "@/lib/attachments"
 import type { RunFile } from "@/lib/types"
 import { cn } from "@/lib/utils"
 
@@ -81,6 +81,24 @@ function Waiting({ file, onRemove }: { file: File; onRemove?: () => void }) {
   )
 }
 
+/** Files that the code wrote in its folder. Only the owner sees them. */
+export function Written(props: { agent: string; files: RunFile[] }) {
+  if (!props.files.length) return null
+  return (
+    <section className="grid grid-cols-[minmax(0,1fr)] gap-1.5">
+      <h3
+        className="text-xs text-muted-foreground"
+        title="Its code wrote them in its folder. Apps and shared chats do not get them"
+      >
+        Files it wrote, only for you
+      </h3>
+      <Files {...props} />
+    </section>
+  )
+}
+
+const READABLE = 200 * 1024
+
 /** Files of a message or a reply: pictures are shown, all can be downloaded. */
 export function Files(props: {
   agent: string
@@ -103,9 +121,11 @@ export function Files(props: {
 function Given({ agent, file }: { agent: string; file: RunFile }) {
   const [blob, setBlob] = useState<Blob | null>(null)
   const [problem, setProblem] = useState("")
+  const [text, setText] = useState<string | null>(null)
   const address = useAddress(blob)
   const { run, id, type } = file
   const shown = isPicture(type)
+  const readable = isText(type) && file.size <= READABLE
   useEffect(() => {
     if (!shown) return
     let current = true
@@ -138,6 +158,26 @@ function Given({ agent, file }: { agent: string; file: RunFile }) {
         <span className="shrink-0 text-muted-foreground">
           {problem || sizeOf(file.size)}
         </span>
+        {!problem && readable && (
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon-xs"
+            aria-label={`Show ${file.name}`}
+            aria-expanded={text !== null}
+            title={text === null ? "Show" : "Hide"}
+            onClick={() =>
+              text === null
+                ? void load(agent, file)
+                    .then((found) => found.text())
+                    .then(setText)
+                    .catch((error) => setProblem(messageOf(error)))
+                : setText(null)
+            }
+          >
+            <EyeIcon />
+          </Button>
+        )}
         {!problem && (
           <Button
             type="button"
@@ -155,6 +195,11 @@ function Given({ agent, file }: { agent: string; file: RunFile }) {
           </Button>
         )}
       </figcaption>
+      {text !== null && (
+        <pre className="max-h-72 overflow-auto rounded-lg bg-well p-3 text-xs wrap-anywhere whitespace-pre-wrap">
+          {text}
+        </pre>
+      )}
     </figure>
   )
 }

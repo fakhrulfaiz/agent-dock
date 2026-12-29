@@ -475,7 +475,7 @@ export type RunFile = {
   name: string
   type: string
   size: number
-  by: "person" | "agent"
+  by: "person" | "agent" | "code" // code: it wrote the file in its folder, and gave it to nobody
 }
 export type Origin = {
   run?: string // none, when a person gave all of the state
