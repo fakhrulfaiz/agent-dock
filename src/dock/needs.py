@@ -67,7 +67,7 @@ class Known:
     environment: dict[str, str] = field(default_factory=dict)
     user: str | None = None
     packages: tuple[str, ...] = ()  # which show that the code uses it
-    page: tuple[int, str] | None = None  # its own page: the port in the container, and the path, with {port} for that of the service itself
+    page: tuple[int, str] | None = None  # its own page: the port in the container, and the path, with {direct} for the address of the service itself, when the page connects to it from the browser
     peek: tuple[str, ...] = ()  # a command in the container that says what is in it: a name, a comma and a number on each line
 
 
@@ -88,7 +88,7 @@ KNOWN = (
     # LangChain reads the schema of a graph with APOC, which the image has and turns on when asked.
     Known("Neo4j", ("neo4j",), 7687, "/data", ("sh", "-c", 'cypher-shell -a bolt://127.0.0.1:7687 -u neo4j -p "${NEO4J_AUTH#neo4j/}" "RETURN 1"'),
           r"NEO4J", "bolt://{host}:{port}", {"NEO4J_AUTH": "neo4j/{secret}", "NEO4J_PLUGINS": '["apoc"]'}, "neo4j", ("neo4j", "langchain-neo4j"),
-          (7474, "/browser/?connectURL=bolt%3A%2F%2Fneo4j%40localhost%3A{port}"),
+          (7474, "/browser/?connectURL={direct}"),
           ("sh", "-c", 'cypher-shell --format plain -a bolt://127.0.0.1:7687 -u neo4j -p "${NEO4J_AUTH#neo4j/}" "MATCH (n) UNWIND labels(n) AS kind RETURN kind, count(*) AS many ORDER BY many DESC LIMIT 20"')),
 )
 TAGS = {"postgres": "17-alpine", "pgvector/pgvector": "pg17", "mysql": "8.4", "redis": "7-alpine", "mongo": "8", "qdrant/qdrant": "v1.15.4", "neo4j": "5-community"}
@@ -279,6 +279,7 @@ class Services:
         self.setup, self.on_ready = setup, on_ready
         self.mark = hashlib.sha256(str(state_dir).encode()).hexdigest()[:8]  # two agent-docks on one computer have their own
         self.going: dict[tuple[str, str], Going] = {}
+        self.places: dict[str, tuple[str, str, int, int | None]] = {}  # of the pages, for `Front`: the agent, the name, their port and that of the service, if they connect to it
 
     def container(self, agent_id: str, need: str) -> str:
         return f"dock-{self.mark}-{agent_id}-{need}"
@@ -317,8 +318,19 @@ class Services:
             for inside, outside in dict(re.findall(r"^(\d+)/tcp -> 127\.0\.0\.1:(\d+)$", said, re.MULTILINE) if code == 0 else ()).items():
                 path = next((path for page in (need.page, usual and usual.page) if page and page[0] == int(inside) for path in [page[1]]), "/")
                 if await has_pages(int(outside), path.split("?")[0]):
-                    found.append({"name": need.name, "title": need.title, "port": int(inside), "address": f"http://localhost:{outside}{filled(path, 'localhost', port, '')}"})
+                    found.append({"name": need.name, "title": need.title, "port": int(inside), "path": path})
+                    self.places[f"{agent.id}.{need.name}.{inside}"] = agent.id, need.name, int(outside), port if "{direct}" in path else None
         return found
+
+    def _place(self, place: str) -> tuple[str, str, int, int | None] | None:
+        found = self.places.get(place)
+        return found if found and found[1] in book.on.get(found[0], {}) else None
+
+    def port_of(self, place: str) -> int | None:
+        return found[2] if (found := self._place(place)) else None
+
+    def direct_of(self, place: str) -> int | None:
+        return found[3] if (found := self._place(place)) else None
 
     def sign_in(self, agent: Agent, name) -> dict:
         """What the page of one asks for: the password was made up here, so nobody knows it."""

@@ -167,5 +167,8 @@ def test_the_page_of_any_service(tmp_path, monkeypatch):
     agent = SimpleNamespace(id="a", requires=wanted)
     found = asyncio.run(services.pages(agent))
     web.shutdown()
-    assert found == [{"name": "files", "title": "some/files:1", "port": 9001, "address": f"http://localhost:{web.server_port}/"}] and len(asked) == 1
+    assert found == [{"name": "files", "title": "some/files:1", "port": 9001, "path": "/"}] and len(asked) == 1
+    assert services.port_of("a.files.9001") == web.server_port and services.direct_of("a.files.9001") is None
+    needs.book.on.clear()
+    assert services.port_of("a.files.9001") is None
     assert asyncio.run(needs._ports(wanted["files"])) == [9001] and asyncio.run(needs._ports(wanted["db"])) == []

@@ -13,7 +13,7 @@ import tomllib
 from collections.abc import Callable
 from dataclasses import replace
 from pathlib import Path
-from urllib.parse import urlsplit
+from urllib.parse import quote, urlsplit
 
 from starlette.requests import Request
 from starlette.responses import JSONResponse, Response
@@ -97,7 +97,7 @@ class Studio:
         self.services = Services(settings.state_dir, lambda agent, say: set_up(agent, settings.state_dir, say), self.changed)
         self.loader = data.Loader(settings.state_dir, lambda agent, say, line, more: run_command(agent, settings.state_dir, say, line, LOAD_SECONDS, more), self.let_go, self.pool.retire)
         self.web = WebServers(settings.state_dir, self.services)
-        self.front = Front(settings, self.web.port_of, self.web.folder_of)
+        self.front = Front(settings, lambda place: self.services.port_of(place) if "." in place else self.web.port_of(place), self.web.folder_of, self.services.direct_of)
         self.repositories = Repositories(settings.state_dir / "brought")
         self.mender = Mender(self.inspector, helper, ways, self.change)
 
@@ -419,7 +419,19 @@ class Studio:
         return {**await asyncio.to_thread(self.loader.about, agent), "inside": await self.services.inside(agent), "pages": await self.services.pages(agent)}
 
     async def sign_in_need(self, request: Request, body: dict) -> dict:
-        return self.services.sign_in(self.agent_of(request), body.get("name"))
+        """The address of a page of a service, which works once and for this browser, and what that page asks for."""
+        agent = self.agent_of(request)
+        page = next((one for one in await self.services.pages(agent) if (one["name"], one["port"]) == (body.get("name"), body.get("port"))), None)
+        if page is None:
+            raise FileProblem("It has no page, or does not run", 404)
+        await self.front.listen()
+        place = f"{agent.id}.{page['name']}.{page['port']}"
+        if (address := self.front.address(request, place)) is None:
+            raise FileProblem("Say in DOCK_WEB_URL where the port of web apps is reached", 409)
+        base = urlsplit(address)
+        path = page["path"].removeprefix("/").replace("{direct}", quote(f"bolt{'+s' if base.scheme == 'https' else ''}://{base.hostname}:{base.port or 443}", safe=""))
+        ticket = f"{TICKET}={self.front.doors.ticket(place, None)}"
+        return {"url": f"{address}{path}{'&' if '?' in path else '?'}{ticket}", **self.services.sign_in(agent, page["name"])}
 
     async def load_data(self, request: Request, body: dict) -> dict:
         agent = self.agent_of(request)

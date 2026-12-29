@@ -1,4 +1,5 @@
 """The web apps of agents, each under its agent's own address on a port beside the service: /<agent>/app/.
+The page of a service that an agent needs, such as its database, is at /<agent>.<service>.<port>/app/ in the same way.
 
 A port of its own keeps their pages away from the page of agent-dock: they are another origin, which has neither its token nor its rights.
 Who comes in, what is passed on and what is not: docs/design/web-app.md.
@@ -32,12 +33,13 @@ from dock.files import FileProblem
 
 log = logging.getLogger("dock")
 
-PLACE = re.compile(rb"/([a-z0-9][a-z0-9-]{0,62})/app(/.*)?")
+PLACE = re.compile(rb"/([a-z0-9][a-z0-9-]{0,62}(?:\.[a-z0-9-]{1,40}\.\d{1,5})?)/app(/.*)?")
 # How a page of the app talks with its agent, the same as an app with a token does.
 ASKED = re.compile(r"/([a-z0-9][a-z0-9-]{0,62})/app/\.dock/(invoke|ag-ui|stop|conversations/[^/]+/result|attachments/[^/]+/[^/]+)")
 DOOR = "dock_door"
 GUEST = "dock_guest"  # tells apart those who use an app that is open to all
 TICKET = "dock_ticket"
+DIRECT = "dock_direct"  # opens the database itself to its page, which connects to it at the root of an address
 TOKEN = "x-dock-token"  # for a program, when the app uses Authorization itself
 TICKET_SECONDS, DOOR_SECONDS = 60, 12 * 3600
 LOCAL = ("localhost", "127.0.0.1", "[::1]")
@@ -141,7 +143,7 @@ class Doors:
 
     def shut(self, agent_id: str) -> None:
         for where in (self.tickets, self.open):
-            for key in [key for key, one in where.items() if one[0] == agent_id]:
+            for key in [key for key, one in where.items() if one[0].split(".")[0] == agent_id]:
                 del where[key]
 
 
@@ -150,9 +152,10 @@ def _hash(secret: str) -> str:
 
 
 class Front:
-    def __init__(self, settings: Settings, port_of: Callable[[str], int | None], folder_of: Callable[[str], tuple[Path, str] | None]) -> None:
-        """`port_of`: the port of an agent's server, when it answers. `folder_of`: its pages, when they are only files."""
-        self.settings, self.port_of, self.folder_of = settings, port_of, folder_of
+    def __init__(self, settings: Settings, port_of: Callable[[str], int | None], folder_of: Callable[[str], tuple[Path, str] | None], direct_of: Callable[[str], int | None]) -> None:
+        """`port_of`: the port of an agent's server, when it answers. `folder_of`: its pages, when they are only files. `direct_of`: the port of the
+        database behind a page that connects to it from the browser."""
+        self.settings, self.port_of, self.folder_of, self.direct_of = settings, port_of, folder_of, direct_of
         self.inner = None  # the service itself, for `ask`
         self.apps, self.choices, self.doors = Apps(settings.state_dir), Choices(settings.state_dir), Doors()
         self.port: int | None = None
@@ -278,6 +281,8 @@ class Front:
         answer = RedirectResponse(path + (f"?{left}" if left else ""), 303, {"cache-control": "no-store", "referrer-policy": "no-referrer"})
         if secret is not None:
             answer.set_cookie(DOOR, secret, max_age=DOOR_SECONDS, path=f"/{agent_id}/app", secure=request.url.scheme == "https", httponly=True, samesite="lax")
+            if self.direct_of(agent_id) is not None:
+                answer.set_cookie(DIRECT, self.doors._new(self.doors.open, agent_id, None, DOOR_SECONDS), max_age=DOOR_SECONDS, path="/", secure=request.url.scheme == "https", httponly=True, samesite="strict")
         return answer
 
     def may(self, request: Request | WebSocket, agent_id: str) -> tuple[bool, str | None]:
@@ -340,10 +345,12 @@ class Front:
         agent_id = found[1].decode() if found else ""
         origin = here.headers.get("origin")
         port = self.port_of(agent_id) if found and self.may(here, agent_id)[0] else None
+        if here.scope["path"] == "/" and origin is not None and (one := self.doors.open.get(_hash(here.cookies.get(DIRECT, "")))) and one[2] > time.monotonic():
+            agent_id, port = one[0], self.direct_of(one[0])
         if port is None or (origin is not None and urlsplit(origin).netloc != here.headers.get("host")):  # another site must not use the person's cookie
             return await here.close()
         query = here.scope["query_string"]
-        address = f"ws://127.0.0.1:{port}" + ((found[2] or b"/") + (b"?" + query if query else b"")).decode("latin-1")
+        address = f"ws://127.0.0.1:{port}" + ((found and found[2] or b"/") + (b"?" + query if query else b"")).decode("latin-1")
         headers = [(name.decode("latin-1"), value.decode("latin-1")) for name, value in self.inwards(here, agent_id, port)
                    if name != b"host" and not name.startswith(b"sec-websocket-")]
         try:

@@ -11,9 +11,8 @@ export type NeedPage = {
   name: string
   title: string
   port: number // in its container
-  address: string // on the computer that runs Agent dock
 }
-type SignIn = { user: string | null; password: string | null }
+type SignIn = { url: string; user: string | null; password: string | null }
 
 export function NeedPages({ id, pages }: { id: string; pages: NeedPage[] }) {
   const [shown, setShown] = useState<(NeedPage & SignIn) | null>(null)
@@ -21,12 +20,20 @@ export function NeedPages({ id, pages }: { id: string; pages: NeedPage[] }) {
   if (!dock.canEdit || !pages.length) return null
   const open = async (page: NeedPage) => {
     setProblem("")
+    // Opened here, as a browser refuses a window that comes later than the click.
+    const tab = window.open("", "_blank")
     try {
       const signIn = await send<SignIn>("POST", of(id, "/needs/sign-in"), {
         name: page.name,
+        port: page.port,
       })
+      if (tab) {
+        tab.opener = null
+        tab.location.replace(signIn.url)
+      }
       setShown({ ...page, ...signIn })
     } catch (error) {
+      tab?.close()
       setProblem(messageOf(error))
     }
   }
@@ -38,7 +45,7 @@ export function NeedPages({ id, pages }: { id: string; pages: NeedPage[] }) {
       <div className="flex flex-wrap gap-2">
         {pages.map((page) => (
           <Button
-            key={page.address}
+            key={`${page.name} ${page.port}`}
             variant="outline"
             size="sm"
             onClick={() => void open(page)}
@@ -48,29 +55,15 @@ export function NeedPages({ id, pages }: { id: string; pages: NeedPage[] }) {
           </Button>
         ))}
       </div>
-      {shown && (
+      {shown?.password && (
         <p className="text-sm wrap-anywhere">
-          <a
-            className="text-primary underline underline-offset-3"
-            href={shown.address}
-            target="_blank"
-            rel="noreferrer"
-          >
-            Open {shown.title}
-          </a>{" "}
-          on the computer that runs Agent dock.
+          {shown.title} asks to sign in.{" "}
           {shown.user && (
             <>
-              {" "}
-              User <code className="font-mono">{shown.user}</code>.
+              User <code className="font-mono">{shown.user}</code>,{" "}
             </>
           )}
-          {shown.password && (
-            <>
-              {" "}
-              Password <code className="font-mono">{shown.password}</code>
-            </>
-          )}
+          password <code className="font-mono">{shown.password}</code>
         </p>
       )}
     </>

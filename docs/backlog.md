@@ -184,7 +184,7 @@ It is there for every kind of agent, see [sandbox.md](sandbox.md). What is left:
 | A web app of an agent in a sandbox cannot be started | M | Start it in the sandbox and pass on through Agentry Sandbox |
 | A cookie that a script of a web app sets itself does not reach its server | S | Pass on cookies that only the browser made, without those of other programs on the host |
 | **Needs** does not work for an agent with a fence or in a sandbox | M | Let the fence reach that one port. In a sandbox, start it there |
-| The page of a database opens only on the computer that runs agent-dock | M | Pass it on like the web app of an agent. Neo4j's also needs its own port |
+| All web apps and pages share one address, so they are not kept apart from each other, and a browser can use one Neo4j page at a time | M | As a choice, a name for each: `shop.localhost:8790`, or `*.apps.example.com` on a server. Then one port is enough |
 | Data that was loaded does not go along when an agent is published | M | Run `load` on the server, or take the store along |
 | How much is in a store is shown for Neo4j and Postgres only | S | Ask Qdrant, Chroma and Milvus too |
 | Services under `needs` cannot reach each other, so a page such as Attu cannot see a Milvus beside it | M | One network for each agent, and `{host}` of another service |

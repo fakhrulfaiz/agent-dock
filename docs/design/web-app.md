@@ -20,6 +20,8 @@ nothing new; the [fence](fence.md) is what separates them, and a fenced agent's 
 - Browsers send the cookies of a host name to all its ports. So a cookie of an app is stored as `dock.<agent>.<name>` under its path, and only those are passed on, by their own name. One that scripts may
   read exists a second time under its own name, which is never passed on (Django reads `csrftoken` this way).
 - The app sees itself at `127.0.0.1:<port>`: `Host`, and `Origin` and `Referer` when they were ours. Those of another site stay, so its own check of forged requests works.
+- The page of a service an agent needs is at `/<agent>.<service>.<port>/app/`, with a ticket and a cookie of its own, and never open to all. Neo4j's page also connects to the database from the
+  browser, at the root of an address: a second cookie (`dock_direct`, `SameSite=Strict`) says which database that is, and only a page of this port may use it.
 - Headers that speak for the whole host name do not leave: HSTS, `Clear-Site-Data`, `Alt-Svc`, `Service-Worker-Allowed`.
 - A link such as `/login/` arrives outside the prefix. The `Referer` says which app it came from, and it is sent there with 307, which keeps method and body. Pages are not rewritten: that would be a guess.
 - `.dock/` under an app is the same list as for the token of an app (`ASKED`), for this agent only. A write needs the `Origin` of the port. Conversations belong to the cookie.

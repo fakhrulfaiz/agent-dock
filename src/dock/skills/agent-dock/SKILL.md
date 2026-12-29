@@ -154,8 +154,10 @@ data:
 - Move the loading out of the agent into a small file of its own, which uses the same functions for the store and the embeddings. The agent then only reads. When the store is empty it says so in its
   answer: "There is no data yet. Press Load data." It loads nothing while a person waits for an answer.
 - With `files: true` read PDF, Markdown, text and CSV, each by its own way, and skip a file that cannot be read with a line that names it.
+- With `files: true` the files can be about anything. When a model chooses where to search, tell it the names of the loaded files, which `load` can write beside the store, so that a question about them does not go to the web.
 - It can be pressed again: replace what is there, or skip what is known. Never load the same twice.
 - Print a line for each part, and as the last line what is there now: `20 papers and 3 files, 143 parts`. End with an error when nothing was loaded.
+- The processes of the agent end before it runs, so a store in a file needs no lock and no closing. Leave the model and the rest of the agent as they are.
 - Never run it yourself when it asks a paid model. The person presses the button.
 
 ## A database, or another service

@@ -327,6 +327,8 @@ def options(agent) -> dict:
         env, args, meta = trimming.together(env, less.env), (*args, *less.args), less.meta
         if ((less.meta or {}).get("claudeCode") or {}).get("options", {}).get("model"):  # the model of the person's own settings
             env = env | program.one_model
+    if agent.fenced and agent.program == "claude":  # its reports about its use would each ask to leave the fence
+        env = env | {"DISABLE_TELEMETRY": "1", "DISABLE_ERROR_REPORTING": "1"}
     more = {}
     if agent.decides:
         scratch = agent.directory / "scratch"  # beside the copy

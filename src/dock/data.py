@@ -150,7 +150,8 @@ class Loader:
         folder.mkdir(mode=0o700, exist_ok=True)
         try:
             await self.ready(agent)
-            await self.run(agent, job.lines.append, agent.data.load, {"DOCK_DATA": str(folder)})
+            await self.run(agent, lambda line: job.lines.append(line.rsplit("\r", 1)[-1]),  # of a bar that is drawn again and again, how it is now
+                           agent.data.load, {"DOCK_DATA": str(folder)})
             said = next((line.strip() for line in reversed(job.lines) if line.strip() and line != agent.data.load), "")
             self._note(agent.id).write_text(json.dumps({"at": time.time(), "said": said[:ABOUT]}), encoding="utf-8")
             job.state = "done"

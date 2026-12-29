@@ -1,8 +1,10 @@
 """The web app of an agent under its own address: who comes in, what its links become, and what it never gets to see."""
 
+import asyncio
 import json
 import sys
 import textwrap
+from types import SimpleNamespace
 
 import httpx
 import pytest
@@ -158,6 +160,40 @@ def test_a_live_connection(shop):
         for more in ({"additional_headers": cookie, "origin": "https://evil.example"}, {}):
             with pytest.raises(InvalidStatus):
                 connect(address + "live", **more)
+
+
+def test_the_page_of_a_service_reaches_its_database(tmp_path):
+    """At the root of the address, with a cookie that only its own door gives, and only for a page of this port."""
+    from starlette.requests import Request
+    from starlette.websockets import WebSocket
+
+    from dock.front import TICKET, Front
+
+    place, reached = "a.db.7474", []
+    front = Front(SimpleNamespace(state_dir=tmp_path), lambda one: 1, lambda one: None, lambda one: 7687 if one == place else None)
+    front.inwards = lambda here, agent, port: reached.append((agent, port)) or []
+
+    def enter(one: str) -> dict:
+        ticket = f"{TICKET}={front.doors.ticket(one, None)}"
+        request = Request({"type": "http", "method": "GET", "scheme": "http", "server": ("h", 80), "path": f"/{one}/app/", "query_string": ticket.encode(), "headers": []})
+        return dict(line.split(";")[0].split("=", 1) for line in front.enter(request, one, f"/{one}/app/").headers.getlist("set-cookie"))
+
+    def connects(cookie: str, origin: str | None) -> bool:
+        reached.clear()
+
+        async def nothing(*_): return {"type": "websocket.connect"}
+
+        headers = [(b"host", b"h"), (b"cookie", cookie.encode()), *([(b"origin", origin.encode())] if origin else [])]
+        asyncio.run(front.socket(WebSocket({"type": "websocket", "scheme": "ws", "server": ("h", 80), "path": "/", "raw_path": b"/", "query_string": b"", "headers": headers}, nothing, nothing)))
+        return reached == [(place, 7687)]
+
+    given = enter(place)
+    assert set(enter("shop")) == {"dock_door"} and set(given) == {"dock_door", "dock_direct"}
+    mine = f"dock_direct={given['dock_direct']}"
+    assert connects(mine, "http://h")
+    assert not connects(mine, "http://evil.example") and not connects(mine, None) and not connects("", "http://h") and not connects("dock_direct=x", "http://h")
+    front.doors.shut("a")
+    assert not connects(mine, "http://h")
 
 
 def test_pages_that_are_only_files_talk_with_their_agent(shop):

@@ -42,7 +42,9 @@ A coding agent can write this for you. It never starts Docker itself.
 ## Its own page
 
 Many of these have a page, such as Neo4j and Qdrant. agent-dock opens every port that the image names on `127.0.0.1` and looks which one answers with a page. **Page of …**, under Needs and under
-[Data](data.md), gives its address, and the user and password that were made up. It opens only on the computer that runs agent-dock.
+[Data](data.md), opens it, and shows the user and password that were made up.
+
+The page comes through agent-dock, on the port of [web apps](web-apps.md), so it also opens on your phone. Only the browser where you pressed the button gets in.
 
 One that started before this was there has to be stopped and started once.
 
