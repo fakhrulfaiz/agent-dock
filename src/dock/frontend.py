@@ -27,6 +27,12 @@ TOOLS = {
     "vite": ("npm run build", "npx --no-install vite preview --host 127.0.0.1 --port {port} --strictPort"),
     "react-scripts": ("", "npm start"),
 }
+# As its own people start it while they work on it: slower, but it does not stop at what a build refuses, such as a wrong type.
+WORKING = {
+    "next": "npx --no-install next dev -H 127.0.0.1 -p {port}",
+    "vite": "npx --no-install vite --host 127.0.0.1 --port {port} --strictPort",
+}
+STARTS_SO = re.compile(r"^\s*(?:CMD|ENTRYPOINT)\b.*\bdev\b", re.MULTILINE)
 READS = re.compile(r"""\b(?:process\.env|import\.meta\.env)\.([A-Z][A-Z0-9_]{1,80})(?:\s*(\|\||\?\?)\s*(?:['"`]([^'"`]*)['"`])?)?""")
 LISTED = re.compile(r"^\s*(?:export\s+)?([A-Z][A-Z0-9_]*)\s*=\s*['\"]?([^'\"\s#]*)", re.MULTILINE)
 KNOWN = {"NODE_ENV", "PORT", "CI", "MODE", "DEV", "PROD", "SSR", "BASE_URL", "NEXT_RUNTIME", "VERCEL", "VERCEL_URL", "ANALYZE"}
@@ -93,6 +99,9 @@ def describe(source: Path, name: str, api: list[str], examples: list[Path] = ())
     if tool is None:
         raise FileProblem("agent-dock knows how to start pages made with Next.js, Vite and Create React App only. A coding agent can add others: ask it")
     build, command = TOOLS[tool]
+    docker = source / "Dockerfile"
+    if tool in WORKING and docker.is_file() and not docker.is_symlink() and STARTS_SO.search(docker.read_text(encoding="utf-8", errors="replace")[:50_000]):
+        build, command = "", WORKING[tool]
     needed, instead = {}, {}
     for path in _walk(source):
         if path.suffix in CODE and path.stat().st_size < 400_000:

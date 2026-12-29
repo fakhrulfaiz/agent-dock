@@ -10,7 +10,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import pytest
 import yaml
 
-from dock import repositories
+from dock import frontend, repositories
 from dock.files import FileProblem
 from dock.repositories import Address, read
 from helpers import reply_of, said, write_agent
@@ -225,4 +225,7 @@ def test_the_pages_of_an_agent_come_along(tmp_path):
     said = yaml.safe_load((agent / "agent.yaml").read_text(encoding="utf-8"))["serve"]
     assert said["command"].startswith("uvicorn server:app") and said["pages"] == {
         "folder": "frontend", "build": ["npm ci", "npm run build"], "command": "npx --no-install next start -H 127.0.0.1 -p {port}", "api": ["/api"], "env": ["NEXT_PUBLIC_KEY"], "values": {"NEXT_PUBLIC_API_URL": "/-api/api"}}
+    (root / "code/frontend/Dockerfile").write_text('FROM node\nCMD ["npm", "run", "dev"]\n', encoding="utf-8")  # it is never built there
+    said = frontend.describe(root / "code/frontend", "frontend", [])
+    assert said["build"] == ["npm ci"] and " next dev " in said["command"]
     assert (agent / "frontend/lib/api.ts").is_file() and not (agent / "frontend/node_modules").exists()
