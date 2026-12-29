@@ -125,7 +125,7 @@ While the agent still works, they come in one by one. **Run** at the top is the 
 - **Show on graph** (icon) paints the run onto the graph.
 - **Open conversation**, or **Answer**, shows its messages in the chat, so you can go on from there.
 - **Run again** sends the same message in a new conversation.
-- **Run again from here**, at a step, runs that step and those after it again. See [Run again from a step](run-again.md).
+- **Run again from here**, at a step, runs that step and those after it again. **Edit**, beside **State**, changes the state after a step and goes on from there (LangGraph). See [Run again from a step](run-again.md).
 - **Repair**, or **This is wrong**, asks a coding agent to find out why. **Keep as test** keeps the message. The dumbbell plays the run again with the answers it got: free, and no tool runs. See [Repair and test an agent](tests.md).
 
 Most of this needs the message, so an older run has only its reply.
@@ -388,6 +388,8 @@ that code before anything is saved.
 
 - **Add node**, **Add agent**, or **Add task** and **Add member**: fill in what it is and where it belongs. A node can be
   your own function, written right there, one from a file of the agent, a model with a prompt, tools, or a question to a person. **File** can be a new one, such as `steps.py`.
+- **Pull a line** from a node to an empty place: a new node after it. To another node: connects them.
+- **Pause before** and **Pause after** (LangGraph, on a node) change no code: runs from this page [wait there](run-again.md#stop-at-a-step).
 - **Add router**: a node that decides what comes next, by words in the text, by a model, by a person, or by your own code. Give each way out a name and say
   where it goes. A person sees the ways as buttons, and any other answer goes to **Otherwise**. A way can lead back to an earlier node; **Most rounds** ends such a loop. Its lines are labelled with the ways.
 - **Retries and time** (LangGraph, on a node): how often it is tried when a connection fails, and how long one try may take. The whole node runs again, so what it sent before the error is sent twice.

@@ -139,7 +139,12 @@ After a stop, the next message starts the graph from the beginning, with the sav
 ## Run again from a step
 
 When a late step failed, or you changed its code, begin with that step instead of sending the message once more: the round arrow beside a step of a run.
-See [Run again from a step](run-again.md).
+You can also change the state after a step and go on from there, or have runs wait at a node. See [Run again from a step](run-again.md).
+
+## Begin with more than the message
+
+When your state has other fields, **{ }** below the message box fills them in for the next message: the name of a customer, a switch, a list of documents.
+Fields that you leave empty are not set.
 
 ## Tools of MCP servers
 

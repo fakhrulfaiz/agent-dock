@@ -9,6 +9,27 @@ The earlier conversation stays as it was.
 - When a step asked you a question, it asks again.
 - It works as long as the run is under **Runs** and the agent still has the step. When too much has changed, it says so.
 
+## Change the state first
+
+*LangGraph.* What would the agent have done with another draft, or another decision? Open the run under **Runs**, press a step that is done, and under **State** press **Edit**.
+Change what you like and press **Continue from here**. That step does not run again: the run goes on after it, in a new conversation, with your values.
+
+- Text is changed as text, messages one by one, everything else as JSON. A value that does not fit the agent's code is refused, with the reason.
+- Your value replaces the old one, also in a field that normally adds up.
+- A router after the step decides anew, with your values.
+- When steps ran side by side, the others keep what they gave.
+- A value that was too long to be kept whole, or is hidden because it looks like a key, cannot be changed.
+
+## Stop at a step
+
+*LangGraph.* Press a node on the graph, then **Pause before** or **Pause after**. A yellow mark shows it. Runs from this page then wait there:
+
+- **Continue** goes on.
+- **State** opens the run at the last step, to look at the state and change it.
+- Any other message drops the waiting work and starts from the top.
+
+Pauses are yours alone: they stay in this tab, until you press them off or close it. Your apps and other people never stop there. A node inside a graph that is itself a node cannot be paused at.
+
 ## What you can begin with
 
 | Agent | Steps with an arrow |
@@ -37,3 +58,7 @@ Python functions, agents in other languages, coding agents and agents somewhere 
 A program does the same over [A2A](use-from-your-app.md#a2a) with the token of agent-dock: a message with a new `contextId`, and in its `metadata`
 `"again": {"run": "<id of the run>", "step": "<id of the step>"}`. Both ids are in `GET /agents/<id>/runs/<run>`; a step with `"again": false` cannot be chosen, and
 neither can one with a `parent` and without `"again": true`. The text of the message is not used.
+
+With LangGraph, `"state": {"draft": "…"}` in `again` goes on after that step with these values. In the metadata of any message, `"pause": {"before": ["send"], "after": []}`
+waits at those nodes, and `"more": {"customer": "Anna"}` fills other fields of the state at the start. Numbers in the metadata of A2A have no whole ones,
+so `state` and `more` may also be a text with the JSON in it.

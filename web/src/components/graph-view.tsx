@@ -24,6 +24,7 @@ import {
   FunctionSquareIcon,
   LinkIcon,
   ListChecksIcon,
+  PauseIcon,
   PlusIcon,
   SplitIcon,
   Undo2Icon,
@@ -61,6 +62,7 @@ import {
   type Placed,
 } from "@/lib/layout"
 import { progressOf, type Progress } from "@/lib/progress"
+import { pauses } from "@/lib/pauses"
 import { linkTo } from "@/lib/route"
 import type { Agent, Inside } from "@/lib/types"
 import { cn } from "@/lib/utils"
@@ -78,7 +80,13 @@ const Tools = createContext<{
   offers: Offers | null
   start: (at: string, action: string) => void
   fresh: Set<string>
-}>({ offers: null, start: () => {}, fresh: new Set() })
+  waits: { before: string[]; after: string[] } // where runs wait
+}>({
+  offers: null,
+  start: () => {},
+  fresh: new Set(),
+  waits: { before: [], after: [] },
+})
 
 const ICONS: Record<string, typeof BoxIcon> = {
   function: FunctionSquareIcon,
@@ -131,7 +139,7 @@ type BoxNode = Node<{ placed: Placed }, "box">
 function Box({ data, selected }: NodeProps<BoxNode>) {
   const { node, group, path } = data.placed
   const lights = useContext(Lights)
-  const { fresh } = useContext(Tools)
+  const { fresh, waits } = useContext(Tools)
   if (isEnd(node))
     return (
       <div className="grid size-full place-items-center rounded-full border border-edge/50 bg-muted text-xs font-medium text-muted-foreground">
@@ -178,6 +186,23 @@ function Box({ data, selected }: NodeProps<BoxNode>) {
       )}
     >
       <Ends path={path} />
+      {(["before", "after"] as const).map(
+        (when) =>
+          waits[when].includes(path) && (
+            <span
+              key={when}
+              role="img"
+              aria-label={`Runs wait ${when} it`}
+              title={`Runs wait ${when} it`}
+              className={cn(
+                "from-below absolute left-5 z-10 grid size-5 place-items-center rounded-full bg-warn text-background shadow-node",
+                when === "before" ? "-top-2.5" : "-bottom-2.5"
+              )}
+            >
+              <PauseIcon className="size-3 fill-current" />
+            </span>
+          )
+      )}
       <span
         aria-hidden
         className={cn(
@@ -339,6 +364,7 @@ const LABELS = {
   "edge.a11yDescription.default": "",
   "node.a11yDescription.keyboardDisabled": "Press Enter for details",
 }
+const NOWHERE = { before: [], after: [] }
 const EDGE = 24 // kept free around the graph
 const READABLE = 0.85 // below this the words in the nodes are too small
 const calm = matchMedia("(prefers-reduced-motion: reduce)")
@@ -473,7 +499,9 @@ function Board({ agent, inside }: { agent: Agent; inside: Inside }) {
     [picture, picked, states]
   )
   const edges = useMemo(() => flowEdges(picture), [picture])
-  const tools = { offers, start, fresh: drawn.fresh }
+  const canWait = inside.abilities?.includes("pause") ?? false
+  const waits = canWait ? pauses.of(agent.id) : NOWHERE
+  const tools = { offers, start, fresh: drawn.fresh, waits }
 
   const flow = useReactFlow()
   const [moved, setMoved] = useState(Boolean(kept?.view))
@@ -571,7 +599,7 @@ function Board({ agent, inside }: { agent: Agent; inside: Inside }) {
         <div
           ref={board}
           data-moves={drawn.moves || undefined}
-          className="board relative min-w-0 flex-1 bg-board"
+          className="board @container relative min-w-0 flex-1 bg-board"
         >
           <Lights value={{ ...progress, used: steps.length > 0, now }}>
             <ReactFlow
@@ -597,6 +625,21 @@ function Board({ agent, inside }: { agent: Agent; inside: Inside }) {
               onConnect={({ source, target }) =>
                 start(source, "connect", { values: { to: target }, look: true })
               }
+              onConnectEnd={(event, { fromNode, toNode, isValid }) => {
+                // Let go over nothing: a new node comes there.
+                const over = event.target as HTMLElement | null
+                if (
+                  fromNode &&
+                  !toNode &&
+                  !isValid &&
+                  over?.classList.contains("react-flow__pane") &&
+                  offers?.board.some((a) => a.id === "add")
+                ) {
+                  pick(null)
+                  share(false)
+                  start("", "add", { values: { after: fromNode.id } })
+                }
+              }}
               edgesFocusable={false}
               elevateNodesOnSelect={false}
               deleteKeyCode={null}
@@ -684,7 +727,7 @@ function Board({ agent, inside }: { agent: Agent; inside: Inside }) {
           {state && (
             <div
               className={cn(
-                "from-below absolute top-3 left-3 flex h-8 items-center gap-2 rounded-lg border bg-card px-2.5 text-xs shadow-node",
+                "from-below absolute top-14 left-3 flex h-8 items-center gap-2 rounded-lg border bg-card px-2.5 text-xs shadow-node @xl:top-3",
                 (picked || editing) && "top-14"
               )}
             >
@@ -745,6 +788,18 @@ function Board({ agent, inside }: { agent: Agent; inside: Inside }) {
             where={wrong?.where ?? null}
             actions={offers?.nodes[open.path] ?? []}
             onAction={(action) => start(open.path, action)}
+            pausing={
+              canWait && !open.path.includes(":")
+                ? {
+                    before: waits.before.includes(open.path),
+                    after: waits.after.includes(open.path),
+                  }
+                : undefined
+            }
+            onPause={(when) => {
+              pauses.toggle(agent.id, when, open.path)
+              dock.changed()
+            }}
             onAsk={
               dock.canEdit
                 ? () => {

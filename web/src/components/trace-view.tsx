@@ -8,6 +8,8 @@ import {
   ChevronRightIcon,
   CopyIcon,
   ListTreeIcon,
+  PencilIcon,
+  PlayIcon,
   RotateCcwIcon,
   SparklesIcon,
   WorkflowIcon,
@@ -21,8 +23,10 @@ import { ObjectText } from "@/components/object-form"
 import { State, StateIcon } from "@/components/state"
 import { Block, ChangedFiles, Changes, Tries } from "@/components/steps"
 import { Button } from "@/components/ui/button"
+import { isCut, ValueEditor } from "@/components/value-editor"
 import { get, messageOf, of } from "@/lib/api"
 import { clock, duration, money, short, tokens, useNow } from "@/lib/format"
+import { isChoice } from "@/lib/progress"
 import { linkTo } from "@/lib/route"
 import type { FoundWhole } from "@/lib/runs"
 import type {
@@ -45,6 +49,7 @@ const traceOf = (agent: string, run: string, item?: string) =>
     `/runs/${encodeURIComponent(run)}/trace${item ? `/${encodeURIComponent(item)}` : ""}`
   )
 
+type Edits = Record<string, { is: unknown } | null>
 type Placed = { item: TraceItem; depth: number; holds: boolean }
 
 /** Each with those inside it below it, but not below a folded one. */
@@ -111,6 +116,8 @@ export function TraceView(props: {
   files: (RunFile & { run: string })[]
   onGraph?: (path: string) => void
   onAgain?: (step: Step) => void
+  /** Goes on after a step, with other values in the state. */
+  onFork?: (step: Step, state: Record<string, unknown>) => void
   held: boolean
 }) {
   const { agent, run, tick, state, steps, files } = props
@@ -119,7 +126,7 @@ export function TraceView(props: {
   const [chosen, choose] = useState<string | null>(null) // "" is the run itself
   const [folded, setFolded] = useState<Set<string>>(new Set())
   const [timed, setTimed] = useState(false) // the steps along the time they took
-  const [open, setOpen] = useState(false) // on a phone: the details, over the list
+  const [opened, setOpen] = useState<boolean | null>(null) // on a phone: the details, over the list
   useEffect(() => {
     let current = true
     get<TraceOutline>(traceOf(agent.id, run.id)).then(
@@ -154,7 +161,14 @@ export function TraceView(props: {
   const took = Math.max(0.001, end - run.started)
   // What went wrong is what a person looks for first.
   const wrong = items?.findLast((s) => s.state === "failed")?.id
-  const picked = chosen ?? (state === "failed" && wrong ? wrong : "")
+  // At a pause that is the state, which the last step left.
+  const rest =
+    state === "input_required" && run.ask?.paused
+      ? steps.findLast((s) => !s.parent && s.state === "done" && !isChoice(s))
+          ?.id
+      : undefined
+  const open = opened ?? rest !== undefined
+  const picked = chosen ?? (state === "failed" && wrong ? wrong : (rest ?? ""))
   const item = items?.find((s) => s.id === picked)
   const step = item?.kind === "step" && steps.find((s) => s.id === item.id)
   const fold = (id: string, shut: boolean) =>
@@ -274,6 +288,15 @@ export function TraceView(props: {
             run={run.id}
             item={item}
             look={lookOf(item, models)}
+            held={props.held}
+            onFork={
+              props.onFork &&
+              step &&
+              (step.again ?? !step.parent) &&
+              step.state === "done"
+                ? (changes) => props.onFork!(step, changes)
+                : undefined
+            }
             actions={
               step && (
                 <>
@@ -579,6 +602,8 @@ function Item(props: {
   item: TraceItem & { has: string[] }
   look: Look
   actions: React.ReactNode
+  held: boolean
+  onFork?: (state: Record<string, unknown>) => void
 }) {
   const { item } = props
   const { found, problem } = useItem(
@@ -615,7 +640,13 @@ function Item(props: {
         gave={found?.gave}
         failed={item.state === "failed"}
       />
-      {found?.state_after && <StatePart of={found.state_after} />}
+      {found?.state_after && (
+        <StatePart
+          of={found.state_after}
+          held={props.held}
+          onFork={props.onFork}
+        />
+      )}
       {work?.command && (
         <Part title="Command" copies={work.command}>
           <Block>{work.command}</Block>
@@ -867,14 +898,39 @@ function Data(props: {
 }
 
 /** The state after a step: what the step changed first, the rest folded. At the end of a run all of it. */
-function StatePart({ of: { values, changed, cut } }: { of: StateAfter }) {
+function StatePart(props: {
+  of: StateAfter
+  held?: boolean
+  onFork?: (state: Record<string, unknown>) => void
+}) {
+  const { values, changed, cut } = props.of
+  // What a person changes: a value, or nothing while what is typed is none.
+  const [edits, setEdits] = useState<Edits | null>(null)
   const names = Object.keys(values)
   const news = names.filter((name) => name in changed)
   const rest = names.filter((name) => !(name in changed))
   const json = JSON.stringify(values, null, 2)
   const after = news.length > 0
   return (
-    <Part title="State" copies={json} raw={json}>
+    <Part
+      title="State"
+      copies={edits ? undefined : json}
+      raw={edits ? undefined : json}
+      extra={
+        props.onFork &&
+        !cut &&
+        !edits && (
+          <Button
+            variant="ghost"
+            size="xs"
+            title="Change it, and go on from here"
+            onClick={() => setEdits({})}
+          >
+            <PencilIcon /> Edit
+          </Button>
+        )
+      }
+    >
       <div className="grid grid-cols-[minmax(0,1fr)] gap-1.5">
         {news.map((name) => (
           <StateField
@@ -883,6 +939,8 @@ function StatePart({ of: { values, changed, cut } }: { of: StateAfter }) {
             value={values[name]}
             added={changed[name]}
             isNew
+            edits={edits}
+            onEdit={setEdits}
           />
         ))}
         {rest.map((name) => (
@@ -891,12 +949,39 @@ function StatePart({ of: { values, changed, cut } }: { of: StateAfter }) {
             name={name}
             value={values[name]}
             isOpen={!after && rest.length < 4}
+            edits={edits}
+            onEdit={setEdits}
           />
         ))}
         {cut && (
           <p className="text-xs text-muted-foreground">
             It became too large, so the rest was not kept
           </p>
+        )}
+        {edits && (
+          <div className="flex items-center gap-2 pt-1.5">
+            <Button
+              size="sm"
+              disabled={
+                props.held ||
+                !Object.keys(edits).length ||
+                Object.values(edits).includes(null)
+              }
+              title="In a new conversation. This run stays as it is"
+              onClick={() =>
+                props.onFork!(
+                  Object.fromEntries(
+                    Object.entries(edits).map(([name, one]) => [name, one!.is])
+                  )
+                )
+              }
+            >
+              <PlayIcon /> Continue from here
+            </Button>
+            <Button variant="ghost" size="sm" onClick={() => setEdits(null)}>
+              Cancel
+            </Button>
+          </div>
         )}
       </div>
     </Part>
@@ -910,8 +995,11 @@ function StateField(props: {
   added?: number | null
   isNew?: boolean
   isOpen?: boolean
+  edits: Edits | null
+  onEdit: (edits: Edits) => void
 }) {
-  const { name, value, added, isNew } = props
+  const { name, value, added, isNew, edits } = props
+  const edited = edits && name in edits
   const [open, setOpen] = useState(isNew || props.isOpen || false)
   const list = Array.isArray(value) ? value : null
   const earlier = added && list ? list.length - added : 0
@@ -944,13 +1032,31 @@ function StateField(props: {
           </span>
         )}
         <span className="flex-1" />
-        {isNew && (
+        {edited && (
+          <span className="shrink-0 text-xs text-primary">Edited</span>
+        )}
+        {isNew && !edits && (
           <span className="shrink-0 text-xs text-ok tabular-nums">
             {added ? `+${added}` : "Changed"}
           </span>
         )}
       </button>
-      {open && (
+      {open && edits && (
+        <div className="px-2 pb-2 pl-7.5">
+          {isCut(value) ? (
+            <p className="text-xs text-muted-foreground">
+              Too long to be kept whole, so it cannot be changed here
+            </p>
+          ) : (
+            <ValueEditor
+              label={name}
+              value={edited ? (edits[name]?.is ?? value) : value}
+              onChange={(one) => props.onEdit({ ...edits, [name]: one })}
+            />
+          )}
+        </div>
+      )}
+      {open && !edits && (
         <div className="grid grid-cols-[minmax(0,1fr)] gap-2 px-2 pb-2 pl-7.5">
           {earlier > 0 && (
             <details>
@@ -978,6 +1084,7 @@ function Part(props: {
   title: string
   copies?: string
   raw?: string
+  extra?: React.ReactNode
   children: React.ReactNode
 }) {
   const [shut, setShut] = useState(false)
@@ -1011,6 +1118,7 @@ function Part(props: {
             JSON
           </Button>
         )}
+        {!shut && props.extra}
         {props.copies && <Copy text={props.copies} />}
       </div>
       {!shut && (

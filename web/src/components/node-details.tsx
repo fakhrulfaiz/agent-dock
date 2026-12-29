@@ -1,4 +1,5 @@
 import {
+  PauseIcon,
   PencilIcon,
   SparklesIcon,
   SplineIcon,
@@ -16,6 +17,7 @@ import type { EditAction, SharedField } from "@/lib/edits"
 import { duration } from "@/lib/format"
 import { linkTo } from "@/lib/route"
 import type { Agent, Crew, GraphNode, Step, Tool, Where } from "@/lib/types"
+import { cn } from "@/lib/utils"
 
 const KINDS: Record<string, string> = {
   function: "Function",
@@ -166,6 +168,8 @@ export function NodeDetails(props: {
   actions: EditAction[]
   onAction: (action: string) => void
   onAsk?: () => void // a coding agent, about this node
+  pausing?: { before: boolean; after: boolean } // whether runs wait there; without it they cannot
+  onPause: (when: "before" | "after") => void
   shared: SharedField[] // of the state
   onClose: () => void
 }) {
@@ -224,7 +228,7 @@ export function NodeDetails(props: {
           <XIcon />
         </Button>
       </header>
-      {(props.actions.length > 0 || props.onAsk) && (
+      {(props.actions.length > 0 || props.onAsk || props.pausing) && (
         <div className="flex flex-wrap gap-1.5 border-b p-2">
           {props.actions.map((a) => {
             const removes = a.id.startsWith("remove")
@@ -249,6 +253,22 @@ export function NodeDetails(props: {
               <SparklesIcon /> Ask
             </Button>
           )}
+          {props.pausing &&
+            (["before", "after"] as const).map((when) => (
+              <Button
+                key={when}
+                size="sm"
+                variant={props.pausing![when] ? "secondary" : "outline"}
+                aria-pressed={props.pausing![when]}
+                title={`Runs wait ${when} this node, so that you can look at the state and change it`}
+                onClick={() => props.onPause(when)}
+              >
+                <PauseIcon
+                  className={cn(props.pausing![when] && "text-warn")}
+                />{" "}
+                Pause {when}
+              </Button>
+            ))}
         </div>
       )}
       <div className="grid min-h-0 grid-cols-[minmax(0,1fr)] content-start gap-4 overflow-y-auto p-3">

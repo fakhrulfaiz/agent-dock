@@ -13,7 +13,7 @@ Unknown fields are ignored. When its input closes, the process ends itself and e
 |---|---|---|
 | `load` | `protocol`, `framework`, `name`, `agent_dir`, `entry`, `input`, `output`, `model`, `env` (names only), `checkpoint` (a file for its saved state), `options` (what only this kind needs), `takes` and `returns` (the names of the fields, for an agent that has them), `tools` (of MCP servers: a list of `name`, `server`, `tool` (its name there), `description` and `schema`. With `server: agents` it asks another agent, and `tool` is the id of that agent. With `server: page` a web page carries it out), `shows` (`state` and `tools`: names a page may see, when there are some), `accepts` (the types of files its model gets), `adapter` and `files` (the folder with the files of all runs; both for the Python worker only) | `loaded` |
 | `describe` | none. Only sent to a kind with `picture` or `offers` | `described` |
-| `run` | `run`, `context` (the conversation), `messages` (a list of `id` and `text`, and `files` when some came with it), `model`, `resume`, `history`, `earlier`, `data`, `record`, `again` | the events of the run |
+| `run` | `run`, `context` (the conversation), `messages` (a list of `id` and `text`, and `files` when some came with it), `model`, `resume`, `history`, `earlier`, `data`, `record`, `again`, `pause`, `more` | the events of the run |
 | `result` | `run`, `id` (of a `call`), `ok`, `text`: what the tool answered, or why it was not used. `pictures`, only when there are some: a list of `id`, `type` (`image/png`, `image/jpeg`, `image/gif` or `image/webp`) and `data` in base64. The text has `[picture <id>]` in the place of each | none |
 | `cancel` | `run`. Only sent to a kind that can stop a run itself; the process of any other kind is ended instead | `cancelled` |
 
@@ -26,6 +26,9 @@ Unknown fields are ignored. When its input closes, the process ends itself and e
 - `again` is only sent to a kind with that ability, for a new conversation: `context` and `step`, the conversation and the id of a step in it. The run begins with the state from before
   that step. `messages` then has the message of the earlier run, only for reading. When what came before the step is gone, or the agent no longer has it, the run ends in an `error` with
   one sentence that says so.
+- `again` may have `state`, for a kind with the ability `fork`: fields with their new values. The run then begins with the state from after the step, with these fields replaced, and that step does not run again.
+- `pause`, for the ability `pause`: `before` and `after`, lists of the names of nodes. The run ends there with an `interrupt` whose `ask` has `paused`; `resume` with the text `Continue` goes on.
+- `more`, for the ability `more`: other fields that the run begins with. `described` lists them as `more`, each with `name` and `type`.
 - `earlier` is only sent to a kind with `history`: a list of `role` (`user` or `assistant`) and `content`, oldest first.
 
 ## Answers
@@ -89,6 +92,7 @@ an `id` that finds what was there before it, also after a restart.
 | `picture` | It answers `describe` with a graph or a crew |
 | `usage` | It reports tokens |
 | `again` | A run can begin with the state from before a step of an earlier one. The id of a step finds that state again. LangGraph and Google ADK save each step themselves. For the others `worker/_dock_points.py` keeps what a step began with |
+| `fork`, `pause`, `more` | It goes on after a step with a changed state, waits at nodes, and takes other fields beside the message. LangGraph |
 
 ## Programs that are not ours
 

@@ -7,6 +7,7 @@ import importlib
 import inspect
 import json
 import os
+import re
 import sys
 import types
 import typing
@@ -14,7 +15,6 @@ from pathlib import Path
 
 from langchain_core.callbacks import BaseCallbackHandler
 from langchain_core.messages import AIMessage, AIMessageChunk, HumanMessage, ToolMessage
-from langgraph.channels import BinaryOperatorAggregate
 from langgraph.checkpoint.sqlite.aio import AsyncSqliteSaver
 from langgraph.errors import GraphBubbleUp
 from langgraph.graph import END, StateGraph
@@ -26,6 +26,9 @@ import _dock_routes
 import dock_tools
 from _dock_calls import Calls, States, said
 from _dock_graph_view import describe_graph
+
+
+GO_ON = "Continue"
 
 
 class Problem(Exception):
@@ -134,7 +137,15 @@ def fitting(name: str, annotation, value):
     try:
         return checked.validate_python(value)
     except ValidationError as error:
-        raise Problem(f"The page sent a value that does not fit: {name}: {error.errors()[0]['msg']}") from None
+        raise Problem(f"A value does not fit: {name}: {error.errors()[0]['msg']}") from None
+
+
+def named(annotation) -> str:
+    """A type in the words of the code, without where it comes from."""
+    if typing.get_origin(annotation) is typing.Annotated:
+        annotation = typing.get_args(annotation)[0]
+    text = annotation.__name__ if isinstance(annotation, type) and not typing.get_args(annotation) else str(annotation)
+    return re.sub(r"\b(?:\w+\.)+", "", text)[:80]
 
 
 def unanswered(messages: list) -> list[ToolMessage]:
@@ -361,24 +372,68 @@ class Adapter:
         saver = await self._saver_context.__aenter__()
         await saver.setup()
         self.graph = compiled.copy({"checkpointer": saver})  # with all else that it was compiled with, such as its store
-        abilities = ["steps", "ask", "models", "keeps", "shared", "picture", "usage", "again", *(["stream"] if self.final else [])]
+        abilities = ["steps", "ask", "models", "keeps", "shared", "picture", "usage", "again", "fork", "pause", "more", *(["stream"] if self.final else [])]
         return {
             "input": self.input or ", ".join(takes), "output": self.output or ", ".join(returns), "inputs": list(inputs), "outputs": list(outputs), "abilities": abilities,
         }
 
     def describe(self) -> dict:
-        return {"graph": describe_graph(self.builder, self.directory)}
+        # What else a run can begin with, beside the message.
+        more = {n: t for n, (t, _) in fields_of(self.builder.input_schema).items() if self.input and n not in (self.input, "messages")}
+        return {"graph": describe_graph(self.builder, self.directory), "more": [{"name": name, "type": named(annotation)} for name, annotation in more.items()]}
 
-    async def branch(self, again: dict, context: str) -> None:
-        """Begins a conversation with the state that was saved before a step of another one."""
+    async def branch(self, again: dict, context: str, seen) -> None:
+        """Begins a conversation with the state that was saved before a step of another one. With `state`, after that step, and with these fields changed."""
+        after = None  # the state that followed the one that is looked at
         async for state in self.graph.aget_state_history({"configurable": {"thread_id": again["context"]}}):
             if any(task.id == again["step"] for task in state.tasks):
-                saver = self.graph.checkpointer
-                saved = await saver.aget_tuple(state.config)
+                changes = again.get("state")
+                if changes is not None and (after is None or (after.metadata or {}).get("source") != "loop"):
+                    raise Problem("This step did not end, so there is no state after it")
+                saver, there = self.graph.checkpointer, {"configurable": {"thread_id": context, "checkpoint_ns": ""}}
+                saved = await saver.aget_tuple((state if changes is None else after).config)
                 # Without what the steps gave that had already ended: all that ran side by side runs again.
-                await saver.aput({"configurable": {"thread_id": context, "checkpoint_ns": ""}}, saved.checkpoint, saved.metadata, {})
+                await saver.aput(there, saved.checkpoint, saved.metadata, {})
+                if changes is not None:
+                    await self.change(there, state, after, changes, seen)
                 return
+            after = state
         raise Problem("The state before this step is no longer there, or the graph has changed too much")
+
+    async def change(self, config: dict, before, after, changes: dict, seen) -> None:
+        from _dock_fork import Unfit, put_back, updates
+
+        types_ = {name: annotation for schema in self.builder.schemas for name, (annotation, _) in fields_of(schema).items()}
+        values = {}
+        for name, value in changes.items():
+            if name not in self.builder.channels:
+                raise Problem(f"The state has no field '{name}'")
+            try:
+                value = put_back(after.values.get(name), value, seen)
+            except Unfit as problem:
+                raise Problem(f"{name}: {problem}") from None
+            except (ValidationError, TypeError, ValueError) as problem:
+                raise Problem(f"A value does not fit: {name}: {str(problem).splitlines()[0]}") from None
+            values[name] = self.instead(name, fitting(name, types_[name], value) if name in types_ else value)
+        try:
+            await self.graph.abulk_update_state(config, [updates(self.builder, before, after, values)])
+        except Unfit as problem:
+            raise Problem(str(problem)) from None
+
+    def instead(self, name: str, value):
+        """In place of what is there. A field that collects would have it added."""
+        if type(self.builder.channels[name]).__name__ not in ("BinaryOperatorAggregate", "DeltaChannel"):
+            return value
+        from langgraph.types import Overwrite
+
+        return Overwrite(value)
+
+    def more(self, request: dict) -> dict:
+        """Other fields of the input that a person filled in."""
+        known, given = fields_of(self.builder.input_schema), request.get("more") or {}
+        if wrong := [name for name in given if name not in known or name in (self.input, "messages")]:
+            raise Problem(f"The input has no other field '{wrong[0]}'")
+        return {name: fitting(name, known[name][0], value) for name, value in given.items()}
 
     def set_by_page(self, request: dict, values: dict) -> dict:
         """What a page changed. It sends all it was shown, and what is still the same stays as it is."""
@@ -386,11 +441,7 @@ class Adapter:
         for name, value in (request.get("page") or {}).items():
             if request["seen"](values.get(name)) == value:
                 continue
-            found[name] = fitting(name, self.page[name], value)
-            if isinstance(self.builder.channels[name], BinaryOperatorAggregate):  # it would be added to what is there
-                from langgraph.types import Overwrite
-
-                found[name] = Overwrite(found[name])
+            found[name] = self.instead(name, fitting(name, self.page[name], value))
         return found
 
     async def run(self, request: dict, emit) -> None:
@@ -401,13 +452,16 @@ class Adapter:
         config = {"configurable": configurable, "callbacks": [usage, tries, _dock_routes.Listener(), *([Used(emit)] if dock_tools.shows["tools"] else []), *([Told(calls)] if calls.on else [])]}
         again = request.get("again")
         if again:
-            await self.branch(again, request["context"])
+            await self.branch(again, request["context"], request["seen"])
         state = await self.graph.aget_state(config)
         pending = [i for task in state.tasks for i in task.interrupts]
         messages = request["messages"]
         joined = "\n\n".join(m["text"] for m in messages)
 
-        if again:
+        # At a pause, "Continue" goes on. Other words are a new message, and the work that waited is dropped.
+        going = request.get("resume") and state.next and not pending and (not self.input or joined.strip().lower() == GO_ON.lower())
+
+        if again or going:
             graph_input = None  # goes on with what is next
         elif request.get("resume") and pending:
             graph_input = Command(resume={pending[0].id: joined}, update=self.set_by_page(request, state.values) or None)
@@ -425,7 +479,7 @@ class Adapter:
                 graph_input = {"messages": [*unanswered(state.values.get("messages", [])), *new]}
             else:
                 graph_input = {self.input: joined}
-            graph_input = {**self.set_by_page(request, state.values), **graph_input}
+            graph_input = {**self.set_by_page(request, state.values), **self.more(request), **graph_input}
         before = {m.id for m in state.values.get("messages", [])} if self.output == "messages" else set()
 
         _dock_routes.telling.set(emit)
@@ -433,7 +487,8 @@ class Adapter:
         inside: set[str] = set()  # the same for graphs inside it
         ended: dict[str, list[str]] = {}  # steps since the state was last told, by the step their graph is in
         streamed, streamed_id = "", None
-        stream = self.graph.astream(graph_input, config, stream_mode=["tasks", "messages", *(["values"] if self.shows or states.on else [])], subgraphs=True)
+        pause = {f"interrupt_{when}": [name for name in names if name in self.builder.nodes] for when, names in (request.get("pause") or {}).items()}
+        stream = self.graph.astream(graph_input, config, **pause, stream_mode=["tasks", "messages", *(["values"] if self.shows or states.on else [])], subgraphs=True)
         async for space, mode, data in without_open_ends(stream, active, inside, emit):
             within = space[-1].rsplit(":", 1)[1] if space else ""
             if mode == "values":
@@ -497,13 +552,17 @@ class Adapter:
                 value = value["question"]
             emit({"type": "interrupt", "question": as_text(value), "usage": usage.total(), **ask})
             return
+        if state.next:
+            question = f"Paused before {', '.join(dict.fromkeys(state.next))}"
+            emit({"type": "interrupt", "question": question, "usage": usage.total(), "ask": {"text": question, "step": None, "paused": True, "choices": [{"name": GO_ON, "kind": "allow_once"}]}})
+            return
         if self.returns:
             reply = as_text({name: values[name] for name in self.returns if name in values})
         elif self.output != "messages":
             reply = as_text(values.get(self.output))
         elif new_replies:
             reply = text_of(new_replies[-1])
-        elif again and (replies := [m for m in values.get("messages", []) if getattr(m, "type", "") == "ai"]):
+        elif (again or going) and (replies := [m for m in values.get("messages", []) if getattr(m, "type", "") == "ai"]):
             reply = text_of(replies[-1])  # given before the step that it began with
         else:
             reply = as_text(values.get(self.fallback)) if self.fallback else ""

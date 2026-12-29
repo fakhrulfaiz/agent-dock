@@ -1,6 +1,7 @@
 // The conversation with one agent. It goes on while another agent is open.
 import { inBase64 } from "./attachments"
 import { cancelTask, get, messageOf, newId, of, rpc } from "./api"
+import { pauses } from "./pauses"
 import type {
   Usage,
   Ask,
@@ -150,6 +151,7 @@ export class Chat extends Watched {
   turns: Turn[] = []
   draft = ""
   files: File[] = [] // that go with the next message
+  more: Record<string, { is: unknown }> = {} // other fields of the state that go with it
   model: string | null = null
   busy = false
   stopping = false
@@ -166,6 +168,13 @@ export class Chat extends Watched {
     this.refresh = refresh
     const before = remembered.get(agent)
     if (before) void this.resume(before)
+  }
+
+  fill(name: string, value: { is: unknown } | null) {
+    this.more = { ...this.more }
+    if (value) this.more[name] = value
+    else delete this.more[name]
+    this.changed()
   }
 
   /** Goes on with an earlier conversation, one of another client too. */
@@ -285,8 +294,8 @@ export class Chat extends Watched {
     this.changed()
   }
 
-  /** Runs a step of an earlier run again, and those after it, in a new conversation. */
-  async again(run: WholeRun, step: Step) {
+  /** Runs a step of an earlier run again, and those after it, in a new conversation. With `state`: goes on after that step, with these fields changed. */
+  async again(run: WholeRun, step: Step, state?: Record<string, unknown>) {
     if (this.busy || this.loading) return
     // A run that went on after a question has the answer as its message. The one that asked first has the message.
     const { runs } = await get<{ runs: WholeRun[] }>(
@@ -302,8 +311,17 @@ export class Chat extends Watched {
       first.message,
       run.model,
       [],
-      { run: run.id, context: run.context, step: step.name },
-      step.id
+      {
+        run: run.id,
+        context: run.context,
+        step: step.name,
+        ...(state && { changed: Object.keys(state) }),
+      },
+      {
+        run: run.id,
+        step: step.id,
+        ...(state && { state: JSON.stringify(state) }),
+      }
     )
   }
 
@@ -312,13 +330,21 @@ export class Chat extends Watched {
     model: string | null = this.model,
     files: File[] = given === undefined ? this.files : [],
     from: Origin | null = null,
-    step = ""
+    again: { run: string; step: string; state?: string } | null = null
   ) {
     const said = given ?? this.draft.trim()
     if (!(said || files.length) || this.busy || this.loading) return
     remembered.set(this.agent, this.context)
     const before = this.last
     if (before?.asked) before.asked = "closed"
+    const filled = Object.entries(this.more)
+    const more =
+      filled.length && !again && before?.state !== "input_required"
+        ? JSON.stringify(
+            Object.fromEntries(filled.map(([name, { is }]) => [name, is]))
+          )
+        : null
+    if (more) this.more = {}
     if (given === undefined) Object.assign(this, { draft: "", files: [] })
     const turn: Turn = {
       id: newId(),
@@ -361,7 +387,9 @@ export class Chat extends Watched {
         ],
         metadata: {
           ...(model && { model }),
-          ...(from && { again: { run: from.run, step } }),
+          ...(again && { again }),
+          ...pauses.sent(this.agent),
+          ...(more && { more }),
         },
       }
       const response = await rpc(this.agent, "SendStreamingMessage", {

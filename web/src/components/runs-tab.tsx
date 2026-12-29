@@ -38,7 +38,7 @@ import {
   type FoundWhole,
 } from "@/lib/runs"
 import { lineOf } from "@/lib/objects"
-import type { Agent } from "@/lib/types"
+import type { Agent, Step } from "@/lib/types"
 import { cn } from "@/lib/utils"
 import { useWatched } from "@/lib/watched"
 
@@ -301,6 +301,14 @@ function Run(props: {
     dock.pin(agent.id, { ...found!, steps }, took, picked)
     go(linkTo(agent.id, "graph"))
   }
+  const again_ = (step: Step, changes?: Record<string, unknown>) =>
+    void chat.again(found!, step, changes).then(
+      () => {
+        dock.showChat(true)
+        go(linkTo(agent.id))
+      },
+      (error) => setProblem(messageOf(error))
+    )
   const waits = state === "input_required"
   const held = chat.busy || chat.loading
   const rewinds = dock.kindOf(agent).again && found?.status !== "running"
@@ -352,7 +360,9 @@ function Run(props: {
             className="text-xs text-muted-foreground underline-offset-3 hover:underline"
             href={linkTo(agent.id, "runs", found.origin.run)}
           >
-            From step {found.origin.step} of an earlier run
+            {found.origin.changed
+              ? `After step ${found.origin.step} of an earlier run, with ${found.origin.changed.join(", ")} changed`
+              : `From step ${found.origin.step} of an earlier run`}
           </a>
         )}
         <span className="flex-1" />
@@ -438,16 +448,10 @@ function Run(props: {
           files={files}
           onGraph={picture ? show : undefined}
           held={held}
-          onAgain={
-            rewinds
-              ? (step) =>
-                  chat.again(found, step).then(
-                    () => {
-                      dock.showChat(true)
-                      go(linkTo(agent.id))
-                    },
-                    (error) => setProblem(messageOf(error))
-                  )
+          onAgain={rewinds ? (step) => again_(step) : undefined}
+          onFork={
+            rewinds && dock.look(agent.id)?.inside?.abilities?.includes("fork")
+              ? again_
               : undefined
           }
         />

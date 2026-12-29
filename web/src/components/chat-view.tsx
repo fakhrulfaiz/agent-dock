@@ -1,5 +1,6 @@
 import {
   ArrowUpIcon,
+  BracesIcon,
   PaperclipIcon,
   PlusIcon,
   SquareIcon,
@@ -48,6 +49,12 @@ import { duration, money, tokens, useNow } from "@/lib/format"
 import { linkTo } from "@/lib/route"
 import type { Agent, Ask, Model } from "@/lib/types"
 import { cn } from "@/lib/utils"
+import {
+  Popover,
+  PopoverContent,
+  PopoverTrigger,
+} from "@/components/ui/popover"
+import { ValueEditor } from "@/components/value-editor"
 import { useWatched } from "@/lib/watched"
 
 /** The models to choose from: those of agent.yaml, else those the agent's program has. */
@@ -74,6 +81,7 @@ export function ChatView(props: { agent: Agent; onHide?: () => void }) {
   useWatched(dock)
   const chat = useWatched(dock.chat(agent.id))
   const box = useRef<HTMLTextAreaElement>(null)
+  const look = dock.look(agent.id)?.inside
   const { models, usual } = offerOf(agent)
   const chosen = models.some((m) => m.id === chat.model) ? chat.model! : usual
   const model = models.length > 1 ? chosen : null
@@ -167,7 +175,9 @@ export function ChatView(props: { agent: Agent; onHide?: () => void }) {
                           className="px-3 text-xs text-muted-foreground underline-offset-3 hover:underline"
                           href={linkTo(agent.id, "runs", turn.from.run)}
                         >
-                          Runs again from step {turn.from.step}
+                          {turn.from.changed
+                            ? `Goes on after ${turn.from.step}, with ${turn.from.changed.join(", ")} changed`
+                            : `Runs again from step ${turn.from.step}`}
                         </a>
                       )}
                     </MessageContent>
@@ -272,6 +282,15 @@ export function ChatView(props: { agent: Agent; onHide?: () => void }) {
                 <PaperclipIcon />
               </InputGroupButton>
             )}
+            {!form &&
+              chat.last?.state !== "input_required" &&
+              (look?.more?.length ?? 0) > 0 && (
+                <MoreInput
+                  key={chat.context}
+                  chat={chat}
+                  fields={look!.more!}
+                />
+              )}
             {models.length > 1 && (
               <ModelPicker
                 models={models}
@@ -311,6 +330,54 @@ export function ChatView(props: { agent: Agent; onHide?: () => void }) {
         </InputGroup>
       </form>
     </section>
+  )
+}
+
+/** Other fields of the state that a run begins with. */
+function MoreInput(props: {
+  chat: Chat
+  fields: { name: string; type: string }[]
+}) {
+  const { chat, fields } = props
+  const filled = Object.keys(chat.more).length
+  return (
+    <Popover>
+      <PopoverTrigger
+        render={
+          <InputGroupButton
+            size={filled ? "sm" : "icon-sm"}
+            aria-label="More input"
+            title="Fill in other fields of the state"
+          />
+        }
+      >
+        <BracesIcon /> {filled > 0 && filled}
+      </PopoverTrigger>
+      <PopoverContent
+        align="start"
+        side="top"
+        className="max-h-[60vh] w-88 max-w-[calc(100vw-2rem)] gap-3 overflow-y-auto"
+      >
+        {fields.map(({ name, type }) => (
+          <div key={name} className="grid gap-1">
+            <div className="flex items-baseline gap-2 text-xs">
+              <span className="font-mono">{name}</span>
+              <span className="min-w-0 truncate text-muted-foreground">
+                {type}
+              </span>
+            </div>
+            <ValueEditor
+              label={name}
+              type={type}
+              value={
+                chat.more[name]?.is ?? (/^str\b/.test(type) ? "" : undefined)
+              }
+              onChange={(one) => chat.fill(name, one?.is === "" ? null : one)}
+            />
+          </div>
+        ))}
+      </PopoverContent>
+    </Popover>
   )
 }
 
@@ -428,6 +495,25 @@ export function Answer(props: {
                         {name}
                       </Button>
                     ))}
+                    {turn.ask.paused && turn.steps.length > 0 && (
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        nativeButton={false}
+                        title="Look at the state here, and change it"
+                        render={
+                          <a
+                            href={linkTo(
+                              agent.id,
+                              "runs",
+                              turn.task ?? turn.id
+                            )}
+                          />
+                        }
+                      >
+                        <BracesIcon /> State
+                      </Button>
+                    )}
                   </div>
                 )}
               </>

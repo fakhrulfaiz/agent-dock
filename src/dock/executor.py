@@ -323,14 +323,36 @@ def user_messages(message: Message) -> tuple[list[dict], str | None, str | None]
     return unique, history, model
 
 
-def again_from(message: Message) -> tuple[str, str] | None:
-    """(run, step) when a message asks to run the rest of an earlier run again."""
+def again_from(message: Message) -> tuple[str, str, dict | None] | None:
+    """(run, step, changes) when a message asks to run the rest of an earlier run again: from that step, or with changes in the state from after it."""
     again = MessageToDict(message.metadata).get("again")
     if again is None:
         return None
     if not isinstance(again, dict) or not all(isinstance(again.get(name), str) for name in ("run", "step")):
         raise AgentError("metadata.again must be {run, step}")
-    return again["run"], again["step"]
+    return again["run"], again["step"], values_of(again.get("state"), "state in metadata.again")
+
+
+def values_of(given, where: str) -> dict | None:
+    """Fields with their values: an object, or its JSON, since the metadata of a message has no whole numbers."""
+    if isinstance(given, str):
+        try:
+            given = json.loads(given)
+        except ValueError:
+            raise AgentError(f"{where} is no JSON") from None
+    if given is not None and (not isinstance(given, dict) or not given):
+        raise AgentError(f"{where} must be an object with at least one field")
+    return given
+
+
+def pause_from(message: Message) -> dict[str, list[str]] | None:
+    """Before and after which steps a run waits, when a message asks for that."""
+    pause = MessageToDict(message.metadata).get("pause")
+    if not pause:
+        return None
+    if not isinstance(pause, dict) or set(pause) - {"before", "after"} or not all(isinstance(names, list) and all(isinstance(one, str) for one in names) for names in pause.values()):
+        raise AgentError("metadata.pause must be {before, after}, each a list of steps")
+    return {when: names for when, names in pause.items() if names} or None
 
 
 class DockExecutor(AgentExecutor):
@@ -532,6 +554,14 @@ class DockExecutor(AgentExecutor):
             return
         if origin and "again" not in run.worker.info["abilities"]:
             raise AgentError(f"{agent.name} cannot run again from a step")
+        if again and again[2] is not None and "fork" not in run.worker.info["abilities"]:
+            raise AgentError(f"The state of {agent.name} cannot be changed")
+        pause = pause_from(message)
+        if pause and "pause" not in run.worker.info["abilities"]:
+            raise AgentError(f"{agent.name} cannot pause at a step")
+        more = values_of(MessageToDict(message.metadata).get("more"), "metadata.more")
+        if more and "more" not in run.worker.info["abilities"]:
+            raise AgentError(f"{agent.name} takes only the message")
         version = await asyncio.to_thread(self.note, agent)
         if files:
             run.files = await asyncio.to_thread(attachments.save, self.files / run.id, files, "person")
@@ -551,7 +581,9 @@ class DockExecutor(AgentExecutor):
         run.work = run.work or Work(run.id, run.worker.run(
             run.id, context=run.context_id, messages=new, model=model or agent.model, attended=run.attended,
             resume=bool(known and known["waiting_task"]), history=None if known else history, **data,
-            **({"again": {"context": origin["context"], "step": again[1]}} if origin else {}),
+            **({"again": {"context": origin["context"], "step": again[1], **({"state": again[2]} if again[2] is not None else {})}} if origin else {}),
+            **({"pause": pause} if pause else {}),
+            **({"more": more} if more and not origin else {}),
             **({"page": run.page["state"]} if run.page and run.page["state"] and not origin else {}),
             **({"earlier": earlier_said} if kept_here else {}),
         ), run.message)
@@ -746,7 +778,7 @@ class DockExecutor(AgentExecutor):
         message = {"id": work.id, "text": text, **({"files": work.sent} if work.sent and "keeps" not in worker.info["abilities"] else {})}
         work.events = worker.run(work.id, context=run.context_id, messages=[message], model=model, attended=run.attended, resume=False, history=None, **({"earlier": work.earlier} if work.earlier else {}))
 
-    def _origin(self, run: Run, again: tuple[str, str]) -> tuple[dict, str]:
+    def _origin(self, run: Run, again: tuple[str, str, dict | None]) -> tuple[dict, str]:
         """The run and the step that a message goes on from, and the message that run began with."""
         found = self.ledger.details(again[0])
         if found is None:
@@ -765,7 +797,7 @@ class DockExecutor(AgentExecutor):
                 if one["status"] != "input_required":
                     break
                 first = one
-        return {"run": found["id"], "context": found["context"], "step": step["name"]}, first["message"]
+        return {"run": found["id"], "context": found["context"], "step": step["name"], **({"changed": list(again[2])} if again[2] is not None else {})}, first["message"]
 
     async def _stop_late(self, run: Run, text: str) -> dict:
         """Its time is over: stops the work, and only then says so."""

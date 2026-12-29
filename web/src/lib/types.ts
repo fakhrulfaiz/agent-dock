@@ -74,6 +74,7 @@ export type Ask = {
   command?: string
   paths?: string[]
   step?: string
+  paused?: boolean // nobody asked: the run waits at a step where a person wanted that
   choices: { name: string; kind?: string }[]
 }
 export type Where = { file: string; line: number }
@@ -226,6 +227,7 @@ export type Inside = {
   models?: Model[]
   model?: string | null
   graph?: Graph
+  more?: { name: string; type: string }[] // what a run can begin with beside the message
   crew?: Crew
   entry?: string
   input?: string
@@ -457,7 +459,12 @@ export type RunFile = {
   size: number
   by: "person" | "agent"
 }
-export type Origin = { run: string; context: string; step: string }
+export type Origin = {
+  run: string
+  context: string
+  step: string
+  changed?: string[] // fields of the state: it went on after that step, with these changed
+}
 export type Caller = {
   agent: string
   name: string

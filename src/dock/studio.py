@@ -285,7 +285,10 @@ class Studio:
         return JSONResponse({"runs": sorted(found, key=lambda run: run["started"], reverse=True)[:RECENT]})
 
     async def run(self, request: Request, agent: Agent) -> dict:
-        found = await asyncio.to_thread(past.one, (await self.host(agent)).ledger.path, request.path_params["run_id"])
+        ledger, run_id = (await self.host(agent)).ledger, request.path_params["run_id"]
+        found = await asyncio.to_thread(past.one, ledger.path, run_id)
+        if found is None and (latest := ledger.latest_of(run_id)):  # the chat knows its task
+            found = await asyncio.to_thread(past.one, ledger.path, latest["id"])
         if found is None:
             raise FileProblem("There is no such run", 404)
         calls = (await self.host(agent)).ledger.calls(found["id"]) if found["kept"] else []
