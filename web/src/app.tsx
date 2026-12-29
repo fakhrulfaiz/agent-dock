@@ -273,6 +273,12 @@ function Spoken({ agent }: { agent: Agent }) {
 /** One part at a time, for a small window. */
 function Small({ agent, list, main }: Parts) {
   const [part, setPart] = useState<"agents" | "main" | "chat">("main")
+  const { chatAsked } = useWatched(dock)
+  const [seen, setSeen] = useState(chatAsked)
+  if (chatAsked !== seen) {
+    setSeen(chatAsked)
+    setPart("chat")
+  }
   const shown = part === "chat" && !agent ? "main" : part
   const parts = [
     ["agents", "Agents"],

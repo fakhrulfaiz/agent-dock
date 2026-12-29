@@ -59,6 +59,7 @@ export type TraceSide = string | TraceMessage[]
 export type TraceWhole = TraceItem & {
   got?: TraceSide
   gave?: TraceSide
+  state_before?: Record<string, unknown>
   state_after?: StateAfter | null
 }
 /** The state of a graph after a step, or at the end of a run. */
@@ -164,11 +165,14 @@ export type GraphNode = {
   source?: string
   asks?: boolean
   decides?: boolean // it chooses what comes next
+  takes?: StateField[] // of the state, when it can run alone
   about?: string
   prompts?: { name: string; text: string }[]
   tools?: Tool[]
   graph?: Graph | null
 }
+/** A field of the state of a graph. The type is in the words of the code, or `messages`. */
+export type StateField = { name: string; type: string }
 export type GraphEdge = {
   from: string
   to: string
@@ -447,7 +451,7 @@ export type PastRun = {
   usage: Usage | null
   spent: Spent | null
   caller: Caller | null // another agent sent the message
-  origin: Origin | null // it ran the rest of an earlier run again
+  origin: Origin | null // it ran the rest of an earlier run again, or one node alone
   files: Omit<RunFile, "run">[]
 }
 /** A file that came with a message or that the agent gave. */
@@ -460,9 +464,10 @@ export type RunFile = {
   by: "person" | "agent"
 }
 export type Origin = {
-  run: string
-  context: string
-  step: string
+  run?: string // none, when a person gave all of the state
+  context?: string
+  step?: string
+  only?: string // the one node that ran
   changed?: string[] // fields of the state: it went on after that step, with these changed
 }
 export type Caller = {

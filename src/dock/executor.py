@@ -151,6 +151,7 @@ class Run:
         self.page: dict | None = None  # with AG-UI: `tools` that the page has, and whether the last one `failed`
         self.values: dict | None = None  # of the state, as a page has them
         self.attended = False  # a person waits, so the fence may ask
+        self.only = False  # it is one node by itself
         self.blocked: list[str] = []  # what the fence refused
         self.work: Work | None = None
         self.spent: dict | None = None  # what this answer cost so far, when the agent says so
@@ -333,6 +334,18 @@ def again_from(message: Message) -> tuple[str, str, dict | None] | None:
     return again["run"], again["step"], values_of(again.get("state"), "state in metadata.again")
 
 
+def only_from(message: Message) -> dict | None:
+    """The one node that a message asks to run, with what it begins with: values, and the step of an earlier run whose state they are put in."""
+    only = MessageToDict(message.metadata).get("only")
+    if only is None:
+        return None
+    begun = only.get("from") if isinstance(only, dict) else None
+    if not isinstance(only, dict) or not isinstance(only.get("node"), str) or begun is not None and not (isinstance(begun, dict) and all(isinstance(begun.get(name), str) for name in ("run", "step"))):
+        raise AgentError("metadata.only must be {node, state, from: {run, step}}")
+    state = only.get("state")
+    return {"node": only["node"], "from": begun, "state": values_of(state, "state in metadata.only") if state not in ({}, "{}") else None}
+
+
 def values_of(given, where: str) -> dict | None:
     """Fields with their values: an object, or its JSON, since the metadata of a message has no whole numbers."""
     if isinstance(given, str):
@@ -490,7 +503,8 @@ class DockExecutor(AgentExecutor):
         elif run.message:
             self.ledger.refuse(run.id, run.context_id, run.task_id, run.message, text, where, run.caller, run.source)
         log.warning("Message to %s failed: %s", self.agent_id, text)
-        self.on_error(self.agent_id, {"message": text, "where": where, "run": run.id if run.message else None})
+        if not run.only:  # a person gave it the state, which may lack something
+            self.on_error(self.agent_id, {"message": text, "where": where, "run": run.id if run.message else None})
         self._release(run)  # free before the client can see the end
         await reply.status(TaskState.TASK_STATE_FAILED, text, {**({"where": where} if where else {}), **run.costs()} or None)
 
@@ -512,6 +526,21 @@ class DockExecutor(AgentExecutor):
         if origin:  # what the agent was told is in its state
             new = new[-1:]
             new[0]["text"] = first
+        known = self.ledger.context(run.context_id)
+        only = only_from(message)
+        if only:
+            if again:
+                raise AgentError("metadata has both again and only. Send one of them")
+            if known:
+                raise AgentError("Running one node needs a new conversation")
+            origin, _ = self._origin(run, (only["from"]["run"], only["from"]["step"], only["state"])) if only["from"] else ({}, "")
+            only = {"node": only["node"], "state": only["state"], **({"from": {"context": origin["context"], "step": only["from"]["step"]}} if origin else {})}
+            origin = {**origin, "only": only["node"]}
+            new = new[-1:]
+            new[0]["text"] = f"Only {only['node']}"
+        elif known and known["waiting_task"] and (last := self.ledger.runs_in(run.context_id)) and (last[-1]["origin"] or {}).get("only"):
+            only, origin = {"node": last[-1]["origin"]["only"]}, last[-1]["origin"]  # it goes on after a question, and still ends after this node
+        run.only = only is not None
         run.message = "\n\n".join(m["text"] for m in new)
         agent = self.load(self.settings.agents_dir, self.agent_id)
         if agent is None:
@@ -527,7 +556,6 @@ class DockExecutor(AgentExecutor):
 
         if not agent.takes and any(part.WhichOneof("content") == "data" for part in message.parts):
             raise AgentError("This agent takes text only")
-        known = self.ledger.context(run.context_id)
         if files and origin:
             raise AgentError("Files cannot come with this. The agent still has those of the first message")
         if files and known and known["waiting_task"]:
@@ -552,7 +580,9 @@ class DockExecutor(AgentExecutor):
             run.work = question.work
         elif run.cancelled:  # stopped while the agent was starting
             return
-        if origin and "again" not in run.worker.info["abilities"]:
+        if only and "only" not in run.worker.info["abilities"]:
+            raise AgentError(f"{agent.name} cannot run one node alone")
+        if again and "again" not in run.worker.info["abilities"]:
             raise AgentError(f"{agent.name} cannot run again from a step")
         if again and again[2] is not None and "fork" not in run.worker.info["abilities"]:
             raise AgentError(f"The state of {agent.name} cannot be changed")
@@ -581,7 +611,8 @@ class DockExecutor(AgentExecutor):
         run.work = run.work or Work(run.id, run.worker.run(
             run.id, context=run.context_id, messages=new, model=model or agent.model, attended=run.attended,
             resume=bool(known and known["waiting_task"]), history=None if known else history, **data,
-            **({"again": {"context": origin["context"], "step": again[1], **({"state": again[2]} if again[2] is not None else {})}} if origin else {}),
+            **({"again": {"context": origin["context"], "step": again[1], **({"state": again[2]} if again[2] is not None else {})}} if again else {}),
+            **({"only": only} if only else {}),
             **({"pause": pause} if pause else {}),
             **({"more": more} if more and not origin else {}),
             **({"page": run.page["state"]} if run.page and run.page["state"] and not origin else {}),
@@ -593,7 +624,7 @@ class DockExecutor(AgentExecutor):
             work.sent, work.earlier = new[-1].get("files") or [], earlier_said
             if known and known["waiting_task"] and paused:
                 paused.asked(known["question"] or "", run.message)
-            work.checking = paused if known and known["waiting_task"] and paused else Checking.of(agent, run.message)
+            work.checking = paused if known and known["waiting_task"] and paused else None if only else Checking.of(agent, run.message)
         checking = work.checking
         work.attended = worker.attended[work.id] = run.attended
         work.files += [{**entry, "path": self.files / run.id / entry["stored"]} for entry in run.files]
@@ -716,7 +747,7 @@ class DockExecutor(AgentExecutor):
         text, streamed = (checking.answer, None) if checking else (event["reply"], event["streamed"])
         answer = text
         try:
-            value = forms.returned(agent, text)
+            value = json.loads(text) if only else forms.returned(agent, text)
         except ValueError as problem:
             await self._fail(run, reply, str(problem))
             return

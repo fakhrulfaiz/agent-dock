@@ -389,6 +389,7 @@ that code before anything is saved.
 - **Add** a node, an agent, a task or a member: fill in what it is and where it belongs. A node can be
   your own function, written right there, one from a file of the agent, a model with a prompt, tools, or a question to a person. **File** can be a new one, such as `steps.py`.
 - **Pull a line** from a node to an empty place: a new node after it. To another node: connects them.
+- **Try** (LangGraph, on a node) changes no code: it [runs only that node](run-again.md#try-one-node-alone), with the state you fill in.
 - **Pause** (LangGraph, on a node), before or after it, changes no code: runs from this page [wait there](run-again.md#stop-at-a-step).
 - **Add**, then **Router**: a node that decides what comes next, by words in the text, by a model, by a person, or by your own code. Give each way out a name and say
   where it goes. A person sees the ways as buttons, and any other answer goes to **Otherwise**. A way can lead back to an earlier node; **Most rounds** ends such a loop. Its lines are labelled with the ways.

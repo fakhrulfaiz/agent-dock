@@ -3,15 +3,25 @@
 from __future__ import annotations
 
 import dataclasses
+from collections import defaultdict
 
 from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, SystemMessage, ToolMessage
+from langgraph.graph import START
 from langgraph.types import Command, StateUpdate
+
+from _dock_graph_view import like as like_graph
 
 MESSAGES = {"human": HumanMessage, "user": HumanMessage, "ai": AIMessage, "assistant": AIMessage, "system": SystemMessage, "tool": ToolMessage}
 
 
 class Unfit(Exception):
     """A value that cannot be put into the state."""
+
+
+def as_message(value):
+    """A message as the page has it, as one of LangChain. Anything else stays."""
+    kind = MESSAGES.get(str(value.get("type") or value.get("role"))) if isinstance(value, dict) and "content" in value else None
+    return kind(**{name: one for name, one in value.items() if name not in ("type", "role")}) if kind else value
 
 
 def put_back(old, new, read):
@@ -89,3 +99,12 @@ def updates(builder, before, after, values: dict) -> list[StateUpdate]:
             value = Command(update=value, goto=[task.name for task in after.tasks if task.name not in drawn])
         found.append(StateUpdate(value, name))
     return found
+
+
+def alone(graph, name: str):
+    """The graph with only one way in, straight to this node. What comes after it stays, so that the node still decides where it would go."""
+    builder = like_graph(graph.builder)
+    builder.edges = {(begin, end) for begin, end in builder.edges if begin != START} | {(START, name)}
+    builder.branches = defaultdict(dict, {begin: ways for begin, ways in builder.branches.items() if begin != START})
+    made = builder.compile(checkpointer=graph.checkpointer, store=graph.store, cache=getattr(graph, "cache", None), name=graph.name)
+    return made.copy({one: getattr(graph, one) for one in ("config", "step_timeout", "retry_policy") if hasattr(graph, one)})

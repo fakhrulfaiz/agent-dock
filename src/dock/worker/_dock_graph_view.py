@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import ast
+import copy
 import functools
 import inspect
 import re
@@ -19,8 +20,15 @@ MAX_DEPTH = 4
 PROMPT_NAME = re.compile(r"prompt|instruction|system", re.IGNORECASE)
 
 
+def like(builder: StateGraph) -> StateGraph:
+    """The same graph, to be compiled once more. LangGraph refuses that when compiling added a node for all errors."""
+    found = copy.copy(builder)
+    found.nodes = {name: node for name, node in builder.nodes.items() if name != "__default_error_handler__"}
+    return found
+
+
 def describe_graph(builder: StateGraph, directory: Path, depth: int = 0) -> dict:
-    drawn = builder.compile().get_graph()
+    drawn = like(builder).compile().get_graph()
     nodes = []
     for name in drawn.nodes:
         if name in (START, END):

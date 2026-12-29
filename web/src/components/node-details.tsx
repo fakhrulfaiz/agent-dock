@@ -4,18 +4,20 @@ import {
   EllipsisIcon,
   PauseIcon,
   PencilIcon,
+  PlayIcon,
   SparklesIcon,
   SplineIcon,
   Trash2Icon,
   XIcon,
 } from "lucide-react"
-import { useEffect, useRef } from "react"
+import { useEffect, useRef, useState } from "react"
 
 import { Listing } from "@/components/code"
 import { Menu, type MenuItem } from "@/components/menu"
 import { State } from "@/components/state"
 import { Tries } from "@/components/steps"
 import { StepInOut } from "@/components/trace-view"
+import { TryNode } from "@/components/try-node"
 import { Button } from "@/components/ui/button"
 import type { EditAction, SharedField } from "@/lib/edits"
 import { duration } from "@/lib/format"
@@ -174,9 +176,12 @@ export function NodeDetails(props: {
   pausing?: { before: boolean; after: boolean } // whether runs wait there; without it they cannot
   onPause: (when: "before" | "after") => void
   shared: SharedField[] // of the state
+  canTry: boolean // it can run alone
+  nameOf: (node: string) => string
   onClose: () => void
 }) {
   const { node, crew, path, steps, where } = props
+  const [trying, setTrying] = useState(false)
   const panel = useRef<HTMLElement>(null)
   // Whoever opened it with the keyboard goes on from here; Escape leads back.
   useEffect(() => panel.current?.focus({ preventScroll: true }), [])
@@ -213,11 +218,9 @@ export function NodeDetails(props: {
       icon: SparklesIcon,
       onPick: props.onAsk,
     })
-  const named = (how: "reads" | "writes") =>
-    props.shared
-      .filter((f) => f[how].includes(path))
-      .map((f) => f.name)
-      .join(", ")
+  const touched = (how: "reads" | "writes") =>
+    props.shared.filter((f) => f[how].includes(path)).map((f) => f.name)
+  const own = steps.filter((s) => s.path === path)
   return (
     <aside
       ref={panel}
@@ -253,7 +256,10 @@ export function NodeDetails(props: {
           <XIcon />
         </Button>
       </header>
-      {(props.actions.length > 0 || props.onAsk || props.pausing) && (
+      {(props.actions.length > 0 ||
+        props.onAsk ||
+        props.pausing ||
+        props.canTry) && (
         <div className="flex flex-wrap items-center gap-1.5 border-b px-3 py-2">
           {first && (
             <Button
@@ -264,17 +270,29 @@ export function NodeDetails(props: {
               <PencilIcon /> {first.label}
             </Button>
           )}
+          {props.canTry && (
+            <Button
+              size="sm"
+              variant={trying ? "secondary" : "outline"}
+              aria-expanded={trying}
+              title="Run only this node"
+              onClick={() => setTrying(!trying)}
+            >
+              <PlayIcon /> Try
+            </Button>
+          )}
           {props.pausing && (
             <Menu
               button={
                 <Button
-                  size="sm"
+                  size="icon-sm"
+                  aria-label="Pause"
                   variant={
                     props.pausing.before || props.pausing.after
                       ? "secondary"
                       : "outline"
                   }
-                  title="Runs wait here, so that you can look at the state and change it"
+                  title="Pause here, to look at the state and change it"
                 />
               }
               className="w-44"
@@ -286,7 +304,7 @@ export function NodeDetails(props: {
                 onPick: () => props.onPause(when),
               }))}
             >
-              <PauseIcon /> Pause
+              <PauseIcon />
             </Menu>
           )}
           {others.length > 0 && (
@@ -307,18 +325,33 @@ export function NodeDetails(props: {
         </div>
       )}
       <div className="grid min-h-0 grid-cols-[minmax(0,1fr)] content-start gap-4 overflow-y-auto p-3">
+        {trying && (
+          <TryNode
+            agent={props.agent}
+            node={path}
+            takes={node.takes ?? []}
+            reads={touched("reads")}
+            shown={
+              props.run && own.length
+                ? { run: props.run, step: own.at(-1)!.id }
+                : null
+            }
+            nameOf={props.nameOf}
+            onClose={() => setTrying(false)}
+          />
+        )}
         {steps.length > 0 && !member && (
           <InRun
             agent={props.agent}
-            steps={steps.filter((s) => s.path === path)}
+            steps={own}
             run={props.run}
             problem={props.problem}
             where={where}
           />
         )}
         <Text label="What it is for" text={node.about} />
-        <Text label="Reads from the state" text={named("reads")} />
-        <Text label="Writes to the state" text={named("writes")} />
+        <Text label="Reads from the state" text={touched("reads").join(", ")} />
+        <Text label="Writes to the state" text={touched("writes").join(", ")} />
         <Inner node={node} path={path} steps={steps} />
         {member && (
           <>

@@ -30,6 +30,17 @@ Change what you like and press **Continue from here**. That step does not run ag
 
 Pauses are yours alone: they stay in this tab, until you press them off or close it. Your apps and other people never stop there. A node inside a graph that is itself a node cannot be paused at.
 
+## Try one node alone
+
+*LangGraph.* Press a node on the graph, then **Try**. Fill in the state it reads and press **Run**: only that node runs, and you see what it wrote and which node would come next.
+
+- When the graph shows a run, the form is filled in with what the node got there. Change one value and compare.
+- The fields the node reads come first, the rest is under **other fields**. An empty field is left out, or stays as it was in that run.
+- The node is real: its model costs money, and its tools do what they do.
+- A node that asks something asks here too. After your answer it still ends after this node.
+- When the choice of the next node fails, for example because a field is empty, it says so. What the node wrote is still there.
+- Each try is a run of its own, called *Only write*, under **Runs**. The conversation in the chat stays as it was.
+
 ## What you can begin with
 
 | Agent | Steps with an arrow |
@@ -59,6 +70,9 @@ A program does the same over [A2A](use-from-your-app.md#a2a) with the token of a
 `"again": {"run": "<id of the run>", "step": "<id of the step>"}`. Both ids are in `GET /agents/<id>/runs/<run>`; a step with `"again": false` cannot be chosen, and
 neither can one with a `parent` and without `"again": true`. The text of the message is not used.
 
+With LangGraph, `"only": {"node": "write", "state": {"topic": "delivery"}}` in the metadata of a new conversation runs that one node. With `"from": {"run": "…", "step": "…"}` in it, the state
+is the one before that step, with your values in it. The answer is `{"wrote": {…}, "next": ["send"]}`, with `unclear` when the next node could not be chosen.
+
 With LangGraph, `"state": {"draft": "…"}` in `again` goes on after that step with these values. In the metadata of any message, `"pause": {"before": ["send"], "after": []}`
 waits at those nodes, and `"more": {"customer": "Anna"}` fills other fields of the state at the start. Numbers in the metadata of A2A have no whole ones,
-so `state` and `more` may also be a text with the JSON in it.
+so `state` (in both) and `more` may also be a text with the JSON in it.

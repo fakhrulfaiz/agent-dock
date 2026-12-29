@@ -108,6 +108,7 @@ const SOURCES: Record<string, string> = {
   terminal: "Terminal",
   workflow: "Workflow of Agentry",
   again: "Run again from a step",
+  only: "One node alone",
   unknown: "Not known",
 }
 export function sourceOf(id: string, name: string | null) {

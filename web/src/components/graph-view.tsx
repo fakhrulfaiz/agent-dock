@@ -786,7 +786,7 @@ function Board({ agent, inside }: { agent: Agent; inside: Inside }) {
             crew={inside.crew}
             path={open.path}
             steps={steps}
-            run={pinned?.run ?? foreign?.task ?? chat.task}
+            run={pinned?.run ?? foreign?.task ?? mine?.task ?? chat.task}
             problem={wrong?.problem ?? ""}
             where={wrong?.where ?? null}
             actions={offers?.nodes[open.path] ?? []}
@@ -814,6 +814,12 @@ function Board({ agent, inside }: { agent: Agent; inside: Inside }) {
                 : undefined
             }
             shared={shared?.fields ?? []}
+            canTry={
+              (inside.abilities?.includes("only") ?? false) &&
+              open.node.takes !== undefined &&
+              !open.path.includes(":")
+            }
+            nameOf={nameAt}
             onClose={close}
           />
         ) : sharing && offers && shared ? (

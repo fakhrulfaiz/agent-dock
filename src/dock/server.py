@@ -166,7 +166,7 @@ async def not_its_own(request: Request, ledger: Ledger, app: str) -> Response | 
             of_task = ledger.context_of(task)
             if of_task is None or not ledger.belongs(of_task, app):
                 return JSONResponse({"error": "There is no such task"}, 404)
-        if sends and ("again" in params.message.metadata or "pause" in params.message.metadata):  # they name a run and its steps, and an app sees none
+        if sends and any(name in params.message.metadata for name in ("again", "pause", "only")):  # they name a run and its steps, and an app sees none
             return JSONResponse({"error": "The token of an app cannot do this"}, 403)
         if sends and not task and not conversation:
             return JSONResponse({"error": "Send a contextId, which names the conversation"}, 422)

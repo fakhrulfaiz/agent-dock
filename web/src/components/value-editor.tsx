@@ -1,5 +1,5 @@
 // A value of the state of a graph, to be changed: text as text, messages one by one, and anything else as JSON.
-import { Trash2Icon } from "lucide-react"
+import { PlusIcon, Trash2Icon } from "lucide-react"
 import { useState } from "react"
 
 import { Button } from "@/components/ui/button"
@@ -24,6 +24,9 @@ const areMessages = (value: unknown): value is Message[] =>
   ) &&
   value.every((one) => typeof one.content === "string")
 
+const isEmpty = (value: unknown): value is Message[] =>
+  Array.isArray(value) && value.length === 0
+
 /** Whether a part of it was too long to be kept, so that saving it would lose something. */
 export function isCut(value: unknown): boolean {
   if (typeof value === "string")
@@ -42,11 +45,12 @@ export function ValueEditor(props: {
   label: string
   value: unknown
   type?: string // as the code says, when it has no value yet
+  placeholder?: string
   /** The new value, or nothing while what is typed is no value. */
   onChange: (value: { is: unknown } | null) => void
 }) {
   const { label, value, onChange } = props
-  if (areMessages(value))
+  if (areMessages(value) || (props.type === "messages" && isEmpty(value)))
     return (
       <ul className="grid gap-2">
         {value.map((one, i) => (
@@ -66,6 +70,7 @@ export function ValueEditor(props: {
             <Textarea
               aria-label={`${label}, message ${i + 1}`}
               className="max-h-60 min-h-9 text-sm"
+              placeholder={props.placeholder}
               value={one.content}
               onChange={(e) =>
                 onChange({
@@ -75,6 +80,25 @@ export function ValueEditor(props: {
             />
           </li>
         ))}
+        <li>
+          <Button
+            variant="ghost"
+            size="xs"
+            onClick={() =>
+              onChange({
+                is: [
+                  ...value,
+                  {
+                    type: value.at(-1)?.type === "human" ? "ai" : "human",
+                    content: "",
+                  },
+                ],
+              })
+            }
+          >
+            <PlusIcon /> Message
+          </Button>
+        </li>
       </ul>
     )
   if (typeof value === "boolean" || props.type === "bool")
@@ -95,6 +119,7 @@ export function ValueEditor(props: {
     return (
       <Textarea
         aria-label={label}
+        placeholder={props.placeholder}
         className="max-h-80 min-h-9 text-sm"
         value={value}
         onChange={(e) => onChange({ is: e.target.value })}
@@ -106,6 +131,7 @@ export function ValueEditor(props: {
 function JsonEditor(props: {
   label: string
   value: unknown
+  placeholder?: string
   onChange: (value: { is: unknown } | null) => void
 }) {
   const [text, setText] = useState(
@@ -116,6 +142,7 @@ function JsonEditor(props: {
     <Textarea
       aria-label={props.label}
       aria-invalid={wrong}
+      placeholder={props.placeholder}
       spellCheck={false}
       className="max-h-80 min-h-9 font-mono text-xs"
       value={text}

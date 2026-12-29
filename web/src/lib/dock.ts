@@ -102,6 +102,7 @@ class Dock extends Watched {
   typing = new Map<string, unknown>() // other things typed and not saved, by agent and part
   boards = new Map<string, Board>()
   chatOpen = kept.get("chat") !== "shut"
+  chatAsked = 0 // how often something opened it, which a small window goes to
   newAgent: NewAgent | null = null // the form, over a look at another part
   signedIn = Boolean(token.get())
   loaded = false
@@ -222,6 +223,7 @@ class Dock extends Watched {
 
   showChat(open: boolean) {
     this.chatOpen = open
+    if (open) this.chatAsked++
     kept.set("chat", open ? "open" : "shut")
     this.changed()
   }

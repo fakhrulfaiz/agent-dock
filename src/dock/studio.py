@@ -319,7 +319,7 @@ class Studio:
         found = next((one for one in items if one["id"] == request.path_params["item"]), None)
         if found is None:
             raise FileProblem("This step was not kept", 404)
-        return {**found, "state_after": tracing.state_after(changes, found["id"])}
+        return {**found, "state_before": tracing.state_before(changes, found["id"]), "state_after": tracing.state_after(changes, found["id"])}
 
     async def conversation(self, request: Request, agent: Agent) -> dict:
         """What was said in one conversation, so the page can go on with it after a reload."""

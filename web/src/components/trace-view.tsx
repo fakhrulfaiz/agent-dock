@@ -562,7 +562,9 @@ function Whole(props: {
       {(asks || run.status === "completed") && run.output && (
         <Part title={asks ? "Question" : "Reply"} copies={run.output}>
           <div className="text-sm">
-            <ObjectText text={agent.returns.length ? run.output : ""}>
+            <ObjectText
+              text={agent.returns.length || run.origin?.only ? run.output : ""}
+            >
               <Reply text={run.output} />
             </ObjectText>
           </div>

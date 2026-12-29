@@ -172,14 +172,16 @@ export function ChatView(props: { agent: Agent; onHide?: () => void }) {
                           </BubbleContent>
                         </Bubble>
                       )}
-                      {turn.from && (
+                      {turn.from?.run && (
                         <a
                           className="px-3 text-xs text-muted-foreground underline-offset-3 hover:underline"
                           href={linkTo(agent.id, "runs", turn.from.run)}
                         >
-                          {turn.from.changed
-                            ? `Goes on after ${turn.from.step}, with ${turn.from.changed.join(", ")} changed`
-                            : `Runs again from step ${turn.from.step}`}
+                          {turn.from.only
+                            ? `With the state before ${turn.from.step} in an earlier run`
+                            : turn.from.changed
+                              ? `Goes on after ${turn.from.step}, with ${turn.from.changed.join(", ")} changed`
+                              : `Runs again from step ${turn.from.step}`}
                         </a>
                       )}
                     </MessageContent>
@@ -439,7 +441,9 @@ export function Answer(props: {
         )}
         {turn.plan && turn.plan.length > 0 && <Plan entries={turn.plan} />}
         {turn.answer && (
-          <ObjectText text={agent.returns.length ? turn.answer : ""}>
+          <ObjectText
+            text={agent.returns.length || turn.from?.only ? turn.answer : ""}
+          >
             <Reply text={turn.answer} />
           </ObjectText>
         )}

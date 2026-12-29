@@ -124,6 +124,7 @@ function turnOf(run: WholeRun, open: boolean): Turn {
   const text = run.output ?? ""
   return {
     id: run.id,
+    task: run.task,
     said: run.message,
     from: run.origin,
     steps: run.steps,
@@ -349,7 +350,12 @@ export class Chat extends Watched {
     const turn: Turn = {
       id: newId(),
       said,
-      from,
+      // An answer to one node alone still belongs to that.
+      from:
+        from ??
+        (before?.state === "input_required" && before.from?.only
+          ? before.from
+          : null),
       steps: [],
       told: [],
       plan: null,

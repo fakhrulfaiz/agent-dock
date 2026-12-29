@@ -355,14 +355,16 @@ function Run(props: {
             Asked by {found.caller.name}
           </a>
         )}
-        {found?.origin && (
+        {found?.origin?.run && (
           <a
             className="text-xs text-muted-foreground underline-offset-3 hover:underline"
             href={linkTo(agent.id, "runs", found.origin.run)}
           >
-            {found.origin.changed
-              ? `After step ${found.origin.step} of an earlier run, with ${found.origin.changed.join(", ")} changed`
-              : `From step ${found.origin.step} of an earlier run`}
+            {found.origin.only
+              ? `With the state before ${found.origin.step} in an earlier run`
+              : found.origin.changed
+                ? `After step ${found.origin.step} of an earlier run, with ${found.origin.changed.join(", ")} changed`
+                : `From step ${found.origin.step} of an earlier run`}
           </a>
         )}
         <span className="flex-1" />

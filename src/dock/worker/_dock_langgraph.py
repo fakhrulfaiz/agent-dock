@@ -296,12 +296,14 @@ class Usage(BaseCallbackHandler):
         }
 
 
-async def without_open_ends(stream, active: dict, inside: set, emit):
-    """The stream; when it breaks, says which nodes were at work."""
+async def without_open_ends(stream, active: dict, inside: set, emit, ends):
+    """The stream; when it breaks, says which nodes were at work. `ends`: whether that is only the end of it."""
     try:
         async for event in stream:
             yield event
-    except Exception:
+    except Exception as problem:
+        if ends(problem):
+            return
         for key in [*active, *inside]:
             emit({"type": "node", "id": key, "state": "failed"})
         raise
@@ -372,7 +374,7 @@ class Adapter:
         saver = await self._saver_context.__aenter__()
         await saver.setup()
         self.graph = compiled.copy({"checkpointer": saver})  # with all else that it was compiled with, such as its store
-        abilities = ["steps", "ask", "models", "keeps", "shared", "picture", "usage", "again", "fork", "pause", "more", *(["stream"] if self.final else [])]
+        abilities = ["steps", "ask", "models", "keeps", "shared", "picture", "usage", "again", "fork", "pause", "more", "only", *(["stream"] if self.final else [])]
         return {
             "input": self.input or ", ".join(takes), "output": self.output or ", ".join(returns), "inputs": list(inputs), "outputs": list(outputs), "abilities": abilities,
         }
@@ -380,7 +382,25 @@ class Adapter:
     def describe(self) -> dict:
         # What else a run can begin with, beside the message.
         more = {n: t for n, (t, _) in fields_of(self.builder.input_schema).items() if self.input and n not in (self.input, "messages")}
-        return {"graph": describe_graph(self.builder, self.directory), "more": [{"name": name, "type": named(annotation)} for name, annotation in more.items()]}
+        graph = describe_graph(self.builder, self.directory)
+        for node in graph["nodes"]:
+            if node["id"] in self.builder.nodes:
+                node["takes"] = [{"name": name, "type": "messages" if self.has_messages(name, annotation) else named(annotation)} for name, annotation in self.taken_by(node["id"]).items()]
+        return {"graph": graph, "more": [{"name": name, "type": named(annotation)} for name, annotation in more.items()]}
+
+    def taken_by(self, node: str) -> dict:
+        """The fields of the state that a node gets, with their types."""
+        for schema in (getattr(self.builder.nodes[node], "input_schema", None), self.builder.state_schema):
+            try:
+                found = {name: annotation for name, (annotation, _) in fields_of(schema).items() if name in self.builder.channels}
+            except Exception:  # a type that says nothing of its fields
+                continue
+            if found:
+                return found
+        return {}
+
+    def has_messages(self, name: str, annotation) -> bool:
+        return "add_messages" in getattr(getattr(self.builder.channels.get(name), "operator", None), "__name__", "") or bool(re.match(r"(list|Sequence)\[.*Message", named(annotation)))
 
     async def branch(self, again: dict, context: str, seen) -> None:
         """Begins a conversation with the state that was saved before a step of another one. With `state`, after that step, and with these fields changed."""
@@ -401,24 +421,46 @@ class Adapter:
         raise Problem("The state before this step is no longer there, or the graph has changed too much")
 
     async def change(self, config: dict, before, after, changes: dict, seen) -> None:
-        from _dock_fork import Unfit, put_back, updates
+        from _dock_fork import Unfit, updates
+
+        values = self.typed(changes, after.values, seen)
+        try:
+            await self.graph.abulk_update_state(config, [updates(self.builder, before, after, values)])
+        except Unfit as problem:
+            raise Problem(str(problem)) from None
+
+    def typed(self, given: dict, there: dict, seen) -> dict:
+        """Values from a page as what the code has there, to be put in place of those that are `there`."""
+        from _dock_fork import Unfit, as_message, put_back
 
         types_ = {name: annotation for schema in self.builder.schemas for name, (annotation, _) in fields_of(schema).items()}
         values = {}
-        for name, value in changes.items():
+        for name, value in given.items():
             if name not in self.builder.channels:
                 raise Problem(f"The state has no field '{name}'")
             try:
-                value = put_back(after.values.get(name), value, seen)
+                value = put_back(there.get(name), value, seen)
+                if isinstance(value, list) and self.has_messages(name, types_.get(name)):
+                    value = [as_message(one) for one in value]
             except Unfit as problem:
                 raise Problem(f"{name}: {problem}") from None
             except (ValidationError, TypeError, ValueError) as problem:
                 raise Problem(f"A value does not fit: {name}: {str(problem).splitlines()[0]}") from None
             values[name] = self.instead(name, fitting(name, types_[name], value) if name in types_ else value)
-        try:
-            await self.graph.abulk_update_state(config, [updates(self.builder, before, after, values)])
-        except Unfit as problem:
-            raise Problem(str(problem)) from None
+        return values
+
+    async def begin_alone(self, only: dict, seen) -> Command:
+        """The state that one node begins with: that before a step of another conversation when there is one, with the given values in it."""
+        there, begun = {}, only.get("from")
+        if begun:
+            async for state in self.graph.aget_state_history({"configurable": {"thread_id": begun["context"]}}):
+                if any(task.id == begun["step"] for task in state.tasks):
+                    there = {name: value for name, value in state.values.items() if name in self.builder.channels}
+                    break
+            else:
+                raise Problem("The state before this step is no longer there, or the graph has changed too much")
+        values = {**{name: self.instead(name, value) for name, value in there.items()}, **self.typed(only.get("state") or {}, there, seen)}
+        return Command(goto=only["node"], update=values or None)
 
     def instead(self, name: str, value):
         """In place of what is there. A field that collects would have it added."""
@@ -450,10 +492,16 @@ class Adapter:
         if request.get("model"):
             configurable["model"] = request["model"]
         config = {"configurable": configurable, "callbacks": [usage, tries, _dock_routes.Listener(), *([Used(emit)] if dock_tools.shows["tools"] else []), *([Told(calls)] if calls.on else [])]}
-        again = request.get("again")
+        again, only, graph = request.get("again"), request.get("only"), self.graph
+        if only:
+            from _dock_fork import alone
+
+            if only["node"] not in self.builder.nodes:
+                raise Problem(f"The graph has no node '{only['node']}'")
+            graph = alone(self.graph, only["node"])
         if again:
             await self.branch(again, request["context"], request["seen"])
-        state = await self.graph.aget_state(config)
+        state = await graph.aget_state(config)
         pending = [i for task in state.tasks for i in task.interrupts]
         messages = request["messages"]
         joined = "\n\n".join(m["text"] for m in messages)
@@ -465,6 +513,8 @@ class Adapter:
             graph_input = None  # goes on with what is next
         elif request.get("resume") and pending:
             graph_input = Command(resume={pending[0].id: joined}, update=self.set_by_page(request, state.values) or None)
+        elif only:
+            graph_input = await self.begin_alone(only, request["seen"])
         else:
             if state.next:  # left mid-node by a stop or a failure: drop that work
                 await self.graph.aupdate_state(config, None, as_node=END)
@@ -487,9 +537,20 @@ class Adapter:
         inside: set[str] = set()  # the same for graphs inside it
         ended: dict[str, list[str]] = {}  # steps since the state was last told, by the step their graph is in
         streamed, streamed_id = "", None
+        wrote: dict = {}  # by the one node that runs, when only that is asked for
+        unclear: list[str] = []  # why it is not known what would come next
+
+        def ends(problem: Exception) -> bool:
+            """A node that wrote something is done. What failed then is the choice of the next one, which may need more of the state."""
+            if only and wrote:
+                unclear.append(f"{type(problem).__name__}: {problem}".splitlines()[0])
+            return bool(unclear)
+
         pause = {f"interrupt_{when}": [name for name in names if name in self.builder.nodes] for when, names in (request.get("pause") or {}).items()}
-        stream = self.graph.astream(graph_input, config, **pause, stream_mode=["tasks", "messages", *(["values"] if self.shows or states.on else [])], subgraphs=True)
-        async for space, mode, data in without_open_ends(stream, active, inside, emit):
+        if only:
+            pause = {"interrupt_after": [only["node"]]}
+        stream = graph.astream(graph_input, config, **pause, stream_mode=["tasks", "messages", *(["values"] if self.shows or states.on else [])], subgraphs=True)
+        async for space, mode, data in without_open_ends(stream, active, inside, emit, ends):
             within = space[-1].rsplit(":", 1)[1] if space else ""
             if mode == "values":
                 states.now(data, ended.pop(within, ()), within)
@@ -513,10 +574,15 @@ class Adapter:
                 else:
                     active.pop(key, None)
                     inside.discard(key)
-                    state = "failed" if data.get("error") else "waiting" if data.get("interrupts") else "done"
+                    result = data.get("result")
+                    if only and not space and isinstance(result, dict):
+                        wrote.update(result)
+                    state = "failed" if data.get("error") and not (only and wrote and not space) else "waiting" if data.get("interrupts") else "done"
                     if state == "done":
                         ended.setdefault(within, []).append(key)
                     failed = tries.failed.get(key)
+                    if failed and state == "done" and data.get("error"):  # the choice after it, which is told on its own
+                        failed = failed[:-1]
                     emit({"type": "node", "id": key, "state": state, "gave": data.get("result") or None, **({"tries": failed} if failed else {})})
                 continue
             message, meta = data
@@ -525,6 +591,7 @@ class Adapter:
                 emit({"type": "thought", "text": thought})
             if (
                 node in self.final
+                and not only
                 and list(active.values()) == [node]
                 and "|" not in meta.get("langgraph_checkpoint_ns", "")
                 and isinstance(message, (AIMessage, AIMessageChunk))
@@ -536,7 +603,7 @@ class Adapter:
                 streamed += text
                 emit({"type": "token", "text": text})
 
-        state = await self.graph.aget_state(config)
+        state = await graph.aget_state(config)
         values = state.values
         if self.output == "messages":
             new_replies = [m for m in values.get("messages", []) if getattr(m, "type", "") == "ai" and m.id not in before]
@@ -551,6 +618,10 @@ class Adapter:
                     ask = {"ask": {"text": as_text(value["question"]), "step": None, "choices": [{"name": one, "kind": "other"} for one in choices]}}
                 value = value["question"]
             emit({"type": "interrupt", "question": as_text(value), "usage": usage.total(), **ask})
+            return
+        if only:
+            reply = {"wrote": request["seen"](wrote), "next": [] if unclear else list(dict.fromkeys(state.next)), **({"unclear": unclear[0]} if unclear else {})}
+            emit({"type": "done", "reply": as_text(reply), "streamed": "", "usage": usage.total()})
             return
         if state.next:
             question = f"Paused before {', '.join(dict.fromkeys(state.next))}"

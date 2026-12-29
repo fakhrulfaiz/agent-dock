@@ -109,6 +109,15 @@ def state_after(changes: list[dict], step: str = "") -> dict | None:
     return {"values": values, "changed": changed, **({"cut": True} if not step and any("cut" in one for one in changes) else {})} if values else None
 
 
+def state_before(changes: list[dict], step: str) -> dict:
+    """The fields of the state with which a step began."""
+    own = next((i for i, one in enumerate(changes) if step in one["after"]), len(changes))
+    of = changes[own]["of"] if own < len(changes) else ""
+    # What came before a step that never ended is all that there is: nothing follows it.
+    before = [{**one, "after": ["before"]} for one in changes[:own] if one["of"] == of]
+    return (state_after(before, "before") or {"values": {}})["values"]
+
+
 def outline(items: list[dict]) -> list[dict]:
     """Without what went in and out, which may be long. `has` names what there is to read."""
     left_out = ("got", "gave", "work", "tries")

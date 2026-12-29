@@ -26,7 +26,7 @@ DETAILS = {
     "caller": "TEXT",  # the agent that asked for it, see dock.team
     "files": "TEXT",  # that came with it or that it gave, see dock.attachments
     "spent": "TEXT",  # what it cost and how full the conversation is, when the program says so
-    "origin": "TEXT",  # the run it goes on from, and the step it began with
+    "origin": "TEXT",  # the run it goes on from, and the step it began with. `only`: the one node that ran
     "calls": "TEXT",  # of models and tools, and what changed in the state, see dock.tracing
 }
 # What stays of every run, for dock.past. Beside `started` and the others, as an older agent-dock empties those of older runs.
@@ -34,7 +34,7 @@ KEPT = {
     "at": "REAL",  # when it began, or for the oldest when it ended
     "took": "REAL",  # seconds; 0 when it was refused, nothing when that is not known
     "tokens_in": "INTEGER", "tokens_out": "INTEGER", "tokens_cached": "INTEGER", "cost": "REAL", "currency": "TEXT",
-    "source": "TEXT",  # who sent the message: page, a2a, json, app:<id>, agent:<id> …, or `again` for the rest of an earlier run
+    "source": "TEXT",  # who sent the message: page, a2a, json, app:<id>, agent:<id> …, `again` for the rest of an earlier run, or `only` for one node
     "source_name": "TEXT",
 }
 SHORTEST = 0.001  # a run that worked took longer than none
@@ -201,7 +201,7 @@ class Ledger:
 
     @staticmethod
     def _sender(caller: dict | None, origin: dict | None, source: tuple[str, str | None] | None) -> tuple[str | None, str | None]:
-        return ("again", None) if origin else (f"agent:{caller['agent']}", caller["name"]) if caller else source or (None, None)
+        return ("only" if "only" in origin else "again", None) if origin else (f"agent:{caller['agent']}", caller["name"]) if caller else source or (None, None)
 
     def keep_files(self, run_id: str, files: list[dict]) -> None:
         self.db.execute("UPDATE runs SET files=? WHERE id=?", (json.dumps(files), run_id))
