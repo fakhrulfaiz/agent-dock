@@ -356,7 +356,7 @@ class Worker:
         self._loaded = asyncio.get_running_loop().create_future()
         self._reader = asyncio.create_task(self._read())
         self._send({
-            "op": "load", "protocol": PROTOCOL, "framework": self.agent.framework, "adapter": self.agent.kind.adapter,
+            "op": "load", "protocol": PROTOCOL, "framework": self.agent.framework, "adapter": self.agent.kind.adapter, "made_with": list(self.agent.kind.packages),
             "agent_dir": self.there.folder if self.there else str(self.agent.directory),
             "name": self.agent.name, "env": self.agent.given, "entry": self.agent.entry,
             "input": self.agent.input, "output": self.agent.output, "model": self.agent.model, "checkpoint": str(checkpoint),

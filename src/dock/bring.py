@@ -76,6 +76,7 @@ def bring(source: Path, target: Path, agent_id: str, name: str, notebook: str | 
                 changed = f"# Its example of a .env file also names: {', '.join(more)}\n{changed}"
             changed = said + changed
             packages(project, agent_id, kinds.KINDS[kind].packages, wanted)
+            at_least(project, kinds.KINDS[kind].least)
     (target / "agent.yaml").write_bytes(files.encode(changed))
     for path, text in project.new.items():
         (target / path).write_bytes(files.encode(text))
@@ -185,14 +186,16 @@ def packages(project: Project, agent_id: str, needed: tuple[str, ...], wanted: l
     """`wanted`: what a notebook installs; like the lines of requirements.txt."""
     text = project.read("pyproject.toml")
     poetry = of_poetry(text) if text is not None else None
-    if text is None or poetry is not None:
+    tools = only_tools(text) if text is not None and poetry is None else False
+    if text is None or poetry is not None or tools:
         listed = [line.split(" #")[0].strip() for line in (project.read("requirements.txt") or "").splitlines()]
         listed = poetry or [line for line in listed if re.match(r"[A-Za-z0-9]", line)]
         for more in (wanted, needed):
             have = {package_name(line) for line in listed}
             listed += [p for p in more if package_name(p) not in have]
         project.known.setdefault("pyproject.toml", None)
-        project.new["pyproject.toml"] = starters.project(agent_id, [line.replace('"', "'") for line in listed])
+        made = starters.project(agent_id, [line.replace('"', "'") for line in listed])
+        project.new["pyproject.toml"] = f"{made}\n{text}" if tools else made
         return
     if needed or wanted:
         of_python(project)
@@ -201,6 +204,31 @@ def packages(project: Project, agent_id: str, needed: tuple[str, ...], wanted: l
             project.package(one)
         except FileProblem:  # written in another way; loading says what is missing
             return
+
+
+def only_tools(text: str) -> bool:
+    """A pyproject.toml with settings of tools only, such as a formatter. The packages are in requirements.txt then."""
+    try:
+        about = tomllib.loads(text)
+    except tomllib.TOMLDecodeError:
+        return False
+    return not {"project", "dependency-groups", "build-system"} & set(about) and "uv" not in about.get("tool", {})
+
+
+def at_least(project: Project, least: tuple[str, ...]) -> None:
+    """Rules out versions that are too old for our adapter, which its uv.lock may name. uv then makes that file new."""
+    text = project.read("pyproject.toml")
+    try:
+        if not least or "constraint-dependencies" in tomllib.loads(text).get("tool", {}).get("uv", {}):
+            return
+        line = f"constraint-dependencies = {json.dumps(list(least))}\n"
+        header = re.search(r"^\[tool\.uv\][^\n]*\n", text, re.MULTILINE)
+        changed = f"{text[:header.end()]}{line}{text[header.end():]}" if header else f"{text.rstrip()}\n\n[tool.uv]\n{line}"
+        if tomllib.loads(changed)["tool"]["uv"]["constraint-dependencies"] != list(least):
+            return
+    except (tomllib.TOMLDecodeError, KeyError, TypeError, AttributeError):  # written in another way; loading says what is missing
+        return
+    project.write("pyproject.toml", changed)
 
 
 def of_python(project: Project) -> None:

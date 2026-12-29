@@ -4,7 +4,7 @@ import tomllib
 
 import pytest
 
-from dock.bring import may_need, packages, recognise
+from dock.bring import at_least, may_need, packages, recognise
 from dock.edit import Project
 from helpers import reply_of, said, write_agent
 from test_connect import TALK
@@ -62,6 +62,24 @@ def test_the_python_of_a_project(tmp_path, wanted, python):
     about = tomllib.loads(project.new["pyproject.toml"])
     assert about["project"]["requires-python"] == python and about["tool"]["other"]["requires-python"] == ">=3.1"
     assert about["project"]["dependencies"] == ["extra==1.0", "rich"]
+
+
+@pytest.mark.parametrize("more", ["", "[tool.uv]\npackage = false\n", "[tool.uv]\nconstraint-dependencies = ['own>=1']\n"])
+def test_a_version_too_old_for_us_is_ruled_out(tmp_path, more):
+    (tmp_path / "pyproject.toml").write_text(f'[project]\nname = "x"\nversion = "1"\ndependencies = ["crewai>=0.1"]\n{more}', encoding="utf-8")
+    project = Project(tmp_path)
+    at_least(project, ("crewai>=1.14",))
+    uv = tomllib.loads(project.read("pyproject.toml"))["tool"]["uv"]
+    assert uv["constraint-dependencies"] == (["own>=1"] if "own" in more else ["crewai>=1.14"]) and uv.get("package", False) is False
+
+
+def test_a_pyproject_with_settings_of_tools_only(tmp_path):
+    (tmp_path / "pyproject.toml").write_text("# Tools only\n[tool.ruff]\nline-length = 90\n", encoding="utf-8")
+    (tmp_path / "requirements.txt").write_text("langgraph==1.2.12\nrich  # nice\n", encoding="utf-8")
+    project = Project(tmp_path)
+    packages(project, "shop", ("langgraph==9.0", "extra==1.0"))
+    about = tomllib.loads(project.new["pyproject.toml"])
+    assert about["project"]["dependencies"] == ["langgraph==1.2.12", "rich", "extra==1.0"] and about["tool"]["ruff"] == {"line-length": 90}
 
 
 def test_keys_that_its_example_names(tmp_path):

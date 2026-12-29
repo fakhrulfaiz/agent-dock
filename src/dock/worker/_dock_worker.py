@@ -12,6 +12,7 @@ import concurrent.futures
 import contextvars
 import dataclasses
 import importlib
+import importlib.metadata
 import inspect
 import json
 import os
@@ -111,7 +112,7 @@ async def serve(inbox: asyncio.Queue, send) -> None:
                     import _dock_stand_ins
 
                     _dock_stand_ins.use(command["stand_ins"])
-                module = importlib.import_module(command["adapter"])
+                module = adapter_of(command)
                 adapter = module.Adapter()
                 info = await adapter.load(command)
                 send({"type": "loaded", "ok": True, "protocol": PROTOCOL, **info})
@@ -250,6 +251,25 @@ def hide(text: str, command: dict) -> str:
         if len(value) >= 6:
             text = text.replace(value, "***")
     return text
+
+
+def adapter_of(command: dict):
+    """The code of agent-dock for its framework. None of the agent's own code runs yet, so what fails here is the version of a package."""
+    try:
+        return importlib.import_module(command["adapter"])
+    except ImportError as error:
+        found = []
+        for one in command.get("made_with") or []:
+            name, _, wanted = one.partition("==")
+            name = name.partition("[")[0]
+            try:
+                there = f"has {importlib.metadata.version(name)}"
+            except importlib.metadata.PackageNotFoundError:
+                there = "does not have it"
+            found.append(f"{name} {wanted} (this agent {there})")
+        if not found:
+            raise
+        raise ImportError(f"The packages of this agent do not fit agent-dock, which works with {', '.join(found)}. Change that in pyproject.toml. What failed: {error}") from error
 
 
 def broken(error: BaseException, command: dict) -> bool:

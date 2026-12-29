@@ -28,7 +28,7 @@ env: [DEEPSEEK_API_KEY]     # the names of the variables it needs; NAME=OTHER gi
 # record: true             # keeps what goes in and out of each step with the runs. It can be private: only when the person wants it
 # runs_in: sandbox          # in a sandbox, away from the person's files. Needs Agentry Sandbox. Also desktop: with a screen, and tools to see and use it (server screen). Needs a model that can see
 # network: [api.deepseek.com]  # only with runs_in: what it can reach. Or none. Packages are installed before. With a connection its model needs no entry
-# connection: deepseek      # instead of its key in env: agent-dock keeps the key and passes requests on. Also openai and gemini
+# connection: deepseek      # instead of its key in env: agent-dock keeps the key and passes requests on. Also openai and gemini. The code finds DEEPSEEK_API_KEY and DEEPSEEK_BASE_URL (OPENAI_API_KEY and OPENAI_BASE_URL, GOOGLE_API_KEY and GOOGLE_GEMINI_BASE_URL) in its environment and must use both
 # limits: {minutes: 10, tokens: 200000, money: 5}  # for one message, one day, and one month in US dollars (the person sets the price of the model under Keys and accounts). Use it with a connection when nobody watches the agent. Also at_once and waiting: how many messages it works on, and how many may wait
 ```
 
@@ -195,6 +195,9 @@ setup: python manage.py migrate --noinput
   reads and needs. **Fill in yourself what is no secret**, under `values`: a provider, a model, a region, a size. Find the right one in the code and its
   README, and take the provider whose key is there already. What the agent then works without goes under `optional`, such as the keys of the other
   providers. The addresses of a database come from `needs`. Only keys and passwords are left to the person, under Settings: name them, and say where one gets each.
+- **Another provider's key is asked for, such as `OPENAI_API_KEY`, and only DeepSeek's is there:** DeepSeek speaks the API of OpenAI. Give the client
+  `base_url="https://api.deepseek.com"`, `api_key=os.environ["DEEPSEEK_API_KEY"]` and the model `deepseek-flash`, in the one place where the code makes its
+  client or picks its model, and list `DEEPSEEK_API_KEY` in `env` in place of the other. It has no embeddings: use a model that runs on this computer for those.
 - Importing must work without a database, a server or a network, and with made-up values: make a client or a connection when it is first used, and
   read a number so that a missing value does not stop the import.
 - One message in, text out, or JSON with `takes` and `returns`. No terminal: `input()` and `print` reach nobody.

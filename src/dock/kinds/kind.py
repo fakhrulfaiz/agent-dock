@@ -79,6 +79,7 @@ class Kind:
     output: bool = False  # whether `output` in agent.yaml is used
     templates: Code | None = None  # how the code of its templates is written
     packages: tuple[str, ...] = ()  # what an agent of this kind always needs
+    least: tuple[str, ...] = ()  # the oldest of them that our adapter works with, such as crewai>=1.14
     made_by: dict[str, tuple[str, ...]] = field(default_factory=dict)  # packages, and their names that make its entry, to recognise code from elsewhere
     docs: str = ""  # the list of pages (llms.txt) of its official documentation
     asks_note: str = ""  # the same for other agents

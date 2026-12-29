@@ -127,7 +127,7 @@ def blank(agent_id: str, data: dict) -> dict[str, str]:
 
 
 KIND = Kind(
-    packages=tuple(PACKAGES), made_by={"crewai": ("Crew",)},
+    packages=tuple(PACKAGES), least=("crewai>=1.14",), made_by={"crewai": ("Crew",)},
     docs="https://docs.crewai.com/_llms/en/edge/documentation.txt",
     name="CrewAI", picture=True, again=True, editor=Editor, icon="crewai", adapter="_dock_crewai", file="crew.py", environment=environment,
     input_label="Placeholder the message fills",
