@@ -5,10 +5,13 @@ from __future__ import annotations
 import asyncio
 import json
 import os
+import re
 import shutil
+import tomllib
 from collections.abc import Callable
 from dataclasses import replace
 from pathlib import Path
+from urllib.parse import urlsplit
 
 from dock import files, kinds, knowledge, system, waiting
 from dock.agents import Agent, TESTS, TEST_FILES, leaves_its_place, list_agents, load_agent
@@ -97,6 +100,31 @@ def texts(root: Path) -> dict[str, dict]:
         except FileProblem:
             continue
     return found
+
+
+def take_versions(made: Path, own: Path) -> None:
+    """After pyproject.toml was changed: the versions that the copy was tried with, instead of the old ones. Nobody sees that file, so it counts only
+    when each package in it comes from PyPI, under its own name, or from a place the agent had already. Else uv finds versions anew."""
+    def places(path: Path) -> set[str]:
+        found = set()
+        for one in tomllib.loads(path.read_text(encoding="utf-8")).get("package", []):
+            source, plain = one["source"], re.sub(r"[-_.]+", "-", one["name"]).lower()
+            if source != {"registry": "https://pypi.org/simple"} and "virtual" not in source:
+                found.add(json.dumps(source, sort_keys=True))
+            for file in [*one.get("wheels", []), *([one["sdist"]] if "sdist" in one else [])]:
+                at = urlsplit(file.get("url", ""))
+                named = re.sub(r"[-_.]+", "-", at.path.rpartition("/")[2]).lower().startswith(f"{plain}-")
+                if at.scheme != "https" or at.hostname != "files.pythonhosted.org" or not named:
+                    found.add(json.dumps(file, sort_keys=True))
+        return found
+
+    try:
+        if made.is_file() and not made.is_symlink() and places(made) <= (places(own) if own.is_file() else set()):
+            own.write_bytes(made.read_bytes())
+            return
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        pass
+    own.unlink(missing_ok=True)
 
 
 class Helper:
@@ -339,6 +367,8 @@ class Helper:
         if shown != {c["path"]: [c["version"], c["becomes"]] for c in changes}:
             raise FileProblem("The files were changed after you looked at them. Look at the changes again, then save", 409)
         files.apply(agent.directory, changes, trash)
+        if any(c["path"] == "pyproject.toml" for c in changes):
+            take_versions(self.copy_of(agent) / LOCK, agent.directory / LOCK)
         base = self.note(agent).get("base", {})
         for change in changes:
             base[change["path"]] = change["saved"]

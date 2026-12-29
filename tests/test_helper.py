@@ -368,3 +368,31 @@ def test_the_sites_opencode_needs(tmp_path, monkeypatch):
     (tmp_path / "config/opencode").mkdir(parents=True)
     (tmp_path / "config/opencode/opencode.json").write_text('{"provider": {"someone": {"options": {"baseURL": "http://localhost:11434/v1"}}}}', encoding="utf-8")
     assert "localhost:11434" in acp.opencode_sites(None)
+
+
+LOCKED = '''version = 1
+[[package]]
+name = "typing-extensions"
+version = "{version}"
+source = {source}
+wheels = [{{ url = "https://files.pythonhosted.org/packages/ab/{file}-{version}-py3-none-any.whl", hash = "sha256:1" }}]
+[[package]]
+name = "mine"
+version = "1"
+source = {{ virtual = "." }}
+'''
+PYPI = '{ registry = "https://pypi.org/simple" }'
+
+
+@pytest.mark.parametrize("change, taken", [
+    ({}, True), ({"source": '{ registry = "https://elsewhere.example/simple" }'}, False), ({"source": '{ git = "https://github.com/a/b" }'}, False), ({"file": "typing_extensionz"}, False),
+])
+def test_the_versions_that_were_tried_are_saved(tmp_path, change, taken):
+    from dock.helper import take_versions
+
+    made, own = tmp_path / "made.lock", tmp_path / "uv.lock"
+    usual = {"source": PYPI, "file": "typing_extensions"}
+    own.write_text(LOCKED.format(version="1.0", **usual), encoding="utf-8")
+    made.write_text(LOCKED.format(version="2.0", **usual | change), encoding="utf-8")
+    take_versions(made, own)
+    assert own.read_text(encoding="utf-8") == made.read_text(encoding="utf-8") if taken else not own.exists()

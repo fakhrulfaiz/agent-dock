@@ -92,7 +92,7 @@ class Agent:
     @property
     def walls(self) -> fence.Walls:
         walls = fence.Walls.of(self.directory, self.id, self.network)
-        return replace(walls, data=walls.directory / "box") if self.boxed else walls  # not that of the agent it changes
+        return replace(walls, data=walls.directory / "box") if self.boxed or self.edits else walls  # not that of the agent it changes
 
     @property
     def kind(self) -> Kind:
