@@ -75,7 +75,11 @@ const Cut = ({ children }: { children: React.ReactNode }) => (
 )
 
 /** "research: Paris, food": the name, and what tells it from others at the same time. */
-const fullName = (s: Step) => (s.about ? `${s.name}: ${s.about}` : s.name)
+/** Without the folder that a command goes to first, which is always the same one. */
+const short = (name: string) =>
+  name.replace(/^cd\s+("[^"]*"|'[^']*'|[^\s;&|]+)\s*(&&|;|\n)\s*(?=\S)/, "")
+const fullName = (s: Step) =>
+  s.about ? `${s.name}: ${s.about}` : short(s.name)
 
 /** The tries before the last one. Why the last one failed is the error of the run. */
 const earlier = (step: Step) =>

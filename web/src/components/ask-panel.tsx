@@ -17,6 +17,7 @@ import { Check, Problem } from "@/components/form"
 import { ImproveCard } from "@/components/improve-card"
 import { ModelPicker } from "@/components/model-picker"
 import { Diff } from "@/components/steps"
+import { Queue } from "@/components/queue"
 import { TryChange } from "@/components/try-change"
 import { Bubble, BubbleContent } from "@/components/ui/bubble"
 import { Button } from "@/components/ui/button"
@@ -53,6 +54,33 @@ type Checked = {
   problem?: string
   where?: Where | null
   warnings?: string[] | null
+}
+
+const LONG = 400 // characters of a request, such as one that the dock wrote
+
+/** A request. A long one shows its beginning, and the rest on a press. */
+function Said({ text }: { text: string }) {
+  const [open, setOpen] = useState(false)
+  const long = text.length > LONG
+  return (
+    <>
+      <Bubble>
+        <BubbleContent className="whitespace-pre-wrap">
+          <span className={cn(long && !open && "line-clamp-4")}>{text}</span>
+        </BubbleContent>
+      </Bubble>
+      {long && (
+        <button
+          type="button"
+          aria-expanded={open}
+          className="cursor-pointer self-end rounded-sm px-3 text-xs text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+          onClick={() => setOpen(!open)}
+        >
+          {open ? "Show less" : "Show all"}
+        </button>
+      )}
+    </>
+  )
 }
 
 export function AskPanel({ agent }: { agent: Agent }) {
@@ -122,9 +150,8 @@ export function AskPanel({ agent }: { agent: Agent }) {
     takes,
     box,
   })
-  const empty =
-    (!chat.draft.trim() && !(takes && chat.files.length)) ||
-    (improve.running && chat.last?.state !== "input_required")
+  const empty = !chat.draft.trim() && !(takes && chat.files.length)
+  const waits = chat.busy || (Boolean(chat.held()) && takes)
   const { changes, clash } = found
   const many = changes.length === 1 ? "1 file" : `${changes.length} files`
   const unsaved = changes
@@ -344,13 +371,7 @@ export function AskPanel({ agent }: { agent: Agent }) {
                 <Message align="end">
                   <MessageContent>
                     <Sent chat={chat} turn={turn} />
-                    {turn.said && (
-                      <Bubble>
-                        <BubbleContent className="whitespace-pre-wrap">
-                          {turn.said}
-                        </BubbleContent>
-                      </Bubble>
-                    )}
+                    {turn.said && <Said text={turn.said} />}
                   </MessageContent>
                 </Message>
                 <Answer
@@ -409,6 +430,7 @@ export function AskPanel({ agent }: { agent: Agent }) {
                 {program.name} needs {program.needs}
               </p>
             )}
+            <Queue chat={chat} box={box} />
             <form
               className={cn(
                 "grid gap-2 rounded-lg",
@@ -547,7 +569,7 @@ export function AskPanel({ agent }: { agent: Agent }) {
                     ))}
                   </NativeSelect>
                 )}
-                {chat.busy ? (
+                {chat.busy && (
                   <Button
                     type="button"
                     variant="destructive"
@@ -557,13 +579,15 @@ export function AskPanel({ agent }: { agent: Agent }) {
                   >
                     <SquareIcon /> Stop
                   </Button>
-                ) : (
+                )}
+                {(!chat.busy || !empty) && (
                   <Button
                     type="submit"
-                    className="ml-auto"
+                    className={cn(!chat.busy && "ml-auto")}
+                    title={waits ? "Goes when it is done" : undefined}
                     disabled={empty || !program || chat.loading}
                   >
-                    <ArrowUpIcon /> Ask
+                    <ArrowUpIcon /> {waits ? "Queue" : "Ask"}
                   </Button>
                 )}
               </div>

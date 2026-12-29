@@ -177,6 +177,15 @@ class Dock extends Watched {
     let chat = this.chats.get(id)
     if (!chat) {
       chat = new Chat(id, () => void this.refresh())
+      if (id.endsWith("/ask")) {
+        const whose = id.slice(0, -"/ask".length)
+        chat.held = () =>
+          this.setUps.get(whose)?.doing
+            ? () => this.stopSetUp(whose)
+            : this.improving.get(whose)?.running
+              ? () => this.improving.get(whose)!.stop()
+              : null
+      }
       this.chats.set(id, chat)
     }
     return chat
@@ -332,6 +341,9 @@ class Dock extends Watched {
         !helper.loading
       if (older || empty) void helper.resume(job.conversation)
     }
+    // What a person wrote meanwhile goes after the last try, unless it was stopped.
+    if (before?.doing && !job.doing)
+      this.chats.get(`${id}/ask`)?.next(job.end !== "stopped")
     this.changed()
   }
 

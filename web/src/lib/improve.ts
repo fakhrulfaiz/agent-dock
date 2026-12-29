@@ -126,6 +126,7 @@ export class Improve extends Watched {
     }
     Object.assign(this, { running: false, doing: "" })
     this.changed()
+    this.chat.next(this.ended !== "Stopped")
   }
 
   private async work(more: boolean): Promise<string> {

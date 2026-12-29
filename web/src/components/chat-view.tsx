@@ -13,6 +13,7 @@ import { isChoice } from "@/lib/progress"
 import { RepairButton } from "@/components/run-actions"
 import { Attached, Files, Written } from "@/components/attachments"
 import { Reply } from "@/components/markdown"
+import { Queue } from "@/components/queue"
 import { ModelPicker } from "@/components/model-picker"
 import { ObjectForm, ObjectText } from "@/components/object-form"
 import { Block, Changes, Plan, Steps } from "@/components/steps"
@@ -233,6 +234,7 @@ export function ChatView(props: { agent: Agent; onHide?: () => void }) {
           </p>
         )}
         {adding.picker}
+        <Queue chat={chat} box={box} />
         <InputGroup
           className={cn(
             "rounded-xl shadow-soft",
@@ -302,7 +304,7 @@ export function ChatView(props: { agent: Agent; onHide?: () => void }) {
                 onChange={(id) => chat.choose(id)}
               />
             )}
-            {chat.busy ? (
+            {chat.busy && (
               <InputGroupButton
                 variant="destructive"
                 size="icon-sm"
@@ -314,18 +316,22 @@ export function ChatView(props: { agent: Agent; onHide?: () => void }) {
               >
                 <SquareIcon />
               </InputGroupButton>
-            ) : (
+            )}
+            {(!chat.busy || chat.draft.trim() || chat.files.length > 0) && (
               <InputGroupButton
                 type="submit"
                 variant="default"
                 size="icon-sm"
-                className="ml-auto aria-disabled:opacity-50"
-                aria-label="Send"
+                className={cn(
+                  "aria-disabled:opacity-50",
+                  !chat.busy && "ml-auto"
+                )}
+                aria-label={chat.busy ? "Send when it is done" : "Send"}
                 aria-disabled={
                   (!form && !chat.draft.trim() && !chat.files.length) ||
                   chat.loading
                 }
-                title="Send"
+                title={chat.busy ? "Send when it is done" : "Send"}
               >
                 <ArrowUpIcon />
               </InputGroupButton>

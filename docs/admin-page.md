@@ -34,6 +34,10 @@ The paper clip adds [files](files.md). You can also drop them on the chat or pas
 
 An agent that [takes an object](agent-yaml.md#json-in-and-out) has a field for each part of it in place of the message box. **Write JSON** shows the text that is sent.
 
+A message that you send while the agent works waits above the box and goes when the agent is done, one after the other. **Send now** stops the work and sends it at once;
+you can also change it or remove it. After a stop, an error or a question it waits until you send it. Closing the tab forgets what waits. It is the same in [Ask](#ask-a-coding-agent),
+where it goes after the last try of a repair.
+
 **Stop** ends the work. **+** starts a new conversation. A reload keeps the conversation until you close the tab. Work goes
 on meanwhile.
 

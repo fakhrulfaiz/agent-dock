@@ -149,7 +149,19 @@ function turnOf(run: WholeRun, open: boolean): Turn {
   }
 }
 
+/** A message that waits until the agent is done. */
+export type Queued = {
+  id: string
+  said: string
+  files: File[]
+  model: string | null
+}
+
 export class Chat extends Watched {
+  queue: Queued[] = []
+  /** Other work that needs this conversation, such as a repair in several tries: how to stop it. */
+  held: () => (() => Promise<void>) | null = () => null
+  private pressed = false // the first of the queue goes whatever became of the message before it
   turns: Turn[] = []
   draft = ""
   files: File[] = [] // that go with the next message
@@ -183,6 +195,8 @@ export class Chat extends Watched {
   async resume(context: string) {
     if (this.busy) return
     const turns = this.turns
+    // What waits is meant for this conversation. The tries of a repair are several.
+    if (this.context !== context && !this.held()) this.queue = []
     this.context = context
     Object.assign(this, { loading: true, problem: "" })
     this.changed()
@@ -217,6 +231,7 @@ export class Chat extends Watched {
         this.changed()
         if (runs.length) remembered.set(this.agent, context)
         if (done) this.refresh()
+        if (!going) this.next()
         if (going) await new Promise((next) => setTimeout(next, 1000))
       }
     } catch (error) {
@@ -249,6 +264,7 @@ export class Chat extends Watched {
 
   restart() {
     if (this.busy) return
+    this.queue = []
     this.context = newId()
     this.turns = []
     this.problem = ""
@@ -335,6 +351,14 @@ export class Chat extends Watched {
     again: { run: string; step: string; state?: string } | null = null
   ) {
     const said = given ?? this.draft.trim()
+    const answers = !this.busy && this.last?.state === "input_required"
+    if (given === undefined && (this.busy || (this.held() && !answers))) {
+      if (!(said || files.length)) return
+      this.queue = [...this.queue, { id: newId(), said, files, model }]
+      Object.assign(this, { draft: "", files: [] })
+      this.changed()
+      return
+    }
     if (!(said || files.length) || this.busy || this.loading) return
     remembered.set(this.agent, this.context)
     const before = this.last
@@ -417,6 +441,56 @@ export class Chat extends Watched {
     Object.assign(this, { busy: false, stopping: false, task: null })
     this.changed()
     this.refresh()
+    this.next()
+  }
+
+  /** Sends the first message that waits, when the one before it went well or a person pressed Send now. */
+  next(pressed = false) {
+    this.pressed ||= pressed
+    const [first, ...rest] = this.queue
+    if (!first) this.pressed = false
+    if (!first || this.busy || this.loading || this.held()) return
+    const state = this.last?.state
+    if (state === "input_required") this.pressed = false
+    if (!this.pressed && state !== "completed") return
+    this.pressed = false
+    this.queue = rest
+    void this.send(first.said, first.model, first.files)
+  }
+
+  /** Stops what runs, and sends this one. */
+  async sendNow(id: string) {
+    const item = this.queue.find((q) => q.id === id)
+    if (!item) return
+    this.queue = [item, ...this.queue.filter((q) => q !== item)]
+    this.pressed = true
+    this.changed()
+    const stop = this.held()
+    if (!stop) {
+      if (this.busy) await this.cancel()
+    } else
+      try {
+        await stop()
+      } catch (error) {
+        this.pressed = false
+        this.problem = messageOf(error)
+        this.changed()
+      }
+    this.next()
+  }
+
+  /** Back in the box, to change it. */
+  takeBack(id: string) {
+    const item = this.queue.find((q) => q.id === id)
+    if (!item) return
+    this.draft = [item.said, this.draft].filter((t) => t.trim()).join("\n\n")
+    this.files = [...item.files, ...this.files]
+    this.unqueue(id)
+  }
+
+  unqueue(id: string) {
+    this.queue = this.queue.filter((q) => q.id !== id)
+    this.changed()
   }
 
   /** Takes in one event; says whether more will come. */
