@@ -1,5 +1,5 @@
 // A try of an agent, or of a change that is not saved: the same message again, or all its tests.
-import { ChevronRightIcon, SquareIcon } from "lucide-react"
+import { ChevronRightIcon, DumbbellIcon, SquareIcon } from "lucide-react"
 import { useCallback, useEffect, useState } from "react"
 
 import { Files } from "@/components/attachments"
@@ -58,6 +58,7 @@ export function useTrial(id: string, other?: unknown) {
       run?: string
       tests?: boolean
       changed?: boolean
+      practice?: boolean
       sides?: Partial<Side>[]
       agents?: string[]
     }) => act("POST", what),
@@ -108,11 +109,31 @@ function Outcome(props: {
   )
 }
 
+/** The same answers of models and tools again, so it is free and no tool runs. */
+export const PracticeButton = (props: {
+  onClick: () => void
+  disabled?: boolean
+  label?: string
+}) => (
+  <Button
+    type="button"
+    variant="outline"
+    size={props.label ? "default" : "icon-sm"}
+    disabled={props.disabled}
+    aria-label="Practice"
+    title="Practice: the kept answers of models and tools again. Free, and no tool runs"
+    onClick={props.onClick}
+  >
+    <DumbbellIcon /> {props.label}
+  </Button>
+)
+
 /** The same message before and after a change, side by side where there is room. */
 export function Compare(props: {
   agent: string
   before: WholeRun
   after: TrialResult
+  title?: string
 }) {
   const { agent, before, after } = props
   return (
@@ -134,7 +155,7 @@ export function Compare(props: {
           ]}
         />
         <Outcome
-          title="With the change"
+          title={props.title ?? "With the change"}
           at={`${agent}/trial`}
           files={after.given}
           state={after.state === "waiting" ? "starting" : after.state}
@@ -143,6 +164,19 @@ export function Compare(props: {
         />
       </div>
       <Held result={after} />
+      {after.practiced && (
+        <Wrong
+          result={
+            after.state === "failed" // whose first reason is what it says
+              ? {
+                  ...after,
+                  why: after.also[0] ?? "",
+                  also: after.also.slice(1),
+                }
+              : after
+          }
+        />
+      )}
     </div>
   )
 }
@@ -151,6 +185,7 @@ const aboutOf = (r: TrialTry) => [
   r.seconds === null ? "" : duration(r.seconds),
   r.usage ? tokens(r.usage) : "",
   r.cost ? money(r.cost) : "",
+  r.played ? `${r.played.used} of ${r.played.of} kept answers used` : "",
 ]
 
 const Held = ({ result }: { result: TrialTry }) =>
@@ -268,6 +303,7 @@ export function TestResults(props: { agent: string; trial: Trial }) {
           `${passed} of ${results.length} passed`
         )}
         <span className="font-normal text-muted-foreground">
+          {results[0]?.practiced && ", practice"}
           {trial.changed
             ? ", with the change that is not saved"
             : trial.version !== null && `, version ${trial.version}`}

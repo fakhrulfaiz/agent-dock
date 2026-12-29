@@ -273,14 +273,19 @@ def send(agent_id: str, message: str, conversation: str | None, paths: list[str]
     return fail(said or "The run did not finish")
 
 
-async def test(settings: Settings, agent: Agent, compare: str | None = None, against: str | None = None, agents: str | None = None) -> int:
-    """Its kept tests, each as a message of its own. With `compare`, on that side and on `against`."""
-    from dock import cases, limits
+async def test(settings: Settings, agent: Agent, compare: str | None = None, against: str | None = None, agents: str | None = None, practices: bool = False) -> int:
+    """Its kept tests, each as a message of its own. With `compare`, on that side and on `against`. With `practices`, those that have answers, and nobody is asked."""
+    from dock import cases, limits, practice
     from dock.prices import prices
 
     found, _ = cases.read(agent.directory)
     if not found:
         raise SystemExit(f"{agent.name} has no tests yet. They are in {cases.FILE} in its folder")
+    if practices:
+        if why := practice.lacks(agent):
+            raise SystemExit(why)
+        if not (found := [one for one in found if one.practice]):
+            raise SystemExit(f"No test of {agent.name} has answers to practice with. Keep one from a run on the page")
     settings.prepare_state()
     limits.book.open(settings.state_dir)
     prices.open(settings.state_dir)
@@ -292,7 +297,7 @@ async def test(settings: Settings, agent: Agent, compare: str | None = None, aga
                 return await beside(agent, Job.of(found, side_by_side(settings.agents_dir, agent, others), tests=True), servers, Path(scratch))
             if compare:
                 return await compared(agent, Job.of(found, sides_of(settings, agent, servers, Path(scratch), compare, against or "now"), tests=True), servers, Path(scratch))
-            [tests] = Job.of(found, [Side()], tests=True).tested
+            [tests] = Job.of(found, [Side()], practices, tests=True).tested
             for one in tests:
                 await attempt_all(agent, one.tries, Path(scratch), servers)
                 print("\n".join(lines_of(one)), flush=True)
@@ -550,6 +555,7 @@ def command() -> None:
     testing.add_argument("id")
     testing.add_argument("--compare", metavar="SIDE", help="run them on two sides: this one, and the agent as it is now. A side is the number of a version, now, or change for the one that is not saved, "
                          "and may have a model after it, such as 3 or now@deepseek-v4-pro. now-unchecked is without the check of its answers. Ends with 1 when the second side passes fewer tests")
+    testing.add_argument("--practice", action="store_true", help="with the kept answers of models and tools: free, without keys, and no tool runs. Only tests that have them")
     testing.add_argument("--agents", metavar="IDS", help="send the same tests to these agents too, such as writer,planner, and show all side by side")
     testing.add_argument("--with", dest="against", metavar="SIDE", help="with --compare: the second side, when it is not the agent as it is now")
     once = commands.add_parser("run", help="send one message to an agent")
@@ -647,8 +653,10 @@ def command() -> None:
             parser.error("--with needs --compare")
         if options.agents and options.compare:
             parser.error("Use --agents or --compare, not both")
+        if options.practice and (options.agents or options.compare):
+            parser.error("--practice does not compare")
         try:
-            raise SystemExit(asyncio.run(test(settings, agent, options.compare, options.against, options.agents)))
+            raise SystemExit(asyncio.run(test(settings, agent, options.compare, options.against, options.agents, options.practice)))
         except KeyboardInterrupt:
             raise SystemExit(130) from None
     if options.command == "check":

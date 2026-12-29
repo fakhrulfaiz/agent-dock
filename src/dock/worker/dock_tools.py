@@ -25,6 +25,7 @@ import contextvars
 import itertools
 import os
 import re
+import sys
 import threading
 from pathlib import Path
 
@@ -97,6 +98,8 @@ def this_run() -> str | None:
 def request(name: str, arguments: dict, run: str | None = None, **more) -> tuple[str, concurrent.futures.Future]:
     if (run := run or this_run()) is None:
         raise RuntimeError(f"The tool {name} can only be used while the agent answers a message")
+    if (practice := sys.modules.get("_dock_practice")) and practice.current:
+        return "", practice.answered(name, arguments)
     return ask_service({"type": "call", "name": name, "arguments": arguments, **more}, run)
 
 

@@ -49,7 +49,7 @@ class Context:
 
     def use(self, tool: str, **arguments) -> str:
         """Uses a tool of an MCP server and returns its answer as text. In an async function: `await asyncio.to_thread(context.use, …)`."""
-        return dock_tools.use_and_wait(tool, arguments)
+        return self._kept(tool, arguments, lambda: dock_tools.use_and_wait(tool, arguments))
 
     def look(self, tool: str, **arguments) -> tuple[str, list[dict]]:
         """The same, with the pictures in the answer: `type`, such as image/png, and `data` in base64. In the text, `[picture …]` is their place."""
@@ -59,7 +59,7 @@ class Context:
     def ask_agent(self, agent: str, message, files: list[str] = ()) -> str:
         """Asks another agent that is listed under `agents` in agent.yaml, and returns its reply. `message` is a text, or an object for an agent that takes one.
         `files` are names of files it gets too."""
-        return dock_tools.ask_agent_and_wait(agent, message, files)
+        return self._kept(*dock_tools.asking(agent, message), lambda: dock_tools.ask_agent_and_wait(agent, message, files))
 
     def file(self, path, name: str | None = None) -> None:
         """Gives the person a file from the agent's folder or the temporary folder. It is copied at once. `name` is what the person sees."""
@@ -80,6 +80,17 @@ class Context:
         if dock_tools.shown(name):
             self._used += 1
             self._emit({"type": "used", "id": f"used-{self._used}", "name": name, "arguments": arguments, "result": result})
+
+    def _kept(self, name: str, arguments: dict, use) -> str:
+        key = object()
+        Latest.calls.begin(key, name, lambda: arguments, Latest.step, "tool")
+        try:
+            answer = use()
+        except Exception as error:
+            Latest.calls.end(key, lambda text=str(error): text, state="failed")
+            raise
+        Latest.calls.end(key, lambda: str(answer), state="done" if getattr(answer, "ok", True) else "failed")
+        return answer
 
     def _end(self, state: str) -> None:
         if self._steps:

@@ -1,4 +1,4 @@
-"""What was sent to a model or a tool and what came back, in one form for all frameworks. The page shows it under Runs; apps never get it. See docs/runs.md.
+"""What was sent to a model or a tool and what came back, in one form for all frameworks. The page shows it under Runs; apps never get it. See docs/agent-yaml.md.
 
 A message is `{"role": …, "text": …}`, with `calls` when a model wants to use tools and `name` for the answer of one. Nothing here may stop a run: what cannot be read is
 left out.
@@ -16,6 +16,7 @@ import time
 
 MOST = 20_000  # characters of one side of a call
 MOST_OF_ONE = 8_000  # and of one message in it
+MOST_ANSWERED = 100_000  # of what a model answers, which a practice run needs whole
 
 
 def words(content) -> str:
@@ -82,17 +83,17 @@ def chat(messages) -> list[dict]:
     return found
 
 
-def fitting(messages: list[dict]) -> list[dict]:
+def fitting(messages: list[dict], most: int = MOST, of_one: int = MOST_OF_ONE) -> list[dict]:
     """The first message and the latest ones, as many as may be kept."""
     def short(one: dict) -> dict:
-        more = len(one["text"]) - MOST_OF_ONE
-        return one if more <= 0 else {**one, "text": f"{one['text'][:MOST_OF_ONE]}\n… and {more} more characters"}
+        more = len(one["text"]) - of_one
+        return one if more <= 0 else {**one, "text": f"{one['text'][:of_one]}\n… and {more} more characters"}
 
     size = lambda one: len(one["text"]) + len(json.dumps(one.get("calls") or "", ensure_ascii=False, default=str))  # noqa: E731
     messages = [short(one) for one in messages]
-    if sum(map(size, messages)) <= MOST:
+    if sum(map(size, messages)) <= most:
         return messages
-    first, left, last = messages[0], MOST - size(messages[0]), []
+    first, left, last = messages[0], most - size(messages[0]), []
     for one in reversed(messages[1:]):
         left -= size(one)
         if left < 0 and last:
@@ -143,7 +144,7 @@ class Calls:
                 self.early[key] = {"gave": gave, "usage": usage, "state": state, "at": at}
         if call:
             given = gave() if gave else None
-            self.emit({"type": "trace", "id": call, "state": state, "at": at, "gave": fitting(given) if isinstance(given, list) and given and "role" in given[0] else given, "usage": usage})
+            self.emit({"type": "trace", "id": call, "state": state, "at": at, "gave": fitting(given, MOST_ANSWERED, MOST_ANSWERED) if isinstance(given, list) and given and "role" in given[0] else given, "usage": usage})
 
 
 # ---------- Python functions, which have no framework that tells ----------
@@ -297,7 +298,67 @@ def of(*names: str):
     return lambda module: [watched(getattr(module, name)) for name in names]
 
 
+def tool_kept(name: str, given, answered):
+    """Tells of the use of a tool: a function that takes its answer, or its error."""
+    calls, key = Latest.calls, object()
+    if calls is None or not calls.on:
+        return lambda answer=None, error=None: None
+    calls.begin(key, name, lambda: opened(given), Latest.step, "tool")
+    return lambda answer=None, error=None: calls.end(key, lambda: str(error) if error else answered(answer), state="failed" if error else "done")
+
+
+def told_later(function, about, answered=lambda answer: answer):
+    """The same function, whose use is kept. `about` gives the name of the tool and what goes into it."""
+    @functools.wraps(function)
+    async def later(*args, **more):
+        end = tool_kept(*about(args, more), answered)
+        try:
+            answer = await function(*args, **more)
+        except Exception as error:
+            end(error=error)
+            raise
+        end(answer)
+        return answer
+
+    return later
+
+
+def told_now(function, about, answered=lambda answer: answer):
+    @functools.wraps(function)
+    def now(*args, **more):
+        end = tool_kept(*about(args, more), answered)
+        try:
+            answer = function(*args, **more)
+        except Exception as error:
+            end(error=error)
+            raise
+        end(answer)
+        return answer
+
+    return now
+
+
+def openai_tools(module) -> None:
+    name = next(name for name in ("_invoke_function_tool_with_metadata", "invoke_function_tool", "") if not name or hasattr(module, name))
+    if name:
+        setattr(module, name, told_later(getattr(module, name), lambda args, more: (more["function_tool"].name, more["arguments"]), lambda answer: getattr(answer, "output", answer)))
+
+
+def langchain_tools(module) -> None:
+    kind = module.BaseTool
+    about = lambda args, more: (args[0].name, args[1] if len(args) > 1 else more.get("tool_input"))  # noqa: E731
+    words_of = lambda answer: getattr(answer, "content", answer)  # noqa: E731
+    kind.run, kind.arun = told_now(kind.run, about, words_of), told_later(kind.arun, about, words_of)
+
+
+def pydantic_tools(module) -> None:
+    kind = module.FunctionToolset
+    kind.call_tool = told_later(kind.call_tool, lambda args, more: (args[1], args[2]))
+
+
+# For functions only: the adapters of these frameworks tell of their tools themselves.
 CHANGES = {
+    "agents.tool": openai_tools, "langchain_core.tools.base": langchain_tools, "pydantic_ai.toolsets.function": pydantic_tools,
     "openai.resources.chat.completions.completions": of("Completions", "AsyncCompletions"),
     "openai.resources.responses.responses": of("Responses", "AsyncResponses"),
     "anthropic.resources.messages.messages": of("Messages", "AsyncMessages"),

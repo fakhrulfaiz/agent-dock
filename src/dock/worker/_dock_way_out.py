@@ -1,5 +1,5 @@
 """Behind a fence the only way out is the proxy in HTTPS_PROXY. Two libraries do not always look at that, so their code would seem to have no network:
-aiohttp never does by itself, and httpx does not once code gives it a transport of its own, as clients that try again do."""
+aiohttp never does by itself, and httpx, or httpx2 which newer libraries bring, does not once code gives it a transport of its own, as clients that try again do."""
 
 import importlib.abc
 import importlib.util
@@ -55,7 +55,7 @@ def through(kind, handle: str, close: str) -> None:
     setattr(kind, close, end)
 
 
-CHANGES = {"aiohttp.client": aiohttp_client, "httpx._transports.default": httpx_transports}
+CHANGES = {"aiohttp.client": aiohttp_client, "httpx._transports.default": httpx_transports, "httpx2._transports.default": httpx_transports}
 
 
 class Wrapped(importlib.abc.Loader):

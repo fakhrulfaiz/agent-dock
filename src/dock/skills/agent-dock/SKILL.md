@@ -236,7 +236,7 @@ With neither, say what the person should check.
 `tests.yaml` beside agent.yaml has messages that must stay right: `- message: Taxi 30 USD`, with `has: ["30"]` and `lacks: [error]` for words the reply must and must not have. `files: [test-files/bill.pdf]` sends files with it, which are kept in that folder of the agent.
 More that a test can check, all optional: `uses: [search]` and `avoids: [delete]` (steps or tools; its own tools written as in the code), `returns: {allowed: true}` (fields of an object), `within: {seconds: 20, tokens: 5000, dollars: 0.02}`,
 `times: 5` with `passes: 4` (sent several times), and `judge: It names the total` (a model reads the reply, which costs money: only when the person wants it). `judge: {connection: deepseek, model: deepseek-flash}` in agent.yaml names that model; without it, it is the agent's own.
-After a change run them with `run_tests`, or `uv run dock test <id>` in a terminal, if the person agrees. To see whether a change or another model is better, use `compare_tests`, or `uv run dock test <id> --compare 12`. It sends every test twice.
+After a change first run `uv run dock test <id> --practice` when tests have `practice`: it plays kept answers of models and tools, so it is free and no tool runs, and shows whether the code still works. Then run them with `run_tests`, or `uv run dock test <id>` in a terminal, if the person agrees. To see whether a change or another model is better, use `compare_tests`, or `uv run dock test <id> --compare 12`. It sends every test twice.
 After a repair, keep the message that failed with `keep_test`.
 Never change a test so that it passes; ask the person when it no longer fits.
 

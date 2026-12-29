@@ -2,6 +2,7 @@
 
 A try runs in a copy of the agent's folder that is thrown away, with a conversation of its own. It is no run of the agent. The model is really asked,
 and what the agent's own code sends or changes elsewhere really happens; only tools of MCP servers that ask a person first are left out.
+In a practice run nobody is asked: models and tools give the answers that were kept, see dock.practice.
 """
 
 from __future__ import annotations
@@ -17,7 +18,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 
-from dock import attachments, cases, files, forms, judge, system, versions
+from dock import attachments, cases, files, forms, judge, practice, system, versions
 from dock.agents import Agent, leaves_its_place, load_agent
 from dock.attachments import Refused
 from dock.cases import Case, Seen
@@ -77,6 +78,9 @@ class Result:
     verdict: judge.Verdict | None = None
     wrong: list[str] | None = None  # why it does not pass, the most important first. None: it is not over yet
     sent: list[dict] | None = None  # the files of its message, each with its `data`. None: those the case names
+    practice: bool = False
+    answers: list[dict] | None = None  # for a practice run. None: those the case names
+    played: dict | None = None  # how many of them were used, and what was missing
     given: list[dict] = field(default_factory=list)  # that the agent gave, or another one it asked
     run: Run = field(default_factory=lambda: Run("", str(uuid.uuid4())))
 
@@ -89,10 +93,12 @@ class Result:
 
     async def close(self, agent: Agent) -> None:
         """Compares it with its test, once the run is over."""
+        missed = self.played["missed"] if self.played else []
         if self.state not in ("completed", "input_required"):
-            self.wrong = [self.output or "It did not finish"]
+            closed = [f"It wanted to reach {host}. Nothing goes out in a practice run" for host in self.played["closed"]] if self.played else []
+            self.wrong = [self.output or "It did not finish", *(one for one in missed if one not in self.output), *closed]
             return
-        wrong = self.case.wrong(self.seen)
+        wrong = [*missed, *self.case.wrong(self.seen)]
         if self.case.judge:
             try:
                 self.verdict = await judge.ask(agent.judge, agent.budget, self.case.judge, self.case.message, self.seen.reply)
@@ -113,7 +119,7 @@ class Result:
         why, *also = self.wrong or [None]
         given = [{"run": self.run.id, **{name: file[name] for name in ("id", "name", "type")}, "size": len(file["data"]), "by": "agent"} for file in self.given]
         return {**{"has": [], "lacks": []}, **self.case.written(), "given": given, "state": self.state if over or self.state == "waiting" else "running", "output": self.output, "where": self.where, "usage": self.usage, "cost": self.cost, "seconds": self.seconds,
-                "held": self.held, "steps": list(self.run.steps.values()), "passed": self.passed, "why": why, "also": also, "judged": self.verdict.for_page() if self.verdict else None}
+                "held": self.held, "steps": list(self.run.steps.values()), "passed": self.passed, "why": why, "also": also, "practiced": self.practice, "played": self.played and {name: self.played[name] for name in ("used", "of")}, "judged": self.verdict.for_page() if self.verdict else None}
 
 
 def copied(source: Path, target: Path, changes: tuple[dict, ...]) -> None:
@@ -153,9 +159,13 @@ async def attempt(agent: Agent, result: Result, place: Path, servers: Servers | 
     minutes, case, run, seen, model = most.minutes or MINUTES, result.case, result.run, result.seen, result.side.model or agent.model
     if names := (*case.uses, *case.avoids, *(agent.check.names if agent.check else ())):  # so that tools of its own are told too, which are no steps for some kinds
         agent = replace(agent, shows=replace(agent.shows, tools=(*agent.shows.tools, *names)))
-    if needs := agent.needs():
+    if needs := practice.lacks(agent) if result.practice else agent.needs():
         raise AgentError(needs)
-    if problem := agent.budget.problem():
+    if result.practice:
+        agent = replace(agent, check=None)  # which may ask a model
+        if result.answers is None:
+            result.answers = await asyncio.to_thread(practice.read, agent.directory, case.practice)
+    elif problem := agent.budget.problem():
         raise AgentError(problem)
     try:
         data = forms.taken(agent, case.message)
@@ -165,7 +175,7 @@ async def attempt(agent: Agent, result: Result, place: Path, servers: Servers | 
         result.sent = await asyncio.to_thread(cases.opened, agent.directory, case, file_bytes())
     attachments.total(result.sent, file_bytes())
     attachments.check(agent, result.sent)
-    worker = Worker(agent, servers)
+    worker = Worker(agent, servers, result.answers if result.practice else None)
     try:
         await worker.start(place / "checkpoints.sqlite3")
         sent = []
@@ -186,8 +196,19 @@ async def attempt(agent: Agent, result: Result, place: Path, servers: Servers | 
         async with asyncio.timeout(minutes * 60):
             while True:
                 event = await events.get()
+                if event["type"] == "practice":
+                    result.played = event
+                    seen.ran |= {name.casefold() for name in event["tools"]}
+                    continue
+                if event["type"] == "trace":  # tools that a function uses inside
+                    if event.get("kind") == "tool":
+                        seen.ran.add(event["name"].casefold())
+                    continue
                 if event["type"] in ("done", "interrupt", "error"):
-                    count(worker, run, event, model)
+                    if result.practice:
+                        run.close(None, None)
+                    else:
+                        count(worker, run, event, model)
                     if checking is None or event["type"] == "interrupt" or event["type"] == "error" and checking.answer is None:
                         break
                     if event["type"] == "error":
@@ -252,7 +273,7 @@ async def attempt(agent: Agent, result: Result, place: Path, servers: Servers | 
     except TimeoutError:
         result.end("failed", too_long(agent.name, minutes))
     finally:
-        if run.spent and worker.access is None:  # it did not come to its end
+        if run.spent and worker.access is None and not result.practice:  # it did not come to its end
             agent.budget.count(None, cost=run.spent["cost"])
         ended = run.end_steps({"completed": "done", "input_required": "waiting", "failed": "failed"}.get(result.state, "stopped"))
         run.steps = {step["id"]: step for step in ended}
@@ -283,6 +304,8 @@ async def use(worker: Worker, run_id: str, event: dict, result: Result, place: P
     result.seen.ran |= names
     if tool is None or not isinstance(event.get("arguments"), dict):
         worker.answer(run_id, event["id"], False, "There is no such tool" if tool is None else "The arguments must be an object")
+    elif result.practice:
+        worker.answer(run_id, event["id"], False, "Tools do not run in a practice run")
     elif tool.asks:
         result.seen.held |= names
         result.held.append(tool.original)
@@ -338,7 +361,7 @@ async def attempt_one(agent: Agent, result: Result, place: Path, servers: Server
         await attempt(as_tried(agent, folder, result.side), result, place, servers)
     except AgentError as problem:
         result.end("failed", str(problem), problem.where)
-    except Refused as problem:
+    except (Refused, FileProblem) as problem:
         result.end("failed", str(problem))
     except Exception as error:
         log.exception("A try of %s failed", agent.id)
@@ -412,8 +435,10 @@ class Job:
     task: asyncio.Task | None = None
 
     @classmethod
-    def of(cls, found: list[Case], sides: list[Side], **more) -> Job:
-        return cls(sides, [[Tested(one, [Result(one, side) for _ in range(one.times)]) for one in found] for side in sides], **more)
+    def of(cls, found: list[Case], sides: list[Side], practice: bool = False, **more) -> Job:
+        if practice:  # it always goes the same way, and neither a judge nor what it used can be asked
+            found = [replace(one, times=1, passes=None, judge="", within={"seconds": most} if (most := (one.within or {}).get("seconds")) else None) for one in found]
+        return cls(sides, [[Tested(one, [Result(one, side, practice=practice) for _ in range(one.times)]) for one in found] for side in sides], **more)
 
     @property
     def results(self) -> list[Result]:

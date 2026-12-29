@@ -1,8 +1,14 @@
 // What a person can do about a run: have the agent repaired, or keep its message as a test.
 import { ListChecksIcon, WrenchIcon } from "lucide-react"
-import { useState } from "react"
+import { useEffect, useRef, useState } from "react"
 
 import { Field, Problem } from "@/components/form"
+import {
+  Compare,
+  PracticeButton,
+  StopTrial,
+  useTrial,
+} from "@/components/trial"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Textarea } from "@/components/ui/textarea"
@@ -14,7 +20,7 @@ import type { Agent, WholeRun } from "@/lib/types"
 
 /** The buttons, and what they open below the title of the run. */
 export function useRunActions(agent: Agent, run: WholeRun | null) {
-  const [open, setOpen] = useState<"" | "wrong" | "test">("")
+  const [open, setOpen] = useState<"" | "wrong" | "test" | "practice">("")
   if (
     !run ||
     !dock.canEdit ||
@@ -47,11 +53,19 @@ export function useRunActions(agent: Agent, run: WholeRun | null) {
         >
           <ListChecksIcon /> Keep as test
         </Button>
+        {run.practice && (
+          <PracticeButton
+            disabled={open === "practice"}
+            onClick={() => setOpen("practice")}
+          />
+        )}
       </>
     ),
     form:
       open === "wrong" ? (
         <Wrong agent={agent} run={run} onDone={() => setOpen("")} />
+      ) : open === "practice" ? (
+        <Practice agent={agent} run={run} onClose={() => setOpen("")} />
       ) : open === "test" ? (
         <KeepTest agent={agent} run={run} />
       ) : null,
@@ -122,6 +136,45 @@ function Wrong(props: { agent: Agent; run: WholeRun; onDone: () => void }) {
         Write the request
       </Button>
     </form>
+  )
+}
+
+/** Plays a run again with the answers it got then. It begins when this is shown. */
+function Practice(props: { agent: Agent; run: WholeRun; onClose: () => void }) {
+  const { agent, run } = props
+  const { trial, problem, start, stop } = useTrial(agent.id)
+  const [asked, setAsked] = useState(false)
+  const begun = useRef(false)
+  useEffect(() => {
+    if (begun.current) return
+    begun.current = true
+    void start({ run: run.id, practice: true }).then(() => setAsked(true))
+  })
+  const shown = asked && trial?.run === run.id ? trial : null
+  return (
+    <section
+      aria-label="Practice"
+      className="grid justify-items-start gap-2 rounded-lg bg-well p-3"
+    >
+      <Problem>{problem}</Problem>
+      {shown && (
+        <div className="w-full">
+          <Compare
+            agent={agent.id}
+            before={run}
+            after={shown.results[0]}
+            title="Practice"
+          />
+        </div>
+      )}
+      {shown?.running ? (
+        <StopTrial onStop={() => void stop()} />
+      ) : (
+        <Button variant="ghost" size="sm" onClick={props.onClose}>
+          Close
+        </Button>
+      )}
+    </section>
   )
 }
 

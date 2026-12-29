@@ -13,8 +13,15 @@ import { useEffect, useRef, useState } from "react"
 
 import { Check, Field, Problem, Quiet } from "@/components/form"
 import { ObjectForm } from "@/components/object-form"
+import { PracticeAnswers } from "@/components/practice-answers"
 import { MoreChecks } from "@/components/test-checks"
-import { REAL, StopTrial, TestResults, useTrial } from "@/components/trial"
+import {
+  PracticeButton,
+  REAL,
+  StopTrial,
+  TestResults,
+  useTrial,
+} from "@/components/trial"
 import { ChooseSides, SideResults } from "@/components/two-sides"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -183,6 +190,13 @@ export function TestsTab(props: { agent: Agent; chosen: string }) {
                 {messages > shown.length && `, ${messages} messages`}
               </Button>
             )}
+            {!trial?.running && kept.tests.some((t) => t.practice) && (
+              <PracticeButton
+                label="Practice"
+                disabled={improve.running}
+                onClick={() => void start({ tests: true, practice: true })}
+              />
+            )}
             {!trial?.running && dock.kindOf(agent).code !== false && (
               <Button
                 variant="outline"
@@ -342,6 +356,7 @@ export function TestsTab(props: { agent: Agent; chosen: string }) {
                 test={t}
                 onChange={(some) => change(i, some)}
               />
+              {t.practice && <PracticeAnswers agent={id} file={t.practice} />}
               <div className="text-sm sm:col-span-2">
                 <Check
                   checked={Boolean(t.kept_back)}

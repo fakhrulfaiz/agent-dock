@@ -114,6 +114,10 @@ async def serve(inbox: asyncio.Queue, send) -> None:
                     import _dock_stand_ins
 
                     _dock_stand_ins.use(command["stand_ins"])
+                if command.get("practice") is not None:
+                    import _dock_practice
+
+                    _dock_practice.use(command["practice"])
                 module = adapter_of(command)
                 adapter = module.Adapter()
                 info = await adapter.load(command)
@@ -152,6 +156,8 @@ async def run(adapter, command: dict, send) -> None:
     run_id = command["run"]
 
     def emit(event: dict) -> None:
+        if event["type"] in ("done", "interrupt", "error") and command.get("practice"):
+            send({"run": run_id, **sys.modules["_dock_practice"].current.report()})
         if tries := event.get("tries"):
             event = {**event, "tries": [hide(text, command)[:300] for text in tries]}
         if event["type"] != "trace" and ("got" in event or "gave" in event):  # what went in and out of a step leaves only when agent.yaml says so
@@ -161,6 +167,8 @@ async def run(adapter, command: dict, send) -> None:
         if event["type"] == "trace":
             if not command.get("record"):
                 return
+            if event.get("gave") is not None and not isinstance(event["gave"], str):
+                event = {**event, "json": True}  # so that a practice run gives back the same and not its text
             event = {name: cleaned(value, command) if name in ("got", "gave") else value for name, value in event.items() if value is not None}
         if event["type"] == "state" and (event := chosen(event["values"], command)) is None:
             return

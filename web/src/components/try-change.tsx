@@ -6,6 +6,7 @@ import { Problem } from "@/components/form"
 import { KeepTest } from "@/components/run-actions"
 import {
   Compare,
+  PracticeButton,
   REAL,
   StopTrial,
   TestResults,
@@ -46,7 +47,11 @@ export function TryChange(props: {
   if (!before && !tests) return null
   const going = trial?.running
   const shown = trial && trial.changed && (tried || going) ? trial : null
-  const again = (what: { run?: string; tests?: boolean }) => {
+  const again = (what: {
+    run?: string
+    tests?: boolean
+    practice?: boolean
+  }) => {
     setTried(true)
     setKeeping(false)
     void start({ ...what, changed: true })
@@ -72,6 +77,11 @@ export function TryChange(props: {
               >
                 Try the same message
               </Button>
+            )}
+            {before?.practice && (
+              <PracticeButton
+                onClick={() => again({ run: before.id, practice: true })}
+              />
             )}
             {tests > 0 && (
               <Button

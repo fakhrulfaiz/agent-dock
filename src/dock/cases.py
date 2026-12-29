@@ -21,7 +21,7 @@ MOST = 100
 MOST_TIMES = 20  # that one test is sent
 
 
-KNOWN = ("message", "files", "has", "lacks", "uses", "avoids", "returns", "within", "judge", "times", "passes", "kept_back", "before")
+KNOWN = ("message", "files", "practice", "has", "lacks", "uses", "avoids", "returns", "within", "judge", "times", "passes", "kept_back", "before")
 
 
 @dataclass
@@ -49,6 +49,7 @@ class Case:
     lacks: tuple[str, ...] = ()  # and none of these
     before: str = ""  # what was said earlier in its conversation
     files: tuple[str, ...] = ()  # that go with it: paths in the agent's folder
+    practice: str = ""  # the file with the answers of models and tools, for a run that asks nobody
     uses: tuple[str, ...] = ()  # steps or tools that must run
     avoids: tuple[str, ...] = ()  # and those that must not
     returns: dict | None = None  # fields that the object must have, with their values
@@ -185,7 +186,9 @@ def case(value) -> Case:
         raise FileProblem("passes of a test is a whole number from 1 to its times")
     if not isinstance(value.get("kept_back"), bool | None):
         raise FileProblem("kept_back of a test is true or false")
-    return Case(value["message"], before=value.get("before") or "", files=tuple(paths), **lists, returns=fields_of(value.get("returns")), within=limits_of(value.get("within")),
+    if not isinstance(practice := value.get("practice") or "", str) or practice and (len(parts := files.parts_of(practice)) < 2 or parts[0] != FOLDER or not practice.endswith(".json")):
+        raise FileProblem(f"practice of a test is a .json file in {FOLDER}")
+    return Case(value["message"], practice=practice, before=value.get("before") or "", files=tuple(paths), **lists, returns=fields_of(value.get("returns")), within=limits_of(value.get("within")),
                 judge=(value.get("judge") or "").strip(), times=times or 1, passes=passes, kept_back=bool(value.get("kept_back")))
 
 
@@ -274,15 +277,17 @@ def dumped(cases: list[Case]) -> str:
     return yaml.safe_dump([one.written() for one in cases], allow_unicode=True, sort_keys=False, width=10_000_000) if cases else ""
 
 
-def add(directory: Path, one: Case, sent: list[dict] = ()) -> None:
-    """At the end, so what a person wrote in the file stays as it is. `sent`: the files of its message."""
+def add(directory: Path, one: Case, sent: list[dict] = (), answers: bytes = b"") -> None:
+    """At the end, so what a person wrote in the file stays as it is. `sent`: the files of its message, `answers`: those for its practice runs."""
     cases, version = read(directory)
     if len(cases) >= MOST:
         raise FileProblem(f"More than {MOST} tests is too many")
     if sent:
         one = replace_in(one, files=keep_files(directory, sent))
-    if one in cases:
+    if any(replace_in(known, practice="") == one for known in cases):
         raise FileProblem("There is already such a test")
+    if answers:
+        one = replace_in(one, practice=keep_files(directory, [{"name": "practice.json", "type": "application/json", "data": answers}])[0])
     text = files.read(directory, FILE)["text"] if version else ""
     new = f"{text}{'' if not text or text.endswith(chr(10)) else chr(10)}{dumped([one])}" if cases else dumped([one])
     files.write(directory, FILE, new, version)

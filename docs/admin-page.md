@@ -126,7 +126,7 @@ While the agent still works, they come in one by one. **Run** at the top is the 
 - **Open conversation**, or **Answer**, shows its messages in the chat, so you can go on from there.
 - **Run again** sends the same message in a new conversation.
 - **Run again from here**, at a step, runs that step and those after it again. See [Run again from a step](run-again.md).
-- **Repair**, or **This is wrong**, asks a coding agent to find out why. **Keep as test** keeps the message. See [Repair and test an agent](tests.md).
+- **Repair**, or **This is wrong**, asks a coding agent to find out why. **Keep as test** keeps the message. The dumbbell plays the run again with the answers it got: free, and no tool runs. See [Repair and test an agent](tests.md).
 
 Most of this needs the message, so an older run has only its reply.
 

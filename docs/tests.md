@@ -15,7 +15,7 @@ To see what went wrong inside, open the run under **Runs** and read [what went i
 4. **Save** it, or press **It is not right yet** to go on asking. For tests, [Improve](#improve-until-the-tests-pass) does this by itself.
 5. **Keep as test**, so you notice when it breaks again.
 
-A try is real. It asks the model, which can cost money, and what the agent's own code sends or changes elsewhere happens again: a mail is sent twice.
+A try is real, unless you [practice](#practice-runs). It asks the model, which can cost money, and what the agent's own code sends or changes elsewhere happens again: a mail is sent twice.
 Tools of [MCP servers](mcp-servers.md) that ask you first are not used in a try; the page says which. A try works in a copy of the agent's folder, so files it writes
 there are gone afterwards, and it does not show under **Runs**. Its tokens and money count for the [limits](limits.md) of the agent. It ends after `minutes`, or after 10 minutes.
 
@@ -79,6 +79,7 @@ A test can look at more than words. On the page these are behind **More checks**
 | `judge` | One sentence about what a good reply does. [A model decides](#let-a-model-judge) whether it is so |
 | `times` | How often the message is sent, 1 to 20, each time in a new conversation |
 | `passes` | How many of these must pass. Without it, all of them |
+| `practice` | The file with the answers for a [practice run](#practice-runs). **Keep as test** writes it |
 
 When a test fails, you see the first thing that was wrong, and below it what else was. With `times` you see every reply.
 
@@ -89,6 +90,30 @@ What cannot be checked does not pass, and the test says why:
 - A [function](python-agents.md) or a [program](any-language.md) tells its steps itself. What it does not tell, no test can know. That is so for `avoids` too:
   when a function uses a tool of its own and says nothing, the test does not see it. A program that never tells its steps cannot be tested with either.
 - Tokens are known for the same agents as [for limits](limits.md#when-tokens-and-money-are-checked).
+
+### Practice runs
+
+A practice run plays the answers that models and tools gave before. It is free, goes the same way each time, needs no keys, and no tool runs, so no mail is sent twice.
+Use it to see whether your code still works after a change. It does not show whether the AI answers well: for that, run the tests for real now and then.
+
+- **On a run:** press the dumbbell. The new reply stands beside the one from then.
+- **On a change that is not saved:** press the dumbbell beside **Try the same message**.
+- **On your tests:** **Practice** runs all tests that were kept from a run.
+- **In a terminal, or on GitHub for each change:** `uv run dock test my-agent --practice`
+
+**What if a tool fails?** Open **Practice answers** in the test. Press the cross on a tool, or write another answer. The model has a kept answer too, so also write what it should say then.
+
+The answers are in `test-files` in the agent's folder. They have what models and tools said, and what went into tools, but not what your models were asked. Read them before the folder goes into git.
+
+What to know:
+
+- When the agent asks its model or a tool more often than before, there is no answer, and the test fails and says so. Keep a new run when the change is meant to do that.
+- `judge`, `times`, and tokens and dollars under `within` are left out, and so is the [check of its answers](check-answers.md).
+- Only the answer of a tool is played, not what else it did, such as changing the state of the agent.
+- What your code does outside of a tool still happens. It cannot reach the internet, apart from downloads of models from Hugging Face, but it can reach a database on this computer, and a program that it starts can go anywhere. Embeddings are made up.
+- It works for LangGraph, CrewAI, Google ADK, OpenAI Agents, Pydantic AI and Python functions, with models that are asked in the way of OpenAI, Anthropic, Gemini or Ollama. It does not work
+  for coding agents, programs in other languages, agents in a sandbox, and a run in which a tool waited for your yes.
+- Runs from before this version may lack answers. Run the message once more, and keep that.
 
 ### Let a model judge
 

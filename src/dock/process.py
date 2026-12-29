@@ -17,7 +17,7 @@ import time
 from dataclasses import replace
 from pathlib import Path, PurePosixPath
 
-from dock import attachments, fence, forms, heavy, keys, system, team, variables, waiting
+from dock import attachments, fence, forms, heavy, keys, practice, system, team, variables, waiting
 from dock.agents import Agent, remember_load
 from dock.config import allowed_variable, base_env, file_bytes, number
 from dock.connections import Access, through
@@ -261,8 +261,9 @@ LIVING: set[Worker] = set()  # those whose process may still run
 
 
 class Worker:
-    def __init__(self, agent: Agent, servers: Servers | None = None) -> None:
-        self.agent, self.servers = agent, servers
+    def __init__(self, agent: Agent, servers: Servers | None = None, answers: list[dict] | None = None) -> None:
+        """`answers`: those of models and tools for a practice run, in which nobody is asked."""
+        self.agent, self.servers, self.answers = agent, servers, answers
         self.tools: dict[str, Tool] = {}  # of its MCP servers, by the name the agent knows
         self.gone: list[str] = []
         self.given_up: set[str] = set()  # tool calls the agent no longer waits for
@@ -338,6 +339,11 @@ class Worker:
             self.access = await through.open(self.agent.connection, self.agent.budget)
             self._secrets += [self.access.key, self.access.token]
             env = connected(self.access, env)
+            if self.answers is not None:  # its code finds an address, and nobody answers there
+                through.shut(self.access)
+                self.access = None
+        if self.answers is not None:
+            env = practice.environment(self.agent, env)
         try:
             if self.there:
                 await self._start_there(command, env, foreign)
@@ -366,6 +372,7 @@ class Worker:
             **({"returning": forms.for_model(self.agent.returns)} if self.agent.returns and not foreign else {}),
             **({} if foreign else {"files": str(self.there.root / "files" if self.there else self.files)}),
             **({"stand_ins": light.stand_ins} if light and light.stand_ins else {}),
+            **({"practice": self.answers} if self.answers is not None else {}),
             "options": options, "tools": [tool.for_agent() for tool in self.tools.values()],
         })
         try:
@@ -571,7 +578,9 @@ class Worker:
         if self.fence is not None and not self._runs:
             self.fence.begin()
         self.attended[run_id] = attended
-        if self.agent.record:
+        if self.answers is not None:
+            request["practice"] = True
+        elif self.agent.record:
             request["record"] = True
         queue = self._runs[run_id] = asyncio.Queue()
         self._send({"op": "run", "run": run_id, "name": self.agent.name, "env": self.agent.given, **request})

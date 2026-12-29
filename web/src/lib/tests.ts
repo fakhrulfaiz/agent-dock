@@ -18,6 +18,7 @@ export type Typed = Record<Lists | Numbers | "returns" | "judge", string> & {
   message: string
   before?: string
   kept_back?: boolean
+  practice?: string
   files?: (string | File)[]
 }
 
@@ -26,6 +27,7 @@ export const typedOf = (c: Case): Typed => ({
   before: c.before,
   kept_back: c.kept_back,
   files: c.files,
+  practice: c.practice,
   has: c.has.join(", "),
   lacks: c.lacks.join(", "),
   uses: (c.uses ?? []).join(", "),
@@ -69,6 +71,7 @@ export async function caseOf(t: Typed) {
   return {
     message: t.message,
     before: t.before,
+    practice: t.practice,
     kept_back: t.kept_back ?? false,
     ...(files ? { files: await Promise.all(files) } : {}),
     ...Object.fromEntries(LISTS.map((name) => [name, words(t[name])])),

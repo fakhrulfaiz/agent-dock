@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import json
 import logging
 import os
@@ -19,7 +20,7 @@ from starlette.requests import Request
 from starlette.responses import JSONResponse, Response
 from starlette.routing import Route
 
-from dock import attachments, cases, checks, data, files, folders, forms, judge, keys, kinds, knowledge, limits, makers, making, needs, newer, notebooks, packing, pages, past, programs, routes, sandbox, signing, starters, system, team, tracing, variables, versions, web, waiting
+from dock import attachments, cases, checks, data, files, folders, forms, judge, keys, kinds, knowledge, limits, makers, making, needs, newer, notebooks, packing, pages, past, practice, programs, routes, sandbox, signing, starters, system, team, tracing, variables, versions, web, waiting
 from dock.agents import Agent, list_agents, load_agent
 from dock.apps import Apps
 from dock.bring import bring, bring_notebook, found_folder
@@ -286,7 +287,8 @@ class Studio:
         found = await asyncio.to_thread(past.one, (await self.host(agent)).ledger.path, request.path_params["run_id"])
         if found is None:
             raise FileProblem("There is no such run", 404)
-        return found
+        calls = (await self.host(agent)).ledger.calls(found["id"]) if found["kept"] else []
+        return {**found, "practice": practice.possible(agent, found.get("steps") or [], calls)}
 
     async def traced(self, request: Request, agent: Agent) -> tuple[dict, list[dict]]:
         """The steps and calls of a run, or of the latest run of a task, as that is what the chat knows."""
@@ -600,14 +602,21 @@ class Studio:
 
     async def start_trial(self, request: Request, body: dict) -> dict:
         """Tries the message of a run, or all kept tests, with the agent as it is or with the change that is not saved yet. With `sides`, the tests on both of them."""
-        agent, changed, run = self.agent_of(request), body.get("changed") is True, None
+        agent, changed, run, practices, answers = self.agent_of(request), body.get("changed") is True, None, body.get("practice") is True, None
         self.helper.must_have_code(agent)
+        if practices and (why := practice.lacks(agent)):
+            raise FileProblem(why)
         if body.get("tests") is True:
             found, _ = await asyncio.to_thread(cases.read, agent.directory)
             if (kept_back := body.get("kept_back")) is not None:  # only those that are kept back from coding agents, or only the others
                 found = [one for one in found if one.kept_back is kept_back]
             if not found:
                 raise FileProblem("This agent has no tests yet" if kept_back is None else "This agent has no such tests")
+            if practices:
+                if body.get("agents") is not None or body.get("sides") is not None:
+                    raise FileProblem("A practice run says nothing about another model or agent, so it does not compare")
+                if not (found := [one for one in found if one.practice]):
+                    raise FileProblem("No test has answers to practice with. Open a run and press Keep as test")
             if body.get("agents") is not None:
                 sides = await self.change(side_by_side, self.settings.agents_dir, agent, body["agents"])
                 return {"trial": self.trials.start(agent, Job.of(found, sides, tests=True)).for_page()}
@@ -617,13 +626,15 @@ class Studio:
         else:
             run, before = await self.run_of(agent, body.get("run"))
             found, sent = [cases.Case(run["message"], before=before)], await self.files_of(agent, run)
+            if practices:
+                answers = practice.answers_of(agent, run["steps"], (await self.host(agent)).ledger.calls(run["id"]))
         changes = await self.change(self.unsaved, agent) if changed else []
         if changed and not changes:
             raise FileProblem("Nothing is changed yet")
         version = await self.change(versions.note, self.settings.state_dir, agent)
-        job = Job.of(found, [Side(version, changed, tuple(changes), self.helper.copy_of(agent), run and run["model"])], tests=run is None, run=run and run["id"])
+        job = Job.of(found, [Side(version, changed, tuple(changes), self.helper.copy_of(agent), run and run["model"])], practice=practices, tests=run is None, run=run and run["id"])
         if run:
-            job.results[0].sent = sent
+            job.results[0].sent, job.results[0].answers = sent, answers
         return {"trial": self.trials.start(agent, job).for_page()}
 
     def unsaved(self, agent: Agent) -> list[dict]:
@@ -648,14 +659,34 @@ class Studio:
 
     async def keep_test(self, request: Request, body: dict) -> dict:
         """Keeps the message of a run, or another one, as a test."""
-        agent, before, sent = self.agent_of(request), body.get("before"), []
+        agent, before, sent, answers = self.agent_of(request), body.get("before"), [], []
         self.helper.must_have_code(agent)
         if (message := body.get("message")) is None:
             run, before = await self.run_of(agent, body.get("run"))
             message, sent = run["message"], await self.files_of(agent, run)
+            with contextlib.suppress(FileProblem):  # a test without them is one too
+                answers = practice.answers_of(agent, run["steps"], (await self.host(agent)).ledger.calls(run["id"])) if practice.lacks(agent) is None else []
         one = cases.case({**{name: body.get(name) for name in cases.KNOWN}, "message": message, "before": before, "files": None if sent else body.get("files")})
-        await self.change(cases.add, agent.directory, one, sent)
+        await self.change(cases.add, agent.directory, one, sent, practice.written(answers) if answers else b"")
         return await self.tests(request, agent)
+
+    async def practice_of(self, request: Request, agent: Agent) -> dict:
+        """What models and tools answer in the practice run of a test."""
+        path = await asyncio.to_thread(self.practice_file, agent, request.query_params.get("file"))
+        return {"answers": await asyncio.to_thread(practice.read, agent.directory, path)}
+
+    async def save_practice(self, request: Request, body: dict) -> dict:
+        agent = self.agent_of(request)
+        answers = practice.checked(body.get("answers"))
+        path = await asyncio.to_thread(self.practice_file, agent, body.get("file"))
+        await self.change(practice.write, agent.directory, path, answers)
+        return {"answers": await asyncio.to_thread(practice.read, agent.directory, path)}
+
+    @staticmethod
+    def practice_file(agent: Agent, path) -> str:
+        if path not in {one.practice for one in cases.read(agent.directory)[0] if one.practice}:
+            raise FileProblem("No test has this file", 404)
+        return path
 
     async def save_tests(self, request: Request, body: dict) -> dict:
         agent, version = self.agent_of(request), body.get("version")
@@ -1229,6 +1260,8 @@ class Studio:
             Route(f"{one}/trial", self.writes(self.stop_trial), methods=["DELETE"]),
             Route(f"{one}/tests", self.reads(self.tests), methods=["GET"]),
             Route(f"{one}/tests", self.writes(self.keep_test), methods=["POST"]),
+            Route(f"{one}/tests/practice", self.reads(self.practice_of), methods=["GET"]),
+            Route(f"{one}/tests/practice", self.writes(self.save_practice), methods=["PUT"]),
             Route(f"{one}/tests", self.writes(self.save_tests, files=True), methods=["PUT"]),
             Route(f"{one}/versions", self.reads(self.list_versions)),
             Route(f"{one}/newer", self.writes(self.newer_code), methods=["POST"]),

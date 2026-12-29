@@ -1,4 +1,4 @@
-"""What went in and out of the steps of a run, and of the models and tools in them, as the page shows it: also while the run goes on. See docs/runs.md."""
+"""What went in and out of the steps of a run, and of the models and tools in them, as the page shows it: also while the run goes on. See docs/agent-yaml.md."""
 
 from __future__ import annotations
 
@@ -52,6 +52,8 @@ class Calls:
                 self.size += len(value) if isinstance(value, str) else len(json.dumps(value))
         if (state := event.get("state")) in ("done", "failed", "waiting", "stopped"):
             one |= {"state": state, "seconds": round(max(0, now - one["started"]), 3)}
+        if event.get("json") is True and one["kind"] == "tool":
+            one["json"] = True
         if isinstance(usage := event.get("usage"), dict):
             one["usage"] = {name: usage[name] if isinstance(usage.get(name), int) else 0 for name in COUNTS}
 

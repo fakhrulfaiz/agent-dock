@@ -342,6 +342,7 @@ export type Case = {
   lacks: string[]
   before?: string
   files?: string[] // paths in the agent's folder
+  practice?: string // the file with the answers for a run that asks nobody
   uses?: string[] // steps or tools that must run
   avoids?: string[] // and those that must not
   returns?: Record<string, unknown> // fields that the object must have
@@ -368,7 +369,22 @@ export type TrialTry = Case & {
   why: string | null // why it did not pass
   also: string[] // what else was wrong
   judged: { good: boolean; reason: string; model: string } | null
+  practiced: boolean // with the answers that were kept
+  played: { used: number; of: number } | null // of these
 }
+/** What a model or a tool answers in a practice run. */
+export type KeptAnswer = {
+  kind: "model" | "tool"
+  name: string
+  after?: string // the message that the model answered, shortened
+  got?: string // what went into the tool
+  gave: string | { text?: string; calls?: ToolCall[] }
+  failed?: boolean
+  usage?: Usage
+  like?: string[]
+  json?: boolean
+}
+export type ToolCall = { name: string; arguments?: unknown }
 /** A test, with the try that says most. */
 export type TrialResult = TrialTry & {
   good: number // tries that passed
@@ -443,6 +459,7 @@ export type WholeRun = PastRun & {
   task: string
   steps: Step[]
   ask: Ask | null
+  practice?: boolean // it can be played again with the same answers
 }
 export type Usage = {
   input_tokens: number // all that was read, also what was read again
