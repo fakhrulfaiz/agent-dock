@@ -27,7 +27,7 @@ DETAILS = {
     "files": "TEXT",  # that came with it or that it gave, see dock.attachments
     "spent": "TEXT",  # what it cost and how full the conversation is, when the program says so
     "origin": "TEXT",  # the run it goes on from, and the step it began with
-    "calls": "TEXT",  # of models and tools, see dock.tracing
+    "calls": "TEXT",  # of models and tools, and what changed in the state, see dock.tracing
 }
 # What stays of every run, for dock.past. Beside `started` and the others, as an older agent-dock empties those of older runs.
 KEPT = {
@@ -236,8 +236,16 @@ class Ledger:
         return opened(row) if row else None
 
     def calls(self, run_id: str) -> list[dict]:
+        return [one for one in self.recorded(run_id) if one["kind"] != "state"]
+
+    def recorded(self, run_id: str) -> list[dict]:
+        """The calls, and with the kind `state` what changed in the state."""
         row = self.db.execute("SELECT calls FROM runs WHERE id=? AND started IS NOT NULL", (run_id,)).fetchone()
         return json.loads(row["calls"] or "[]") if row else []
+
+    def size_of_recorded(self) -> int:
+        """About how many characters are kept of steps, models, tools and states."""
+        return self.db.execute("SELECT coalesce(sum(coalesce(length(steps), 0) + coalesce(length(calls), 0)), 0) FROM runs").fetchone()[0]
 
     def latest_of(self, task_id: str) -> dict | None:
         """The latest run of a task, which is what somebody who sent a message knows of it."""

@@ -17,6 +17,7 @@ import { WebServer } from "@/components/web-server"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select"
+import { sizeOf } from "@/lib/attachments"
 import { filePath, get, messageOf, of, send } from "@/lib/api"
 import { dock, type Form } from "@/lib/dock"
 import { money } from "@/lib/format"
@@ -780,6 +781,17 @@ function Settings(loaded: Loaded) {
 function Forget({ id }: { id: string }) {
   const [asked, setAsked] = useState(false)
   const [said, setSaid] = useState("")
+  const [size, setSize] = useState(0)
+  useEffect(() => {
+    let current = true
+    get<{ size: number }>(of(id, "/recorded")).then(
+      (found) => current && setSize(found.size),
+      () => {}
+    )
+    return () => {
+      current = false
+    }
+  }, [id, said])
   const forget = async () => {
     try {
       const { runs } = await send<{ runs: number }>(
@@ -828,7 +840,7 @@ function Forget({ id }: { id: string }) {
             setAsked(true)
           }}
         >
-          Delete what was kept
+          Delete what was kept{size > 0 && ` (${sizeOf(size)})`}
         </Button>
       )}
       <span role="status" className="text-xs text-muted-foreground">

@@ -94,6 +94,13 @@ def checked(event: dict) -> dict:
         for name in ("got", "gave"):
             if not isinstance(event.get(name), str | list | None):
                 raise BadMessage(f"trace needs {name} as a text or a list of messages")
+    elif kind == "changed":  # in the state, for the page too
+        field(event, "of", str, True)
+        if not all(isinstance(one, str) for one in field(event, "after", list, True) or []):
+            raise BadMessage("changed needs after as a list of steps")
+        field(event, "set", dict, True)
+        if not all(isinstance(one, list) for one in (field(event, "add", dict, True) or {}).values()):
+            raise BadMessage("changed needs add with a list for each name")
     elif kind == "file":
         field(event, "path", str)
         for name in ("id", "name"):

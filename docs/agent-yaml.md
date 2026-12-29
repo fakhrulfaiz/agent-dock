@@ -110,12 +110,15 @@ got and its answer, its tokens and what they cost. While the agent still works, 
 | JavaScript, Go | `run.step("Search", query)` and `run.gave(result)`, `run.Step("Search", query)` and `run.Gave(result)` | |
 | Coding agents | Commands with their output, and changes of files | What they send to their model is not known: they do not tell |
 
+**The state:** for LangGraph and Google ADK, a step also shows the whole state after it. What the step changed stands first, with **Changed**, or **+2** when two came at the end of a list.
+The run itself shows the state at its end. Steps that ended at the same time share one state. Only changes are stored, so a long list is not kept again for each step.
+
 - This can be private: whatever people write to the agent is in it. `record: false`, or **Settings**, **Runs**, turns it off for an agent. For a coding agent it cannot be turned off.
 - It stays in the `state` folder for 14 days, and only with the latest 200 runs. [`DOCK_RECORD_DAYS`](settings.md) changes the days. It keeps up to 20,000 characters for each side of a step or
-  call. Of a long conversation the first message and the latest ones are kept.
+  call and each field of the state. Of a long conversation the first message and the latest ones are kept. The state of one run takes at most 2 million characters.
 - Apps do not get it. The values of the keys in `env` are left out for all kinds but programs in other languages.
 - When you press **Repair**, that of the steps is part of the text you see before it is sent to the coding agent.
-- **Delete what was kept** in **Settings** removes it from all runs. Turning it off only stops keeping more.
+- **Delete what was kept** in **Settings** says how much it is, and removes it from all runs. Turning it off only stops keeping more.
 
 ## Environment variables
 

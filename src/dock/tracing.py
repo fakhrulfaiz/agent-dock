@@ -10,6 +10,7 @@ from dock.limits import cost_of
 MOST = 1000  # calls of one run
 MOST_KEPT = 20_000  # characters of one side of a call
 MOST_OF_ALL = 2_000_000  # and of all calls of a run
+MOST_OF_STATES = 2_000_000  # and of what changed in the state
 KINDS = ("model", "tool")
 COUNTS = ("input_tokens", "output_tokens", "cached_tokens")
 
@@ -35,6 +36,8 @@ class Calls:
     def __init__(self) -> None:
         self.known: dict[str, dict] = {}
         self.size = 0
+        self.changes: list[dict] = []  # of the state
+        self.room = MOST_OF_STATES
 
     def take(self, event: dict) -> None:
         """The start or the end of one."""
@@ -57,12 +60,21 @@ class Calls:
         if isinstance(usage := event.get("usage"), dict):
             one["usage"] = {name: usage[name] if isinstance(usage.get(name), int) else 0 for name in COUNTS}
 
+    def change(self, event: dict) -> None:
+        """What became of the state after some steps. When there is no room any more, the rest is left out, as it would not fit together."""
+        if self.room < 0:
+            return
+        one = {"kind": "state", "of": str(event.get("of") or ""), "after": [str(step) for step in event.get("after") or ()],
+               **{side: event[side] for side in ("set", "add") if isinstance(event.get(side), dict) and event[side]}}
+        self.room -= len(json.dumps(one))
+        self.changes.append(one if self.room >= 0 else {"kind": "state", "of": "", "after": [], "cut": True})
+
     def end(self, state: str) -> list[dict]:
-        """All of them, those still open closed with `state`."""
+        """All of them, those still open closed with `state`, and the changes of the state."""
         for one in self.known.values():
             if one["state"] == "running":
                 one |= {"state": state, "seconds": round(max(0, time.time() - one["started"]), 3)}
-        return list(self.known.values())
+        return [*self.known.values(), *self.changes]
 
 
 def whole(steps: list[dict], calls: list[dict]) -> list[dict]:
@@ -74,6 +86,27 @@ def whole(steps: list[dict], calls: list[dict]) -> list[dict]:
         # The process of the agent notes the time itself, so a call may seem to begin a little before its step.
         found.append({**one, "cost": cost_of(one.get("usage"), one["name"]) if one["kind"] == "model" else None, "parent": above, "started": max(one["started"], known.get(above, 0))})
     return sorted(found, key=lambda one: one["started"])
+
+
+def state_after(changes: list[dict], step: str = "") -> dict | None:
+    """The state after a step, and which fields it changed: a field with how much came at its end, or None for a new value. Without `step`, that at the end of the run."""
+    own = [i for i, one in enumerate(changes) if step in one["after"]] if step else [i for i, one in enumerate(changes) if not one["of"] and "cut" not in one]
+    if not own:
+        return None
+    values, changed = {}, {}
+    for i, one in enumerate(changes[:own[-1] + 1]):
+        if one["of"] != changes[own[0]]["of"]:
+            continue
+        here = bool(step) and i in own
+        for name, value in one.get("set", {}).items():
+            values[name] = value
+            if here:
+                changed[name] = None
+        for name, more in one.get("add", {}).items():
+            values[name] = [*values[name], *more] if isinstance(values.get(name), list) else more
+            if here and changed.get(name, 0) is not None:
+                changed[name] = changed.get(name, 0) + len(more)
+    return {"values": values, "changed": changed, **({"cut": True} if not step and any("cut" in one for one in changes) else {})} if values else None
 
 
 def outline(items: list[dict]) -> list[dict]:

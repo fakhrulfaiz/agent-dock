@@ -144,7 +144,10 @@ what helped so far. Nothing is saved: **Look at the changes**, then **Save** it 
 The button says how many messages the tests send at most. What the coding agent itself uses comes on top, and goes to your own account with it. Two things to know before you press it:
 
 - Its code runs before you have read it, in a copy of the folder, but with your rights and the keys of the agent.
-- Each run of the tests is [real](#repair-a-run). Do not use it for an agent that sends mail or changes something elsewhere, unless that asks you first.
+- Without practice, each run of the tests is [real](#repair-a-run). Do not use it for an agent that sends mail or changes something elsewhere, unless that asks you first.
+
+**With practice** the rounds are free: models and tools give the [answers that were kept](#practice-runs), and no tool runs. It is on when all tests have such answers. It helps when the code around the
+model is wrong. A better instruction to a model shows no effect there, so turn it off for that. Try the result for real before you save it. What the coding agent itself uses still goes to your account.
 
 When the coding agent asks for a yes, the round waits for you. Keep the page open: when it is closed, no other round begins.
 More passing tests can also be chance. Set `times` for a test that does not always go the same way, so a round counts how often it passed.

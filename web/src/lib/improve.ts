@@ -46,6 +46,11 @@ function failing(results: TrialResult[]) {
     .join("\n\n")
 }
 
+/** With the answers that were kept. */
+const PRACTICE =
+  "Models and tools are not asked in these tests: they give the answers they gave in an earlier run. So another instruction to a model or another text of a tool shows no effect, " +
+  "and asking a model or a tool more often than then fails. Repair the code around them. If that cannot make a test pass, say so and change nothing."
+
 const RULES =
   "Find the reason in the code and repair it for every message of this kind. Do not write the words of these messages into the code. " +
   "If a test is wrong, or it needs another key, package or tool, change nothing and say so."
@@ -55,6 +60,8 @@ export class Improve extends Watched {
   running = false
   doing = "" // in a few words
   most = 3
+  practice: boolean | null = null // the rounds ask no model of the agent; null: not chosen
+  practiced = false // in the rounds that are shown
   rounds: Round[] = [] // the first one is how it was
   kept: Kept | null = null // tests that the coding agent never hears of
   ended = ""
@@ -79,6 +86,11 @@ export class Improve extends Watched {
     this.changed()
   }
 
+  choosePractice(practice: boolean) {
+    this.practice = practice
+    this.changed()
+  }
+
   /** To begin once more, with what was reached. */
   again() {
     Object.assign(this, { rounds: [], kept: null, ended: "" })
@@ -93,7 +105,7 @@ export class Improve extends Watched {
   }
 
   /** `more`: whether some tests are kept back. */
-  async start(more: boolean) {
+  async start(more: boolean, practiced: boolean) {
     if (this.running) return
     Object.assign(this, {
       running: true,
@@ -102,6 +114,7 @@ export class Improve extends Watched {
       kept: null,
       ended: "",
       problem: "",
+      practiced,
     })
     try {
       this.ended = await this.work(more)
@@ -122,7 +135,8 @@ export class Improve extends Watched {
     this.keep(best, "", false)
     if (best.every((r) => r.passed)) return "All of them pass already"
     await send("POST", of(this.id, "/ask/mark"), {})
-    let begin = `Some tests of this agent do not pass. ${RULES}`
+    const rules = this.practiced ? `${RULES} ${PRACTICE}` : RULES
+    let begin = `Some tests of this agent do not pass. ${rules}`
     let without = 0
     let why = `${this.most === 1 ? "The round is" : `All ${this.most} rounds are`} used`
     for (let round = 1; round <= this.most; round++) {
@@ -156,7 +170,7 @@ export class Improve extends Watched {
           why = "All of them pass"
           break
         }
-        begin = `That helped: ${passedOf(best)} of ${best.length} tests pass now. These do not. ${RULES}`
+        begin = `That helped: ${passedOf(best)} of ${best.length} tests pass now. These do not. ${rules}`
         continue
       }
       await this.back()
@@ -175,18 +189,34 @@ export class Improve extends Watched {
         loads.ok
           ? `With your last change ${passedOf(results)} of ${results.length} tests passed, which is no gain.`
           : `With your last change the agent does not load: ${problem}${where ? ` (${where.file}:${where.line})` : ""}.`
-      } So it was taken back: the files are as they were before it. Try another way. These tests do not pass. ${RULES}`
+      } So it was taken back: the files are as they were before it. Try another way. These tests do not pass. ${rules}`
     }
     if (more && this.rounds.some((r) => r.helped)) {
       this.say("Running the tests that were kept back")
-      const { sides } = await this.trial({
-        kept_back: true,
-        sides: [{}, { changed: true }],
-      })
-      const [before, now] = sides!
-      this.kept = { before: before.passed, now: now.passed, of: now.of }
+      this.kept = this.practiced
+        ? await this.practiceKept()
+        : await this.compareKept()
     }
     return why
+  }
+
+  private async compareKept(): Promise<Kept> {
+    const { sides } = await this.trial({
+      kept_back: true,
+      sides: [{}, { changed: true }],
+    })
+    const [before, now] = sides!
+    return { before: before.passed, now: now.passed, of: now.of }
+  }
+
+  private async practiceKept(): Promise<Kept> {
+    const before = await this.trial({ kept_back: true })
+    const now = await this.trial({ kept_back: true, changed: true })
+    return {
+      before: passedOf(before.results),
+      now: passedOf(now.results),
+      of: now.results.length,
+    }
   }
 
   private say(words: string) {
@@ -259,7 +289,11 @@ export class Improve extends Watched {
 
   private async trial(what: object): Promise<Trial> {
     this.check()
-    await send("POST", of(this.id, "/trial"), { tests: true, ...what })
+    await send("POST", of(this.id, "/trial"), {
+      tests: true,
+      ...(this.practiced && { practice: true }),
+      ...what,
+    })
     for (;;) {
       await new Promise((next) => setTimeout(next, 1000))
       const { trial } = await get<{ trial: Trial | null }>(

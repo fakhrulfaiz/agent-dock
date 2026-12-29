@@ -18,7 +18,7 @@ from pathlib import Path
 warnings.filterwarnings("ignore", module=r"google\.adk")  # that parts of it are new or old; not for the person
 
 import dock_tools
-from _dock_calls import Calls, said
+from _dock_calls import Calls, States, said
 from _dock_points import Gone
 from google.adk.agents import BaseAgent, LlmAgent, LoopAgent, ParallelAgent, SequentialAgent
 from google.adk.agents.run_config import RunConfig, StreamingMode
@@ -306,6 +306,7 @@ class Steps(BasePlugin):
         self.times = begins[1] - (begins[0] in self.around) if begins else -len(self.around)
         self.open: dict[tuple, tuple[str, str]] = {}  # (kind, name, branch or call) -> (id, path)
         self.count = 0
+        self.latest: dict[str, str] = {}  # the last step of each agent, and that of each call of a tool
         self.heard: dict[str, str] = {}  # by agent: the last words before its first request to a model
         self.wrote: dict[str, str] = {}  # and the last ones it got back
         self.asked = False  # a person has to answer before it goes on
@@ -318,6 +319,7 @@ class Steps(BasePlugin):
             above = path.rsplit(":", 1)[0]
             parent = next((i for i, p in reversed(self.open.values()) if p == above), None)
         self.open[key] = (step, path)
+        self.latest[key[1] if key[0] == "agent" else str(key[2])] = step
         self.emit({"type": "node" if key[0] == "tool" or ":" in path else "step", "node": name, "id": step, "path": path, "state": "running",
                    **({"parent": parent} if parent else {}), **more})
 
@@ -531,6 +533,8 @@ class Adapter:
             state |= changed
             going["state_delta"] = changed
             emit({"type": "state", "values": state})
+        states = States(emit, request)
+        states.now(state)
 
         final = final_agents(app.root_agent)
         agents = final if len(final) > 1 else None
@@ -551,9 +555,12 @@ class Adapter:
                     continue
                 whole = whole or bool(streamed)
                 steps.seen(event)
-                if dock_tools.shows["state"] and event.actions.state_delta:
+                if event.actions.state_delta:
                     state |= event.actions.state_delta
-                    emit({"type": "state", "values": state})
+                    by = [event.author, *(str(one.id) for one in event.get_function_responses())]
+                    states.now(state, [steps.latest[one] for one in by if one in steps.latest])
+                    if dock_tools.shows["state"]:
+                        emit({"type": "state", "values": state})
                 if event.usage_metadata:
                     usage.seen.append(event.usage_metadata)
                 asks += [c for c in event.get_function_calls() if c.name in ASKS and c.id in (event.long_running_tool_ids or ())]

@@ -86,7 +86,6 @@ def test_only_what_is_named_is_shown(server, tmp_path):
     assert "s3cret" not in json.dumps(found) and "private" not in json.dumps(found)
     order = [e["type"] for e in found]
     assert order.index("TOOL_CALL_RESULT") < order.index("TEXT_MESSAGE_START")
-    assert "gave" not in json.dumps(dock.http.get("/agents/sample/conversations/t").json())  # shown, but not kept
 
 
 OWN = {

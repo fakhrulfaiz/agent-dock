@@ -31,6 +31,7 @@ import type {
   Step,
   TraceItem,
   TraceMessage,
+  StateAfter,
   TraceOutline,
   TraceSide,
   TraceWhole,
@@ -308,6 +309,7 @@ export function TraceView(props: {
             took={took}
             files={files}
             steps={steps}
+            tick={trace?.state ? tick : null}
           />
         )}
       </div>
@@ -490,8 +492,23 @@ function Whole(props: {
   took: number
   files: (RunFile & { run: string })[]
   steps: Step[]
+  tick: number | null // the state is asked for again when it changes; null: there is none
 }) {
-  const { agent, run, files } = props
+  const { agent, run, files, tick } = props
+  const [end, setEnd] = useState<StateAfter | null>(null)
+  useEffect(() => {
+    if (tick === null) return
+    let current = true
+    get<{ state: StateAfter | null }>(
+      of(agent.id, `/runs/${encodeURIComponent(run.id)}/state`)
+    ).then(
+      (one) => current && setEnd(one.state),
+      () => {} // the rest is still of use
+    )
+    return () => {
+      current = false
+    }
+  }, [agent.id, run.id, tick])
   const by = (who: string) => files.filter((f) => f.by === who)
   const asks = run.status === "input_required"
   return (
@@ -533,6 +550,7 @@ function Whole(props: {
           <Files agent={agent.id} files={by("agent")} />
         </Part>
       )}
+      {end && <StatePart of={end} />}
       <ChangedFiles steps={props.steps} />
     </div>
   )
@@ -597,6 +615,7 @@ function Item(props: {
         gave={found?.gave}
         failed={item.state === "failed"}
       />
+      {found?.state_after && <StatePart of={found.state_after} />}
       {work?.command && (
         <Part title="Command" copies={work.command}>
           <Block>{work.command}</Block>
@@ -656,6 +675,7 @@ export function StepInOut(props: { agent: string; run: string; step: string }) {
   return (
     <div className="mt-1 grid grid-cols-[minmax(0,1fr)] gap-3">
       <InOut got={found.got} gave={found.gave} />
+      {found.state_after && <StatePart of={found.state_after} />}
       {outline && (
         <a
           className="text-xs text-primary hover:underline"
@@ -801,7 +821,13 @@ function parsed(text: string): unknown {
 }
 
 /** Data as names with their values, and what is deeper folded. */
-function Data({ value, depth = 0 }: { value: unknown; depth?: number }) {
+function Data(props: {
+  value: unknown
+  depth?: number
+  before?: number // how many of the list are shown elsewhere
+}) {
+  const { value, depth = 0, before = 0 } = props
+
   if (value === null || typeof value !== "object") {
     const text = String(value ?? "–")
     return <Long text={text} />
@@ -820,7 +846,7 @@ function Data({ value, depth = 0 }: { value: unknown; depth?: number }) {
       {entries.map(([name, one]) => (
         <div key={name} className="contents">
           <dt className="wrap-anywhere text-muted-foreground">
-            {Array.isArray(value) ? Number(name) + 1 : name}
+            {Array.isArray(value) ? before + Number(name) + 1 : name}
           </dt>
           <dd className="min-w-0">
             <Data value={one} depth={depth + 1} />
@@ -837,6 +863,113 @@ function Data({ value, depth = 0 }: { value: unknown; depth?: number }) {
       </summary>
       {list}
     </details>
+  )
+}
+
+/** The state after a step: what the step changed first, the rest folded. At the end of a run all of it. */
+function StatePart({ of: { values, changed, cut } }: { of: StateAfter }) {
+  const names = Object.keys(values)
+  const news = names.filter((name) => name in changed)
+  const rest = names.filter((name) => !(name in changed))
+  const json = JSON.stringify(values, null, 2)
+  const after = news.length > 0
+  return (
+    <Part title="State" copies={json} raw={json}>
+      <div className="grid grid-cols-[minmax(0,1fr)] gap-1.5">
+        {news.map((name) => (
+          <StateField
+            key={name}
+            name={name}
+            value={values[name]}
+            added={changed[name]}
+            isNew
+          />
+        ))}
+        {rest.map((name) => (
+          <StateField
+            key={name}
+            name={name}
+            value={values[name]}
+            isOpen={!after && rest.length < 4}
+          />
+        ))}
+        {cut && (
+          <p className="text-xs text-muted-foreground">
+            It became too large, so the rest was not kept
+          </p>
+        )}
+      </div>
+    </Part>
+  )
+}
+
+/** One field. Of a list that grew, what came last is seen and the rest is folded. */
+function StateField(props: {
+  name: string
+  value: unknown
+  added?: number | null
+  isNew?: boolean
+  isOpen?: boolean
+}) {
+  const { name, value, added, isNew } = props
+  const [open, setOpen] = useState(isNew || props.isOpen || false)
+  const list = Array.isArray(value) ? value : null
+  const earlier = added && list ? list.length - added : 0
+  const size = list
+    ? `${list.length}`
+    : typeof value === "string"
+      ? value.replace(/\s+/g, " ").slice(0, 120)
+      : value === null || typeof value !== "object"
+        ? String(value ?? "–")
+        : `${Object.keys(value).length} fields`
+  return (
+    <div className="min-w-0 rounded-md bg-card">
+      <button
+        type="button"
+        aria-expanded={open}
+        className="flex min-h-8 w-full items-center gap-2 px-2 text-left text-sm @max-3xl:min-h-11"
+        onClick={() => setOpen(!open)}
+      >
+        <ChevronRightIcon
+          aria-hidden
+          className={cn(
+            "size-3.5 shrink-0 text-muted-foreground transition-transform",
+            open && "rotate-90"
+          )}
+        />
+        <span className="shrink-0 font-mono text-xs">{name}</span>
+        {!open && (
+          <span className="min-w-0 truncate text-xs text-muted-foreground">
+            {size}
+          </span>
+        )}
+        <span className="flex-1" />
+        {isNew && (
+          <span className="shrink-0 text-xs text-ok tabular-nums">
+            {added ? `+${added}` : "Changed"}
+          </span>
+        )}
+      </button>
+      {open && (
+        <div className="grid grid-cols-[minmax(0,1fr)] gap-2 px-2 pb-2 pl-7.5">
+          {earlier > 0 && (
+            <details>
+              <summary className="cursor-pointer text-xs text-muted-foreground">
+                {earlier} earlier
+              </summary>
+              <div className="pt-2">
+                <Data value={list!.slice(0, earlier)} depth={1} />
+              </div>
+            </details>
+          )}
+          <Data
+            value={earlier > 0 ? list!.slice(earlier) : value}
+            depth={1}
+            before={Math.max(0, earlier)}
+          />
+        </div>
+      )}
+    </div>
   )
 }
 

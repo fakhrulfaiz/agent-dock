@@ -2,7 +2,7 @@
 import { SquareIcon, XIcon } from "lucide-react"
 import { useEffect, useState } from "react"
 
-import { Field, Problem } from "@/components/form"
+import { Check, Field, Problem } from "@/components/form"
 import { REAL } from "@/components/trial"
 import { Button } from "@/components/ui/button"
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select"
@@ -33,8 +33,12 @@ export function ImproveCard(props: {
     }
   }, [agent.id, agent.version])
   if (!it.open || !tests) return null
-  const seen = tests.filter((t) => !t.kept_back)
-  const kept = tests.filter((t) => t.kept_back)
+  const all = tests.filter((t) => !t.kept_back)
+  const can = all.filter((t) => t.practice).length
+  // Free rounds are the usual ones when no test is left out by them.
+  const practice = can > 0 && (it.practice ?? can === all.length)
+  const seen = practice ? all.filter((t) => t.practice) : all
+  const kept = tests.filter((t) => t.kept_back && (!practice || t.practice))
   const { messages } = askedBy(seen, it.most + 1)
   const most = messages + askedBy(kept, 2).messages
   return (
@@ -94,6 +98,9 @@ export function ImproveCard(props: {
         <div className="flex items-center gap-2">
           <p role="status" className="flex-1">
             {it.ended}.
+            {it.practiced &&
+              it.rounds.some((r) => r.helped) &&
+              " Now try it for real, before you save it."}
           </p>
           <Button variant="outline" size="sm" onClick={() => it.again()}>
             Go on
@@ -107,8 +114,25 @@ export function ImproveCard(props: {
             the result and save it, or not. Keep this page open.
           </p>
           <p className="text-xs text-warn">
-            The tests run its code before you have read it. {REAL}
+            The tests run its code before you have read it.
+            {!practice && ` ${REAL}`}
           </p>
+          {can > 0 && (
+            <div>
+              <Check
+                checked={practice}
+                onChange={(on) => it.choosePractice(on)}
+              >
+                {can < all.length
+                  ? `Practice, with ${can} of ${all.length} tests`
+                  : "Practice"}
+              </Check>
+              <p className="pl-6.5 text-xs text-muted-foreground">
+                Free: kept answers, no tool runs. It repairs code, not
+                instructions to a model.
+              </p>
+            </div>
+          )}
           <div className="flex flex-wrap items-end gap-3">
             <Field label="Rounds, at most">
               {(id) => (
@@ -127,9 +151,9 @@ export function ImproveCard(props: {
             </Field>
             <Button
               disabled={busy}
-              onClick={() => void it.start(kept.length > 0)}
+              onClick={() => void it.start(kept.length > 0, practice)}
             >
-              Start, up to {most} messages
+              {practice ? "Start" : `Start, up to ${most} messages`}
             </Button>
           </div>
         </>

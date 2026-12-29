@@ -147,6 +147,52 @@ class Calls:
             self.emit({"type": "trace", "id": call, "state": state, "at": at, "gave": fitting(given, MOST_ANSWERED, MOST_ANSWERED) if isinstance(given, list) and given and "role" in given[0] else given, "usage": usage})
 
 
+class States:
+    """The state of a run, as what changed in it: `set` has fields with a new value, `add` what came at the end of a list. dock.tracing puts it together again."""
+
+    def __init__(self, emit, request: dict) -> None:
+        self.on, self.emit, self.read = bool(request.get("record")), emit, request.get("seen")
+        self.known: dict[str, dict] = {}  # by the graph it belongs to
+
+    @quiet
+    def now(self, values, after=(), of: str = "") -> None:
+        """`after`: the steps that have just ended. `of`: the step that a graph inside another one is in."""
+        if not self.on or not isinstance(values, dict):
+            return
+        known, new, more = self.known.setdefault(of, {}), {}, {}
+        for name, value in values.items():
+            name, value = str(name), self.read(value)
+            before = known.get(name)
+            if name in known and before == value:
+                continue
+            if isinstance(before, list) and isinstance(value, list) and value[:len(before)] == before:
+                more[name] = held(value[len(before):])
+            else:
+                new[name] = held(value)
+            known[name] = value
+        if new or more or after:
+            self.emit({"type": "changed", "of": of, "after": list(after), "set": new, "add": more})
+
+
+def held(value, most: int = MOST):
+    """A value of the state, cut when it is long. A list stays a list, so that more can come at its end."""
+    size = lambda one: len(json.dumps(one, ensure_ascii=False))  # noqa: E731
+    if size(value) <= most:
+        return value
+    if not isinstance(value, list):
+        text = value if isinstance(value, str) else json.dumps(value, ensure_ascii=False, indent=2)
+        return f"{text[:most]}\n… and {max(0, len(text) - most)} more characters"
+    left, last = most, []
+    for one in reversed(value):
+        one = held(one, MOST_OF_ONE)
+        left -= size(one)
+        if left < 0 and last:
+            break
+        last.insert(0, one)
+    skipped = len(value) - len(last)
+    return [*([f"… {skipped} before these were not kept"] if skipped else []), *last]
+
+
 # ---------- Python functions, which have no framework that tells ----------
 
 

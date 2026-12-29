@@ -203,3 +203,56 @@ print(told_of(Some(kind="request", instructions="Be short", parts=parts)))
 """
     said = subprocess.run([uv_path(), "run", "--quiet", "--no-sync", "--project", EXAMPLES / "reminders", "python", "-c", code], capture_output=True, text=True, cwd=EXAMPLES.parent, check=True).stdout
     assert ast.literal_eval(said.strip().splitlines()[-1]) == [{"role": "system", "text": "Be short"}, {"role": "user", "text": "hello"}]
+
+
+STATES = """
+    import operator
+    import os
+    from typing import Annotated, TypedDict
+    from langgraph.graph import END, START, StateGraph
+
+    class Inner(TypedDict):
+        text: str
+        loud: str
+
+    class State(TypedDict):
+        text: str
+        notes: Annotated[list, operator.add]
+        loud: str
+
+    inner = StateGraph(Inner)
+    inner.add_node("Shout", lambda state: {"loud": state["text"].upper()})
+    inner.add_edge(START, "Shout")
+    inner.add_edge("Shout", END)
+
+    builder = StateGraph(State)
+    builder.add_node("One", lambda state: {"notes": ["one", os.environ["SHOP_KEY"]]})
+    builder.add_node("Two", lambda state: {"notes": ["two"]})
+    builder.add_node("Three", lambda state: {"text": "x" * 50_000})
+    builder.add_node("Inner", inner.compile())
+    builder.add_edge(START, "One")
+    builder.add_edge("One", "Two")
+    builder.add_edge("One", "Inner")
+    builder.add_edge(["Two", "Inner"], "Three")
+    builder.add_edge("Three", END)
+"""
+
+
+def test_the_state_after_each_step(server, tmp_path):
+    write_agent(tmp_path / "agents", "one", STATES, "env: [SHOP_KEY]\ninput: text\noutput: loud\n")
+    dock = server({"SHOP_KEY": "very-secret-key", "DOCK_EDIT": "1"})
+    dock.send("one", "c", "hello")
+    found, items = asked_of(dock, "one")
+    after = {one["name"]: one["state_after"] for one in items}
+    assert found["state"] is True
+    assert (after["One"]["values"]["notes"], after["One"]["changed"]) == (["one", "***"], {"notes": 2})
+    # Both ended together, so each has what came of both.
+    assert after["Two"] == after["Inner"]
+    assert after["Two"]["values"]["notes"] == ["one", "***", "two"] and after["Two"]["changed"] == {"notes": 1, "loud": None}
+    assert after["Shout"]["values"]["loud"] == "HELLO" and "notes" not in after["Shout"]["values"]
+    assert after["Three"]["changed"] == {"text": None} and len(after["Three"]["values"]["text"]) < 21_000
+    last = dock.http.get(f"/agents/one/runs/{found['run']}/state").json()["state"]
+    assert last["values"] == after["Three"]["values"] and last["changed"] == {}
+    assert dock.http.get("/agents/one/recorded").json()["size"] > 20_000
+    assert dock.http.request("DELETE", "/agents/one/recorded", json={}).json() == {"runs": 1}
+    assert dock.http.get(f"/agents/one/runs/{found['run']}/state").json() == {"state": None}

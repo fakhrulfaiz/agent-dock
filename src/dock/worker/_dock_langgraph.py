@@ -24,7 +24,7 @@ from pydantic import TypeAdapter, ValidationError
 
 import _dock_routes
 import dock_tools
-from _dock_calls import Calls, said
+from _dock_calls import Calls, States, said
 from _dock_graph_view import describe_graph
 
 
@@ -394,7 +394,7 @@ class Adapter:
         return found
 
     async def run(self, request: dict, emit) -> None:
-        usage, tries, calls = Usage(), Tries(), Calls(emit, request)
+        usage, tries, calls, states = Usage(), Tries(), Calls(emit, request), States(emit, request)
         configurable = {"thread_id": request["context"]}
         if request.get("model"):
             configurable["model"] = request["model"]
@@ -431,11 +431,14 @@ class Adapter:
         _dock_routes.telling.set(emit)
         active: dict[str, str] = {}  # task id -> node, of the graph itself
         inside: set[str] = set()  # the same for graphs inside it
+        ended: dict[str, list[str]] = {}  # steps since the state was last told, by the step their graph is in
         streamed, streamed_id = "", None
-        stream = self.graph.astream(graph_input, config, stream_mode=["tasks", "messages", *(["values"] if self.shows else [])], subgraphs=True)
+        stream = self.graph.astream(graph_input, config, stream_mode=["tasks", "messages", *(["values"] if self.shows or states.on else [])], subgraphs=True)
         async for space, mode, data in without_open_ends(stream, active, inside, emit):
+            within = space[-1].rsplit(":", 1)[1] if space else ""
             if mode == "values":
-                if not space:
+                states.now(data, ended.pop(within, ()), within)
+                if self.shows and not space:
                     emit({"type": "state", "values": {name: data[name] for name in self.shows if name in data}})
                 continue
             if mode == "tasks":
@@ -451,11 +454,13 @@ class Adapter:
                         about = short(data["input"]) if "__pregel_push" in data.get("triggers", ()) else ""
                         emit({"type": "node" if space else "step", "node": name, "id": key, "path": path, "state": "running", "got": data["input"],
                               **({"about": about} if about else {}),
-                              **({"parent": space[-1].rsplit(":", 1)[1]} if space else {})})
+                              **({"parent": within} if space else {})})
                 else:
                     active.pop(key, None)
                     inside.discard(key)
                     state = "failed" if data.get("error") else "waiting" if data.get("interrupts") else "done"
+                    if state == "done":
+                        ended.setdefault(within, []).append(key)
                     failed = tries.failed.get(key)
                     emit({"type": "node", "id": key, "state": state, "gave": data.get("result") or None, **({"tries": failed} if failed else {})})
                 continue

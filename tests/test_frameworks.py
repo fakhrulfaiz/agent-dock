@@ -42,7 +42,7 @@ def build(model: str | None):
     return LlmAgent(name="first", model=Fake(model=model or "one"), instruction="Be kind", tools=[FunctionTool(pay, require_confirmation=True), nap], sub_agents=[second])
 
 def flow():
-    one = lambda name: LlmAgent(name=name, model=Fake(model=name))
+    one = lambda name: LlmAgent(name=name, model=Fake(model=name), output_key=f"{name}_said")
     return SequentialAgent(name="all", sub_agents=[one("plan"), ParallelAgent(name="both", sub_agents=[one("left"), one("right")])])
 """
 
@@ -161,6 +161,12 @@ def test_the_flow_of_adk_agents_is_shown_and_reported(adk_environment, server, t
     assert [n["id"] for n in graph["nodes"][2]["graph"]["nodes"]] == ["__start__", "left", "right", "__end__"]
     assert reply_of(dock.send("one", "c", "hi")) == "left saw 1\n\nright saw 1"
     assert sorted(steps(dock)) == [("both", "done"), ("both:left", "done"), ("both:right", "done"), ("plan", "done")]
+    run = dock.http.get("/agents/one/runs").json()["runs"][0]["id"]
+    after = {}
+    for item in dock.http.get(f"/agents/one/runs/{run}/trace").json()["items"]:
+        if item["kind"] == "step":
+            after[item["name"]] = dock.http.get(f"/agents/one/runs/{run}/trace/{item['id']}").json()["state_after"]
+    assert after["plan"] == {"values": {"plan_said": "plan saw 1"}, "changed": {"plan_said": None}} and after["left"]["changed"] == {"left_said": None}
 
 
 def test_a_pydantic_ai_agent_asks_and_remembers(pydantic_ai_environment, server, tmp_path):

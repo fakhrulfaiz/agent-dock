@@ -611,6 +611,9 @@ class DockExecutor(AgentExecutor):
             elif kind == "trace":
                 if run.record:
                     run.calls.take(event)
+            elif kind == "changed":
+                if run.record:
+                    run.calls.change(event)
             elif kind == "plan":
                 await reply.status(TaskState.TASK_STATE_WORKING, metadata={"plan": event["entries"]})
             elif kind == "call":

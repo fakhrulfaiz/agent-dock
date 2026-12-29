@@ -290,25 +290,30 @@ class Studio:
         calls = (await self.host(agent)).ledger.calls(found["id"]) if found["kept"] else []
         return {**found, "practice": practice.possible(agent, found.get("steps") or [], calls)}
 
-    async def traced(self, request: Request, agent: Agent) -> tuple[dict, list[dict]]:
-        """The steps and calls of a run, or of the latest run of a task, as that is what the chat knows."""
+    async def traced(self, request: Request, agent: Agent) -> tuple[dict, list[dict], list[dict]]:
+        """The steps and calls of a run and what changed in its state, or of the latest run of a task, as that is what the chat knows."""
         host, run_id = await self.host(agent), request.path_params["run_id"]
         if live := next((run for run in host.executor.runs.values() if run_id in (run.id, run.task_id)), None):
-            return {"run": live.id, "live": True}, tracing.whole([{**step, **live.kept.get(step["id"], {})} for step in live.steps.values()], list(live.calls.known.values()))
+            return {"run": live.id, "live": True}, tracing.whole([{**step, **live.kept.get(step["id"], {})} for step in live.steps.values()], list(live.calls.known.values())), live.calls.changes
         if (found := host.ledger.details(run_id) or host.ledger.latest_of(run_id)) is None:
             raise FileProblem("There is no such run", 404)
-        return {"run": found["id"], "live": False}, tracing.whole(found["steps"], host.ledger.calls(found["id"]))
+        kept = host.ledger.recorded(found["id"])
+        return {"run": found["id"], "live": False}, tracing.whole(found["steps"], [one for one in kept if one["kind"] != "state"]), [one for one in kept if one["kind"] == "state"]
 
     async def trace(self, request: Request, agent: Agent) -> dict:
-        about, items = await self.traced(request, agent)
-        return {**about, "items": tracing.outline(items)}
+        about, items, changes = await self.traced(request, agent)
+        return {**about, "state": bool(changes), "items": tracing.outline(items)}
+
+    async def trace_state(self, request: Request, agent: Agent) -> dict:
+        """The state at the end of a run, or as it is now."""
+        return {"state": tracing.state_after((await self.traced(request, agent))[2])}
 
     async def trace_item(self, request: Request, agent: Agent) -> dict:
-        _, items = await self.traced(request, agent)
+        _, items, changes = await self.traced(request, agent)
         found = next((one for one in items if one["id"] == request.path_params["item"]), None)
         if found is None:
             raise FileProblem("This step was not kept", 404)
-        return found
+        return {**found, "state_after": tracing.state_after(changes, found["id"])}
 
     async def conversation(self, request: Request, agent: Agent) -> dict:
         """What was said in one conversation, so the page can go on with it after a reload."""
@@ -561,6 +566,9 @@ class Studio:
 
         await self.rewrite(agent, f"Back to version {number}", work)
         return {"number": versions.note(self.settings.state_dir, self.agent_of(request))}
+
+    async def size_of_recorded(self, request: Request, agent: Agent) -> dict:
+        return {"size": (await self.host(agent)).ledger.size_of_recorded()}
 
     async def forget_recorded(self, request: Request, body: dict) -> dict:
         """Deletes what went in and out of the steps of all runs of an agent. The runs stay."""
@@ -1268,11 +1276,13 @@ class Studio:
             Route(f"{one}/newer/take", self.writes(self.take_newer), methods=["POST"]),
             Route(f"{one}/versions/{{number:int}}", self.reads(self.version)),
             Route(f"{one}/versions/{{number:int}}/back", self.writes(self.go_back), methods=["POST"]),
+            Route(f"{one}/recorded", self.reads(self.size_of_recorded), methods=["GET"]),
             Route(f"{one}/recorded", self.writes(self.forget_recorded), methods=["DELETE"]),
             Route(f"{one}/runs", self.reads(self.history)),
             Route(f"{one}/runs/totals", self.reads(self.totals)),
             Route(f"{one}/runs/{{run_id}}", self.reads(self.run)),
             Route(f"{one}/runs/{{run_id}}/trace", self.reads(self.trace)),
+            Route(f"{one}/runs/{{run_id}}/state", self.reads(self.trace_state)),
             Route(f"{one}/runs/{{run_id}}/trace/{{item:path}}", self.reads(self.trace_item)),
             Route(f"{one}/conversations/{{context_id:path}}", self.reads(self.conversation)),
             Route(f"{one}/files", self.reads(self.list_files)),

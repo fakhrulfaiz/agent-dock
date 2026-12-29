@@ -44,6 +44,7 @@ export type TraceItem = Omit<Step, "path" | "got" | "gave"> & {
 export type TraceOutline = {
   run: string
   live: boolean
+  state: boolean // whether something is known of the state
   items: (TraceItem & { has: string[] })[]
 }
 export type TraceMessage = {
@@ -55,7 +56,17 @@ export type TraceMessage = {
 }
 export type TraceSide = string | TraceMessage[]
 /** One with all that went in and out. */
-export type TraceWhole = TraceItem & { got?: TraceSide; gave?: TraceSide }
+export type TraceWhole = TraceItem & {
+  got?: TraceSide
+  gave?: TraceSide
+  state_after?: StateAfter | null
+}
+/** The state of a graph after a step, or at the end of a run. */
+export type StateAfter = {
+  values: Record<string, unknown>
+  changed: Record<string, number | null> // how much came at the end of a list; null: a new value
+  cut?: boolean
+}
 export type PlanEntry = { text: string; state: string }
 export type Ask = {
   text: string
