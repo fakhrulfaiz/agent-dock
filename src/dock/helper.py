@@ -13,7 +13,7 @@ from dataclasses import replace
 from pathlib import Path
 from urllib.parse import urlsplit
 
-from dock import files, keys, kinds, knowledge, system, waiting
+from dock import files, keys, kinds, knowledge, makers, system, waiting
 from dock.agents import Agent, TESTS, TEST_FILES, leaves_its_place, list_agents, load_agent
 from dock.config import Settings
 from dock.files import FileProblem
@@ -31,10 +31,10 @@ Finish the job yourself: find the cause, repair it, check that it works. Decide 
 question only when the answer changes what you build, and only about what you cannot find out. Repaired means that the agent
 can answer its next message: it loads, and no variable is left that you could have filled in or done without.
 
-Use the model that the person already has. When the code wants a provider whose key has no value (such as Groq or OpenAI) and another one's key
-has, change it to that provider without asking: the model, its client, the package, `env`, `values`. Check in the code that the new model can do what the
-agent uses, such as tools or a fixed form of answer. Name a missing key only when nothing that is there can do the same, such as a search or an
-account of its own. Say what you changed in one line.
+Which AI the agent asks is the person's choice. Never change its provider or its model on your own, also not when that key has no value or the model looks old:
+leave the key in `env`, and say at the end which key is missing and which keys that are there could do the same, so that the person can choose. Change it only
+when the request says so. Then change all of it: the model, its client, the package, `env`, `values`, and check in the code that the new model can do what the
+agent uses, such as tools or a fixed form of answer.
 
 {commands}
 Never call a paid model, and never use or ask for a real key or password: give a made-up value when code wants one to load. Do not send, publish,
@@ -48,7 +48,8 @@ Dockerfile and scripts: read those before you try something.
 Code from a repository: the agent is its graph, crew or function, taken out of the program around it, and agent-dock gives it its ways in (chat page,
 JSON, AG-UI, A2A). So it must load and answer with no web server running, and importing it must need no database, server or network: make a connection
 when it is first used. List every variable the code reads in `env` of agent.yaml, and fill in what you can: plain values such as a provider, a model or a
-region under `values`, and names it works without under `optional`. Asked to fill in the variables, do this for all of them. Prefer a provider whose key is there.
+region under `values`, and names it works without under `optional`. Asked to fill in the variables, do this for all of them. Only when the code lets a
+setting choose the provider and has no usual one, take one whose key is there.
 Only keys and passwords are for the person, never for you. If it has a web app or an API of its own, describe it under `serve` in agent.yaml. A database
 or another service it needs goes under `needs`: never start one yourself, with Docker or without.
 
@@ -357,6 +358,15 @@ class Helper:
         """The names without a value that the copy still asks for."""
         copy = load_agent(self.place(agent), COPY)
         return [name for name in replace(copy, counted_as=agent.id).missing() if not agent.value_of(name)] if copy and not copy.problem else []
+
+    def other_ai(self, agent: Agent) -> dict | None:
+        """The makers of the models whose keys it asks for, before and after, when the copy asks for another one."""
+        copy = load_agent(self.place(agent), COPY)
+        if copy is None or copy.problem:
+            return None
+        before, after = ([m for m in makers.MAKERS if m in makers.MODELS and m in map(makers.maker_of, one.variables)] for one in (agent, copy))
+        name = lambda found: [makers.MAKERS[m].name for m in found]  # noqa: E731
+        return {"from": name([m for m in before if m not in after]), "to": new} if (new := name([m for m in after if m not in before])) else None
 
     def save(self, agent: Agent, shown, trash: Path) -> dict:
         """Puts the changes into the agent, if they are still exactly those that were shown."""

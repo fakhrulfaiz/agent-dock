@@ -331,6 +331,9 @@ the problems before. This goes on when you close the page. **Stop** ends it, **W
 changes nothing or asks something, after 15 minutes for one try, or at the limit beside the button (0.10 US dollars unless you change it). With a subscription nobody knows
 what a try costs, so there only the number of tries and the time limit it.
 
+**Its AI stays yours to choose.** A repair keeps the provider and the model of the code, also when that key is missing. When you have the key of another provider, a list beside the button
+lets you change to that one with the same repair. Should the copy ask another provider than before, the result says so before you save.
+
 - **It works now**: nothing in the agent has changed yet. **See changes**, then **Save**, which puts them into the agent and loads it.
 - Not repaired: you see the problem and why it stopped, with **Repair with …** and **Try again**. What was changed stays in the copy.
 

@@ -93,6 +93,7 @@ export type SetUpJob = {
   cost: number | null // US dollars, when known
   conversation: string // of the latest try, in Ask
   by: string // the coding agent and its model
+  ai?: { from: string[]; to: string[] } | null // it asks other makers' models now
   whole: boolean // also what is big to download
 }
 

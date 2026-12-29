@@ -16,7 +16,7 @@ import { dock } from "@/lib/dock"
 import type { Edited, FileChange } from "@/lib/edits"
 import { bytes, money } from "@/lib/format"
 import { linkTo } from "@/lib/route"
-import type { Agent, Key, Maker, Waits } from "@/lib/types"
+import type { Agent, Key, Maker, SetUpJob, Waits } from "@/lib/types"
 import { useWatched } from "@/lib/watched"
 
 const dollars = (amount: number) => money({ amount, currency: "USD" })
@@ -31,6 +31,9 @@ export function SetUp({ agent }: { agent: Agent }) {
   const look = dock.look(id)
   const { who, repair } = useRepair(id)
   const job = dock.setUpOf(id)
+  const lacks = look?.inside?.missing ?? []
+  const others = useOtherAI(lacks)
+  const [use, setUse] = useState("") // the key of another AI; empty keeps its own
   // One may be under way from before this page was loaded.
   useEffect(() => void dock.followSetUp(id), [id])
 
@@ -94,6 +97,7 @@ export function SetUp({ agent }: { agent: Agent }) {
           {job.files.length === 1 ? "1 file" : `${job.files.length} files`}{" "}
           changed{job.cost !== null && ` · ${dollars(job.cost)}`}
         </p>
+        <OtherAI ai={job.ai} />
         {dock.canEdit && (
           <div className="flex flex-wrap justify-center gap-2">
             <Button variant="outline" onClick={() => dock.seeChanges(id, true)}>
@@ -114,6 +118,12 @@ export function SetUp({ agent }: { agent: Agent }) {
   const where = ended?.problem ? ended.where : look?.inside?.where
   const place = where && `${where.file}:${Math.round(where.line)}`
   const waits = look?.inside?.waits
+  const asksAI =
+    problem &&
+    !look?.inside?.needs &&
+    who &&
+    others.forModel &&
+    others.there.length > 0
   const why = ended?.why || (ended?.end === "stopped" ? "Stopped" : "")
   return (
     <Middle>
@@ -141,12 +151,36 @@ export function SetUp({ agent }: { agent: Agent }) {
       )}
       {dock.canEdit && (
         <>
+          {asksAI && (
+            <label className="grid justify-items-center gap-1.5">
+              <span className="wrap-anywhere text-warn">
+                No value for {lacks.join(", ")}
+              </span>
+              <NativeSelect
+                size="sm"
+                aria-label="Its AI"
+                value={use}
+                onChange={(e) => setUse(e.target.value)}
+              >
+                <NativeSelectOption value="">
+                  Keep its AI, add the key later
+                </NativeSelectOption>
+                {others.there.map((k) => (
+                  <NativeSelectOption key={k.name} value={k.name}>
+                    Change its AI to {others.nameOf(k)}
+                  </NativeSelectOption>
+                ))}
+              </NativeSelect>
+            </label>
+          )}
           <div className="flex flex-wrap justify-center gap-2">
             {problem && !look?.inside?.needs && who && (
               <Button
                 variant="outline"
                 disabled={doing}
-                onClick={() => void act(() => repair(!!ended?.whole))}
+                onClick={() =>
+                  void act(() => repair(!!ended?.whole, use || undefined))
+                }
               >
                 <WrenchIcon /> Repair with {who}
               </Button>
@@ -336,36 +370,12 @@ export function BigDownloads({ id, waits }: { id: string; waits: Waits }) {
   )
 }
 
-/** Above an agent that has no value for some names: type them, or have it changed to a key that is there. */
-export function MissingValues(props: {
-  agent: Agent
-  names: string[]
-  detail?: string
-}) {
-  const { agent, names, detail } = props
-  const { id } = agent
-  useWatched(dock)
-  const { who, repair } = useRepair(id)
+/** Keys of models that are there already, for an agent that lacks one. Only a person chooses another. */
+function useOtherAI(names: string[]) {
   const [listed, setListed] = useState<{ keys: Key[]; makers: Maker[] }>()
-  const [picked, setPicked] = useState("")
-  const [doing, setDoing] = useState(false)
-  const [wrong, setWrong] = useState("")
-  const job = dock.setUpOf(id)
-  useEffect(() => void dock.followSetUp(id), [id])
   useEffect(() => {
-    get<{ keys: Key[]; makers: Maker[] }>("/keys").then(setListed, () => {}) // then only Fill in is left
+    get<{ keys: Key[]; makers: Maker[] }>("/keys").then(setListed, () => {}) // then there is nothing to choose
   }, [])
-
-  const act = async (work: () => Promise<unknown>) => {
-    setDoing(true)
-    setWrong("")
-    try {
-      await work()
-    } catch (error) {
-      setWrong(messageOf(error))
-    }
-    setDoing(false)
-  }
   const models = listed?.makers.filter((m) => m.models) ?? []
   const there =
     listed?.keys.filter(
@@ -377,14 +387,51 @@ export function MissingValues(props: {
   const forModel = names.some((n) =>
     models.some((m) => n === m.variable || n.startsWith(`${m.variable}_`))
   )
-  const use = picked || there[0]?.name
   const nameOf = (key: Key) => {
     const maker = models.find((m) => m.id === key.maker)!
     return key.name === maker.variable
       ? maker.name
       : `${maker.name} (${key.name})`
   }
+  return { known: !!listed, there, forModel, nameOf }
+}
 
+const OtherAI = ({ ai }: { ai: SetUpJob["ai"] }) =>
+  ai ? (
+    <span className="text-warn">
+      Its AI changed: {ai.from.length > 0 && `${ai.from.join(", ")} → `}
+      {ai.to.join(", ")}
+    </span>
+  ) : null
+
+/** Above an agent that has no value for some names: type them, or have it changed to a key that is there. */
+export function MissingValues(props: {
+  agent: Agent
+  names: string[]
+  detail?: string
+}) {
+  const { agent, names, detail } = props
+  const { id } = agent
+  useWatched(dock)
+  const { who, repair } = useRepair(id)
+  const others = useOtherAI(names)
+  const { there, forModel } = others
+  const [picked, setPicked] = useState("")
+  const use = picked || there[0]?.name
+  const [doing, setDoing] = useState(false)
+  const [wrong, setWrong] = useState("")
+  const job = dock.setUpOf(id)
+  useEffect(() => void dock.followSetUp(id), [id])
+  const act = async (work: () => Promise<unknown>) => {
+    setDoing(true)
+    setWrong("")
+    try {
+      await work()
+    } catch (error) {
+      setWrong(messageOf(error))
+    }
+    setDoing(false)
+  }
   let shown: ReactNode
   if (job?.doing)
     shown = (
@@ -422,6 +469,7 @@ export function MissingValues(props: {
           Changed and loaded{job.why && `. ${job.why}`}
           {job.cost !== null && ` · ${dollars(job.cost)}`}
         </span>
+        <OtherAI ai={job.ai} />
         <Button
           size="sm"
           variant="outline"
@@ -452,7 +500,7 @@ export function MissingValues(props: {
         >
           Fill in
         </Button>
-        {who && (forModel ? there.length > 0 : !!listed) && (
+        {who && (forModel ? there.length > 0 : others.known) && (
           <>
             {forModel && (
               <NativeSelect
@@ -463,7 +511,7 @@ export function MissingValues(props: {
               >
                 {there.map((k) => (
                   <NativeSelectOption key={k.name} value={k.name}>
-                    Use {nameOf(k)}
+                    Use {others.nameOf(k)}
                   </NativeSelectOption>
                 ))}
               </NativeSelect>

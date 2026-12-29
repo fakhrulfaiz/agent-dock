@@ -1069,7 +1069,7 @@ class Studio:
 
     async def start_set_up(self, request: Request, body: dict) -> dict:
         """Loads the agent, and with `repair` has a coding agent repair a copy of it when it does not load, for at most `money` US dollars.
-        With `values` also when it only lacks values, and then `use` names the key for its model. Big packages and models are left out, unless `whole`."""
+        With `values` also when it only lacks values, and `use` names the key of another model, when the person wants that. Big packages and models are left out, unless `whole`."""
         agent, money, repair = self.agent_of(request), body.get("money", MONEY), body.get("repair", False)
         if isinstance(money, bool) or not isinstance(money, int | float) or not 0 <= money <= 100:
             raise FileProblem("money is a number of US dollars from 0 to 100")

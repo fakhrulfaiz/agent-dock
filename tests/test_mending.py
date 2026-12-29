@@ -102,6 +102,20 @@ def test_an_agent_that_lacks_a_key_is_changed_to_one_that_is_there(new, tmp_path
     assert "OPENAI_API_KEY" in (folder / "agent.yaml").read_text(encoding="utf-8")
 
 
+def test_a_repair_keeps_the_ai_unless_the_person_chose_another(new):
+    yaml = "write agent.yaml name: Talk\nframework: langgraph\nentry: graph:builder\nenv: [GROQ_API_KEY]\n"
+    dock, _, place = new(extra="env: [OPENAI_API_KEY]\n", script=[f"write graph.py {TALK}", yaml, "write graph.py import other\n"])
+    assert dock.http.put("/keys/GROQ_API_KEY", json={"value": "made-up"}).status_code == 200
+    press(dock)
+    done = ended(dock)
+    assert (done["end"], done["ai"]) == ("repaired", None), done
+    assert "Do not change which AI it asks" in asked(place)[0] and "GROQ" not in asked(place)[0]
+    press(dock, use="GROQ_API_KEY")
+    done = ended(dock)
+    assert "whose key is in GROQ_API_KEY" in asked(place)[1] and "Do not change which AI" not in asked(place)[1]
+    assert (done["end"], done["ai"]) == ("repaired", {"from": ["OpenAI"], "to": ["Groq"]}), done
+
+
 def test_the_same_problem_again_ends_it(new):
     dock, _, place = new(script=[f"write graph.py {BROKEN}# again\n", f"write graph.py {TALK}"])
     press(dock)

@@ -33,6 +33,7 @@ LOCKED = "Set up is repairing this agent. Stop that first"
 LIGHT = """While an agent is set up, packages that are big to download (such as torch) and models that run on this computer are not there: stand-ins that do nothing take
 their place, so that its graph shows first. The person has them installed later with a button. So do not install or download them yourself, and do not take them
 out of the code or of pyproject.toml. Code that needs a real one while it is imported belongs in the function that uses it."""
+SAME_AI = "Do not change which AI it asks: the provider and the model stay as they are in its code, also when that key is missing. That is for the person to choose."
 BUSY = "The coding agent is busy in Ask. Answer or stop it there first"
 
 
@@ -42,7 +43,7 @@ def dollars(spent: dict | None) -> float | None:
     return cost["amount"] if cost and cost["currency"] == "USD" else None
 
 
-def request(problem: str, where: dict | None, changed: list[str], before: list[str], missing: list[str]) -> str:
+def request(problem: str, where: dict | None, changed: list[str], before: list[str], missing: list[str], use: str | None = None) -> str:
     at = f" ({where['file']}, line {where['line']})" if where else ""
     parts = [f"This agent does not load in agent-dock: {problem}{at}\nRepair it, or write a small file that wraps the code. Change as little as that needs."]
     if changed:
@@ -50,8 +51,9 @@ def request(problem: str, where: dict | None, changed: list[str], before: list[s
     if before:
         parts.append("Problems before this one, so do not go back to what caused them:\n" + "\n".join(f"- {one}" for one in before))
     if missing:
-        parts.append(f"Variables in env of agent.yaml that have no value: {', '.join(missing)}. Take out what it can do without, and let it use a model whose key is there. "
-                     "Leave only what the person really has to give.")
+        parts.append(f"Variables in env of agent.yaml that have no value: {', '.join(missing)}. Take out only what its code does not use. "
+                     "The others may stay without a value: the person gives them later, and it is enough that the agent loads.")
+    parts.append(f"The person chose another AI for it: where it asks a model, let it use the provider whose key is in {use}, and no other one." if use else SAME_AI)
     parts.append(LIGHT)
     parts.append("Nobody is there to answer. When only a person can do what is left, such as giving a key or a password, change nothing and say what.")
     return "\n\n".join(parts)
@@ -61,7 +63,7 @@ def values_request(missing: list[str], use: str | None, changed: list[str], deta
     """For an agent that only lacks values the person does not have."""
     parts = [f"This agent has no value for {', '.join(missing)}, and the person has none to give. Change it so that it works without: "
              + (f"where it asks a model, let it use the provider whose key is in {use}. That is the person's choice, so take no other one."
-                if use else "let it use a provider whose key is there, and do without what it can do without.")
+                if use else f"do without what it can do without. {SAME_AI}")
              + " Take the names it no longer needs out of env in agent.yaml, and leave only what nothing else can do.",
              "Then follow one plain chat message through the code, as only its text and a thread_id come in. Where a step reads something else from its config or its state, "
              "such as a tenant or a user, give that a sensible default. Change as little as this needs."]
@@ -84,6 +86,7 @@ class Job:
     cost: float | None = None
     conversation: str = ""  # of the try, in Ask
     by: str = ""  # the coding agent and its model
+    ai: dict | None = None  # when the copy asks another maker's model: `from` and `to`
     whole: bool = False  # also what is big to download
     task: asyncio.Task | None = None
 
@@ -94,7 +97,7 @@ class Job:
         self.doing, self.end, self.why = None, end, why
 
     def for_page(self) -> dict:
-        names = ("doing", "round", "end", "why", "problem", "where", "files", "cost", "conversation", "by", "whole")
+        names = ("doing", "round", "end", "why", "problem", "where", "files", "cost", "conversation", "by", "ai", "whole")
         return {**{name: getattr(self, name) for name in names}, "most": MOST}
 
 
@@ -114,7 +117,7 @@ class Mender:
         return self.running(agent_id) and self.jobs[agent_id].doing == "repairing"
 
     def start(self, agent: Agent, money: float, repair: bool = False, whole: bool = False, values: bool = False, use: str | None = None) -> dict:
-        """`values`: repair it also when it only lacks values, with `use` as the key for its model."""
+        """`values`: repair it also when it only lacks values, `use` is the key for another model, when the person chose one."""
         if self.closed:
             raise FileProblem("agent-dock is ending", 503)
         if self.running(agent.id):
@@ -203,7 +206,7 @@ class Mender:
                 return job.finish("failed", BUSY)
             files = [c["path"] for c in before]
             # When its change does not load, the next try is about that.
-            text = values_request(lacks, use, files, detail) if lacks and number == 1 else request(job.problem, job.where, files, seen[:-1], agent.missing())
+            text = values_request(lacks, use, files, detail) if lacks and number == 1 else request(job.problem, job.where, files, seen[:-1], agent.missing(), use)
             state, said = await self.ask(job, agent, entry, money, text)
             after = (await self.change(self.helper.changes, agent))["changes"]
             job.files = [c["path"] for c in after]
@@ -222,6 +225,7 @@ class Mender:
             if after and (changed or number == 1):
                 found = await self.helper.check(agent, job.whole)
                 if found["ok"] or found.get("needs"):
+                    job.ai = await self.change(self.helper.other_ai, agent)
                     left = await self.change(self.helper.lacks, agent) if lacks else []
                     return job.finish("repaired", f"Still needs {', '.join(left)}" if left else "")
             if not changed:
