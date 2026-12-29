@@ -8,6 +8,7 @@ import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import pytest
+import yaml
 
 from dock import repositories
 from dock.files import FileProblem
@@ -205,9 +206,23 @@ def test_what_an_address_may_be():
             read(wrong)
 
 
-def test_pages_that_are_left_behind_are_named(tmp_path):
-    for name, text in {"backend": {}, "frontend": {"dependencies": {"next": "16"}}, "tools": {"dependencies": {"left-pad": "1"}}}.items():
-        (tmp_path / name).mkdir()
-        (tmp_path / name / "package.json").write_text(json.dumps(text), encoding="utf-8")
-    assert repositories.pages_beside(tmp_path, "backend", ["backend", "frontend", "tools"]) == ["frontend"]
-    assert repositories.pages_beside(tmp_path, "frontend", ["backend", "frontend", "tools"]) == []
+def test_the_pages_of_an_agent_come_along(tmp_path):
+    code = {"backend/requirements.txt": "langgraph\nfastapi\n", "backend/server.py": "from fastapi import FastAPI\nimport graph\napp = FastAPI()\n@app.get('/api/items')\ndef items(): return []\n@app.get('/about')\ndef about(): return {}\n",
+            "backend/graph.py": "from langgraph.graph import StateGraph\nb = StateGraph(dict)\ngraph = b.compile()\n", ".env.example": "NEXT_PUBLIC_API_URL=http://localhost:8080/api\nNEXT_PUBLIC_KEY=your_key\n",
+            "frontend/package.json": json.dumps({"dependencies": {"next": "16"}}), "frontend/package-lock.json": "{}", "frontend/node_modules/x/index.js": "1", "frontend/app/(site)/about/page.tsx": "export default 1",
+            "frontend/lib/api.ts": "const a = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000/api'; const k = process.env.NEXT_PUBLIC_KEY!; const m = process.env.NEXT_PUBLIC_MODE || 'x'"}
+    root = tmp_path / "looked"
+    for name, text in code.items():
+        (root / "code" / name).parent.mkdir(parents=True, exist_ok=True)
+        (root / "code" / name).write_text(text, encoding="utf-8")
+    places = repositories.Repositories(tmp_path / "brought")
+    one = places.looked["x"] = repositories.Looked(Address("https://example.org/a"), root, "0" * 40)
+    found = places._see(one, None)
+    assert (found["folder"], found["pages"], found["problem"]) == ("backend", ["frontend"], None)  # it chooses by itself
+    agent = tmp_path / "agents/shop"
+    agent.mkdir(parents=True)
+    places.make("x", agent, "shop", "Shop", "frontend")
+    said = yaml.safe_load((agent / "agent.yaml").read_text(encoding="utf-8"))["serve"]
+    assert said["command"].startswith("uvicorn server:app") and said["pages"] == {
+        "folder": "frontend", "build": ["npm ci", "npm run build"], "command": "npx --no-install next start -H 127.0.0.1 -p {port}", "api": ["/api"], "env": ["NEXT_PUBLIC_KEY"], "values": {"NEXT_PUBLIC_API_URL": "/-api/api"}}
+    assert (agent / "frontend/lib/api.ts").is_file() and not (agent / "frontend/node_modules").exists()

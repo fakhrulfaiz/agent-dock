@@ -165,6 +165,23 @@ must listen on `127.0.0.1` only; on Linux and Windows one that listens for other
 else of yours, runs with the packages of the agent, and in the [fence](fence.md) when the agent does. It is not started for an agent in a sandbox.
 A database that it needs goes under [`needs`](needs.md).
 
+Pages in a folder of their own, such as a Next.js `frontend` beside the Python code, are a second program:
+
+```yaml
+serve:
+  command: uvicorn server:app --host 127.0.0.1 --port {port}
+  pages:
+    folder: frontend
+    build: [npm ci, npm run build]              # again when the files or the values changed
+    command: npx --no-install next start -H 127.0.0.1 -p {port}
+    api: [/api]                                 # these addresses go to the first program
+    env: [NEXT_PUBLIC_SUPABASE_URL]             # the pages need them, the agent does not
+    values: {NEXT_PUBLIC_API_URL: /-api/api}    # addresses on the site itself
+```
+
+Both are one site. What is asked for under `/-api` always goes to the first program, without `/-api`. The pages get the variables in their `env` and `values`, not the keys of the agent. This needs
+Node.js, and does not work in a fence. agent-dock writes this part when the pages come along from a Git address.
+
 Pages that are only files need no command. This shows `ui/index.html`:
 
 ```yaml

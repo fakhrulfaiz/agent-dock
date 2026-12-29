@@ -171,7 +171,7 @@ def test_the_page_of_a_service_reaches_its_database(tmp_path):
 
     place, reached = "a.db.7474", []
     front = Front(SimpleNamespace(state_dir=tmp_path), lambda one: 1, lambda one: None, lambda one: 7687 if one == place else None)
-    front.inwards = lambda here, agent, port: reached.append((agent, port)) or []
+    front.inwards = lambda here, agent, port, root=False: reached.append((agent, port)) or []
 
     def enter(one: str) -> dict:
         ticket = f"{TICKET}={front.doors.ticket(one, None)}"
@@ -253,4 +253,56 @@ def test_cookies_and_addresses():
     assert cookies_of("a=1; HttpOnly; SameSite=None; Domain=x.org; Path=/z; Max-Age=5", "shop", False) == ["dock.shop.a=1; Path=/shop/app; Max-Age=5; SameSite=Lax; HttpOnly"]
     assert cookies_of("csrf=1; Secure", "shop", True) == ["dock.shop.csrf=1; Path=/shop/app; SameSite=Lax; Secure; HttpOnly", "csrf=1; Path=/shop/app; SameSite=Lax; Secure"]
     for given, wanted in (("/a", "/shop/app/a"), ("/shop/app/a", "/shop/app/a"), ("a", "a"), ("//x.org/a", "//x.org/a"), ("https://x.org/a", "https://x.org/a"), ("http://localhost:5/a?b", "/shop/app/a?b"), ("http://127.0.0.1:5", "/shop/app/")):
-        assert under(given, "shop", 5) == wanted
+        assert under(given, "/shop/app", 5) == wanted
+
+
+PAGES = '''
+import http.server, os
+class Page(http.server.BaseHTTPRequestHandler):
+    def do_GET(self):
+        if self.path == "/":
+            self.send_response(307)
+            self.send_header("Location", f"http://127.0.0.1:{os.environ['PORT']}/login")
+            self.send_header("Set-Cookie", "seen=1; Path=/")
+            return self.end_headers()
+        self.send_response(200)
+        self.send_header("Content-Type", "text/html")
+        self.end_headers()
+        said = [self.path, self.headers.get("cookie"), os.environ.get("SHOP_API"), os.environ.get("SITE_KEY"), os.environ.get("OTHER_KEY")]
+        self.wfile.write(f"<html><head><title>x</title></head>{said}</html>".encode())
+http.server.ThreadingHTTPServer(("127.0.0.1", int(os.environ["PORT"])), Page).serve_forever()
+'''
+
+
+def test_pages_and_a_server_are_one_site(shop):
+    folder, python = shop.root / "agents/shop", sys.executable.replace(chr(92), "/")
+    (folder / "web").mkdir()
+    (folder / "web/pages.py").write_text(PAGES, encoding="utf-8")
+    about = folder / "agent.yaml"
+    pages = {"folder": "web", "command": f'"{python}" pages.py', "build": [f'"{python}" -c "open(chr(98),chr(97)).write(chr(98))"'], "api": ["/api"], "env": ["SITE_KEY"], "values": {"SHOP_API": "/-api/api"}}
+    text = about.read_text(encoding="utf-8")
+    about.write_text(text[: text.index("serve:")] + "env: [OTHER_KEY]\noptional: [OTHER_KEY]\n" + "serve: " + json.dumps({"command": [python, "site.py"], "pages": pages}) + "\n", encoding="utf-8")
+    assert "SITE_KEY" in shop.http.post("/agents/shop/server", json={}).json()["error"]
+    for name in ("SITE_KEY", "OTHER_KEY"):
+        shop.http.put(f"/agents/shop/variables/{name}", json={"value": f"the-{name.lower()}"}).raise_for_status()
+    found = go(shop)
+    root = "/".join(found["address"].split("/")[:3])
+    assert httpx.get(root + "/login").status_code == 404
+    with httpx.Client(follow_redirects=True) as person:
+        page = person.get(opened(shop), headers={"Accept": "text/html"})
+        assert str(page.url) == root + "/login" and page.headers["cache-control"] == "no-cache"
+        assert "<head><script src=\"/.dock/cookies.js\"></script>" in page.text
+        assert "['/login', 'seen=1', '/-api/api', 'the-site_key', None]" in page.text  # its own cookie and variables only
+        assert '"dock.shop."' in person.get(root + "/.dock/cookies.js").text
+        assert person.get(root + "/api/x").json()["path"] == "/api/x" and person.get(root + "/-api/login").json()["path"] == "/login"
+        assert person.get(root + "/-api/old").url.path == "/-api/login/"
+        assert person.get(root + "/sw.js", headers={"Service-Worker": "script"}).status_code == 403
+        assert person.get(found["address"] + "/evil.example").url.host == "127.0.0.1"
+    shop.http.request("DELETE", "/agents/shop/server", json={})
+    go(shop)
+    assert (folder / "web/b").read_text() == "b"  # built once
+    shop.http.put("/agents/shop/server/share", json={"public": True})
+    with httpx.Client(follow_redirects=True) as anybody:
+        assert anybody.get(found["address"]).url.path == "/login"
+        shop.http.put("/agents/shop/server/share", json={"public": False})
+        assert anybody.get(root + "/login").status_code == 401

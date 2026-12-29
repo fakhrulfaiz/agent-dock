@@ -7,7 +7,6 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
-import json
 import logging
 import os
 import re
@@ -20,10 +19,14 @@ from dataclasses import dataclass, replace
 from pathlib import Path, PurePosixPath
 from urllib.parse import unquote, urlsplit
 
-from dock import files, keys, newer, system
+import yaml
+
+from dock import files, frontend, keys, newer, routes, starters, system, web
+from dock.variables import EXAMPLES
 from dock.agents import Agent, load_agent
-from dock.bring import bring, may_need
+from dock.bring import bring, may_need, recognise
 from dock.config import base_env
+from dock.edit import Project
 from dock.files import FileProblem
 
 log = logging.getLogger("dock")
@@ -33,7 +36,7 @@ LARGEST = 300 * 1024 * 1024
 KEPT = 6  # repositories that somebody looks at
 MOST = 200  # folders that are offered
 SIGNS = {"agent.yaml", "pyproject.toml", "requirements.txt", "langgraph.json", "go.mod", "package.json", "Cargo.toml"}
-PAGES = {"next", "vite", "react-scripts", "nuxt", "astro", "@sveltejs/kit", "@angular/core", "@remix-run/react", "gatsby"}
+MOST_LOOKED_INTO = 30
 HERE = {"127.0.0.1", "localhost", "::1"}
 TRY = "agent"  # the id it has while a person looks at it
 
@@ -106,8 +109,8 @@ class Repositories:
     def file(self, token: str, path: str) -> dict:
         return files.read(self.of(token).place / "seen" / TRY, path)
 
-    def make(self, token, folder: Path, agent_id: str, name: str) -> None:
-        """Fills the folder of the new agent."""
+    def make(self, token, folder: Path, agent_id: str, name: str, pages: str | None = None) -> None:
+        """Fills the folder of the new agent. `pages`: the folder with those of its web app, which come along."""
         one = self.of(token)
         if not (one.place / "seen" / TRY).is_dir():
             raise FileProblem("Choose the folder with the agent first")
@@ -115,6 +118,41 @@ class Repositories:
         bring(source, folder, agent_id, name, notebook)
         about = folder / "agent.yaml"
         about.write_bytes(one.origin.line.encode() + about.read_bytes())
+        if pages:
+            self.add_pages(one, folder, pages)
+
+    def add_pages(self, one: Looked, agent: Path, folder: str) -> None:
+        """Copies the pages beside the agent's code, and says in agent.yaml how both are started."""
+        code = one.place / "code"
+        source = inside(code, folder)
+        if folder not in pages_beside(code, one.folder, folders_in(code)):
+            raise FileProblem(f"There are no pages that go with this agent in '{folder[:200]}'")
+        about = files.read(agent, "agent.yaml")["text"]
+        serve = (yaml.safe_load(about) or {}).get("serve")
+        serve = serve if isinstance(serve, dict) and "command" in serve else {"command": web.suggest(agent)}
+        if not serve["command"] or str(serve["command"]).endswith("/"):
+            raise FileProblem("agent-dock does not know how to start the server that these pages ask. Give its command under Web app first")
+        name = source.name if not (agent / source.name).exists() and frontend.FOLDER.fullmatch(source.name) else "web-pages"
+        said = frontend.describe(source, name, [each["path"] for each in routes.of(agent)["api"]], [source / ".env.example", *(code / example for example in EXAMPLES)])
+        text = starters.with_setting(about, "serve", serve | {"pages": said})
+        frontend.copy(source, agent / name)
+        try:
+            (agent / "agent.yaml").write_bytes(files.encode(text))
+        except BaseException:
+            shutil.rmtree(agent / name, ignore_errors=True)
+            raise
+
+    async def pages_for(self, agent: Agent) -> tuple[Looked, list[str]]:
+        """The pages in the repository that an agent came from, at the same commit."""
+        origin = newer.origin_of(agent)
+        if origin is None or not origin.folder:
+            return None, []
+        one = next((each for each in self.looked.values() if each.commit == origin.commit and each.address.url == origin.address), None)
+        if one is None:
+            one = (await self._get(Address(origin.address, origin.commit)))[1]
+        one = replace(one, folder=origin.folder)
+        code = one.place / "code"
+        return one, await asyncio.to_thread(lambda: pages_beside(code, origin.folder, folders_in(code)))
 
     async def newer(self, agent: Agent) -> tuple[newer.Origin, dict]:
         """What the branch it came from has now, and what changed since the commit it came from."""
@@ -200,6 +238,8 @@ class Repositories:
         if folder is None:
             # A folder that only holds a notebook is offered, and taken by itself only when there is no other.
             usual = [f for f in folders if any((code / f / name).is_file() for name in SIGNS)] or folders
+            if not whole and len(usual) > 1 and len(sure := with_agent(code, usual)) == 1:
+                usual = sure  # such as `backend`, beside a `frontend`
             folder = one.address.folder or ("" if whole or len(usual) != 1 else usual[0])
         source, notebook = source_of(code, folder)
         folders += [folder] * (notebook is not None)
@@ -263,16 +303,22 @@ def folders_in(root: Path) -> list[str]:
 
 
 def pages_beside(root: Path, folder: str, folders: list[str]) -> list[str]:
-    """Folders with the pages of a web app that are not brought along with `folder`."""
+    """Folders with the pages of a web app that do not come along with `folder`."""
+    others = [one for one in folders if one != folder and not one.startswith(f"{folder}/") and not folder.startswith(f"{one}/")] if folder else []
+    return [one for one in others if frontend.tool_of(root / one)][:5]
+
+
+def with_agent(root: Path, folders: list[str]) -> list[str]:
+    """Those whose code has an agent in it."""
     found = []
-    for one in folders if folder else []:
-        if one == folder or one.startswith(f"{folder}/") or folder.startswith(f"{one}/"):
-            continue
-        with contextlib.suppress(OSError, ValueError, AttributeError, TypeError):
-            about = json.loads((root / one / "package.json").read_text(encoding="utf-8")[:200_000])
-            if PAGES & {*(about.get("dependencies") or {}), *(about.get("devDependencies") or {})}:
-                found.append(one)
-    return found[:5]
+    for one in folders[:MOST_LOOKED_INTO]:
+        if (root / one / "agent.yaml").is_file():
+            found.append(one)
+        elif any((root / one).glob("*.py")) or any((root / one).glob("*/*.py")):
+            with contextlib.suppress(Exception):  # code that cannot be read
+                if recognise(Project(root / one))[3]:
+                    found.append(one)
+    return found
 
 
 def clear(folder: Path) -> None:

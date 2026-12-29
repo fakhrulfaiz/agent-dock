@@ -206,7 +206,7 @@ It is there for every kind of agent, see [sandbox.md](sandbox.md). What is left:
 
 Tried on 2026-12-29 with samples of our own: a repository with three graphs in `langgraph.json`, and a notebook with two.
 
-- A repository with its pages in one folder and its agent in another (`frontend` and `backend`): the page says that the pages are not brought. Left: bring both, start both, and send `/api` to one and the rest to the other, as nginx in such a repository does. Size **L**.
+- Pages beside the server (`src/dock/frontend.py`): in a fence; newer code of the pages from Git; tools other than Next.js, Vite and Create React App; two such apps open in one browser. Size **M**.
 - A repair gets an overview of the project (`src/dock/overview.py`): agents, web app, connected files, data that is not there. Left: other languages than Python in the list of connected files, one real repair with it measured (cost, right agent). Size **S**.
 - The agent that leads the others is found, and another one can be chosen (`src/dock/parts.py`). Left: a team that is led by a class, by code under `if __name__ == "__main__"` or by the last cells of a notebook; steps and a picture for a team that plain Python leads. Size **M**.
 - Files that code writes are kept with the run (`src/dock/wrote.py`). Left: those of an agent in a sandbox, those in `/tmp`, and a switch that gives them to everybody. Size **S** each.

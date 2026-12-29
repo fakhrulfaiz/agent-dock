@@ -9,9 +9,10 @@ import shutil
 import socket
 from collections import deque
 from collections.abc import Callable
+from dataclasses import replace
 from pathlib import Path
 
-from dock import fence, system, waiting
+from dock import fence, frontend, system, waiting
 from dock.agents import Agent
 from dock.config import words
 from dock.connections import through
@@ -23,6 +24,7 @@ from dock.variables import may_be_secret, stand_in
 log = logging.getLogger("dock")
 
 SETUP_SECONDS = 600
+BUILD_SECONDS = 1200
 LOAD_SECONDS = 3600  # for data: a model may be asked for each part of it
 LINES = 200  # of its log that are kept
 LINE = 2000  # characters of one
@@ -52,16 +54,17 @@ async def set_up(agent: Agent, state_dir: Path, say: Callable[[str], None]) -> N
         await run_command(agent, state_dir, say, agent.setup, SETUP_SECONDS)
 
 
-async def run_command(agent: Agent, state_dir: Path, say: Callable[[str], None], line: str, seconds: float, more: dict[str, str] | None = None) -> None:
+async def run_command(agent: Agent, state_dir: Path, say: Callable[[str], None], line: str, seconds: float, more: dict[str, str] | None = None,
+                      folder: Path | None = None) -> None:
     """Runs a command of agent.yaml in the folder of the agent, with its packages and variables. `say` gets each line of its output."""
     # A key of a model is not needed for tables, but the code may ask for it as it loads.
     names = [*agent.unfilled(), *([agent.connection.provider.variable] if agent.connection else [])]
-    env = {name: stand_in(name) for name in names} | await surroundings(agent, state_dir, say) | (more or {})
+    env = (more or {}) if folder else {name: stand_in(name) for name in names} | await surroundings(agent, state_dir, say) | (more or {})
     command = words(line)
     if (found := shutil.which(command[0], path=env.get("PATH"))) is None:
         raise AgentError(f"There is no program {command[0]}")
     say(line)
-    process, group = await system.start(*system.tied([found, *command[1:]]), merged=True, env=env, cwd=agent.directory, stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE)
+    process, group = await system.start(*system.tied([found, *command[1:]]), merged=True, env=env, cwd=folder or agent.directory, stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE)
     try:
         secrets = [value for name in agent.env if may_be_secret(name) and name not in agent.values and len(value := agent.value_of(agent.key_for(name)) or "") >= 6]
         tail: deque[str] = deque(maxlen=5)
@@ -97,6 +100,8 @@ class Running:
         self.guide = ""  # of an API without pages: where it describes itself
         self.lines: deque[str] = deque(maxlen=LINES)
         self.task: asyncio.Task | None = None
+        self.beside: Running | None = None  # its pages, when they are a program of their own
+        self.of: frontend.Pages | None = None  # what agent.yaml says about them
 
 
 class WebServers:
@@ -108,11 +113,17 @@ class WebServers:
         one = self.running.get(agent_id)
         if one is None:
             return {"state": "stopped", "port": None, "problem": "", "pages": False, "guide": "", "log": []}
+        if one.beside is not None:
+            two = one.beside
+            state = "ended" if "ended" in (one.state, two.state) else "running" if one.state == two.state == "running" else "starting"
+            return {"state": state, "port": one.port, "problem": one.problem or (two.problem and f"Its pages: {two.problem}"), "pages": True, "guide": one.guide, "log": [*one.lines, *two.lines]}
         return {"state": one.state, "port": one.port, "problem": one.problem, "pages": one.pages, "guide": one.guide, "log": list(one.lines)}
 
     async def start(self, agent: Agent) -> None:
-        if (one := self.running.get(agent.id)) and one.state != "ended":
-            raise FileProblem("Its server is running already", 409)
+        if agent.id in self.running:
+            if self.about(agent.id)["state"] != "ended":
+                raise FileProblem("Its server is running already", 409)
+            await self.stop(agent.id)  # of two programs one may still run
         if agent.serve is None:
             raise FileProblem("agent.yaml says nothing about a server. Give a command first")
         if agent.serve.folder:
@@ -129,11 +140,24 @@ class WebServers:
         if agent.fenced and (problem := fence.unavailable()):
             raise FileProblem(f"{agent.name} cannot start: {problem}")
         one = self.running[agent.id] = Running(free_port())
+        if pages := agent.serve.pages:
+            if empty := [name for name in pages.env if not agent.value_of(agent.key_for(name))]:
+                del self.running[agent.id]
+                raise FileProblem(f"Its pages need values: {', '.join(empty)}")
+            one.beside, one.of = Running(free_port()), pages
+            one.beside.task = asyncio.create_task(self._run_pages(agent, one.beside, pages))
         one.task = asyncio.create_task(self._run(agent, one))
 
     def port_of(self, agent_id: str) -> int | None:
         one = self.running.get(agent_id)
         return one.port if one is not None and one.state == "running" else None
+
+    def pages_of(self, agent_id: str) -> tuple[int | None, frontend.Pages] | None:
+        """The port of its pages, once they answer, when they are a program of their own."""
+        one = self.running.get(agent_id)
+        if one is None or one.beside is None:
+            return None
+        return one.beside.port if one.beside.state == "running" else None, one.of
 
     def folder_of(self, agent_id: str) -> tuple[Path, str] | None:
         one = self.running.get(agent_id)
@@ -141,15 +165,16 @@ class WebServers:
 
     async def stop(self, agent_id: str) -> None:
         one = self.running.pop(agent_id, None)
-        if one is not None and one.task is not None:
-            one.task.cancel()
-            await asyncio.gather(one.task, return_exceptions=True)
+        tasks = [each.task for each in (one, one and one.beside) if each is not None and each.task is not None]
+        for task in tasks:
+            task.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)
 
     async def close(self) -> None:
         await asyncio.gather(*(self.stop(agent_id) for agent_id in list(self.running)))
 
     async def _run(self, agent: Agent, one: Running) -> None:
-        around = process = group = way = access = None
+        around = way = access = None
         try:
             if not (agent.requires and await self.services.ready(agent, one.lines.append)):
                 await set_up(agent, self.state_dir, one.lines.append)
@@ -168,35 +193,65 @@ class WebServers:
                 await around.open()
                 command, env = around.command(command, agent.directory), around.environment(env)
                 way = await asyncio.start_server(self._inwards(around), "127.0.0.1", one.port)
-            process, group = await system.start(*system.tied(command), merged=True, env=env, cwd=agent.directory,
-                                                stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE)
             secrets = [value for name in agent.env if may_be_secret(name) and name not in agent.values and len(value := agent.value_of(agent.key_for(name)) or "") >= 6]
             secrets += [value for value in (access.key, access.token) if value] if access else []
-            reading = asyncio.create_task(self._read(process.stdout, one, secrets))
-            watching = asyncio.create_task(self._watch(one, group, around))
-            try:
-                code = await process.wait()
-                await asyncio.wait([reading], timeout=1)
-                one.problem = one.problem or f"It ended with code {code}"
-            finally:
-                reading.cancel()
-                watching.cancel()
+            await self._hold(one, command, env, agent.directory, secrets, around)
         except (AgentError, FileProblem, OSError) as error:
             log.error("The server of agent %s could not start: %s", agent.id, error)
             one.problem = str(error)
         finally:
             if way is not None:
                 way.close()
-            if group is not None:
-                group.kill()
-                await group.gone()
-            if process is not None:
-                process.stdin.close()
-                await process.wait()
             if around is not None:
                 around.close()
             if access is not None:
                 through.shut(access)
+            one.state = "ended"
+
+    async def _hold(self, one: Running, command: list[str], env: dict[str, str], folder: Path, secrets: list[str], around: fence.Fence | None = None) -> None:
+        """Runs the program until it ends or is stopped."""
+        process, group = await system.start(*system.tied(command), merged=True, env=env, cwd=folder, stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE)
+        reading = asyncio.create_task(self._read(process.stdout, one, secrets))
+        watching = asyncio.create_task(self._watch(one, group, around))
+        try:
+            code = await process.wait()
+            await asyncio.wait([reading], timeout=1)
+            one.problem = one.problem or f"It ended with code {code}"
+        finally:
+            reading.cancel()
+            watching.cancel()
+            group.kill()
+            await group.gone()
+            process.stdin.close()
+            await process.wait()
+
+    async def _run_pages(self, agent: Agent, one: Running, pages: frontend.Pages) -> None:
+        """Builds the pages when they or their values changed, and shows them. They get their own variables, not the keys of the agent."""
+        try:
+            folder = agent.directory / pages.folder
+            if not folder.is_dir():
+                raise AgentError(f"There is no folder {pages.folder}")
+            alone = replace(agent, env=[name for name in agent.env if name in pages.env], requires={})
+            env = agent_env(alone, self.state_dir)
+            if any(line.startswith("np") for line in (*pages.build, pages.command[0])) and shutil.which("npm", path=env.get("PATH")) is None:
+                raise AgentError("They need Node.js, which is not installed on the computer that agent-dock runs on")
+            given = {name: env.get(name, "") for name in pages.env} | dict(pages.values)
+            env |= dict(pages.values) | {"PORT": str(one.port), "HOST": "127.0.0.1", "HOSTNAME": "127.0.0.1", "BROWSER": "none", "CI": "1", "NEXT_TELEMETRY_DISABLED": "1", "PYTHONUNBUFFERED": "1"}
+            note, stamp = folder / frontend.STAMP, await asyncio.to_thread(frontend.stamp_of, folder, pages, given)
+            if pages.build and (not note.is_file() or note.read_text(encoding="utf-8") != stamp):
+                note.unlink(missing_ok=True)
+                for step in pages.build:
+                    await run_command(replace(alone, setup=None), self.state_dir, one.lines.append, step, BUILD_SECONDS, env, folder)
+                # A build may write files of its own, such as next-env.d.ts.
+                note.write_text(await asyncio.to_thread(frontend.stamp_of, folder, pages, given), encoding="utf-8")
+            command = [word.replace("{port}", str(one.port)) for word in pages.command]
+            if (found := shutil.which(command[0], path=env.get("PATH"))) is None:
+                raise AgentError(f"There is no program {command[0]}")
+            await self._hold(one, [found, *command[1:]], env, folder, [])
+        except (AgentError, FileProblem, OSError) as error:
+            log.error("The pages of agent %s could not start: %s", agent.id, error)
+            one.problem = str(error)
+        finally:
             one.state = "ended"
 
     @staticmethod

@@ -1,4 +1,5 @@
 import {
+  DownloadIcon,
   ExternalLinkIcon,
   PlayIcon,
   SquareIcon,
@@ -17,6 +18,7 @@ import { linkTo } from "@/lib/route"
 type State = {
   command: string | null // what agent.yaml says
   suggested: string | null
+  beside: string | null // the folder of its pages, when they are a program of their own
   port_variable: string
   state: "stopped" | "starting" | "running" | "ended"
   port: number | null
@@ -175,6 +177,7 @@ export function WebServer(props: {
   const card = useRef<HTMLDivElement>(null)
   const [found, setFound] = useState<State | null>(null)
   const [has, setHas] = useState<Has | null>(null)
+  const [elsewhere, setElsewhere] = useState<string[]>([])
   const [typed, setTyped] = useState<string | null>(null)
   const [problem, setProblem] = useState("")
   const [busy, setBusy] = useState(false)
@@ -190,6 +193,16 @@ export function WebServer(props: {
     get<Has>(of(id, "/server/has")).then(setHas, () => setHas(null))
   }, [load, id, version])
   const there = !!found
+  const alone = found
+    ? !found.beside && !!(found.command || found.suggested)
+    : false
+  useEffect(() => {
+    if (!alone) return
+    get<{ folders: string[] }>(of(id, "/server/pages")).then(
+      (said) => setElsewhere(said.folders),
+      () => setElsewhere([]) // offline, or the repository is gone
+    )
+  }, [id, alone])
   useEffect(() => {
     if (shown && there) card.current?.scrollIntoView({ block: "start" })
   }, [shown, there])
@@ -210,9 +223,13 @@ export function WebServer(props: {
     const { version } = await get<{ version: string }>(
       filePath(id, "agent.yaml")
     )
+    const kept = found.beside
+      ? { pages: (await get<{ said: object }>(of(id, "/server/said"))).said }
+      : {}
+    const serve = serveOf(command.trim(), found.port_variable)
     await send("PUT", of(id, "/settings"), {
       version,
-      values: { serve: serveOf(command.trim(), found.port_variable) },
+      values: { serve: "command" in serve ? { ...serve, ...kept } : serve },
     })
     await dock.refresh()
   }
@@ -294,6 +311,28 @@ export function WebServer(props: {
             </Button>
           )}
         </form>
+        {found.beside && (
+          <p className="text-sm text-muted-foreground">
+            With the pages in {found.beside}
+          </p>
+        )}
+        {(alone ? elsewhere : []).map((folder) => (
+          <div key={folder} className="flex flex-wrap items-center gap-2">
+            <p className="text-sm">Its pages are in {folder} on GitHub</p>
+            <Button
+              variant="outline"
+              disabled={busy || goes || !dock.canEdit}
+              title={goes ? "Stop the web app first" : undefined}
+              onClick={() =>
+                void act(() =>
+                  send("POST", of(id, "/server/pages"), { folder })
+                )
+              }
+            >
+              <DownloadIcon /> Bring them
+            </Button>
+          </div>
+        ))}
         {found.state !== "stopped" && (
           <p role="status" className="text-sm font-medium">
             {WORDS[found.state]}

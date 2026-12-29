@@ -25,3 +25,7 @@ nothing new; the [fence](fence.md) is what separates them, and a fenced agent's 
 - Headers that speak for the whole host name do not leave: HSTS, `Clear-Site-Data`, `Alt-Svc`, `Service-Worker-Allowed`.
 - A link such as `/login/` arrives outside the prefix. The `Referer` says which app it came from, and it is sent there with 307, which keeps method and body. Pages are not rewritten: that would be a guess.
 - `.dock/` under an app is the same list as for the token of an app (`ASKED`), for this agent only. A write needs the `Origin` of the port. Conversations belong to the cookie.
+- Pages that are a program of their own (`frontend.py`) are at the root of the port, as Next.js and others write their own addresses. A cookie (`dock_root`) says which app that is in this browser, so one
+  at a time: opening another takes its place. Refused: a prefix, as each tool needs its own change for it, and a port for each app, as every one needs its own HTTPS address.
+- At the root the names of cookies carry the agent too. A line at the top of the page (`COOKIES`) does this for cookies that scripts write. Service workers are refused, and nothing is kept by the browser
+  unasked, as another app may be at the same address in a minute.

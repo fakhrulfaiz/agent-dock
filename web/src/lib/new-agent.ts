@@ -66,6 +66,7 @@ export type NewAgent = {
   repository: string // its Git address
   notebook: File | null // a Jupyter notebook of the person's own device
   looked: Looked | null // what was found there; a person saw it
+  pages: string | null // the folder with the pages of its web app, which come along
   accept: boolean
   edits: boolean // it changes files in its folder without asking
   keyName: string // of its API key, when it is not the shared one
@@ -130,6 +131,7 @@ export function emptyAgent(starters: Starter[]): NewAgent {
     repository: "",
     notebook: null,
     looked: null,
+    pages: null,
     accept: false,
     edits: false,
     keyName: "",
@@ -153,7 +155,7 @@ export function requestOf(
   const { kind, id, name, description } = form
   if (kind === FOLDER)
     return form.from === "git"
-      ? { id, name, looked: form.looked?.looked }
+      ? { id, name, looked: form.looked?.looked, pages: form.pages }
       : { id, name, path: form.source }
   const about = { kind, id, name, description }
   const { provider, model, key, address } = form

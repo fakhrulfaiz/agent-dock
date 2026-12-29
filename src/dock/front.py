@@ -27,7 +27,7 @@ from starlette.requests import Request
 from starlette.responses import HTMLResponse, JSONResponse, RedirectResponse, Response, StreamingResponse
 from starlette.websockets import WebSocket, WebSocketDisconnect
 
-from dock import files
+from dock import files, frontend
 from dock.apps import PREFIX, Apps
 from dock.config import Settings
 from dock.files import FileProblem
@@ -41,11 +41,24 @@ DOOR = "dock_door"
 GUEST = "dock_guest"  # tells apart those who use an app that is open to all
 TICKET = "dock_ticket"
 DIRECT = "dock_direct"  # opens the database itself to its page, which connects to it at the root of an address
+ROOT = "dock_root"  # which app is at the root of the port in this browser: pages that are a program of their own cannot live under a prefix
 TOKEN = "x-dock-token"  # for a program, when the app uses Authorization itself
 TICKET_SECONDS, DOOR_SECONDS = 60, 12 * 3600
 LOCAL = ("localhost", "127.0.0.1", "[::1]")
 # For pages that agent-dock serves itself: they load nothing from elsewhere and send nothing there.
 ONLY_HERE = "default-src 'self' 'unsafe-inline' data: blob:; object-src 'none'; base-uri 'self'; form-action 'self'"
+# Scripts write cookies too. Under a name with the agent in it they reach only their own app, and it alone is told of them.
+COOKIES = """(() => {
+  const own = Object.getOwnPropertyDescriptor(Document.prototype, "cookie"), mine = %s
+  Object.defineProperty(document, "cookie", {
+    configurable: true,
+    get: () => own.get.call(document).split("; ").filter((one) => one.startsWith(mine)).map((one) => one.slice(mine.length)).join("; "),
+    set: (one) => own.set.call(document, mine + String(one).trimStart()),
+  })
+  document.currentScript?.remove()
+})()"""
+COOKIES_AT = b"/.dock/cookies.js"
+HEAD = re.compile(rb"<head(?:\s[^>]*)?>", re.IGNORECASE)
 HOP = {b"connection", b"keep-alive", b"proxy-authenticate", b"proxy-authorization", b"proxy-connection", b"te", b"trailer", b"transfer-encoding", b"upgrade"}
 NOT_IN = HOP | {b"host", b"cookie", b"origin", b"referer", b"forwarded", TOKEN.encode()}
 # These speak for the whole host name, so also for agent-dock and whatever else is on it. Framing is said by us.
@@ -153,10 +166,12 @@ def _hash(secret: str) -> str:
 
 
 class Front:
-    def __init__(self, settings: Settings, port_of: Callable[[str], int | None], folder_of: Callable[[str], tuple[Path, str] | None], direct_of: Callable[[str], int | None]) -> None:
+    def __init__(self, settings: Settings, port_of: Callable[[str], int | None], folder_of: Callable[[str], tuple[Path, str] | None], direct_of: Callable[[str], int | None],
+                 pages_of: Callable[[str], tuple[int | None, frontend.Pages] | None] = lambda _: None) -> None:
         """`port_of`: the port of an agent's server, when it answers. `folder_of`: its pages, when they are only files. `direct_of`: the port of the
-        database behind a page that connects to it from the browser."""
+        database behind a page that connects to it from the browser. `pages_of`: the port of the pages that run beside an agent's server."""
         self.settings, self.port_of, self.folder_of, self.direct_of = settings, port_of, folder_of, direct_of
+        self.pages_of = pages_of
         self.sockets: Counter[str] = Counter()  # open connections, by place
         self.inner = None  # the service itself, for `ask`
         self.apps, self.choices, self.doors = Apps(settings.state_dir), Choices(settings.state_dir), Doors()
@@ -223,7 +238,7 @@ class Front:
         path = request.scope["raw_path"].partition(b"?")[0]
         found = PLACE.fullmatch(path)
         if found is None:
-            return self.back(request, path) or JSONResponse({"error": "There is nothing here"}, 404)
+            return self.back(request, path) or await self.at_root(request, path) or JSONResponse({"error": "There is nothing here"}, 404)
         agent_id, rest = found[1].decode(), found[2]
         query = request.url.query
         if rest is None:
@@ -235,10 +250,51 @@ class Front:
             return refused(request)
         if (folder := self.folder_of(agent_id)) is not None:
             return await self.file(request, agent_id, folder, page)
+        if (beside := self.pages_of(agent_id)) and request.method in ("GET", "HEAD") and not self.app_of(request, agent_id):
+            inner = beside[1].for_api(rest.decode("latin-1"))
+            if inner is None:
+                return self.to_root(request, agent_id, rest, page)
         port = self.port_of(agent_id)
         if port is None:
             return JSONResponse({"error": "This app is not running"}, 503)
         return await self.pass_on(request, agent_id, port, rest, page)
+
+    def to_root(self, request: Request, agent_id: str, rest: bytes, page: str | None) -> Response:
+        """Puts the pages of this app at the root of the port, for this browser."""
+        inside = self.doors.who(request.cookies.get(DOOR), agent_id)[0]
+        query = request.url.query
+        there = "/" + rest.decode("latin-1").lstrip("/\\")  # never the address of another site
+        answer = RedirectResponse(there + (f"?{query}" if query else ""), 303, {"cache-control": "no-store", "referrer-policy": "no-referrer"})
+        secret = self.doors._new(self.doors.open, agent_id, page, DOOR_SECONDS) if inside else ""
+        answer.set_cookie(ROOT, f"{agent_id}.{secret}", max_age=DOOR_SECONDS, path="/", secure=request.url.scheme == "https", httponly=True, samesite="lax")
+        return answer
+
+    def rooted(self, request: Request | WebSocket) -> tuple[str, frontend.Pages, int | None, bool, str | None] | None:
+        """The app at the root in this browser: its name, what is said of its pages, their port, whether the person may come in, and the page that may show it."""
+        agent_id, _, secret = request.cookies.get(ROOT, "").partition(".")
+        beside = self.pages_of(agent_id) if agent_id else None
+        if beside is None:
+            return None
+        inside, page = self.doors.who(secret, agent_id)
+        return agent_id, beside[1], beside[0], inside or self.choices.of(agent_id)["public"], page
+
+    async def at_root(self, request: Request, path: bytes) -> Response | None:
+        if (found := self.rooted(request)) is None:
+            return None
+        agent_id, pages, port, may, page = found
+        if not may:
+            return refused(request)
+        if "service-worker" in request.headers:  # it would sit in front of every app of this port
+            return JSONResponse({"error": "No service workers here"}, 403)
+        if path == COOKIES_AT:
+            return Response(COOKIES % json.dumps(f"dock.{agent_id}."), headers={"content-type": "text/javascript", "cache-control": "no-store"})
+        inner = pages.for_api(path.decode("latin-1"))
+        if inner is not None:
+            port = self.port_of(agent_id)
+        if port is None:
+            return JSONResponse({"error": "This app is not running"}, 503)
+        place = frontend.API if inner is not None and inner != path.decode("latin-1") else ""
+        return await self.pass_on(request, agent_id, port, path if inner is None else inner.encode("latin-1"), page, place, root=True)
 
     async def file(self, request: Request, agent_id: str, folder: tuple[Path, str], page: str | None) -> Response:
         if request.method not in ("GET", "HEAD"):
@@ -301,7 +357,7 @@ class Front:
 
     # ---------- passing on ----------
 
-    def inwards(self, request: Request | WebSocket, agent_id: str, port: int) -> list[tuple[bytes, bytes]]:
+    def inwards(self, request: Request | WebSocket, agent_id: str, port: int, root: bool = False) -> list[tuple[bytes, bytes]]:
         """The headers for the app. It sees itself at 127.0.0.1, as most only answer there, and only its own cookies."""
         host, own = request.headers.get("host", ""), f"http://127.0.0.1:{port}"
         kept = [(name, value) for name, value in request.headers.raw
@@ -312,10 +368,14 @@ class Front:
         came = urlsplit(request.headers.get("referer", ""))
         if came.netloc == host and (found := PLACE.fullmatch(came.path.encode("latin-1", "replace"))):
             kept.append((b"referer", own.encode() + (found[2] or b"/") + (f"?{came.query}" if came.query else "").encode("latin-1")))
+        elif root and came.netloc == host:
+            kept.append((b"referer", (own + came.path + (f"?{came.query}" if came.query else "")).encode("latin-1", "replace")))
         mine = f"dock.{agent_id}."
         cookies = [part.strip().removeprefix(mine) for line in request.headers.getlist("cookie") for part in line.split(";") if part.strip().startswith(mine)]
         if cookies:
             kept.append((b"cookie", "; ".join(cookies).encode("latin-1")))
+        if root:  # it sees one address of its own everywhere, as some compare them
+            return kept
         scheme = {"ws": "http", "wss": "https"}.get(request.url.scheme, request.url.scheme)
         return [*kept, (b"x-forwarded-prefix", f"/{agent_id}/app".encode()), (b"x-forwarded-proto", scheme.encode()), (b"x-forwarded-host", host.encode("latin-1"))]
 
@@ -328,11 +388,17 @@ class Front:
             self.narrow[place] = httpx.AsyncHTTPTransport(trust_env=False, limits=httpx.Limits(max_connections=6))
         return self.narrow[place]
 
-    async def pass_on(self, request: Request, agent_id: str, port: int, rest: bytes, page: str | None) -> Response:
+    async def pass_on(self, request: Request, agent_id: str, port: int, rest: bytes, page: str | None, place: str | None = None, root: bool = False) -> Response:
+        """`place`: what its own addresses begin with here."""
+        place = f"/{agent_id}/app" if place is None else place
         query = request.scope["query_string"]
         has_body = "content-length" in request.headers or "transfer-encoding" in request.headers
+        headers = self.inwards(request, agent_id, port, root)
+        shown = root and "text/html" in request.headers.get("accept", "")
+        if shown:  # a line is added to it
+            headers = [(name, value) for name, value in headers if name != b"accept-encoding"] + [(b"accept-encoding", b"identity")]
         asked = httpx.Request(request.method, httpx.URL(scheme="http", host="127.0.0.1", port=port, raw_path=rest + (b"?" + query if query else b"")),
-                              headers=self.inwards(request, agent_id, port), content=request.stream() if has_body else None, extensions={"timeout": {"connect": 10}})
+                              headers=headers, content=request.stream() if has_body else None, extensions={"timeout": {"connect": 10}})
         try:
             got = await self.way_to(agent_id).handle_async_request(asked)
         except httpx.TransportError as error:
@@ -346,8 +412,11 @@ class Front:
             finally:
                 await got.aclose()
 
-        answer = StreamingResponse(body(), got.status_code)
-        answer.raw_headers = outwards(got.headers.raw, agent_id, port, request.url.scheme == "https", page)
+        page_of_it = shown and "text/html" in got.headers.get("content-type", "") and not got.headers.get("content-encoding")
+        answer = StreamingResponse(with_cookies(body()) if page_of_it else body(), got.status_code)
+        answer.raw_headers = outwards(got.headers.raw, agent_id, port, request.url.scheme == "https", page, place, root)
+        if page_of_it:
+            answer.raw_headers = [(name, value) for name, value in answer.raw_headers if name != b"content-length"]
         return answer
 
     async def socket(self, here: WebSocket) -> None:
@@ -360,11 +429,17 @@ class Front:
         port = self.port_of(agent_id) if found and self.may(here, agent_id)[0] else None
         if here.scope["path"] == "/" and origin is not None and (one := self.doors.open.get(_hash(here.cookies.get(DIRECT, "")))) and one[2] > time.monotonic():
             agent_id, port = one[0], self.direct_of(one[0])
+        rooted = self.rooted(here) if port is None and not found else None
+        rest = found and found[2] or b"/"
+        if rooted and rooted[3]:
+            path = here.scope["raw_path"].partition(b"?")[0].decode("latin-1")
+            inner = rooted[1].for_api(path)
+            agent_id, port, rest = rooted[0], rooted[2] if inner is None else self.port_of(rooted[0]), (path if inner is None else inner).encode("latin-1")
         if port is None or (origin is not None and urlsplit(origin).netloc != here.headers.get("host")):  # another site must not use the person's cookie
             return await here.close()
         query = here.scope["query_string"]
-        address = f"ws://127.0.0.1:{port}" + ((found and found[2] or b"/") + (b"?" + query if query else b"")).decode("latin-1")
-        headers = [(name.decode("latin-1"), value.decode("latin-1")) for name, value in self.inwards(here, agent_id, port)
+        address = f"ws://127.0.0.1:{port}" + (rest + (b"?" + query if query else b"")).decode("latin-1")
+        headers = [(name.decode("latin-1"), value.decode("latin-1")) for name, value in self.inwards(here, agent_id, port, bool(rooted))
                    if name != b"host" and not name.startswith(b"sec-websocket-")]
         try:
             there = await client.connect(address, additional_headers=headers, subprotocols=here.scope.get("subprotocols") or None, max_size=64 * 1024 * 1024, proxy=None, open_timeout=10, user_agent_header=None)
@@ -396,26 +471,45 @@ class Front:
             await here.close(there.close_code if there.close_code in (1000, 1001) or (there.close_code or 0) >= 3000 else 1000)
 
 
-def outwards(headers: list[tuple[bytes, bytes]], agent_id: str, port: int, secure: bool, page: str | None) -> list[tuple[bytes, bytes]]:
+def outwards(headers: list[tuple[bytes, bytes]], agent_id: str, port: int, secure: bool, page: str | None, place: str, root: bool = False) -> list[tuple[bytes, bytes]]:
     kept = [(name.lower(), value) for name, value in headers if name.lower() not in NOT_OUT]
     for name, value in headers:
         if name.lower() == b"set-cookie":
-            kept += [(b"set-cookie", one.encode("latin-1")) for one in cookies_of(value.decode("latin-1"), agent_id, secure)]
+            kept += [(b"set-cookie", one.encode("latin-1")) for one in cookies_of(value.decode("latin-1"), agent_id, secure, root)]
         elif name.lower() == b"location":
-            kept.append((b"location", under(value.decode("latin-1"), agent_id, port).encode("latin-1")))
+            kept.append((b"location", under(value.decode("latin-1"), place, port).encode("latin-1")))
     # A page in a frame of agent-dock is wanted, in one of anybody else not. The Referer is what `back` reads.
     kept.append((b"content-security-policy", framed(page).encode("latin-1")))
     kept.append((b"referrer-policy", b"same-origin"))
+    if root:  # another app may be at the same address in a minute
+        said = b"; ".join(value for name, value in kept if name == b"cache-control").lower()
+        if b"immutable" not in said:
+            kept = [(name, value) for name, value in kept if name != b"cache-control"] + [(b"cache-control", b"no-store" if b"no-store" in said else b"no-cache")]
     return kept
+
+
+async def with_cookies(parts: AsyncIterator[bytes]) -> AsyncIterator[bytes]:
+    """The page with COOKIES before its own scripts."""
+    line, held, looking = b'<script src="' + COOKIES_AT + b'"></script>', b"", True
+    async for part in parts:
+        if not looking:
+            yield part
+            continue
+        held += part
+        if (head := HEAD.search(held)) or len(held) > 65536:
+            yield held[: head.end()] + line + held[head.end():] if head else held
+            looking = False
+    if looking:
+        yield held
 
 
 def framed(page: str | None) -> str:
     return f"frame-ancestors 'self'{f' {page}' if page else ''}"
 
 
-def under(address: str, agent_id: str, port: int) -> str:
+def under(address: str, place: str, port: int) -> str:
     """An address of the app itself as one under its place here."""
-    place, parts = f"/{agent_id}/app", urlsplit(address)
+    parts = urlsplit(address)
     if parts.netloc in (f"127.0.0.1:{port}", f"localhost:{port}"):
         address = address.split(parts.netloc, 1)[1] or "/"
         address = address if address.startswith("/") else f"/{address}"
@@ -424,17 +518,19 @@ def under(address: str, agent_id: str, port: int) -> str:
     return address if address == place or address.startswith(f"{place}/") else place + address
 
 
-def cookies_of(line: str, agent_id: str, secure: bool) -> list[str]:
+def cookies_of(line: str, agent_id: str, secure: bool, root: bool = False) -> list[str]:
     """A browser sends the cookies of a host name to all its ports, so an app would get those of agent-dock's neighbours, and could name its own like
     theirs. So a cookie carries the agent's name and stays under its place, and only those are passed on. A script of the app may read
-    the ones that are not HttpOnly by their own name: it gets a copy, which nobody reads back."""
+    the ones that are not HttpOnly by their own name: it gets a copy, which nobody reads back. At the root COOKIES makes that copy needless."""
     pair, *said = [part.strip() for part in line.split(";")]
     if "=" not in pair:
         return []
     flags = {name.strip().lower(): value.strip() for name, _, value in (part.partition("=") for part in said)}
     same = flags.get("samesite", "").capitalize()
-    after = [f"Path=/{agent_id}/app", *(f"{shown}={flags[key]}" for key, shown in (("max-age", "Max-Age"), ("expires", "Expires")) if key in flags),
+    after = [f"Path={'/' if root else f'/{agent_id}/app'}", *(f"{shown}={flags[key]}" for key, shown in (("max-age", "Max-Age"), ("expires", "Expires")) if key in flags),
              f"SameSite={same if same in ('Lax', 'Strict') or (same == 'None' and secure) else 'Lax'}", *(["Secure"] if secure else [])]
+    if root:
+        return ["; ".join([f"dock.{agent_id}.{pair}", *after, *(["HttpOnly"] if "httponly" in flags else [])])]
     return ["; ".join([f"dock.{agent_id}.{pair}", *after, "HttpOnly"]), *([] if "httponly" in flags else ["; ".join([pair, *after])])]
 
 

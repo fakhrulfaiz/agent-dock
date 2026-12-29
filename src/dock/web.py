@@ -8,6 +8,7 @@ import re
 from dataclasses import dataclass
 from pathlib import Path
 
+from dock import frontend
 from dock.config import allowed_variable, words
 from dock.files import leads_out, made_by_tool
 
@@ -21,6 +22,7 @@ class Serve:
     command: tuple[str, ...] = ()  # `{port}` in a word becomes the port
     port_variable: str = "PORT"  # which gets the port too
     folder: str | None = None  # instead of a command: pages that are only files
+    pages: frontend.Pages | None = None  # a second program beside it, which has the pages
 
     def written(self) -> str:
         if self.folder:
@@ -31,8 +33,8 @@ class Serve:
 def read(value) -> Serve | None:
     if value is None:
         return None
-    if not isinstance(value, dict) or set(value) - {"command", "port_variable", "folder"}:
-        raise ValueError("serve in agent.yaml takes command and port_variable, or folder")
+    if not isinstance(value, dict) or set(value) - {"command", "port_variable", "folder", "pages"}:
+        raise ValueError("serve in agent.yaml takes command, port_variable and pages, or folder")
     if "folder" in value:
         folder = value["folder"]
         if len(value) > 1 or not isinstance(folder, str) or not re.fullmatch(r"[\w-][\w.-]*(/[\w-][\w.-]*)*", folder):
@@ -45,7 +47,7 @@ def read(value) -> Serve | None:
         raise ValueError("serve needs a command in agent.yaml, such as: python manage.py runserver 127.0.0.1:{port}")
     if not isinstance(variable, str) or not allowed_variable(variable):
         raise ValueError("port_variable of serve in agent.yaml must be the name of a variable")
-    return Serve(tuple(command), variable)
+    return Serve(tuple(command), variable, pages=frontend.read(value.get("pages")))
 
 
 def suggest(directory: Path) -> str | None:

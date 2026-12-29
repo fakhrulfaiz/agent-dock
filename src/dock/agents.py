@@ -262,6 +262,10 @@ def load_agent(agents_dir: Path, agent_id: str) -> Agent | None:
         agent.serve = read_serve(data.get("serve"))
         if agent.serve and agent.serve.command and (not agent.kind.code or agent.in_sandbox):
             raise ValueError("a command under serve in agent.yaml works for an agent with code that runs on this computer")
+        if agent.serve and agent.serve.pages:
+            if agent.runs_in:
+                raise ValueError("pages under serve in agent.yaml work for an agent that runs on this computer, without a fence")
+            agent.optional = [*agent.optional, *(name for name in agent.serve.pages.env if name not in agent.env)]  # the agent itself works without them
         agent.requires = needs.read(data.get("needs"))
         if (agent.requires or agent.setup) and (not agent.kind.code or agent.runs_in):
             raise ValueError("needs and setup in agent.yaml work for an agent with code that runs on this computer, without a fence")

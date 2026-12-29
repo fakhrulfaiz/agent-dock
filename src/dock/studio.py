@@ -17,6 +17,7 @@ from functools import partial
 from pathlib import Path
 from urllib.parse import quote, urlsplit
 
+import yaml
 from starlette.requests import Request
 from starlette.responses import JSONResponse, Response
 from starlette.routing import Route
@@ -101,7 +102,7 @@ class Studio:
         needs.book.wake = self.services.wake
         self.loader = data.Loader(settings.state_dir, lambda agent, say, line, more: run_command(agent, settings.state_dir, say, line, LOAD_SECONDS, more), self.let_go, self.pool.retire)
         self.web = WebServers(settings.state_dir, self.services)
-        self.front = Front(settings, lambda place: self.services.port_of(place) if "." in place else self.web.port_of(place), self.web.folder_of, self.services.direct_of)
+        self.front = Front(settings, lambda place: self.services.port_of(place) if "." in place else self.web.port_of(place), self.web.folder_of, self.services.direct_of, self.web.pages_of)
         self.repositories = Repositories(settings.state_dir / "brought")
         self.mender = Mender(self.inspector, helper, ways, self.change)
         self.suggester = Suggester(self.mender, helper, self.change)
@@ -335,12 +336,36 @@ class Studio:
         suggested = None if serve else await asyncio.to_thread(web.suggest, agent.directory)
         if suggested and not suggested.endswith("/") and (not agent.kind.code or agent.in_sandbox):
             suggested = None
-        return {"command": serve.written() if serve else None, "suggested": suggested, "port_variable": serve.port_variable if serve else "PORT", **self.web.about(agent.id),
+        return {"command": serve.written() if serve else None, "beside": serve.pages.folder if serve and serve.pages else None, "suggested": suggested, "port_variable": serve.port_variable if serve else "PORT", **self.web.about(agent.id),
                 "address": self.front.address(request, agent.id), "public": self.front.choices.of(agent.id)["public"], "web_port": self.front.port}
 
     async def server_has(self, request: Request, agent: Agent) -> dict:
         """What it would show, before anybody starts it."""
         return await asyncio.to_thread(routes.of, agent.directory)
+
+    async def pages_elsewhere(self, request: Request, agent: Agent) -> dict:
+        """The pages of its web app that are in another folder of the repository it came from."""
+        if agent.runs_in or not agent.kind.code or agent.serve and agent.serve.pages:
+            return {"folders": []}
+        return {"folders": (await self.repositories.pages_for(agent))[1]}
+
+    async def pages_said(self, request: Request, agent: Agent) -> dict:
+        """`pages` as agent.yaml has it, for a page that changes the command beside it."""
+        about = yaml.safe_load((await self.change(files.read, agent.directory, "agent.yaml"))["text"]) or {}
+        return {"said": (about.get("serve") or {}).get("pages")}
+
+    async def bring_pages(self, request: Request, body: dict) -> dict:
+        agent = self.agent_of(request)
+        if agent.runs_in:
+            raise FileProblem("Pages beside the server work for an agent without a fence")
+        if self.web.about(agent.id)["state"] in ("starting", "running"):
+            raise FileProblem("Stop the web app first", 409)
+        one, there = await self.repositories.pages_for(agent)
+        if body.get("folder") not in there:
+            raise FileProblem("There are no such pages in the repository of this agent", 404)
+        await self.change(self.repositories.add_pages, one, agent.directory, body["folder"])
+        self.changed(agent.id)
+        return await self.server_state(request, self.agent_of(request))
 
     async def start_server(self, request: Request, body: dict) -> dict:
         agent = self.agent_of(request)
@@ -1033,7 +1058,8 @@ class Studio:
         """A new agent from a folder on this computer, a Git address or a notebook that is sent. Files are copied, so a folder itself stays as it is."""
         agent_id, name = making.free_id(self.settings.agents_dir, body.get("id")), starters.text_field(body, "name", "Name", one_line=True)
         if body.get("looked") is not None:  # from a Git address, which somebody has looked at
-            fill = lambda folder: self.repositories.make(body["looked"], folder, agent_id, name)  # noqa: E731
+            pages = body.get("pages") if isinstance(body.get("pages"), str) else None
+            fill = lambda folder: self.repositories.make(body["looked"], folder, agent_id, name, pages)  # noqa: E731
         elif isinstance(sent := body.get("notebook"), dict):
             fill = lambda folder: bring_notebook(sent.get("name"), sent.get("text"), folder, agent_id, name)  # noqa: E731
         else:
@@ -1286,6 +1312,9 @@ class Studio:
             Route(f"{one}/server", self.reads(self.server_state), methods=["GET"]),
             Route(f"{one}/server", self.writes(self.start_server), methods=["POST"]),
             Route(f"{one}/server", self.writes(self.stop_server), methods=["DELETE"]),
+            Route(f"{one}/server/pages", self.reads(self.pages_elsewhere), methods=["GET"]),
+            Route(f"{one}/server/pages", self.writes(self.bring_pages), methods=["POST"]),
+            Route(f"{one}/server/said", self.reads(self.pages_said), methods=["GET"]),
             Route(f"{one}/server/has", self.reads(self.server_has), methods=["GET"]),
             Route(f"{one}/server/share", self.writes(self.share_server), methods=["PUT"]),
             Route(f"{one}/server/open", self.reads(self.open_server), methods=["POST"]),

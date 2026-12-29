@@ -3,7 +3,7 @@ import { ChevronRightIcon, LoaderCircleIcon } from "lucide-react"
 import { useState } from "react"
 
 import { Listing } from "@/components/code"
-import { Field, Problem } from "@/components/form"
+import { Check, Field, Problem } from "@/components/form"
 import { Button } from "@/components/ui/button"
 import {
   Collapsible,
@@ -36,6 +36,7 @@ export function Repository(props: {
       const called = last.replace(/\.ipynb$/i, "")
       set({
         looked: found,
+        pages: found.pages[0] ?? null,
         ...(!form.name.trim() &&
           found.agent && { name: called, id: idFrom(called) }),
       })
@@ -123,12 +124,16 @@ export function Repository(props: {
               {looked.problem}
             </p>
           )}
-          {looked.agent && looked.pages.length > 0 && (
-            <p className="text-sm text-warn">
-              The pages in {looked.pages.join(", ")} are not brought: only the
-              agent and its API
-            </p>
-          )}
+          {looked.agent &&
+            looked.pages.map((folder) => (
+              <Check
+                key={folder}
+                checked={form.pages === folder}
+                onChange={(yes) => set({ pages: yes ? folder : null })}
+              >
+                With the pages in {folder}
+              </Check>
+            ))}
           {looked.agent && <Found of={looked} agent={looked.agent} />}
         </>
       )}
