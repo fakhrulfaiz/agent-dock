@@ -185,6 +185,8 @@ It is there for every kind of agent, see [sandbox.md](sandbox.md). What is left:
 | A cookie that a script of a web app sets itself does not reach its server | S | Pass on cookies that only the browser made, without those of other programs on the host |
 | **Needs** does not work for an agent with a fence or in a sandbox | M | Let the fence reach that one port. In a sandbox, start it there |
 | All web apps and pages share one address, so they are not kept apart from each other, and a browser can use one Neo4j page at a time | M | As a choice, a name for each: `shop.localhost:8790`, or `*.apps.example.com` on a server. Then one port is enough |
+| A service under `needs` goes on when its agent is idle. Neo4j keeps about 700 MB | M | Stop it after a while without a message, and start it with the next one, which then takes some seconds longer |
+| A local model asks huggingface.co each time an agent starts, so a slow network holds up the first answer | S | `HF_HUB_OFFLINE` once all its models are here |
 | Data that was loaded does not go along when an agent is published | M | Run `load` on the server, or take the store along |
 | How much is in a store is shown for Neo4j and Postgres only | S | Ask Qdrant, Chroma and Milvus too |
 | Services under `needs` cannot reach each other, so a page such as Attu cannot see a Milvus beside it | M | One network for each agent, and `{host}` of another service |
