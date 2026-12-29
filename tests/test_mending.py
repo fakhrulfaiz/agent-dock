@@ -183,3 +183,16 @@ def test_a_coding_agent_cannot_take_an_agent_out_of_its_fence(new):
     changes = dock.http.get("/agents/talk/ask/changes").json()["changes"]
     kept = dock.http.post("/agents/talk/ask/save", json={"shown": {c["path"]: [c["version"], c["becomes"]] for c in changes}})
     assert kept.status_code == 422 and "out of its fence" in kept.text and (folder / "agent.yaml").read_text(encoding="utf-8") == before
+
+
+def test_a_change_that_would_not_load_is_not_saved(new):
+    """Else it would be the way out of a fence too: an agent that does not load says nothing of where it runs."""
+    out = "write agent.yaml name: Talk\nentry: graph:builder\nmodels: 5\n"
+    dock, folder, place = new(TALK, extra="runs_in: fence\nnetwork: none\n", script=[out, out])
+    before = (folder / "agent.yaml").read_text(encoding="utf-8")
+    (folder / "graph.py").write_text(BROKEN, encoding="utf-8")
+    press(dock)
+    assert ended(dock)["end"] == "failed"
+    changes = dock.http.get("/agents/talk/ask/changes").json()["changes"]
+    kept = dock.http.post("/agents/talk/ask/save", json={"shown": {c["path"]: [c["version"], c["becomes"]] for c in changes}})
+    assert kept.status_code == 422 and "would not load" in kept.text and (folder / "agent.yaml").read_text(encoding="utf-8") == before

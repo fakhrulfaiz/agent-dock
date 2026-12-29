@@ -362,7 +362,9 @@ class Helper:
         if not changes:
             raise FileProblem("Nothing is different")
         copy = load_agent(self.place(agent), COPY)
-        if copy and not copy.problem and (out := leaves_its_place(agent, copy)):
+        if copy and copy.problem and copy.problem != agent.problem:  # nobody could say what it would become, not even whether it keeps its fence
+            raise FileProblem(f"The agent would not load with this change: {copy.problem}", 422)
+        if copy and (out := leaves_its_place(agent, copy)):
             raise FileProblem(out, 422)
         if shown != {c["path"]: [c["version"], c["becomes"]] for c in changes}:
             raise FileProblem("The files were changed after you looked at them. Look at the changes again, then save", 409)

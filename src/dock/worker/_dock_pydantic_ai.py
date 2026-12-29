@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import base64
+import contextlib
 import importlib
 import inspect
 import json
@@ -135,6 +136,16 @@ def use_connection() -> None:
     DeepSeekProvider.__init__ = connected
 
 
+def entered(events):
+    """Pydantic AI 1 gives the events as a generator, and 2 as something to enter."""
+    return events if hasattr(events, "__aenter__") else contextlib.aclosing(events)
+
+
+def outcome(event):
+    """What a tool gave: its name in version 1 is another one."""
+    return event.part if hasattr(event, "part") else event.result
+
+
 class Adapter:
     FILES_IN_MESSAGE = True
 
@@ -211,7 +222,7 @@ class Adapter:
         told: list = []
         try:
             with capture_run_messages() as told:
-                async with agent.run_stream_events(prompt, message_history=messages or None, toolsets=self.more or None, **self.pictures, **options) as events:
+                async with entered(agent.run_stream_events(prompt, message_history=messages or None, toolsets=self.more or None, **self.pictures, **options)) as events:
                     async for event in events:
                         piece = ""
                         if isinstance(event, PartStartEvent) and isinstance(event.part, TextPart):
@@ -230,15 +241,15 @@ class Adapter:
                             if dock_tools.shown(event.part.tool_name):
                                 emit({"type": "used", "id": event.part.tool_call_id, "name": event.part.tool_name, "arguments": event.part.args_as_dict()})
                             emit({"type": "node", "node": event.part.tool_name, "id": step, "path": f"{name} tools", "state": "running", "parent": me, "again": True, "got": event.part.args})
-                        elif isinstance(event, FunctionToolResultEvent) and (step := open_.pop(event.part.tool_call_id, None)):
-                            failed = isinstance(event.part, RetryPromptPart)
-                            if dock_tools.shown(event.part.tool_name or ""):
-                                emit({"type": "used", "id": event.part.tool_call_id, "result": f"Error: {as_text(event.part.content)}" if failed else event.part.content})
-                            emit({"type": "node", "id": step, "state": "failed" if failed else "done", "gave": event.part.content})
+                        elif isinstance(event, FunctionToolResultEvent) and (step := open_.pop((gave := outcome(event)).tool_call_id, None)):
+                            failed = isinstance(gave, RetryPromptPart)
+                            if dock_tools.shown(gave.tool_name or ""):
+                                emit({"type": "used", "id": gave.tool_call_id, "result": f"Error: {as_text(gave.content)}" if failed else gave.content})
+                            emit({"type": "node", "id": step, "state": "failed" if failed else "done", "gave": gave.content})
                         if piece and not whole:
                             streamed += piece
                             emit({"type": "token", "text": piece})
-                    result = events.result
+                    result = events.result if hasattr(events, "result") else event.result  # in version 1 it is the last event
         except BaseException as error:
             for step in [*open_.values(), me]:
                 emit({"type": "node", "id": step, "state": "failed" if isinstance(error, Exception) else "stopped"})
@@ -246,7 +257,7 @@ class Adapter:
         finally:
             known = [*told[:max([begun["before"], *at.values()])]] or messages
             self.points.keep(request["run"], request["context"], {**begun, "messages": json.loads(ModelMessagesTypeAdapter.dump_json(known)), "at": at})
-        spent = result.usage
+        spent = result.usage() if callable(result.usage) else result.usage
         usage = {"input_tokens": spent.input_tokens, "output_tokens": spent.output_tokens, "cached_tokens": spent.cache_read_tokens}
         output = result.output
         if isinstance(output, DeferredToolRequests):

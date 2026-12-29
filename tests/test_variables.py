@@ -2,6 +2,7 @@
 
 import pytest
 
+from dock.variables import read_values
 from helpers import reply_of, said, write_agent
 
 CODE = """
@@ -109,3 +110,15 @@ def test_the_reason_uv_gives():
     assert why_not_installed(said) == "Failed to build `psycopg2==2.9.10`: Error: pg_config executable not found."
     old = "  \u00d7 No solution found when resolving dependencies:\n  \u2570\u2500\u25b6 Because there is no version of x==9 and your project depends on x==9, we can conclude that\n      your project's requirements are unsatisfiable.\n"
     assert why_not_installed(old).endswith("we can conclude that your project's requirements are unsatisfiable.")
+
+
+@pytest.mark.parametrize("name, value, plain", [
+    ("CRAWL_API_URL", "https://crawl.example/api", True), ("SHOP_URI", "http://localhost:3000", True),
+    ("CRAWL_API_URL", "https://me:pw@crawl.example/api", False), ("CRAWL_API_URL", "https://crawl.example/api?key=1", False), ("DATABASE_URL", "postgresql://app@db/app", False),
+    ("NODE_URL", "https://node.example/0123456789abcdef01234567", False), ("CHAT_WEBHOOK_URL", "https://chat.example/a", False), ("CRAWL_API_KEY", "https://crawl.example", False)])
+def test_a_plain_address_may_be_in_values(name, value, plain):
+    if plain:
+        assert read_values({name: value}) == {name: value}
+    else:
+        with pytest.raises(ValueError, match="looks like a secret"):
+            read_values({name: value})

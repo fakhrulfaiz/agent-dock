@@ -53,7 +53,7 @@ Everywhere else it is blocked: apps, other programs, Agentry workflow steps, `do
 building. It is also blocked when two messages are being worked on in one process, as it is not known whose request it is, and
 when nobody answers in time. The run then says, for example: `The fence blocked example.com:443, which is not on its list of sites`.
 
-A program that does not use `HTTPS_PROXY` has no network at all, and nothing is said about it. Python's `aiohttp` is made to use it.
+A program that does not use `HTTPS_PROXY` has no network at all, and nothing is said about it. Python's `aiohttp` is made to use it, and `httpx` also when code gives it a transport of its own.
 
 ## Packages, builds and tools
 

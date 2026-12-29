@@ -30,6 +30,14 @@ def is_secret(name: str) -> bool:
     return any(word in upper for word in SECRET) and upper != "BASE_URL" and not upper.endswith(("_BASE_URL", "_TOKENS"))
 
 
+def plain_address(name: str, value: object) -> bool:
+    """An address of a site or a service with nothing in it that lets somebody in: no sign-in, no question, and no long part that could be a key."""
+    upper = name.upper()
+    if not upper.endswith(("URL", "URI")) or is_secret(upper[:-3]):
+        return False
+    return bool(re.fullmatch(r"https?://[A-Za-z0-9.-]{1,100}(?::[0-9]{1,5})?(?:/[A-Za-z0-9._-]{1,20}){0,4}/?", str(value)))
+
+
 def may_be_secret(name: str) -> bool:
     """For what is hidden in logs and replies: when in doubt it is one."""
     return is_secret(name) or not name.upper().endswith(PLAIN)
@@ -52,7 +60,7 @@ def read_values(given: object) -> dict[str, str]:
     for name in given:
         if not isinstance(name, str) or not allowed_variable(name):
             raise ValueError(f"'{name}' cannot be listed in values")
-        if is_secret(name):
+        if is_secret(name) and not plain_address(name, given[name]):
             raise ValueError(f"{name} looks like a secret, so it cannot be in values. List it in env, and give its value under Settings")
     return {name: str(value).lower() if isinstance(value, bool) else str(value) for name, value in given.items()}
 
