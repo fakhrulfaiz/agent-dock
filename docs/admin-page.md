@@ -335,7 +335,18 @@ loads, or only keys and other values are missing, that is all, and no model is a
 do nothing take their place, so the graph shows in seconds. **Install** above the graph names them with the size of the packages; the size of a model is not known before.
 You can chat once they are there. What a package does while the code loads is not real until then, so a graph that is built from the answer of a local model can look different after **Install**.
 
-When it does not load, press **Repair with …**. The coding agent that you chose under [Ask](#ask-a-coding-agent), with its model, repairs it in its copy, and the copy is
+**Some things are repaired without a coding agent**, free and in seconds, one after the other, up to eight:
+
+- A package that the code imports and does not list. Only one that many people use: the name of any other could be anybody's, so that is left to you.
+- What a framework says to install, such as `pydantic-ai-slim[google]`.
+- Versions that cannot be installed together: those in the message may then be newer.
+- Values that the code asks for and `agent.yaml` does not list. You are asked for them. A name that has a value here already is not added, as the code would get it unseen.
+
+When a graph has several fields, or a crew several placeholders, and nothing says which one the message goes in or which one is the reply, the page asks you to choose.
+
+These repairs are done in the copy too. You see what was done, then **See changes** and **Save**. When it does not load after that, nothing of it stays, unless a coding agent goes on from there.
+
+When it still does not load, press **Repair with …**. The coding agent that you chose under [Ask](#ask-a-coding-agent), with its model, repairs it in its copy, and the copy is
 loaded, also without the big downloads. Only this asks a model. It gets up to 3 tries, each in a new conversation that is told the problem, the files changed already and
 the problems before. This goes on when you close the page. **Stop** ends it, **Watch** shows the try under way. It also ends when a problem comes back, when the coding agent
 changes nothing or asks something, after 15 minutes for one try, or at the limit beside the button (0.10 US dollars unless you change it). With a subscription nobody knows
@@ -355,7 +366,7 @@ lets you change to that one with the same repair. Should the copy ask another pr
 before you press **Save**. agent-dock does not know whether an account has money left. With Claude Code the cost is known only at the end of a try, so one try can cost more than the limit.
 
 Loading the copy runs what the coding agent wrote, with the keys of the agent, before you have looked at it: see [Security](security.md#asking-a-coding-agent).
-Without a coding agent you only see the problem. After a restart of agent-dock the agent is still not set up, and the changes are still in the copy.
+Without a coding agent you see the problem that is left. After a restart of agent-dock the agent is still not set up, and the changes are still in the copy.
 
 About Git addresses:
 

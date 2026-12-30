@@ -183,7 +183,7 @@ def test_an_agent_from_a_folder(server, tmp_path):
     about = (folder / "agent.yaml").read_text(encoding="utf-8")
     assert "framework: langgraph\nentry: 'app.flow:builder'\nenv: [SHOP_API_KEY]" in about and not (folder / ".env").exists()
     packages = (folder / "pyproject.toml").read_text(encoding="utf-8")
-    assert '"httpx>=0.27"' in packages and '"langgraph==' in packages
+    assert '"httpx>=0.27"' in packages and '"langgraph>=' in packages
     assert dock.http.post("/bring", json={"path": str(tmp_path), "id": "all", "name": "All"}).status_code == 400  # holds the agents
     web = tmp_path / "web"
     web.mkdir()

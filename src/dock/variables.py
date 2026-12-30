@@ -56,6 +56,8 @@ def stand_in(name: str) -> str:
     upper = name.upper()
     if upper.endswith(("PORT", "TIMEOUT", "SIZE", "_NUM")):
         return "1"
+    if upper.endswith(("SECRET", "SECRET_KEY")):  # code that signs something with it often looks at its length
+        return "not-set-" * 8
     return "http://127.0.0.1:1" if upper.endswith(("URL", "URI", "ENDPOINT")) else "not-set"
 
 

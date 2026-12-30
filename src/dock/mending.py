@@ -15,10 +15,11 @@ import uuid
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field, replace
 
-from dock import waiting
+from dock import files, quick, waiting
 from dock.agents import Agent
 from dock.files import FileProblem
-from dock.helper import Helper
+from dock.edit import Project
+from dock.helper import Helper, texts
 from dock.process import AgentError, Inspector
 from dock.team import ATTENDED
 from dock.ways import Ways, Wrong
@@ -26,6 +27,7 @@ from dock.ways import Ways, Wrong
 log = logging.getLogger("dock")
 
 MOST = 3  # tries
+QUICK = 8  # repairs without a coding agent, each for the next thing that was wrong
 MONEY = 0.10  # US dollars for all tries of a job
 MINUTES = 15  # for one try, so that one whose cost nobody knows ends too
 LOOK = 0.5  # seconds between looks at what a try costs so far
@@ -116,6 +118,8 @@ class Job:
     left: list[str] = field(default_factory=list)  # what only the person can give, as the coding agent says
     ai: dict | None = None  # when the copy asks another maker's model: `from` and `to`
     whole: bool = False  # also what is big to download
+    did: list[str] = field(default_factory=list)  # what was repaired without a coding agent
+    fixing: bool = False  # that is under way, in the copy
     task: asyncio.Task | None = None
 
     def found(self, found: dict) -> None:
@@ -125,8 +129,8 @@ class Job:
         self.doing, self.end, self.why = None, end, why
 
     def for_page(self) -> dict:
-        names = ("doing", "round", "end", "why", "problem", "where", "files", "cost", "conversation", "by", "ai", "left", "whole")
-        return {**{name: getattr(self, name) for name in names}, "most": MOST}
+        names = ("doing", "round", "end", "why", "problem", "where", "files", "cost", "conversation", "by", "ai", "left", "whole", "did")
+        return {**{name: getattr(self, name) for name in names}, "most": MOST, "choice": quick.choice(self.problem) if self.end == "failed" else None}
 
 
 class Mender:
@@ -142,7 +146,7 @@ class Mender:
         return job is not None and job.task is not None and not job.task.done()
 
     def repairing(self, agent_id: str) -> bool:
-        return self.running(agent_id) and self.jobs[agent_id].doing == "repairing"
+        return self.running(agent_id) and (self.jobs[agent_id].doing == "repairing" or self.jobs[agent_id].fixing)
 
     def start(self, agent: Agent, money: float, repair: bool = False, whole: bool = False, values: bool = False, use: str | None = None) -> dict:
         """`values`: repair it also when it only lacks values, `use` is the key for another model, when the person chose one."""
@@ -210,9 +214,21 @@ class Mender:
             return job.finish("ready")
         job.found(found)
         try:
-            if not repair or self.helper.state(agent)["choice"] is None:
-                return job.finish("failed")
+            repair = repair and self.helper.state(agent)["choice"] is not None
         except FileProblem:  # an agent without code of its own
+            return job.finish("failed")
+        if not lacks:
+            now = await self._quick(job, agent, found, keep=repair)
+            asks = quick.choice(now["problem"]) if job.did and not now["ok"] else None
+            if now["ok"] or now.get("needs") or asks:
+                job.files = [c["path"] for c in (await self.change(self.helper.changes, agent))["changes"]]
+                job.left = [*await self.change(self.helper.lacks, agent), *(["Which field the message goes in" if asks["setting"] == "input" else "Which field is the reply"] if asks else [])]
+                return job.finish("repaired")
+            if job.did and not repair:
+                return job.finish("failed", f"{'. '.join(job.did)}. Then: {now['problem']}")
+            found = now
+            job.found(found)
+        if not repair:
             return job.finish("failed")
 
         # The copy has other paths, which must not make the same problem look like another one.
@@ -264,6 +280,44 @@ class Mender:
                 return job.finish("failed", "The same problem came back")
             seen.append(job.problem)
         job.finish("failed", f"It was not repaired in {MOST} tries")
+
+    async def _quick(self, job: Job, agent: Agent, found: dict, keep: bool) -> dict:
+        """What can be repaired without a coding agent, one thing after the other. Returns how the copy loads then. When it does not, only `keep` leaves the changes there."""
+        if not agent.kind.code or self.helper.busy(agent):
+            return found
+        job.fixing = True
+        before = None
+        try:
+            await self.change(self.helper.renew, agent)
+            if (await self.change(self.helper.changes, agent))["changes"]:  # work of a person and a coding agent, which is not ours to change
+                return found
+            before = await self.change(texts, self.helper.copy_of(agent))
+            seen, loads = {found["problem"]}, False
+            try:
+                while len(job.did) < QUICK and (done := await self.change(self._fix, agent, found.get("detail") or found["problem"])):
+                    job.did.append(done)
+                    found = await self.helper.check(agent, job.whole)
+                    loads = bool(found["ok"] or found.get("needs") or quick.choice(found["problem"]))  # with values missing, `detail` can say that it wants more of them
+                    if found["ok"] or (said := found.get("detail") or found["problem"]) in seen:
+                        break
+                    seen.add(said)
+            finally:
+                if not loads and not (keep and not asyncio.current_task().cancelling()) and job.did:
+                    self.helper.restore(agent, {path: one["text"] for path, one in before.items()})
+            return found
+        finally:
+            job.fixing = False
+
+    def _fix(self, agent: Agent, problem: str) -> str | None:
+        copy = self.helper.copy_of(agent)
+        project = Project(copy)
+        try:
+            done = quick.fix(project, problem, lambda name: bool(agent.value_of(name)))
+        except FileProblem:
+            return None
+        for one in project.changes() if done else ():
+            (copy / one["path"]).write_bytes(files.encode(one["after"]))
+        return done
 
     @staticmethod
     def _over(job, money: float) -> bool:

@@ -103,6 +103,8 @@ export type SetUpJob = {
   left?: string[] // what only the person can give, as the coding agent says
   ai?: { from: string[]; to: string[] } | null // it asks other makers' models now
   whole: boolean // also what is big to download
+  choice?: { setting: "input" | "output"; fields: string[] } | null // what only a person can say
+  did?: string[] // what was repaired without a coding agent
 }
 
 /** `values`: repair it also when it only lacks values, with the key `use` for its model. */

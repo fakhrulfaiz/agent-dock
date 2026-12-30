@@ -233,8 +233,27 @@ def describe(error: BaseException, command: dict) -> str:
     module = str(command.get("entry") or "").partition(":")[0]
     if isinstance(error, ModuleNotFoundError) and error.name and f"{module}.".startswith(f"{error.name}."):
         return f"No agent was found: entry '{command['entry']}' names {module.replace('.', '/')}.py, which is not there"
+    if unset := settings_without(error):
+        return f"{name} needs {', '.join(unset)}"
     lines = str(error).strip().splitlines()
     return hide(lines[0] if lines else type(error).__name__, command)[:500]
+
+
+def settings_without(error: BaseException) -> list[str]:
+    """The variables that a class of settings (pydantic-settings) did not find. Its own words only say how many."""
+    settings = sys.modules.get("pydantic_settings")
+    if settings is None or type(error).__name__ != "ValidationError" or not hasattr(error, "errors"):
+        return []
+    classes, waiting = {}, [settings.BaseSettings]
+    while waiting:
+        for one in waiting.pop().__subclasses__():
+            classes[one.__name__] = one
+            waiting.append(one)
+    if (made := classes.get(getattr(error, "title", ""))) is None:
+        return []
+    prefix = made.model_config.get("env_prefix") or ""
+    names = [str(one["loc"][0]) for one in error.errors(include_input=False) if one["type"] == "missing" and one["loc"]]
+    return [(f"{prefix}{name}" if name in made.model_fields and made.model_fields[name].validation_alias is None else name).upper() for name in names]
 
 
 def seen(value, command: dict):

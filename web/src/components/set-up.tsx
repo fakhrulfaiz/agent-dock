@@ -11,7 +11,7 @@ import { Problem } from "@/components/form"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select"
-import { get, messageOf, of, send } from "@/lib/api"
+import { filePath, get, messageOf, of, send } from "@/lib/api"
 import { dock } from "@/lib/dock"
 import type { Edited, FileChange } from "@/lib/edits"
 import { bytes, money } from "@/lib/format"
@@ -87,6 +87,7 @@ export function SetUp({ agent }: { agent: Agent }) {
       <Middle>
         <Spinner />
         <p role="status">Installing its packages and loading it…</p>
+        <Did what={job?.did} />
       </Middle>
     )
   if (job?.end === "repaired")
@@ -99,6 +100,7 @@ export function SetUp({ agent }: { agent: Agent }) {
           {job.files.length === 1 ? "1 file" : `${job.files.length} files`}{" "}
           changed{job.cost !== null && ` · ${dollars(job.cost)}`}
         </p>
+        <Did what={job.did} />
         <OtherAI ai={job.ai} />
         <StillNeeded left={job.left} />
         {dock.canEdit && (
@@ -154,6 +156,14 @@ export function SetUp({ agent }: { agent: Agent }) {
       )}
       {dock.canEdit && (
         <>
+          {ended?.choice && (
+            <FieldChoice
+              key={ended.choice.setting}
+              id={id}
+              {...ended.choice}
+              whole={ended.whole}
+            />
+          )}
           {asksAI && (
             <label className="grid justify-items-center gap-1.5">
               <span className="wrap-anywhere text-warn">
@@ -411,6 +421,85 @@ const StillNeeded = ({ left }: { left?: string[] }) =>
         ))}
       </ul>
     </div>
+  ) : null
+
+const LIKELY = {
+  input:
+    /^(user_?)?(question|query|message|input|text|prompt|request|topic|task)s?$/,
+  output:
+    /^(final_?)?(answer|reply|response|output|result|report|summary|generation)$/,
+}
+
+/** The agent has several fields, and only a person knows which one a message fills, or is the reply. */
+function FieldChoice(props: {
+  id: string
+  setting: "input" | "output"
+  fields: string[]
+  whole: boolean
+}) {
+  const { id, setting, fields, whole } = props
+  const [field, setField] = useState(
+    fields.find((one) => LIKELY[setting].test(one)) ?? ""
+  )
+  const [doing, setDoing] = useState(false)
+  const [wrong, setWrong] = useState("")
+  const use = async () => {
+    setDoing(true)
+    setWrong("")
+    try {
+      const { version } = await get<{ version: string }>(
+        filePath(id, "agent.yaml")
+      )
+      await send("PUT", of(id, "/settings"), {
+        version,
+        values: { [setting]: field },
+      })
+      await dock.refresh()
+      await dock.setUp(id, { whole })
+    } catch (error) {
+      setWrong(messageOf(error))
+    }
+    setDoing(false)
+  }
+  return (
+    <div className="grid justify-items-center gap-1.5">
+      <label htmlFor="field-choice">
+        {setting === "input"
+          ? "Field the message goes in"
+          : "Field that is the reply"}
+      </label>
+      <div className="flex gap-2">
+        <NativeSelect
+          id="field-choice"
+          value={field}
+          onChange={(e) => setField(e.target.value)}
+        >
+          <NativeSelectOption value="">Choose</NativeSelectOption>
+          {fields.map((one) => (
+            <NativeSelectOption key={one} value={one}>
+              {one}
+            </NativeSelectOption>
+          ))}
+        </NativeSelect>
+        <Button disabled={doing || !field} onClick={() => void use()}>
+          Use
+        </Button>
+      </div>
+      <Problem>{wrong}</Problem>
+    </div>
+  )
+}
+
+/** What was repaired without a coding agent. */
+const Did = ({ what }: { what?: string[] }) =>
+  what?.length ? (
+    <ul className="grid gap-1 text-xs text-muted-foreground">
+      {what.map((one, at) => (
+        <li key={at} className="wrap-anywhere">
+          {one}
+        </li>
+      ))}
+    </ul>
   ) : null
 
 const OtherAI = ({ ai }: { ai: SetUpJob["ai"] }) =>

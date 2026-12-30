@@ -640,7 +640,7 @@ function Main(props: {
           job?.doing === "repairing" ||
           job?.end === "repaired") && (
           <MissingValues
-            key={id}
+            key={`values ${id}`}
             agent={agent}
             names={missing}
             detail={look?.busy ? undefined : inside?.detail}
@@ -649,13 +649,13 @@ function Main(props: {
       {(tab === first[0] || tab === "code" || tab === "settings") &&
         inside?.warnings?.map((words) => <Strip key={words}>{words}</Strip>)}
       {dock.justSetUp.has(id) && !isNew && !agent.app && tab === first[0] && (
-        <BringsApp key={id} id={id} />
+        <BringsApp key={`app ${id}`} id={id} />
       )}
       {!isNew && dock.canEdit && tab === first[0] && (
         <OtherParts key={`parts ${id}`} agent={agent} />
       )}
       {seen && tab === first[0] && (
-        <BigDownloads key={id} id={id} waits={inside.waits!} />
+        <BigDownloads key={`big ${id}`} id={id} waits={inside.waits!} />
       )}
       <Elsewhere agent={agent} />
       <div className="relative flex min-h-0 flex-1">

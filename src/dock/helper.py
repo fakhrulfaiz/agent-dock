@@ -400,6 +400,7 @@ class Helper:
             return {"ok": False, "problem": copy.problem, "where": {"file": "agent.yaml", "line": 1}}
         if out := leaves_its_place(agent, copy):
             return {"ok": False, "problem": out, "where": {"file": "agent.yaml", "line": 1}}
+        self.settings.prepare_state()  # which only a coding agent has made so far
         # It loads with the sites the person allowed, whatever the copy asks for.
         return await inspect(replace(copy, name=agent.name, limits=agent.limits, counted_as=agent.id, network=agent.network), self.settings.state_dir, self.servers,
                              light=not whole and waiting.held(self.settings.state_dir, agent.id) is not None, **({"seconds": INSTALL_TIMEOUT} if whole else {}))

@@ -93,7 +93,7 @@ def choose_output(fields: dict, named: str | None) -> str:
     texts = [n for n, (t, _) in fields.items() if is_text(t)]
     if len(texts) == 1:
         return texts[0]
-    raise Problem("Cannot tell which field is the reply. Set output in agent.yaml")
+    raise Problem(f"The graph's output needs 'messages' or one text field, but it has {', '.join(fields) or 'no fields'}. Set output in agent.yaml to the field that is the reply")
 
 
 def final_nodes(builder: StateGraph) -> set[str]:

@@ -460,7 +460,7 @@ def recognise(project: Project) -> tuple[str, str, list[str], bool]:
         return "langgraph", served[at], env, True
     if found:
         best = parts.leader(found, uses)
-        if (both := parts.together(found, uses, trees)) and both.takes and len(both.uses) > len(best.uses) + 1 and project.read(f"{TEAM}.py") is None:
+        if (both := parts.together(found, uses, trees)) and both.takes and all(map(str.isidentifier, both.place[0].split("."))) and len(both.uses) > len(best.uses) + 1 and project.read(f"{TEAM}.py") is None:
             module, name = both.place
             project.new[f"{TEAM}.py"] = TEAM_CODE.format(module=module, name=name, run="async def" if both.waits else "def", wait="await " if both.waits else "")
             return "python", f"{TEAM}:run", env, True

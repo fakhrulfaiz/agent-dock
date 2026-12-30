@@ -55,6 +55,7 @@ SDK = "from agents import Agent, Runner\n"
     ({"main.py": f"{SDK}one = Agent(name='a')\ntwo = Agent(name='b')\nasync def answer(question: str):\n    x = await Runner.run(one, question)\n    return await Runner.run(two, x)\ndef main():\n    answer(input())\n"}, ("python", "dock_team:run")),
     ({"main.py": f"{SDK}one = Agent(name='a')\ntwo = Agent(name='b')\ndef answer(name, age):\n    Runner.run_sync(one, name)\n    Runner.run_sync(two, age)\n"}, ("openai-agents", "main:two")),
     ({"graph.py": COMPILED}, ("langgraph", "graph:graph")),
+    ({"02_main.py": f"{SDK}one = Agent(name='a')\ntwo = Agent(name='b')\ndef answer(question: str):\n    Runner.run_sync(one, question)\n    Runner.run_sync(two, question)\n"}, ("openai-agents", "02_main:two")),
     ({"main.py": "from langchain.agents import create_agent\nagent = create_agent('openai:gpt', tools=[])\n"}, ("langgraph", "main:agent")),
     ({"main.py": "from langgraph.prebuilt import create_react_agent\nagent = create_react_agent('openai:gpt', [])\n"}, ("langgraph", "main:agent")),
     ({"base.py": "from abc import ABC, abstractmethod\nfrom langchain.agents import create_agent\nclass Base(ABC):\n    def make(self):\n        return create_agent('openai:gpt')\n    @abstractmethod\n    def prompt(self): ...\n",
