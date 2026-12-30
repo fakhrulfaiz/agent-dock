@@ -89,3 +89,33 @@ def test_a_node_that_only_chooses_is_told_from_one_that_works(server, tmp_path):
     write_agent(tmp_path / "agents", "talk", NODES)
     nodes = server().http.get("/agents/talk/inside").json()["graph"]["nodes"]
     assert [n["id"] for n in nodes if n.get("chooses")] == ["only"] and [n["id"] for n in nodes if n.get("decides")] == ["only", "saves", "asks"]
+
+
+APPROVED = '''
+from langgraph.graph import START, MessagesState, StateGraph
+from langgraph.types import interrupt
+
+# As HumanInTheLoopMiddleware of LangChain asks, which Deep Agents uses too.
+def tools(state):
+    wanted = [{"name": "write_file", "args": {"path": "a.txt"}}, {"name": "ls", "args": {}}]
+    said = interrupt({"action_requests": wanted, "review_configs": [{"action_name": w["name"], "allowed_decisions": ["approve", "edit", "reject"]} for w in wanted]})
+    one = interrupt({"type": "tool_approval", "tool_call_id": "c", "name": "execute", "args": {"command": "ls"}, "description": ""})
+    return {"messages": [("ai", str([said["decisions"], one]))]}
+
+builder = StateGraph(MessagesState)
+builder.add_node(tools)
+builder.add_edge(START, "tools")
+'''
+
+
+def test_the_approval_of_langchain_is_a_yes_or_a_no(server, tmp_path):
+    write_agent(tmp_path / "agents", "talk", APPROVED)
+    http = server().http
+    say = lambda text, **more: http.post("/agents/talk/invoke", json={"input": text, **more}).json()
+    first = say("go")
+    assert first["question"] == "Allow write_file (path: a.txt) and ls?"
+    assert [one if isinstance(one, str) else one["name"] for one in first["choices"]] == ["Allow", "Do not allow"]
+    second = say("Allow", conversation=first["conversation"])
+    assert second["question"] == "Allow execute (command: ls)?"
+    end = say("use the other folder", conversation=first["conversation"])
+    assert end["output"] == str([[{"type": "approve"}, {"type": "approve"}], {"type": "reject", "message": "use the other folder"}])

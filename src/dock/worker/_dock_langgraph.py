@@ -29,6 +29,8 @@ from _dock_graph_view import describe_graph
 
 
 GO_ON = "Continue"
+YES = {"y", "yes", "ok", "approve", "approved", "allow", "true"}
+NO = {"n", "no", "do not allow", "reject", "false"}
 
 
 class Problem(Exception):
@@ -162,6 +164,43 @@ def as_text(value) -> str:
     if isinstance(value, str):
         return value
     return json.dumps(value, default=str, ensure_ascii=False)
+
+
+def reviewed(value) -> list[tuple[dict, list[str]]]:
+    """The tools that LangChain's own approval (`HumanInTheLoopMiddleware`, also in Deep Agents) asks about, each with the answers it takes."""
+    if not isinstance(value, dict):
+        return []
+    if value.get("type") == "tool_approval":  # one question for each tool; what it takes is in a schema, and yes and no nearly always are
+        return [(value, ["approve", "reject"])]
+    asked, rules = value.get("action_requests"), value.get("review_configs")
+    if not (isinstance(asked, list) and isinstance(rules, list) and asked and len(asked) == len(rules)):
+        return []
+    return [(one, rule.get("allowed_decisions") or []) for one, rule in zip(asked, rules)]
+
+
+def approval(value) -> dict | None:
+    """Its question as a person is asked it, or None when it is another one."""
+    if not (tools := reviewed(value)):
+        return None
+    wanted = [f"{one['name']} ({', '.join(f'{k}: {as_text(v)}' for k, v in (one.get('args') or {}).items())})".replace(" ()", "") for one, _ in tools]
+    if all("approve" not in takes for _, takes in tools):  # the person answers in place of the tool
+        return {"question": "\n".join(wanted)}
+    return dock_tools.permission(f"Allow {' and '.join(wanted)}?")
+
+
+def decided(value, text: str):
+    """What a person said, as that approval wants it. Anything that is not a yes is a no, and the model hears the words."""
+    def one(takes: list[str]) -> dict:
+        if "approve" in takes and text.strip().lower() in YES:
+            return {"type": "approve"}
+        if "approve" not in takes and "respond" in takes:
+            return {"type": "respond", "message": text}
+        if "reject" not in takes:
+            raise Problem("This tool cannot be refused, so answer yes, or stop the run")
+        return {"type": "reject", **({} if text.strip().lower() in NO else {"message": text})}
+
+    found = [one(takes) for _, takes in reviewed(value)]
+    return text if not found else found[0] if value.get("type") == "tool_approval" else {"decisions": found}
 
 
 def short(value) -> str:
@@ -512,7 +551,7 @@ class Adapter:
         if again or going:
             graph_input = None  # goes on with what is next
         elif request.get("resume") and pending:
-            graph_input = Command(resume={pending[0].id: joined}, update=self.set_by_page(request, state.values) or None)
+            graph_input = Command(resume={pending[0].id: decided(pending[0].value, joined)}, update=self.set_by_page(request, state.values) or None)
         elif only:
             graph_input = await self.begin_alone(only, request["seen"])
         else:
@@ -613,6 +652,9 @@ class Adapter:
         pending = [i for task in state.tasks for i in task.interrupts]
         if pending:
             value, ask = pending[0].value, {}
+            if approved := approval(value):
+                emit({"type": "interrupt", **approved, "usage": usage.total()})
+                return
             if isinstance(value, dict) and "question" in value:
                 choices = value.get("choices")
                 if isinstance(choices, list) and choices and all(isinstance(one, str) for one in choices):
