@@ -34,7 +34,7 @@ from dock.needs import Services
 from dock.helper import Helper
 from dock.mending import LOCKED, MONEY, Mender
 from dock.prices import prices
-from dock.process import Inspector, Pool, forget_packages
+from dock.process import AgentError, Inspector, Pool, forget_packages
 from dock.repositories import Repositories
 from dock.servers import OWN_SCREEN, Server, ServerProblem, Servers
 from dock.servers import read as read_servers
@@ -1187,6 +1187,17 @@ class Studio:
         await self.helper.choose(agent, choice, own_setup, asks_me, model)
         return await asyncio.to_thread(self.helper.state, agent)
 
+    async def ask_look(self, request: Request, body: dict) -> dict:
+        agent = self.agent_of(request)
+        self.not_repairing(agent)
+        try:
+            return await self.helper.look(agent)
+        except AgentError as problem:
+            raise FileProblem(str(problem), 502) from problem
+
+    async def ask_conversations(self, request: Request, agent: Agent) -> dict:
+        return {"conversations": await self.helper.conversations(agent)}
+
     async def ask_message(self, request: Request):
         """A message to the coding agent, as to any agent. It changes files, although only copies."""
         try:
@@ -1379,6 +1390,8 @@ class Studio:
             Route(f"{one}/ask", self.reads(self.ask_state), methods=["GET"]),
             Route(f"{one}/ask", self.writes(self.ask_choose), methods=["POST"]),
             Route(f"{one}/ask", self.writes(self.ask_discard), methods=["DELETE"]),
+            Route(f"{one}/ask/look", self.writes(self.ask_look), methods=["POST"]),
+            Route(f"{one}/ask/conversations", self.reads(self.ask_conversations)),
             Route(f"{one}/ask/a2a", self.ask_message, methods=["POST"]),
             Route(f"{one}/ask/contexts/{{context_id:path}}", self.reads(self.ask_context)),
             Route(f"{one}/ask/conversations/{{context_id:path}}", self.reads(self.ask_conversation)),

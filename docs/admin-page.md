@@ -390,6 +390,7 @@ It changes files in the copy without asking, because you look at them before you
   writing outside its copy, keys and passwords, `sudo`, `git push` or sending something out. What it may do by itself is not the same for every
   program: Claude and Codex judge each action themselves; OpenCode works in a box on Linux and asks nothing; Gemini CLI asks before every command. What went by itself shows as steps in the chat.
 - **Asks me**: it asks before each command and web page.
+- **Plans first**: it changes nothing before you accept its plan. This is there when the program has it (Claude, OpenCode).
 
 OpenCode is in the box when `bwrap` is installed and it starts without your own setup. Otherwise there is no wall unless the program has a sandbox of its own, so read what it asks. See [Security](security.md#asking-a-coding-agent).
 
@@ -397,6 +398,24 @@ It starts without the skills, plugins, connected tools and instructions that you
 your model stay the same. Turn on **With my own skills, plugins and tools** when a change needs them, or when you sign in through the settings of the
 program instead of its usual sign-in.
 Pi is not offered, because it never asks. If you change the same file meanwhile, start over so that nothing is lost.
+
+In the box where you type:
+
+| | |
+|---|---|
+| `/` | The commands and skills of the coding agent, with a search. Your own skills are among them with **With my own skills, plugins and tools** |
+| `@` | A file or a node of the agent |
+| Enter, Shift+Enter | Sends, or a new line |
+| ↑ in the empty box | Your last message again |
+| Shift+Tab | The next of **Decides itself**, **Asks me** and **Plans first** |
+| Esc | Closes the list, or stops the work, or closes **Ask** |
+
+- **Effort** is how hard it thinks. The choices are those of the program and the model.
+- What it writes and what it does show in the order they happened. A subagent is one step, with its own steps and words inside.
+- A question comes with its choices. Choose one or several, or write something else.
+- **+** begins a new conversation and keeps the changes. The clock beside it has the earlier ones, to go on with one. **Start over** forgets the changes too.
+
+The first time, agent-dock starts the program to see what it offers. No model is asked for that.
 
 To use a coding agent outside this page, see [Connect a coding agent](connect-a-coding-agent.md).
 

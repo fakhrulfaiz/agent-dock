@@ -135,6 +135,15 @@ The chat has a list of the models the program knows, with a search. Until you ch
 - To offer only a few, write them in `models`, for example `models: [deepseek/deepseek-flash]`. The same list is in **Ask**, where **Set up** uses it too, and in Agentry when it has at most 40 models; for more, write the ones you want in `models`.
 - Claude keeps to the model that is chosen: its advisor, which may ask a stronger one by itself, is off.
 - After you sign in to another provider, press **⋯** and **Load again** to read the list again.
+- **Effort** beside it is how hard the model thinks, when the program has that choice.
+
+## Commands, questions and subagents
+
+- Type `/` in the chat for the commands and skills of the program. Other apps send them as the message, such as `/compact`.
+- When the program asks you something with choices, they come one question after the other. Answer with the number or the name, with several as `1, 3`, or in your own words where it allows that.
+- A subagent is one step, with its own steps inside. The reply has only what the main agent says.
+- Claude waits for its subagents and commands: work in the background is off, as nobody would see what comes after the reply.
+- Another app can send `metadata.settings` with a message: `{"effort": "high", "plan": true}`. With `plan` it asks with its plan first.
 - Gemini CLI does not tell its models, so there is no list for it, and its model is chosen in its own settings.
 
 ## Cost

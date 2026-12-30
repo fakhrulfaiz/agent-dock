@@ -23,6 +23,7 @@ from dock.servers import Servers
 
 MARK = "best.json"  # the texts of the copy, to go back to
 COPY = "work"  # the folder of the copy; where a coding agent works unless told otherwise
+OFFERS = ".offers.json"  # what each coding agent has to choose from
 LOCK = "uv.lock"  # copied, so the copy has the same packages, but never part of a change
 RULES = """You are changing an agent that runs in agent-dock. Its files are in the current folder. It is a copy: the person looks at your changes and
 saves them, or not. Change files in this folder only, and as little as the request needs, in the style of the code.
@@ -137,7 +138,7 @@ class Helper:
         self.pool = Pool(self.settings.state_dir, settings.idle_seconds, 1)
         self.make, self.on_error = hosted, on_error
         self.hosted: dict = {}
-        self.creating = asyncio.Lock()
+        self.creating, self.asking = asyncio.Lock(), asyncio.Lock()
 
     def place(self, agent: Agent) -> Path:
         return self.settings.agents_dir / agent.id
@@ -174,11 +175,48 @@ class Helper:
         chosen = self.note(agent).get("choice")
         choice = chosen if chosen in [c["id"] for c in choices] else choices[0]["id"] if choices else None
         own = next((a for a in agents if f"agent:{a.id}" == choice), None)
-        models = offered(self.state_dir, own) if own else []
+        note = self.note(agent)
+        offer = self.offers().get(self.offer_of(choice, note)) or {}
+        models = (offered(self.state_dir, own) if own else []) or offer.get("models") or []
         wanted = self.note(agent).get("model")
-        return {"choices": choices, "choice": choice, "models": models, "usual": own.model if own else None,
+        return {"choices": choices, "choice": choice, "models": models, "usual": own.model if own and own.model else offer.get("model"),
+                **{name: offer.get(name) or [] for name in ("commands", "efforts")}, "effort": offer.get("effort"), "plans": offer.get("plans") is True, "offered": bool(offer),
                 "model": wanted if wanted in [m["id"] for m in models] else None,
                 "own_setup": self.note(agent).get("own_setup") is True, "asks_me": self.note(agent).get("asks_me") is True, "run": self.note(agent).get("run")}
+
+    # What a program offers is only known by starting it. It is remembered, so that it is there at once the next time.
+
+    def offers(self) -> dict:
+        try:
+            return json.loads((self.settings.state_dir / OFFERS).read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return {}
+
+    @staticmethod
+    def offer_of(choice: str | None, note: dict) -> str:
+        """Its own skills are only among the commands when it starts with what the person added."""
+        return f"{choice} {'own' if note.get('own_setup') is True else 'lean'}"
+
+    async def look(self, agent: Agent) -> dict:
+        """Starts the chosen coding agent, which the first message would do, and asks what it offers: models, efforts, commands. No model is called."""
+        await self.host(agent)
+        async with self.asking:
+            if self.busy(agent):  # it takes one thing at a time
+                return self.state(agent)
+            coding = await asyncio.to_thread(self.load, self.agents_dir, agent.id)
+            name = self.offer_of(self.state(agent)["choice"], self.note(agent))
+            worker = await self.pool.acquire(coding)
+            try:
+                found = await worker.describe()
+            finally:
+                self.pool.release(worker)
+            self.settings.state_dir.mkdir(parents=True, exist_ok=True)
+            (self.settings.state_dir / OFFERS).write_text(json.dumps(self.offers() | {name: found}), encoding="utf-8")
+        return self.state(agent)
+
+    async def conversations(self, agent: Agent) -> list[dict]:
+        """What was said about this agent, the latest first."""
+        return (await self.host(agent)).ledger.conversations()
 
     @staticmethod
     def must_have_code(agent: Agent) -> None:
@@ -415,7 +453,7 @@ class Helper:
         await asyncio.to_thread(self.remove, agent)
 
     def remove(self, agent: Agent) -> None:
-        kept = {key: value for key, value in self.note(agent).items() if key in ("choice", "own_setup", "asks_me")}
+        kept = {key: value for key, value in self.note(agent).items() if key in ("choice", "own_setup", "asks_me", "model")}
         forget_packages(replace(agent, directory=self.place(agent) / COPY))
         if self.place(agent).is_dir():
             system.retry(shutil.rmtree, self.place(agent))

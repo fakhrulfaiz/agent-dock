@@ -40,7 +40,7 @@ def with_comments(text: str) -> dict:
     return found if isinstance(found, dict) else {}
 
 
-CLAUDE_TOOLS = ["Read", "Edit", "Write", "Glob", "Grep", "Bash", "WebFetch", "WebSearch", "TodoWrite"]
+CLAUDE_TOOLS = ["Read", "Edit", "Write", "Glob", "Grep", "Bash", "WebFetch", "WebSearch", "TodoWrite", "Agent", "AskUserQuestion", "ExitPlanMode"]
 
 
 def claude(home: Path, spare: Path) -> Trimmed:

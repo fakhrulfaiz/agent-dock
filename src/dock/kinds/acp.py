@@ -35,6 +35,7 @@ class Program:
     editing_mode: str | None = None
     editing: dict[str, str] | None = None
     one_model: dict[str, str] = field(default_factory=dict)  # keeps it to the model of agent.yaml, when it would ask a dearer one by itself
+    always: dict[str, str] = field(default_factory=dict)  # its environment in every case
     trusting: tuple[str, ...] = ()  # and to do so in a folder it was never told to trust; only for a copy, which has no settings of the program
     trim: Callable[[Path, Path], trimming.Trimmed] | None = None  # starts it without what the person added to it
     judging: str | None = None  # its mode that judges each action itself and asks only about some, for Ask with "Decides itself"
@@ -145,6 +146,8 @@ PROGRAMS = {
     "claude": Program("Claude Agent", ("claude-agent-acp",), (("claude-agent-acp", "npm install -g @agentclientprotocol/claude-agent-acp"),), "claude auth login", "default", editing_mode="acceptEdits", judging="auto", walls=claude_walls, trim=trimming.claude, place=("CLAUDE_CONFIG_DIR", ".claude", ".credentials.json"),
                       packages=("@agentclientprotocol/claude-agent-acp@0.119.1",), key="ANTHROPIC_API_KEY", key_page="https://platform.claude.com/settings/keys", account="Claude Code", login_with=("claude-agent-acp", "--cli", "auth", "login"),
                       one_model={"CLAUDE_CODE_DISABLE_ADVISOR_TOOL": "1"},
+                      # A run ends with the reply. What a subagent did in the background after it would reach nobody.
+                      always={"CLAUDE_CODE_DISABLE_BACKGROUND_TASKS": "1"},
                       signin=(".credentials.json", ".claude/.credentials.json"), home_variables=(("CLAUDE_CONFIG_DIR", ".claude"),)),
     "gemini": Program("Gemini CLI", ("gemini", "--acp"), (("gemini", "npm install -g @google/gemini-cli"),), "gemini", "default", editing_mode="autoEdit", trusting=("--skip-trust",), trim=trimming.gemini,
                       packages=("@google/gemini-cli@0.74.1",), key="GEMINI_API_KEY", key_page="https://aistudio.google.com/apikey",
@@ -316,7 +319,7 @@ def options(agent) -> dict:
     if others:
         warnings.append(f"{', '.join(others)} works in the same folder, and may change files at the same time")
     edits = agent.edits or agent.asks == COMMANDS
-    env, args, meta = program.editing or program.env if edits else program.env, program.command[1:], None
+    env, args, meta = (program.editing or program.env if edits else program.env) | program.always, program.command[1:], None
     if agent.model:
         env = env | program.one_model
     if agent.edits:
@@ -359,7 +362,7 @@ def options_there(agent) -> dict:
     return {
         "name": program.name, "sign_in": f"{by_key}open its sandbox on the page of the sandbox service, and run {programs}{login} in the terminal there{f' {program.then}' if program.then else ''}",
         "folder": folder, "warnings": [f"{program.name} works in {folder} of its sandbox" + ("" if program.asks else " and does not ask before it acts")],
-        "mode": program.editing_mode or program.mode if edits else program.mode, "env": (program.editing or program.env if edits else program.env) | (program.one_model if agent.model else {}), "rules": agent.rules, "meta": None, "edits": edits, "gives": program.mcp,
+        "mode": program.editing_mode or program.mode if edits else program.mode, "env": (program.editing or program.env if edits else program.env) | program.always | (program.one_model if agent.model else {}), "rules": agent.rules, "meta": None, "edits": edits, "gives": program.mcp,
         "command": [programs + program.command[0], *program.command[1:], *program.trusting],
     }
 

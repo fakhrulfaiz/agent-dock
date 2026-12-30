@@ -252,6 +252,14 @@ class Ledger:
         row = self.db.execute("SELECT * FROM runs WHERE task=? AND started IS NOT NULL ORDER BY rowid DESC", (task_id,)).fetchone()
         return opened(row) if row else None
 
+    def conversations(self, most: int = 500) -> list[dict]:
+        """Each conversation by its first message, the latest first."""
+        rows = self.db.execute(
+            "SELECT context AS id, message, MIN(rowid), COUNT(*) AS messages, (SELECT MAX(started) FROM runs AS r WHERE r.context=runs.context) AS latest "
+            "FROM runs WHERE started IS NOT NULL GROUP BY context ORDER BY latest DESC LIMIT ?", (most,)
+        ).fetchall()
+        return [{"id": row["id"], "message": row["message"][:300], "messages": row["messages"], "latest": row["latest"]} for row in rows]
+
     def runs_in(self, context_id: str) -> list[dict]:
         """The latest runs of one conversation, oldest first."""
         rows = self.db.execute(

@@ -1,4 +1,7 @@
 // What an agent did, step by step, with the changes to files and the output of commands.
+import { useState } from "react"
+
+import { Reply } from "@/components/markdown"
 import { State, StateIcon } from "@/components/state"
 import {
   Trace,
@@ -124,8 +127,17 @@ const Kept = (props: { title: string; children: string }) => (
   </div>
 )
 
-function StepRow({ step, name }: { step: Step; name: string }) {
+/** The steps of a subagent, which are inside the step that began it. */
+const INSIDE = "tool:inside"
+export const isInside = (s: Step) => s.path === INSIDE
+
+function StepRow(props: { step: Step; name: string; all: Step[] }) {
+  const { step, name, all } = props
   const { work } = step
+  const inside = all.filter((s) => isInside(s) && s.parent === step.id)
+  const subagent = inside.length > 0 || work?.said !== undefined
+  // It is open while the subagent works, unless a person closes it.
+  const [open, setOpen] = useState<boolean | null>(null)
   // A long one is cut off in the line, so it can be opened.
   const command =
     work?.command && (work.command !== step.name || work.command.length > 40)
@@ -146,6 +158,13 @@ function StepRow({ step, name }: { step: Step; name: string }) {
         {name}
       </TraceTitle>
       {step.state === "refused" && <State state="refused" />}
+      {subagent && (
+        <TraceDescription className="text-xs">
+          subagent
+          {inside.length > 0 &&
+            ` · ${inside.length} ${inside.length === 1 ? "step" : "steps"}`}
+        </TraceDescription>
+      )}
       {step.seconds !== undefined && (
         <TraceDescription className="text-xs">
           {duration(step.seconds)}
@@ -159,6 +178,7 @@ function StepRow({ step, name }: { step: Step; name: string }) {
     </TraceLine>
   )
   if (
+    !subagent &&
     !command &&
     !work?.output &&
     !work?.changes?.length &&
@@ -169,22 +189,40 @@ function StepRow({ step, name }: { step: Step; name: string }) {
   )
     return <div>{line}</div>
   return (
-    <TraceCollapsible>
+    <TraceCollapsible
+      open={open ?? (subagent && step.state === "running")}
+      onOpenChange={setOpen}
+    >
       <TraceCollapsibleTrigger>{line}</TraceCollapsibleTrigger>
-      <TraceCollapsibleContent className="grid gap-2">
+      <TraceCollapsibleContent className="grid grid-cols-[minmax(0,1fr)] gap-2">
         <Tries step={step} />
         {step.got && <Kept title="In">{step.got}</Kept>}
         {step.gave && <Kept title="Out">{step.gave}</Kept>}
         {command && <Block>{work.command!}</Block>}
         <Changes step={step} />
-        {work?.output && <Block>{work.output}</Block>}
+        {inside.length > 0 && <Steps steps={inside} all={all} />}
+        {/* What it said last is mostly what it gives back. */}
+        {work?.said && (
+          <div className="max-h-80 overflow-y-auto text-sm">
+            <Reply text={work.said} />
+          </div>
+        )}
+        {work?.output && !(subagent && work.said?.includes(work.output)) && (
+          <Block>{work.output}</Block>
+        )}
         {work?.output_cut && <Cut>The rest of the output is not shown</Cut>}
       </TraceCollapsibleContent>
     </TraceCollapsible>
   )
 }
 
-export function Steps({ steps }: { steps: Step[] }) {
+/** `all`: with those of subagents, which show inside of theirs. */
+export function Steps(props: { steps: Step[]; all?: Step[] }) {
+  const all = props.all ?? props.steps
+  const known = new Set(all.map((s) => s.id))
+  const steps = props.all
+    ? props.steps
+    : all.filter((s) => !isInside(s) || !known.has(s.parent ?? ""))
   // Steps with one name that ran at the same time get a number, to tell them apart.
   const names = new Map<string, number>()
   for (const s of steps) names.set(s.name, (names.get(s.name) ?? 0) + 1)
@@ -199,6 +237,7 @@ export function Steps({ steps }: { steps: Step[] }) {
           <StepRow
             key={s.id}
             step={s}
+            all={all}
             name={many ? `${s.name} ${number}` : fullName(s)}
           />
         )

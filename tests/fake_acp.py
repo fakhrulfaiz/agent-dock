@@ -14,6 +14,10 @@ SERVERS = []  # as the service named them
 answers, stopped, lock = {}, threading.Event(), threading.Lock()
 OPTIONS = [{"id": "model", "category": "model", "type": "select", "currentValue": "small",
            "options": [{"name": "All", "options": [{"value": "small"}, {"value": "big", "name": "Big one"}]}]}, {"id": "how", "category": "mode", "type": "select", "currentValue": "auto"}]
+COMMANDS = [{"name": "tidy", "description": "Tidies\nup", "input": {"hint": "what"}}, {"name": "compact", "description": "Makes room"}]
+FIELDS = {"question_0": {"type": "string", "title": "Tea", "description": "Which tea?", "oneOf": [{"const": "g", "title": "Green", "description": "mild"}, {"const": "b", "title": "Black"}]},
+          "question_0_custom": {"type": "string"}, "question_1": {"type": "array", "description": "With what?", "items": {"anyOf": [{"const": "milk", "title": "Milk"}, {"const": "honey", "title": "Honey"}]}},
+          "question_1_custom": {"type": "string"}}
 
 
 def send(**message):
@@ -22,6 +26,9 @@ def send(**message):
 
 
 def update(session, what, **more):
+    if child := (more.get("_meta") or {}).get("opencode/child-session"):  # as OpenCode tells of its subagents
+        send(method="opencode/session/child_update", params={"rootSessionId": session, "childSessionId": child["id"], "type": "update", "update": {"sessionUpdate": what, **more}})
+        return
     send(method="session/update", params={"sessionId": session, "update": {"sessionUpdate": what, **more}})
 
 
@@ -99,6 +106,28 @@ def prompt(number, session, text):
         return send(id=number, error={"code": -32000, "message": "Authentication required"})
     if text == "started":
         say(session, json.dumps({"args": sys.argv[1:], "meta": META, "env": {k: v for k, v in os.environ.items() if k.startswith(("OPENCODE_", "CODEX_", "ENABLE_", "CLAUDE_CODE_DISABLE"))}, "mode": OPTIONS[1]["currentValue"]}))
+    elif text == "settings":
+        say(session, " ".join(o["currentValue"] for o in OPTIONS))
+    elif text.startswith("/"):
+        say(session, f"command {text}")
+    elif text == "form":
+        send(id="f1", method="elicitation/create", params={"sessionId": session, "mode": "form", "message": "Please answer", "requestedSchema": {"type": "object", "properties": FIELDS}})
+        while "f1" not in answers and not stopped.is_set():
+            time.sleep(0.01)
+        say(session, json.dumps(answers.pop("f1", None)))
+    elif text == "late":
+        say(session, "A long beginning. ")
+        ask(session, 1, "make")
+        say(session, "ok")
+    elif text in ("helpers", "children"):
+        inside = (lambda child: {"_meta": {"claudeCode": {"parentToolUseId": "h1"}}}) if text == "helpers" else (lambda child: {"_meta": {"opencode/child-session": {"id": child, "parentID": session, "depth": 1, "title": "Look around"}}})
+        say(session, "First. ")
+        update(session, "tool_call", toolCallId="h1", title="Look around", kind="think", status="in_progress")
+        update(session, "agent_message_chunk", content={"type": "text", "text": "I am the helper"}, **inside("x"))
+        update(session, "tool_call", toolCallId="r1", title="Read notes.txt", kind="read", status="in_progress", **inside("x"))
+        update(session, "tool_call_update", toolCallId="r1", status="completed")
+        update(session, "tool_call_update", toolCallId="h1", status="completed", content=[{"type": "content", "content": {"type": "text", "text": "found it"}}])
+        say(session, "Then.")
     elif text == "model":
         say(session, OPTIONS[0]["currentValue"])
     elif text == "think":
@@ -182,6 +211,7 @@ for line in sys.stdin:
         session = f"s{len(list(SESSIONS.iterdir()))}"
         (SESSIONS / session).touch()
         send(id=number, result={"sessionId": session, "configOptions": OPTIONS})
+        update(session, "available_commands_update", availableCommands=COMMANDS)
     elif method == "session/delete":
         (SESSIONS / params["sessionId"]).unlink()
         send(id=number, result={})
@@ -207,4 +237,4 @@ for line in sys.stdin:
     elif method == "session/cancel":
         stopped.set()
     elif method is None:
-        answers[number] = message["result"]["outcome"]
+        answers[number] = message["result"].get("outcome", message["result"])

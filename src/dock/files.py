@@ -43,6 +43,12 @@ class FileProblem(Exception):
         self.status, self.more = status, more
 
 
+# Without what this computer adds: Windows has them in its registry, where some program may have made a script a plain text, which no browser runs.
+kinds = mimetypes.MimeTypes()
+for _kind, _end in (("font/woff2", ".woff2"), ("font/woff", ".woff"), ("font/ttf", ".ttf"), ("font/otf", ".otf"), ("image/webp", ".webp"), ("text/markdown", ".md")):
+    kinds.add_type(_kind, _end)
+
+
 def allowed(name: str) -> bool:
     return not name.startswith(".") and name not in SKIPPED and not REFUSED.search(name) and system.good_name(name)
 
@@ -125,7 +131,7 @@ def page(root: Path, path: str) -> tuple[str, bytes]:
     *folders, name = parts_of(path)
     with folder(root, folders) as place:
         data = _read(place, name, MAX_PICTURE)[0]
-    kind = mimetypes.guess_type(name)[0] or "application/octet-stream"
+    kind = kinds.guess_type(name)[0] or "application/octet-stream"
     return f"{kind}; charset=utf-8" if kind.startswith("text/") or kind.endswith(("javascript", "json", "svg+xml")) else kind, data
 
 

@@ -29,6 +29,7 @@ Unknown fields are ignored. When its input closes, the process ends itself and e
 - `again` may have `state`, for a kind with the ability `fork`: fields with their new values. The run then begins with the state from after the step, with these fields replaced, and that step does not run again.
 - `pause`, for the ability `pause`: `before` and `after`, lists of the names of nodes. The run ends there with an `interrupt` whose `ask` has `paused`; `resume` with the text `Continue` goes on.
 - `more`, for the ability `more`: other fields that the run begins with. `described` lists them as `more`, each with `name` and `type`.
+- `settings`, for the ability `settings`: `effort` (one of `efforts`; another one is ignored, as they depend on the model), `plan` (it changes nothing before a person accepted its plan) and `alone` (nobody is there to answer, so it gets no questions).
 - `earlier` is only sent to a kind with `history`: a list of `role` (`user` or `assistant`) and `content`, oldest first.
 
 ## Answers
@@ -36,7 +37,7 @@ Unknown fields are ignored. When its input closes, the process ends itself and e
 | `type` | Fields |
 |---|---|
 | `loaded` | `ok`, `protocol`. When it loaded: `abilities`, `input`, `output`, `inputs`, `outputs`, `warnings`. When not: `problem`, one sentence, and `where`, a `file` and `line` or null |
-| `described` | `view` with `graph` or `crew`, or with `models` (a list of `id` and `name`) and `model` (the one in use), or `problem` |
+| `described` | `view` with `graph` or `crew`, or with `models` (a list of `id` and `name`) and `model` (the one in use), or `problem`. With `settings` also `commands` (`name`, `about`, `hint`), `efforts` (`id`, `name`), `effort` and `plans` |
 | `cancelled` | `run`, `clean`: whether everything the run started has ended |
 
 A `graph` has `nodes` and `edges`. A node has an `id` and a `kind`: `start`, `end`, `function`, `tools`, `graph` (with its own `graph` inside), `chain`
@@ -61,15 +62,15 @@ Each has `run` and `type`. A run ends in exactly one of `done`, `interrupt` or `
 | `state` | `values`, an object: all fields under `shows` as they are now. Replaces the one before it |
 | `used` | `id`, and `name` with `arguments` when a tool of the agent itself starts, `result` when it ends, or all at once. Only for names under `shows`. Tools that go through `call` are not told again |
 | `uncall` | `id`. Nobody waits for that `result` any more |
-| `interrupt` | `question`, `usage`, and `ask` when there are choices: `text` (the question without them), `choices` (a list of `name` and `kind`), `step` (the id of the step it is about). A coding agent adds what it wants to do: `title` (empty when it only repeats the command), `command` and `paths` |
+| `interrupt` | `question`, `usage`, and `ask` when there are choices: `text` (the question without them), `choices` (a list of `name` and `kind`), `step` (the id of the step it is about). A coding agent adds what it wants to do: `title` (empty when it only repeats the command), `command` and `paths`; and `plan`, Markdown, when it asks to go on with a plan. A question with a form has `many` (several can be chosen, answered as `1, 3`) and `own` (any other text is an answer too), and each of its choices `about` |
 | `done` | `reply`, `streamed` (all pieces together), `usage` |
 | `error` | `message`, one sentence without the values of keys, and `where` |
 
 `step` and `node` may have `work`, for people who want to look: `kind`, `command`, `output`, `output_cut`, `changes` and `more` (files left
-out). A change has `path`, `new`, `text` (lines of a diff, or null when the file is too large), `added`, `removed` and `cut` (lines left out).
+out). `said` is what a subagent said, whose step this is. A change has `path`, `new`, `text` (lines of a diff, or null when the file is too large), `added`, `removed` and `cut` (lines left out).
 
 `step` and `node` may also have `about`, a few words that tell steps side by side from each other, an inner step `parent`, the
-`id` of the step it belongs to, and at the end `tries`, one sentence for each earlier try that failed.
+`id` of the step it belongs to, `at`, how many characters of the reply were there when it started, and at the end `tries`, one sentence for each earlier try that failed.
 
 When a step starts it may have `again`, true or false: whether a run can begin with it. Without it, a run can begin with every step that has no `parent`. A step that says true has
 an `id` that finds what was there before it, also after a restart.
@@ -86,6 +87,7 @@ an `id` that finds what was there before it, also after a restart.
 | `waits` | A question holds its process. The service keeps the process and sends the answer to it as the next `run`. Without an answer in time, or on Stop, the process is ended. With `ask` only |
 | `models` | The caller's model has an effect |
 | `offers` | It answers `describe` with the models it knows. Without `models` in `agent.yaml`, a caller may name any of them |
+| `settings` | It takes `settings` with a message |
 | `keeps` | It saves its conversations itself, and they continue after its process has ended |
 | `history` | It saves nothing, so the service keeps the conversation and passes it on in `earlier` |
 | `shared` | One process serves several runs at once. Without it, each running message has its own process |

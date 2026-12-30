@@ -152,6 +152,7 @@ class Run:
         self.page: dict | None = None  # with AG-UI: `tools` that the page has, and whether the last one `failed`
         self.values: dict | None = None  # of the state, as a page has them
         self.attended = False  # a person waits, so the fence may ask
+        self.alone = False  # it is known that nobody does, so there is nobody to ask what to do
         self.only = False  # it is one node by itself
         self.blocked: list[str] = []  # what the fence refused
         self.work: Work | None = None
@@ -176,7 +177,7 @@ class Run:
         now = time.time()
         if self.record and len(self.steps) < MAX_STEPS and (kept := {k: event[k] for k in ("got", "gave") if event.get(k)}):
             self.keep(event["id"], **kept)
-        step, work = self.steps.get(event["id"]), {k: event[k] for k in ("work", "about", "parent", "tries") if event.get(k)}
+        step, work = self.steps.get(event["id"]), {k: event[k] for k in ("work", "about", "parent", "tries", "at") if event.get(k) or k == "at" and k in event}
         if isinstance(event.get("again"), bool):
             work["again"] = event["again"]
         if event["state"] == "running":
@@ -369,6 +370,16 @@ def pause_from(message: Message) -> dict[str, list[str]] | None:
     return {when: names for when, names in pause.items() if names} or None
 
 
+def settings_from(message: Message) -> dict:
+    """How a coding agent does this message: how hard it thinks, and whether it makes a plan first."""
+    settings = MessageToDict(message.metadata).get("settings")
+    if not settings:
+        return {}
+    if not isinstance(settings, dict) or set(settings) - {"effort", "plan"} or not isinstance(settings.get("effort", ""), str) or not isinstance(settings.get("plan", False), bool):
+        raise AgentError("metadata.settings must be {effort, plan}: a word, and true or false")
+    return settings
+
+
 class DockExecutor(AgentExecutor):
     def __init__(self, agent_id: str, settings: Settings, pool: Pool, ledger: Ledger,
                  on_error: Callable[[str, dict], None], fail_task: Callable[[str, str], Awaitable[None]],
@@ -402,6 +413,7 @@ class DockExecutor(AgentExecutor):
         run.caller, run.chain, run.page, run.base = inside.get(CALLER), inside.get(CHAIN, ()), inside.get(OFFERS), inside.get(attachments.BASE, "")
         run.source = inside.get(SOURCE)
         # Only the chat of our page has a person for sure. An agent that was asked has the one of who asked.
+        run.alone = inside.get(ATTENDED) is False
         run.attended = inside[ATTENDED] if ATTENDED in inside else bool(run.source) and run.source[0] == "page"
         try:
             while earlier := self.busy.get(context_id):
@@ -593,6 +605,11 @@ class DockExecutor(AgentExecutor):
         more = values_of(MessageToDict(message.metadata).get("more"), "metadata.more")
         if more and "more" not in run.worker.info["abilities"]:
             raise AgentError(f"{agent.name} takes only the message")
+        settings = settings_from(message)
+        if settings and "settings" not in run.worker.info["abilities"]:
+            raise AgentError(f"{agent.name} has no such settings")
+        if run.alone and "settings" in run.worker.info["abilities"]:
+            settings = {**settings, "alone": True}
         version = await asyncio.to_thread(self.note, agent)
         if files:
             run.files = await asyncio.to_thread(attachments.save, self.files / run.id, files, "person")
@@ -617,6 +634,7 @@ class DockExecutor(AgentExecutor):
             **({"only": only} if only else {}),
             **({"pause": pause} if pause else {}),
             **({"more": more} if more and not origin else {}),
+            **({"settings": settings} if settings else {}),
             **({"page": run.page["state"]} if run.page and run.page["state"] and not origin else {}),
             **({"earlier": earlier_said} if kept_here else {}),
         ), run.message)

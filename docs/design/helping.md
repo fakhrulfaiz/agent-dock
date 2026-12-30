@@ -11,6 +11,9 @@ For people who build agent-dock. What a person can do is in [the web page](../ad
   The executor gets the agent from `Helper.load` instead of from an `agent.yaml`. Its runs are therefore not among the agent's own.
 - In the copy it may edit without asking. What else goes without asking is in [Decides itself](#decides-itself). Programs that never ask, such as Pi,
   are not offered.
+- What a program offers (models, efforts, commands, whether it plans) is only known once it runs. `POST /agents/<id>/ask/look` starts it and asks; `ask-state/.offers.json`
+  remembers it for each program, with and without the person's own setup.
+- A command has to stay the first thing in a message. So the rules come after it, and with commands of the program itself, such as `/compact`, they wait for the next message (`untold` in the table of sessions).
 - `about.json` holds the version each file had when it was copied. Before each message, files nobody changed are brought up to date. A file
   that both sides changed is a clash: nothing is saved until the person starts over.
 - `POST /agents/<id>/ask/save` takes the versions that were shown, before and after. Anything else answers 409.

@@ -17,7 +17,10 @@ export type Work = {
   output_cut?: boolean
   changes?: Change[]
   more?: number
+  said?: string // by a subagent, whose step this is
 }
+/** What one can type after a slash. */
+export type Command = { name: string; about: string; hint: string }
 export type Step = {
   id: string
   path: string
@@ -33,6 +36,7 @@ export type Step = {
   got?: string // what went in, unless agent.yaml says no
   gave?: string // and what came out
   since?: number // when it started, by the clock of this page
+  at?: number // how many characters of the reply were there before it, when that is known
 }
 /** A step of a run, or a call of a model or a tool in one. */
 export type TraceItem = Omit<Step, "path" | "got" | "gave"> & {
@@ -76,7 +80,10 @@ export type Ask = {
   paths?: string[]
   step?: string
   paused?: boolean // nobody asked: the run waits at a step where a person wanted that
-  choices: { name: string; kind?: string }[]
+  choices: { name: string; kind?: string | null; about?: string }[]
+  many?: boolean // several can be chosen
+  own?: boolean // or something else can be written
+  plan?: string // it wants to do this, in Markdown
 }
 export type Where = { file: string; line: number }
 
@@ -244,6 +251,10 @@ export type Inside = {
   missing: string[] // keys without a value, those of its MCP servers too
   models?: Model[]
   model?: string | null
+  commands?: Command[]
+  efforts?: Model[] // how hard it thinks
+  effort?: string | null
+  plans?: boolean // whether it can plan first
   graph?: Graph
   more?: { name: string; type: string }[] // what a run can begin with beside the message
   crew?: Crew

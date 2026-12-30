@@ -133,5 +133,5 @@ def test_files_come_with_a_message_and_go_back(sample):
     assert answer.content.startswith(b"\x89PNG") and "attachment" in answer.headers["content-disposition"]
 
     first, second = dock.http.get("/agents/sample/conversations/c").json()["runs"]
-    assert [(f["name"], f["by"]) for f in first["files"]] == [("numbers.csv", "person")]
-    assert [f["by"] for f in second["files"]] == ["agent"]
+    assert [(f["name"], f["by"]) for f in first["files"] if f["by"] != "code"] == [("numbers.csv", "person")]
+    assert [f["by"] for f in second["files"] if f["by"] != "code"] == ["agent"]

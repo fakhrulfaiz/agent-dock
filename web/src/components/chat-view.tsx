@@ -1,12 +1,14 @@
 import {
   ArrowUpIcon,
   BracesIcon,
+  CheckIcon,
+  CopyIcon,
   PaperclipIcon,
   PlusIcon,
   SquareIcon,
   XIcon,
 } from "lucide-react"
-import { useRef } from "react"
+import { useRef, useState } from "react"
 
 import { useAttaching } from "@/components/attaching"
 import { isChoice } from "@/lib/progress"
@@ -16,7 +18,10 @@ import { Reply } from "@/components/markdown"
 import { Queue } from "@/components/queue"
 import { ModelPicker } from "@/components/model-picker"
 import { ObjectForm, ObjectText } from "@/components/object-form"
-import { Block, Changes, Plan, Steps } from "@/components/steps"
+import { isForm, PlanText, QuestionForm } from "@/components/question"
+import { Block, Changes, isInside, Plan, Steps } from "@/components/steps"
+import { useTypingMenu } from "@/components/typing-menu"
+import { EffortPicker } from "@/components/effort-picker"
 import { Bubble, BubbleContent } from "@/components/ui/bubble"
 import { Button } from "@/components/ui/button"
 import {
@@ -91,6 +96,12 @@ export function ChatView(props: { agent: Agent; onHide?: () => void }) {
   // An answer to a question goes to a tool or a node, which waits for a text.
   const takes = takesFiles(agent) && chat.last?.state !== "input_required"
   const adding = useAttaching({ chat, to: agent, takes, box })
+  const typing = useTypingMenu({
+    box,
+    draft: chat.draft,
+    write: (text) => chat.write(text),
+    commands: look?.commands ?? [],
+  })
   const send = () => {
     adding.forget()
     if (form && !chat.draft.trim()) chat.write("{}")
@@ -235,6 +246,9 @@ export function ChatView(props: { agent: Agent; onHide?: () => void }) {
         )}
         {adding.picker}
         <Queue chat={chat} box={box} />
+        {(look?.commands?.length ?? 0) > 0 && typing.menu && (
+          <div className="mb-2">{typing.menu}</div>
+        )}
         <InputGroup
           className={cn(
             "rounded-xl shadow-soft",
@@ -269,8 +283,13 @@ export function ChatView(props: { agent: Agent; onHide?: () => void }) {
             disabled={agent.state === "new"}
             className={cn("max-h-48", form && "hidden")}
             value={chat.draft}
-            onChange={(e) => chat.write(e.target.value)}
+            onChange={(e) => {
+              chat.write(e.target.value)
+              typing.onSelect()
+            }}
+            onSelect={typing.onSelect}
             onKeyDown={(e) => {
+              if (look?.commands?.length && typing.onKeyDown(e)) return
               if (e.key !== "Enter" || e.shiftKey || e.nativeEvent.isComposing)
                 return
               e.preventDefault()
@@ -304,6 +323,11 @@ export function ChatView(props: { agent: Agent; onHide?: () => void }) {
                 onChange={(id) => chat.choose(id)}
               />
             )}
+            <EffortPicker
+              chat={chat}
+              efforts={look?.efforts ?? []}
+              usual={look?.effort}
+            />
             {chat.busy && (
               <InputGroupButton
                 variant="destructive"
@@ -403,7 +427,7 @@ export function Answer(props: {
   queued: string
   agent: Agent
   chat: Chat
-  onAnswer: (index: number) => void
+  onAnswer: (given: number | string) => void
 }) {
   const { turn, agent } = props
   const running = turn.state === "running"
@@ -411,10 +435,14 @@ export function Answer(props: {
   const told = turn.steps.filter((s) => turn.told.includes(s.id))
   const took = turn.seconds ?? Math.max(0, now - turn.started)
   const { usage, spent, where } = turn
+  // Text and steps in the order in which they came, when the agent tells that.
+  const ordered = told.some((s) => s.at !== undefined)
   return (
     <Message>
       <MessageContent>
-        {told.length > 0 && <Told steps={told} running={running} />}
+        {!ordered && told.length > 0 && (
+          <Told steps={told} all={turn.steps} running={running} />
+        )}
         {turn.thoughts && (
           <TraceCollapsible>
             <TraceCollapsibleTrigger>
@@ -446,7 +474,20 @@ export function Answer(props: {
           </Marker>
         )}
         {turn.plan && turn.plan.length > 0 && <Plan entries={turn.plan} />}
-        {turn.answer && (
+        {ordered &&
+          inOrder(turn.answer, told).map((part, i, parts) =>
+            typeof part === "string" ? (
+              <Reply key={i} text={part} />
+            ) : (
+              <Told
+                key={i}
+                steps={part}
+                all={turn.steps}
+                running={running && i === parts.length - 1}
+              />
+            )
+          )}
+        {!ordered && turn.answer && (
           <ObjectText
             text={agent.returns.length || turn.from?.only ? turn.answer : ""}
           >
@@ -466,9 +507,11 @@ export function Answer(props: {
             <TraceCollapsibleTrigger>
               <TraceLine>
                 <TraceTitle className="text-muted-foreground">
-                  {turn.ask.title === undefined
-                    ? `Asked: ${turn.ask.text.trim().split("\n")[0]}`
-                    : `Asked for permission: ${turn.ask.title || turn.ask.command || "see the question"}`}
+                  {turn.ask.plan !== undefined
+                    ? "Planned"
+                    : turn.ask.title === undefined
+                      ? `Asked: ${turn.ask.text.trim().split("\n")[0]}`
+                      : `Asked for permission: ${turn.ask.title || turn.ask.command || "see the question"}`}
                 </TraceTitle>
               </TraceLine>
             </TraceCollapsibleTrigger>
@@ -488,7 +531,15 @@ export function Answer(props: {
                 <Changes
                   step={turn.steps.find((s) => s.id === turn.ask!.step)}
                 />
-                {turn.asked !== "closed" && (
+                {turn.asked !== "closed" && isForm(turn.ask) && (
+                  <QuestionForm
+                    key={turn.id}
+                    ask={turn.ask}
+                    disabled={turn.asked !== "open"}
+                    onAnswer={props.onAnswer}
+                  />
+                )}
+                {turn.asked !== "closed" && !isForm(turn.ask) && (
                   <div
                     role="group"
                     aria-label="Answer"
@@ -563,6 +614,7 @@ export function Answer(props: {
             </div>
           )}
         <Spent
+          copy={turn.state === "completed" ? turn.answer : ""}
           words={[
             turn.state === "cancelled" && "Stopped",
             duration(took),
@@ -588,6 +640,7 @@ function Spent(props: {
   words: (string | false | null | undefined)[]
   full: number | null // of its conversation, in percent
   more: string
+  copy: string // the reply
 }) {
   const { full, more } = props
   const line = (
@@ -602,22 +655,76 @@ function Spent(props: {
     </>
   )
   const look = "text-xs text-muted-foreground tabular-nums"
-  if (!more) return <p className={look}>{line}</p>
+  const copy = props.copy && <CopyReply text={props.copy} />
+  if (!more)
+    return (
+      <div className={cn(look, "flex items-center gap-1")}>
+        <p>{line}</p>
+        {copy}
+      </div>
+    )
   return (
-    <details className={look}>
-      <summary
-        title="Tokens"
-        className="w-fit cursor-pointer list-none rounded-sm outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring [&::-webkit-details-marker]:hidden"
-      >
-        {line}
-      </summary>
-      {more}
-    </details>
+    <div className="flex items-start gap-1">
+      <details className={cn(look, "py-1")}>
+        <summary
+          title="Tokens"
+          className="w-fit cursor-pointer list-none rounded-sm outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring [&::-webkit-details-marker]:hidden"
+        >
+          {line}
+        </summary>
+        {more}
+      </details>
+      {copy}
+    </div>
   )
+}
+
+function CopyReply({ text }: { text: string }) {
+  const [copied, setCopied] = useState(false)
+  return (
+    <Button
+      variant="ghost"
+      size="icon-xs"
+      className="text-muted-foreground"
+      aria-label={copied ? "Copied" : "Copy the reply"}
+      title="Copy the reply"
+      onClick={async () => {
+        try {
+          await navigator.clipboard.writeText(text)
+          setCopied(true)
+          setTimeout(() => setCopied(false), 1500)
+        } catch {
+          // The text can still be selected.
+        }
+      }}
+    >
+      {copied ? <CheckIcon /> : <CopyIcon />}
+    </Button>
+  )
+}
+
+/** The reply in pieces, with the steps where they began. Places are counted in whole characters, as Python does. */
+function inOrder(answer: string, steps: Turn["steps"]) {
+  const letters = Array.from(answer)
+  const parts: (string | Turn["steps"])[] = []
+  let done = 0
+  for (const step of steps) {
+    const at = Math.max(done, Math.min(step.at ?? done, letters.length))
+    const text = letters.slice(done, at).join("")
+    done = at
+    if (text.trim()) parts.push(text)
+    const last = parts.at(-1)
+    if (Array.isArray(last)) last.push(step)
+    else parts.push([step])
+  }
+  const rest = letters.slice(done).join("")
+  if (rest.trim()) parts.push(rest)
+  return parts
 }
 
 /** What a coding agent asks permission for. A command is shown as it is, in a box that scrolls when it is long. */
 function Wanted({ ask }: { ask: Ask }) {
+  if (ask.plan !== undefined) return <PlanText text={ask.plan} />
   if (typeof ask.title !== "string") return <Reply text={ask.text} /> // a question of an agent's own code
   return (
     <div className="grid gap-2 text-sm">
@@ -637,8 +744,14 @@ function Wanted({ ask }: { ask: Ask }) {
 }
 
 /** The steps: open while the agent works, one line after that. */
-function Told({ steps, running }: { steps: Turn["steps"]; running: boolean }) {
-  if (running || steps.length < 4) return <Steps steps={steps} />
+function Told(props: {
+  steps: Turn["steps"]
+  all: Turn["steps"] // with those of subagents
+  running: boolean
+}) {
+  const { steps, running } = props
+  const all = [...steps, ...props.all.filter(isInside)]
+  if (running || steps.length < 4) return <Steps steps={steps} all={all} />
   const wrong = steps.filter((s) => s.state === "failed").length
   return (
     <TraceCollapsible>
@@ -655,7 +768,7 @@ function Told({ steps, running }: { steps: Turn["steps"]; running: boolean }) {
         </TraceLine>
       </TraceCollapsibleTrigger>
       <TraceCollapsibleContent>
-        <Steps steps={steps} />
+        <Steps steps={steps} all={all} />
       </TraceCollapsibleContent>
     </TraceCollapsible>
   )

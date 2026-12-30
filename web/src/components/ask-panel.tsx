@@ -2,9 +2,12 @@
 import {
   ArrowLeftIcon,
   ArrowUpIcon,
+  AtSignIcon,
   PaperclipIcon,
+  PlusIcon,
   RotateCcwIcon,
   SquareIcon,
+  SquareSlashIcon,
   Undo2Icon,
   XIcon,
 } from "lucide-react"
@@ -13,12 +16,15 @@ import { useCallback, useEffect, useRef, useState } from "react"
 import { useAttaching } from "@/components/attaching"
 import { Attached } from "@/components/attachments"
 import { Answer, Sent } from "@/components/chat-view"
+import { EarlierChats } from "@/components/earlier-chats"
+import { EffortPicker } from "@/components/effort-picker"
 import { Check, Problem } from "@/components/form"
 import { ImproveCard } from "@/components/improve-card"
 import { ModelPicker } from "@/components/model-picker"
 import { Diff } from "@/components/steps"
 import { Queue } from "@/components/queue"
 import { TryChange } from "@/components/try-change"
+import { useTypingMenu, type Mention } from "@/components/typing-menu"
 import { Bubble, BubbleContent } from "@/components/ui/bubble"
 import { Button } from "@/components/ui/button"
 import { Message, MessageContent } from "@/components/ui/message"
@@ -28,7 +34,7 @@ import { ApiError, get, messageOf, of, send } from "@/lib/api"
 import { changeOf } from "@/lib/diff"
 import { dock } from "@/lib/dock"
 import { takeBack, type Edited, type FileChange } from "@/lib/edits"
-import type { Agent, Model, Where } from "@/lib/types"
+import type { Agent, Command, Graph, Model, Where } from "@/lib/types"
 import { cn } from "@/lib/utils"
 import { useWatched } from "@/lib/watched"
 
@@ -41,7 +47,26 @@ type Choices = {
   own_setup: boolean
   asks_me: boolean // it asks before each command; else it decides itself
   run: string | null // the run that the last repair was about
+  offered: boolean // whether what follows is known: the program tells it once it was started
+  commands: Command[]
+  efforts: Model[]
+  effort: string | null
+  plans: boolean
 }
+/** The nodes of a graph and of those inside it. */
+const nodesOf = (graph?: Graph | null): Mention[] =>
+  (graph?.nodes ?? []).flatMap((n) => [
+    ...(n.file
+      ? [
+          {
+            name: n.title ?? n.id,
+            about: "node",
+            words: `${n.title ?? n.id} (${n.file}${n.line ? `:${n.line}` : ""})`,
+          },
+        ]
+      : []),
+    ...nodesOf(n.graph),
+  ])
 /** It opens files itself, so it takes every kind. */
 const EVERY = { any: true, text: true, types: [] }
 type Found = {
@@ -104,6 +129,8 @@ export function AskPanel({ agent }: { agent: Agent }) {
   const [problem, setProblem] = useState("")
   const box = useRef<HTMLTextAreaElement>(null)
   const end = useRef<HTMLDivElement>(null)
+  const [paths, setPaths] = useState<string[] | null>(null)
+  const [blind, setBlind] = useState(false) // it could not tell what it offers
 
   const act = async (words: string, work: () => Promise<void>) => {
     setDoing(words)
@@ -142,6 +169,24 @@ export function AskPanel({ agent }: { agent: Agent }) {
   }, [size])
 
   const program = who?.choices.find((c) => c.id === who.choice)
+  // The program is started for this, as the first message would. No model is asked.
+  const unknown = Boolean(program && !program.needs && !who!.offered)
+  const kind = `${who?.choice} ${who?.own_setup} ${who?.asks_me}`
+  useEffect(() => {
+    if (!unknown || blind || chat.busy) return
+    let gone = false
+    send<Choices>("POST", of(id, "/ask/look"), {}).then(
+      (now) => {
+        if (gone) return
+        setBlind(!now.offered)
+        setWho(now)
+      },
+      () => !gone && setBlind(true) // the first message will say why
+    )
+    return () => {
+      gone = true
+    }
+  }, [id, unknown, blind, kind, chat.busy])
   // An answer to a question goes to the program, which waits for a text.
   const takes = !!program && chat.last?.state !== "input_required"
   const adding = useAttaching({
@@ -151,6 +196,40 @@ export function AskPanel({ agent }: { agent: Agent }) {
     box,
   })
   const empty = !chat.draft.trim() && !(takes && chat.files.length)
+  const choose = (what: Record<string, unknown>) =>
+    void act("choose", async () => {
+      setWho(await send<Choices>("POST", of(id, "/ask"), what))
+      setBlind(false)
+    })
+  const inside = dock.look(id)?.inside
+  const typing = useTypingMenu({
+    box,
+    draft: chat.draft,
+    write: (text) => chat.write(text),
+    commands: unknown && !blind ? null : (who?.commands ?? []),
+    mentions: paths && [
+      ...nodesOf(inside?.graph),
+      ...paths.map((path) => ({ name: path, about: "", words: `@${path}` })),
+    ],
+    onMention: () => {
+      get<{ files: { path: string }[] }>(of(id, "/files")).then(
+        ({ files }) => setPaths(files.map((f) => f.path)),
+        () => setPaths([])
+      )
+    },
+    more: who && !who.own_setup && !chat.busy && (
+      <button
+        type="button"
+        className="w-full cursor-pointer border-t px-3 py-2 text-left text-xs text-primary outline-none hover:bg-muted focus-visible:bg-muted"
+        onClick={() => {
+          choose({ own_setup: true })
+          box.current?.focus()
+        }}
+      >
+        Add my own skills, plugins and tools
+      </button>
+    ),
+  })
   const waits = chat.busy || (Boolean(chat.held()) && takes)
   const { changes, clash } = found
   const many = changes.length === 1 ? "1 file" : `${changes.length} files`
@@ -160,6 +239,17 @@ export function AskPanel({ agent }: { agent: Agent }) {
       const draft = dock.drafts.get(`${id} ${path}`)
       return draft && draft.text !== draft.saved
     })
+  const mode =
+    chat.plan && who?.plans ? "plan" : who?.asks_me ? "asks" : "decides"
+  const setMode = (now: string) => {
+    chat.planFirst(now === "plan")
+    if (now !== "plan" && (now === "asks") !== who?.asks_me)
+      choose({ asks_me: now === "asks" })
+  }
+  const nextMode = () => {
+    const modes = ["decides", "asks", ...(who?.plans ? ["plan"] : [])]
+    setMode(modes[(modes.indexOf(mode) + 1) % modes.length])
+  }
   const tell = (words: string) => {
     chat.write(words)
     setLooking(false)
@@ -213,13 +303,39 @@ export function AskPanel({ agent }: { agent: Agent }) {
         if (e.key !== "Escape") return
         e.stopPropagation()
         if (looking) setLooking(false)
-        else dock.stopAsking(id)
+        else if (chat.busy) {
+          if (chat.task && !chat.stopping) void chat.cancel()
+        } else dock.stopAsking(id)
       }}
     >
       <header className="flex items-center gap-2 border-b p-3">
         <h3 className="min-w-0 flex-1 text-sm font-semibold">
           {looking ? `Changes in ${many}` : "Ask a coding agent"}
         </h3>
+        {!looking && (
+          <>
+            <Button
+              aria-label="New conversation"
+              variant="ghost"
+              size="icon-sm"
+              title="New conversation. The changes stay"
+              disabled={
+                chat.busy || improve.running || Boolean(doing) || !chat.last
+              }
+              onClick={() => {
+                chat.restart()
+                box.current?.focus()
+              }}
+            >
+              <PlusIcon />
+            </Button>
+            <EarlierChats
+              agent={id}
+              chat={chat}
+              disabled={chat.busy || improve.running || Boolean(doing)}
+            />
+          </>
+        )}
         {(chat.turns.length > 0 || changes.length > 0) && !looking && (
           <Button
             aria-label="Start over"
@@ -431,6 +547,7 @@ export function AskPanel({ agent }: { agent: Agent }) {
               </p>
             )}
             <Queue chat={chat} box={box} />
+            {typing.menu}
             <form
               className={cn(
                 "grid gap-2 rounded-lg",
@@ -455,8 +572,23 @@ export function AskPanel({ agent }: { agent: Agent }) {
                 aria-label="What to change"
                 placeholder="What should change?"
                 value={chat.draft}
-                onChange={(e) => chat.write(e.target.value)}
+                onChange={(e) => {
+                  chat.write(e.target.value)
+                  typing.onSelect()
+                }}
+                onSelect={typing.onSelect}
                 onKeyDown={(e) => {
+                  if (typing.onKeyDown(e)) return
+                  if (e.key === "Tab" && e.shiftKey && program) {
+                    e.preventDefault()
+                    if (!chat.busy && !doing) nextMode()
+                    return
+                  }
+                  if (e.key === "ArrowUp" && !chat.draft && chat.last?.said) {
+                    e.preventDefault()
+                    chat.write(chat.last.said)
+                    return
+                  }
                   if (
                     e.key !== "Enter" ||
                     e.shiftKey ||
@@ -471,71 +603,80 @@ export function AskPanel({ agent }: { agent: Agent }) {
                 <Check
                   checked={who!.own_setup}
                   disabled={chat.busy || Boolean(doing)}
-                  onChange={(own_setup) =>
-                    void act("choose", async () =>
-                      setWho(
-                        await send<Choices>("POST", of(id, "/ask"), {
-                          own_setup,
-                        })
-                      )
-                    )
-                  }
+                  onChange={(own_setup) => choose({ own_setup })}
                 >
                   <span title="Off: it starts faster and reads far fewer tokens">
                     With my own skills, plugins and tools
                   </span>
                 </Check>
               )}
-              {program && who!.models.length > 1 && (
-                <div className="-ml-2 flex">
-                  <ModelPicker
-                    models={who!.models}
-                    value={who!.model ?? who!.usual ?? ""}
-                    disabled={chat.busy || Boolean(doing)}
-                    onChange={(model) =>
-                      void act("choose", async () =>
-                        setWho(
-                          await send<Choices>("POST", of(id, "/ask"), { model })
-                        )
-                      )
-                    }
+              {program && (
+                <div className="flex min-w-0 items-center gap-1">
+                  {takes && (
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon-sm"
+                      aria-label="Add files"
+                      title="Add files"
+                      onClick={adding.choose}
+                    >
+                      <PaperclipIcon />
+                    </Button>
+                  )}
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon-sm"
+                    aria-label="Commands and skills"
+                    title="Commands and skills (/)"
+                    onClick={() => typing.begin("/")}
+                  >
+                    <SquareSlashIcon />
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon-sm"
+                    aria-label="Mention a file or a node"
+                    title="Mention a file or a node (@)"
+                    onClick={() => typing.begin("@")}
+                  >
+                    <AtSignIcon />
+                  </Button>
+                  <span className="flex-1" />
+                  {who!.models.length > 1 && (
+                    <ModelPicker
+                      models={who!.models}
+                      value={who!.model ?? who!.usual ?? ""}
+                      disabled={chat.busy || Boolean(doing)}
+                      onChange={(model) => choose({ model })}
+                    />
+                  )}
+                  <EffortPicker
+                    chat={chat}
+                    efforts={who!.efforts}
+                    usual={who!.effort}
+                    disabled={chat.busy}
                   />
                 </div>
               )}
               <div className="flex items-center gap-2">
-                {takes && (
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="icon"
-                    aria-label="Add files"
-                    title="Add files"
-                    onClick={adding.choose}
-                  >
-                    <PaperclipIcon />
-                  </Button>
-                )}
                 {program && (
                   <NativeSelect
-                    aria-label="Questions"
-                    title={
-                      who!.asks_me
-                        ? "Asks you before each command and web page"
-                        : "Reads, searches and checks its work by itself. Asks you only for what matters"
-                    }
+                    aria-label="Mode"
+                    title={`${
+                      {
+                        asks: "Asks you before each command and web page",
+                        decides:
+                          "Reads, searches and checks its work by itself. Asks you only for what matters",
+                        plan: "Changes nothing before you accept its plan",
+                      }[mode]
+                    } (Shift+Tab)`}
                     className="w-36 shrink-0"
-                    value={who!.asks_me ? "asks" : "decides"}
+                    value={mode}
                     disabled={chat.busy || Boolean(doing)}
-                    onChange={(e) => {
-                      const asks_me = e.target.value === "asks"
-                      void act("choose", async () =>
-                        setWho(
-                          await send<Choices>("POST", of(id, "/ask"), {
-                            asks_me,
-                          })
-                        )
-                      )
-                    }}
+                    onChange={(e) => setMode(e.target.value)}
                   >
                     <NativeSelectOption value="decides">
                       Decides itself
@@ -543,6 +684,11 @@ export function AskPanel({ agent }: { agent: Agent }) {
                     <NativeSelectOption value="asks">
                       Asks me
                     </NativeSelectOption>
+                    {who!.plans && (
+                      <NativeSelectOption value="plan">
+                        Plans first
+                      </NativeSelectOption>
+                    )}
                   </NativeSelect>
                 )}
                 {who && who.choices.length > 0 && (
@@ -551,16 +697,7 @@ export function AskPanel({ agent }: { agent: Agent }) {
                     className="min-w-0 flex-1"
                     value={who.choice ?? ""}
                     disabled={chat.busy || Boolean(doing)}
-                    onChange={(e) => {
-                      const choice = e.target.value
-                      void act("choose", async () =>
-                        setWho(
-                          await send<Choices>("POST", of(id, "/ask"), {
-                            choice,
-                          })
-                        )
-                      )
-                    }}
+                    onChange={(e) => choose({ choice: e.target.value })}
                   >
                     {who.choices.map((c) => (
                       <NativeSelectOption key={c.id} value={c.id}>
@@ -574,10 +711,13 @@ export function AskPanel({ agent }: { agent: Agent }) {
                     type="button"
                     variant="destructive"
                     className="ml-auto"
+                    size={empty ? "default" : "icon"}
+                    aria-label="Stop"
+                    title="Stop (Esc)"
                     disabled={!chat.task || chat.stopping}
                     onClick={() => void chat.cancel()}
                   >
-                    <SquareIcon /> Stop
+                    <SquareIcon /> {empty && "Stop"}
                   </Button>
                 )}
                 {(!chat.busy || !empty) && (

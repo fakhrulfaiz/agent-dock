@@ -155,7 +155,13 @@ export type Queued = {
   said: string
   files: File[]
   model: string | null
+  settings: Settings
 }
+
+/** How a coding agent does a message. */
+type Settings = { effort?: string; plan?: boolean }
+
+const EFFORT = "agent-dock-effort-"
 
 export class Chat extends Watched {
   queue: Queued[] = []
@@ -167,6 +173,8 @@ export class Chat extends Watched {
   files: File[] = [] // that go with the next message
   more: Record<string, { is: unknown }> = {} // other fields of the state that go with it
   model: string | null = null
+  effort: string | null // null: as its program has it
+  plan = false // it plans first, until a plan is accepted
   busy = false
   stopping = false
   task: string | null = null
@@ -180,6 +188,11 @@ export class Chat extends Watched {
     super()
     this.agent = agent
     this.refresh = refresh
+    try {
+      this.effort = localStorage.getItem(EFFORT + agent)
+    } catch {
+      this.effort = null
+    }
     const before = remembered.get(agent)
     if (before) void this.resume(before)
   }
@@ -262,6 +275,29 @@ export class Chat extends Watched {
     this.changed()
   }
 
+  chooseEffort(effort: string | null) {
+    this.effort = effort
+    try {
+      if (effort) localStorage.setItem(EFFORT + this.agent, effort)
+      else localStorage.removeItem(EFFORT + this.agent)
+    } catch {
+      // Then it is chosen until the page is loaded again.
+    }
+    this.changed()
+  }
+
+  planFirst(plan: boolean) {
+    this.plan = plan
+    this.changed()
+  }
+
+  private get settings(): Settings {
+    return {
+      ...(this.effort && { effort: this.effort }),
+      ...(this.plan && { plan: true }),
+    }
+  }
+
   restart() {
     if (this.busy) return
     this.queue = []
@@ -286,13 +322,25 @@ export class Chat extends Watched {
     }
   }
 
-  /** Answers a question by the name of a choice, so any other client can do the same. */
-  async answer(index: number, model = this.model) {
+  /** Answers a question by the name of a choice, so any other client can do the same. Several, or own words, go as they are. */
+  async answer(given: number | string, model = this.model) {
     const turn = this.last
     if (!turn?.ask || turn.asked !== "open") return
     this.model = model
     const { choices } = turn.ask
     const same = new Set(choices.map((c) => c.name)).size < choices.length
+    const words =
+      typeof given === "string"
+        ? given
+        : same
+          ? String(given + 1)
+          : choices[given].name
+    if (
+      turn.ask.plan !== undefined &&
+      typeof given === "number" &&
+      choices[given].kind?.startsWith("allow")
+    )
+      this.plan = false
     turn.asked = "sending"
     this.changed()
     try {
@@ -302,8 +350,7 @@ export class Chat extends Watched {
       )
       if (this.last !== turn) return
       turn.asked = "closed"
-      if (waiting)
-        return this.send(same ? String(index + 1) : choices[index].name)
+      if (waiting) return this.send(words)
       turn.problem = "This question is closed. Nothing was allowed"
     } catch (error) {
       turn.asked = "open"
@@ -348,13 +395,17 @@ export class Chat extends Watched {
     model: string | null = this.model,
     files: File[] = given === undefined ? this.files : [],
     from: Origin | null = null,
-    again: { run: string; step: string; state?: string } | null = null
+    again: { run: string; step: string; state?: string } | null = null,
+    settings = this.settings
   ) {
     const said = given ?? this.draft.trim()
     const answers = !this.busy && this.last?.state === "input_required"
     if (given === undefined && (this.busy || (this.held() && !answers))) {
       if (!(said || files.length)) return
-      this.queue = [...this.queue, { id: newId(), said, files, model }]
+      this.queue = [
+        ...this.queue,
+        { id: newId(), said, files, model, settings },
+      ]
       Object.assign(this, { draft: "", files: [] })
       this.changed()
       return
@@ -419,6 +470,8 @@ export class Chat extends Watched {
         metadata: {
           ...(model && { model }),
           ...(again && { again }),
+          ...(before?.state !== "input_required" &&
+            Object.keys(settings).length > 0 && { settings }),
           ...pauses.sent(this.agent),
           ...(more && { more }),
         },
@@ -455,7 +508,14 @@ export class Chat extends Watched {
     if (!this.pressed && state !== "completed") return
     this.pressed = false
     this.queue = rest
-    void this.send(first.said, first.model, first.files)
+    void this.send(
+      first.said,
+      first.model,
+      first.files,
+      null,
+      null,
+      first.settings
+    )
   }
 
   /** Stops what runs, and sends this one. */

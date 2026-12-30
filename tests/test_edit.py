@@ -452,7 +452,7 @@ def test_a_graph_that_a_function_in_another_file_makes(server, tmp_path):
     folder = write_agent(tmp_path / "agents", "one", "from parts.made import build\n\nbuilder = build().compile()\n", "input: text\noutput: text\n")
     (folder / "parts").mkdir()
     (folder / "parts/__init__.py").write_text("", encoding="utf-8")
-    (folder / "parts/made.py").write_text(BUILT, encoding="utf-8")
+    (folder / "parts/made.py").write_text(BUILT, encoding="utf-8", newline="\n")
     dock = server({"DOCK_EDIT": "1"})
     bench = Bench(dock, "one")
     assert dock.http.get(bench.url).json()["file"] == "parts/made.py"
