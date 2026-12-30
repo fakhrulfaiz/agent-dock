@@ -25,7 +25,7 @@ import {
   type Talk,
 } from "./talk"
 
-type About = { name: string; inside: boolean; files: boolean }
+type About = { name: string; inside: boolean; files: boolean; app?: boolean }
 
 const PICTURES = ["image/png", "image/jpeg", "image/gif", "image/webp"]
 
@@ -51,7 +51,10 @@ export function SharedChat() {
   return about.inside ? (
     <Chat about={about} onOut={() => void look()} />
   ) : (
-    <Enter name={about.name} onIn={() => void look()} />
+    <Enter
+      name={about.name}
+      onIn={() => (about.app ? location.reload() : void look())}
+    />
   )
 }
 
@@ -175,12 +178,7 @@ function Chat({ about, onOut }: { about: About; onOut: () => void }) {
     setTyped("")
     setFiles([])
     follow((signal) =>
-      run(
-        thread,
-        sent,
-        (how) => !signal.aborted && change(how),
-        signal
-      )
+      run(thread, sent, (how) => !signal.aborted && change(how), signal)
     )
   }
   const choices = talk.question?.choices ?? []
@@ -196,7 +194,8 @@ function Chat({ about, onOut }: { about: About; onOut: () => void }) {
           disabled={!talk.lines.length}
           onClick={() => {
             going.current?.abort()
-            if (talk.running) void ask("stop", { conversation: thread }).catch(() => {})
+            if (talk.running)
+              void ask("stop", { conversation: thread }).catch(() => {})
             setTalk(fresh())
           }}
         >

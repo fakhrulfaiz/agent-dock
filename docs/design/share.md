@@ -16,4 +16,5 @@ For people who use it: [share.md](../share.md). Code: `share.py` (who, passwords
 - What may be asked is a list (`CHAT_ASKS`), shorter than that for a page of the agent (`ASKED`). `guest` in the scope of a request leaves out the model, the reason of a failure, and large bodies.
 - Wrong passwords: 10 in a quarter of an hour from one address, 100 from all. The password is kept as scrypt.
 - A message is counted before it is sent, also when it then fails: a failure costs tokens too.
+- Its own page is kept beside the chat under `<agent>/app`. Its password gives the same door (`dock_door`) as a ticket, so links, WebSockets and pages at the root need nothing new. Open to all is still `public` in `web-apps.json`.
 - All chats and apps of the port share one origin, see [web-app.md](web-app.md).

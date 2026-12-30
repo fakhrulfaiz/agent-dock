@@ -40,6 +40,7 @@ PLACE = re.compile(rb"/([a-z0-9][a-z0-9-]{0,62}(?:\.[a-z0-9-]{1,40}\.\d{1,5})?)/
 ASKED = re.compile(r"/([a-z0-9][a-z0-9-]{0,62})/app/\.dock/(invoke|ag-ui|stop|conversations/[^/]+/result|attachments/[^/]+/[^/]+)")
 # The chat for other people, and what its page may ask for: less than a page of the agent itself.
 CHAT = re.compile(r"/([a-z0-9][a-z0-9-]{0,62})/chat(/.*)?")
+APP_ENTER = re.compile(r"/([a-z0-9][a-z0-9-]{0,62})/app/\.dock/(about|enter)")  # the password of an agent's own page
 CHAT_ASKS = re.compile(r"(ag-ui|stop|conversations/[^/]+/result|attachments/[^/]+/[^/]+)")
 MOST_PASSWORD = 4096  # bytes of a request to sign in
 DOOR = "dock_door"
@@ -241,6 +242,8 @@ class Front:
             request = Request(scope, receive)
             if (found := ASKED.fullmatch(scope["path"])) and self.may(request, found[1])[0]:
                 return await self.ask(request, found[1], found[2], send)
+            if (found := APP_ENTER.fullmatch(scope["path"])) and (shared := self.shares.of(share.page_of(found[1]))) and not self.may(request, found[1])[0]:
+                return await (await self.to_app(request, found[1], shared, found[2]))(scope, receive, send)
             if found := CHAT.fullmatch(scope["path"]):
                 return await self.chat(request, found[1], found[2], send)
             answer = await self.answer(request)
@@ -263,7 +266,7 @@ class Front:
             return self.enter(request, agent_id, path.decode("latin-1"))
         inside, page = self.may(request, agent_id)
         if not inside:
-            return refused(request)
+            return self.refused(request, agent_id)
         if (folder := self.folder_of(agent_id)) is not None:
             return await self.file(request, agent_id, folder, page)
         if (beside := self.pages_of(agent_id)) and request.method in ("GET", "HEAD") and not self.app_of(request, agent_id):
@@ -299,7 +302,7 @@ class Front:
             return None
         agent_id, pages, port, may, page = found
         if not may:
-            return refused(request)
+            return self.refused(request, agent_id)
         if "service-worker" in request.headers:  # it would sit in front of every app of this port
             return JSONResponse({"error": "No service workers here"}, 403)
         if path == COOKIES_AT:
@@ -364,7 +367,7 @@ class Front:
             answer = JSONResponse({"name": agent.name, "inside": visitor is not None, "files": bool(agent.accepts) and visitor is not None}, headers={"cache-control": "no-store"})
             return await answer(scope, receive, send)
         if rest == "/.dock/enter" and request.method == "POST" and shared["who"] == "password":
-            return await (await self.with_password(request, shared))(scope, receive, send)
+            return await (await self.with_password(request, shared, lambda answer: self.known(request, answer, shared)))(scope, receive, send)
         if not CHAT_ASKS.fullmatch(way) or way == rest:
             return await JSONResponse({"error": "There is nothing here"}, 404)(scope, receive, send)
         if visitor is None:
@@ -375,7 +378,28 @@ class Front:
         kept = [(name, value) for name, value in scope["headers"] if name not in (b"cookie", b"authorization", TOKEN.encode())]
         await self.inner({**scope, "path": path, "raw_path": path.encode(), "headers": kept, "app_id": f"chat-{visitor}", "app_name": "Shared chat", "app_agents": [agent_id], "guest": True}, receive, send)
 
-    async def with_password(self, request: Request, shared: dict) -> Response:
+    async def to_app(self, request: Request, agent_id: str, shared: dict, way: str) -> Response:
+        """The password of an agent's own page. Who has it comes in by the same door as the person here."""
+        if way == "about":
+            agent = self.agent_of(agent_id)
+            return JSONResponse({"name": agent.name if agent else agent_id, "inside": False, "files": False, "app": True}, headers={"cache-control": "no-store"})
+        origin = request.headers.get("origin")
+        if request.method != "POST" or origin is None or urlsplit(origin).netloc != request.headers.get("host"):
+            return JSONResponse({"error": "This request comes from another page"}, 403)
+
+        def let_in(answer: Response) -> None:
+            answer.set_cookie(DOOR, self.doors._new(self.doors.open, agent_id, None, DOOR_SECONDS), max_age=DOOR_SECONDS, path=f"/{agent_id}/app", secure=request.url.scheme == "https", httponly=True, samesite="lax")
+
+        return await self.with_password(request, shared, let_in)
+
+    def refused(self, request: Request, agent_id: str) -> Response:
+        if "." in agent_id or "text/html" not in request.headers.get("accept", "") or self.shares.of(share.page_of(agent_id)) is None:
+            return refused(request)
+        if request.scope["path"] == f"/{agent_id}/app/":
+            return self.page_file("/page/chat.html", 401)
+        return RedirectResponse(f"/{agent_id}/app/", 303, {"cache-control": "no-store"})
+
+    async def with_password(self, request: Request, shared: dict, let_in: Callable[[Response], None]) -> Response:
         data = bytearray()
         async for part in request.stream():
             data += part
@@ -391,7 +415,7 @@ class Front:
         if not admitted:
             return JSONResponse({"error": "Too many tries. Wait a quarter of an hour" if admitted is None else "This password is wrong"}, 429 if admitted is None else 401)
         answer = JSONResponse({"inside": True})
-        self.known(request, answer, shared)
+        let_in(answer)
         return answer
 
     def known(self, request: Request, answer: Response, shared: dict) -> None:
@@ -409,7 +433,7 @@ class Front:
     def enter(self, request: Request, agent_id: str, path: str) -> Response:
         secret = self.doors.swap(request.query_params[TICKET], agent_id)
         if secret is None and not self.may(request, agent_id)[0]:
-            return refused(request)
+            return self.refused(request, agent_id)
         left = urlencode([(key, value) for key, value in parse_qsl(request.url.query, keep_blank_values=True) if key != TICKET])
         answer = RedirectResponse(path + (f"?{left}" if left else ""), 303, {"cache-control": "no-store", "referrer-policy": "no-referrer"})
         if secret is not None:

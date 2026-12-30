@@ -2,10 +2,12 @@
 
 import json
 
+import sys
+
 import httpx
 import pytest
 
-from helpers import write_agent
+from helpers import wait_until, write_agent
 
 CODE = '''
 from typing import TypedDict
@@ -112,3 +114,39 @@ def test_the_address_people_use(dock):
     assert dock.http.put("/share-address", json={"address": "https://x.example/path"}).status_code == 422
     dock.http.put("/share-address", json={"address": "https://chat.example.com/"}).raise_for_status()
     assert share(dock, "open", who="anyone")["address"] == "https://chat.example.com/open/chat/"
+
+
+PAGE = """
+import http.server, os
+class Page(http.server.BaseHTTPRequestHandler):
+    def do_GET(self):
+        self.send_response(200)
+        self.send_header("Content-Type", "text/html")
+        self.end_headers()
+        self.wfile.write(b"its own page " + self.path.encode())
+http.server.ThreadingHTTPServer(("127.0.0.1", int(os.environ["PORT"])), Page).serve_forever()
+"""
+
+
+def test_its_own_page_has_a_password_too(server, tmp_path):
+    folder = write_agent(tmp_path / "agents", "shop", CODE, f"serve:\n  command: ['{sys.executable.replace(chr(92), '/')}', site.py]\n")
+    (folder / "site.py").write_text(PAGE, encoding="utf-8")
+    dock = server({"DOCK_EDIT": "1"})
+    assert "limit" in share(dock, status=422, what="page", who="anyone")["error"]
+    page = share(dock, what="page", who="password", password="open sesame")["page"]
+    now = wait_until(lambda: (found := dock.http.get("/agents/shop/share").json())["page"]["state"] == "running" and found, 30)
+    assert now["page"]["who"] == "password" and now["who"] is None  # the chat stays closed
+    asks = {"Accept": "text/html"}
+    with visitor(page["address"]) as person:
+        assert "its own" not in person.get("", headers=asks).text and person.get("list", headers=asks).status_code == 303 and person.get("data").status_code == 401
+        assert person.get(".dock/about").json() == {"name": "Shop", "inside": False, "files": False, "app": True}
+        assert person.post(".dock/enter", json={"password": "open sesame"}, headers={"Origin": "https://evil.example"}).status_code == 403
+        assert person.post(".dock/enter", json={"password": "wrong one"}).status_code == 401
+        assert person.post(".dock/enter", json={"password": "open sesame"}).status_code == 200
+        assert person.get("list", headers=asks).text == "its own page /list"
+        assert person.get(page["address"].replace("/app/", "/chat/")).status_code == 404
+        share(dock, what="page", who="password", password="another one")
+        assert person.get("list").status_code == 401
+        person.post(".dock/enter", json={"password": "another one"}).raise_for_status()
+        dock.http.request("DELETE", "/agents/shop/share", json={"what": "page"})
+        assert person.get("list").status_code == 401 and person.post(".dock/enter", json={"password": "another one"}).status_code == 401

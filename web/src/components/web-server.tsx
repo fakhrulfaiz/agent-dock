@@ -2,13 +2,14 @@ import {
   DownloadIcon,
   ExternalLinkIcon,
   PlayIcon,
+  Share2Icon,
   SquareIcon,
   WrenchIcon,
 } from "lucide-react"
 import { useCallback, useEffect, useRef, useState } from "react"
 
 import { Line } from "@/components/copy-line"
-import { Card, Check, Problem, Quiet } from "@/components/form"
+import { Card, Problem, Quiet } from "@/components/form"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { filePath, get, messageOf, of, send } from "@/lib/api"
@@ -26,7 +27,6 @@ type State = {
   pages: boolean
   guide: string // where an API without pages describes itself
   address: string | null
-  public: boolean
   web_port: number | null
   log: string[]
 }
@@ -379,17 +379,16 @@ export function WebServer(props: {
                 Set DOCK_WEB_URL to the address of port {found.web_port}
               </p>
             )}
-            <Check
-              checked={found.public}
-              disabled={!dock.canEdit || busy}
-              onChange={(yes) =>
-                void act(() =>
-                  send("PUT", of(id, "/server/share"), { public: yes })
-                )
-              }
-            >
-              Anyone with the address can use it
-            </Check>
+            {found.pages && dock.canEdit && (
+              <Button
+                variant="outline"
+                className="justify-self-start"
+                render={<a href={linkTo(id, "share")} />}
+                nativeButton={false}
+              >
+                <Share2Icon /> Share
+              </Button>
+            )}
           </>
         )}
         {found.log.length > 0 && (

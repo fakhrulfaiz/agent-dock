@@ -1,4 +1,4 @@
-"""A chat with one agent for other people, at /<agent>/chat/ on the port of the web apps. See docs/share.md and docs/design/share.md.
+"""What other people may open of an agent, on the port of the web apps: a chat at /<agent>/chat/, and its own page at /<agent>/app/. See docs/share.md and docs/design/share.md.
 
 Who may open it is a choice of the person here, kept in the state folder and never in agent.yaml: code from elsewhere must not open itself.
 """
@@ -25,6 +25,11 @@ TRIES, ALL_TRIES, WITHIN = 10, 100, 15 * 60  # wrong passwords from one address,
 COOKIE = "dock_visitor"
 COOKIE_SECONDS = 30 * 24 * 3600
 ADDRESS = re.compile(r"https?://(?:[A-Za-z0-9.-]+|\[[0-9A-Fa-f:]+\])(?::\d{1,5})?")
+
+
+def page_of(agent_id: str) -> str:
+    """The name under which the agent's own page is kept, beside the one of its chat."""
+    return f"{agent_id}/app"
 
 
 class Shares:
@@ -72,6 +77,10 @@ class Shares:
             with closing(self.opened()) as db:
                 db.execute("DELETE FROM shares WHERE agent=?", (agent_id,))
                 db.execute("DELETE FROM counts WHERE agent=?", (agent_id,))
+
+    def forget_all(self, agent_id: str) -> None:
+        self.forget(agent_id)
+        self.forget(page_of(agent_id))
 
     def address(self) -> str:
         """Where people reach the port of the web apps, when the person said so on the page."""
@@ -151,11 +160,11 @@ def _signed(share: dict, secret: str) -> str:
     return hmac.new(bytes.fromhex(share["key"]), f"{share['agent']}.{secret}".encode(), hashlib.sha256).hexdigest()
 
 
-def hindrance(agent: Agent, who: str) -> str | None:
-    """Why this agent cannot be shared like that. Asked when it is shared and again for each visitor, as agent.yaml may change in between."""
+def hindrance(agent: Agent, who: str, page: bool = False) -> str | None:
+    """Why this agent cannot be shared like that. For the chat it is asked again for each visitor, as agent.yaml may change in between. `page`: its own."""
     if agent.problem:
         return "This agent does not load"
-    if agent.takes:
+    if agent.takes and not page:
         return "This agent takes fields, and the chat has only a text"
     if who != "anyone":
         return None

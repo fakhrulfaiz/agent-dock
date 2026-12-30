@@ -20,7 +20,7 @@ It is off until you press **Start** under **Settings**, **Web app**. When it is 
 
 - **You**, from the page of agent-dock: the **App** tab, or **Open**. This lasts 12 hours, or until agent-dock stops.
 - **An app** with a [token](use-from-your-app.md) for this agent: `Authorization: Bearer dock_app_…`. When the web app uses `Authorization` itself, send `X-Dock-Token` instead.
-- **Everybody**, when you turn on **Anyone with the address can use it**.
+- **People with a password, or everybody**, when you [share](share.md) its own page.
 
 A sign-in of the web app itself stays as it is, and comes after this one.
 

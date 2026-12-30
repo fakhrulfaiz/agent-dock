@@ -1,4 +1,4 @@
-// A chat with this agent for other people: who may open it, how much they may send, and its address.
+// What other people may open of this agent, a chat or its own page: who, how much they may send, and the address.
 import { ExternalLinkIcon, XIcon } from "lucide-react"
 import { useCallback, useEffect, useState } from "react"
 
@@ -12,6 +12,17 @@ import { linkTo } from "@/lib/route"
 import type { Agent } from "@/lib/types"
 
 type Who = "password" | "anyone"
+type What = "chat" | "page"
+type Page = {
+  who: Who | null
+  address: string | null
+  ready: boolean // its command is known
+  state: "stopped" | "starting" | "running" | "ended"
+  problem: string
+  pages: boolean
+  limited: boolean // its model is asked through agent-dock
+  not_for: Record<Who, string | null>
+}
 type State = {
   who: Who | null
   visitor: number
@@ -22,6 +33,7 @@ type State = {
   fixed: boolean // by DOCK_WEB_URL
   port: number
   not_for: Record<Who, string | null>
+  page: Page | null // null: its code has none
 }
 
 const NAMES: [Who, string][] = [
@@ -33,6 +45,7 @@ const HERE = /^https?:\/\/(localhost|127\.|\[::1\])/
 export function Share({ agent }: { agent: Agent }) {
   const { id, name, version } = agent
   const [found, setFound] = useState<State | null>(null)
+  const [picked, setPicked] = useState<What | null>(null)
   const [chosen, setChosen] = useState<Who | null>(null)
   const [password, setPassword] = useState("")
   const [visitor, setVisitor] = useState("")
@@ -50,10 +63,22 @@ export function Share({ agent }: { agent: Agent }) {
     [id]
   )
   useEffect(() => void load(), [load, version])
+  const starts = found?.page?.state === "starting"
+  useEffect(() => {
+    if (!starts) return
+    const timer = setInterval(() => !document.hidden && void load(), 1000)
+    return () => clearInterval(timer)
+  }, [starts, load])
   if (!found) return <Quiet>{problem || "Loading…"}</Quiet>
 
-  const who = chosen ?? found.who ?? "password"
-  const reason = found.not_for[who]
+  const { page } = found
+  // Its own page can do more than a chat, so it comes first, unless only the chat is shared.
+  const what: What =
+    picked ?? (page?.ready && (page.who || !found.who) ? "page" : "chat")
+  const own = what === "page" ? page : null
+  const now = own ?? found // of the one that is picked
+  const who = chosen ?? now.who ?? "password"
+  const reason = now.not_for[who]
   const unlimited =
     who === "anyone" &&
     !!inside &&
@@ -93,14 +118,15 @@ export function Share({ agent }: { agent: Agent }) {
       void dock.refresh()
     }
     await send("PUT", of(id, "/share"), {
+      what,
       who,
       visitor: Number(visitor || found.visitor),
       day: Number(day || found.day),
       ...(password && { password }),
     })
   }
-  const asks = inside?.graph?.nodes.some((node) => node.asks)
-  const local = !!found.address && HERE.test(found.address)
+  const asks = !own && inside?.graph?.nodes.some((node) => node.asks)
+  const local = !!now.address && HERE.test(now.address)
   return (
     <div className="h-full overflow-y-auto">
       <div className="grid max-w-3xl gap-4 p-4">
@@ -117,12 +143,59 @@ export function Share({ agent }: { agent: Agent }) {
             <XIcon />
           </Button>
         </div>
-        <Problem>{problem}</Problem>
-        {found.who && (
+        <Problem>{problem || own?.problem}</Problem>
+        {page && (
+          <div
+            role="group"
+            aria-label="What to share"
+            className="flex w-fit gap-1 rounded-lg bg-field p-1"
+          >
+            {(
+              [
+                ["page", "Its own page", page.who],
+                ["chat", "Chat", found.who],
+              ] as const
+            ).map(([value, label, shared]) => (
+              <Button
+                key={value}
+                size="sm"
+                variant={what === value ? "outline" : "ghost"}
+                aria-pressed={what === value}
+                onClick={() => {
+                  setPicked(value)
+                  setChosen(null)
+                  setPassword("")
+                  setProblem("")
+                }}
+              >
+                {label}
+                {shared && (
+                  <span
+                    role="img"
+                    aria-label="Shared"
+                    title="Shared"
+                    className="size-1.5 rounded-full bg-ok"
+                  />
+                )}
+              </Button>
+            ))}
+          </div>
+        )}
+        {now.who && (
           <Card title="Address">
-            {found.address ? (
+            {now.address ? (
               <>
-                <Line text={found.address} />
+                <Line text={now.address} />
+                {own && own.state !== "running" && (
+                  <p role="status" className="text-sm text-warn">
+                    {starts ? "Starting…" : "It is not running"}
+                  </p>
+                )}
+                {own?.state === "running" && !own.pages && (
+                  <p className="text-sm text-warn">
+                    Only an API: there is no page at its address
+                  </p>
+                )}
                 {local && (
                   <p className="text-sm text-warn">
                     Only this computer can open it
@@ -132,7 +205,7 @@ export function Share({ agent }: { agent: Agent }) {
                   <Button
                     variant="outline"
                     render={
-                      <a href={found.address} target="_blank" rel="noreferrer" />
+                      <a href={now.address} target="_blank" rel="noreferrer" />
                     }
                     nativeButton={false}
                   >
@@ -142,14 +215,26 @@ export function Share({ agent }: { agent: Agent }) {
                     variant="outline"
                     disabled={busy}
                     onClick={() =>
-                      void act(() => send("DELETE", of(id, "/share"), {}))
+                      void act(() => send("DELETE", of(id, "/share"), { what }))
                     }
                   >
                     Stop sharing
                   </Button>
-                  <span className="text-sm text-muted-foreground">
-                    {found.used} of {found.day} messages today
-                  </span>
+                  {own && ["stopped", "ended"].includes(own.state) && (
+                    <Button
+                      disabled={busy || !dock.canEdit}
+                      onClick={() =>
+                        void act(() => send("POST", of(id, "/server"), {}))
+                      }
+                    >
+                      Start
+                    </Button>
+                  )}
+                  {!own && (
+                    <span className="text-sm text-muted-foreground">
+                      {found.used} of {found.day} messages today
+                    </span>
+                  )}
                 </div>
               </>
             ) : (
@@ -187,6 +272,13 @@ export function Share({ agent }: { agent: Agent }) {
             {reason && !unlimited && (
               <p className="text-sm text-warn">{reason}</p>
             )}
+            {own && who === "anyone" && (
+              <p className="text-sm text-warn">
+                Visitors can do everything this page offers
+                {!own.limited &&
+                  ". It asks its model itself, so the limits do not stop it"}
+              </p>
+            )}
             {asks && (
               <p className="text-sm text-warn">
                 Visitors answer its questions, also those that approve something
@@ -194,12 +286,12 @@ export function Share({ agent }: { agent: Agent }) {
             )}
             <div className="grid gap-3 sm:grid-cols-3">
               {who === "password" && (
-                <Field label={found.who === who ? "New password" : "Password"}>
+                <Field label={now.who === who ? "New password" : "Password"}>
                   {(field) => (
                     <Input
                       id={field}
                       minLength={8}
-                      required={found.who !== who}
+                      required={now.who !== who}
                       autoComplete="new-password"
                       placeholder="At least 8 letters"
                       value={password}
@@ -222,35 +314,55 @@ export function Share({ agent }: { agent: Agent }) {
                   )}
                 </Field>
               )}
-              <Field label="Messages a day, each visitor">
-                {(field) => (
-                  <Input
-                    id={field}
-                    type="number"
-                    min={1}
-                    value={visitor || found.visitor}
-                    onChange={(event) => setVisitor(event.target.value)}
-                  />
-                )}
-              </Field>
-              <Field label="Messages a day, all visitors">
-                {(field) => (
-                  <Input
-                    id={field}
-                    type="number"
-                    min={1}
-                    value={day || found.day}
-                    onChange={(event) => setDay(event.target.value)}
-                  />
-                )}
-              </Field>
+              {!own && (
+                <Field label="Messages a day, each visitor">
+                  {(field) => (
+                    <Input
+                      id={field}
+                      type="number"
+                      min={1}
+                      value={visitor || found.visitor}
+                      onChange={(event) => setVisitor(event.target.value)}
+                    />
+                  )}
+                </Field>
+              )}
+              {!own && (
+                <Field label="Messages a day, all visitors">
+                  {(field) => (
+                    <Input
+                      id={field}
+                      type="number"
+                      min={1}
+                      value={day || found.day}
+                      onChange={(event) => setDay(event.target.value)}
+                    />
+                  )}
+                </Field>
+              )}
             </div>
+            {own && !own.ready && (
+              <p className="text-sm">
+                Its command is not saved yet.{" "}
+                <a
+                  className="font-medium text-primary underline underline-offset-3"
+                  href={linkTo(id, "settings", "app")}
+                >
+                  Start it once
+                </a>
+              </p>
+            )}
             <Button
               type="submit"
               className="w-fit"
-              disabled={busy || !dock.canEdit || (!!reason && !unlimited)}
+              disabled={
+                busy ||
+                !dock.canEdit ||
+                (!!reason && !unlimited) ||
+                own?.ready === false
+              }
             >
-              {found.who ? "Save" : "Share"}
+              {now.who ? "Save" : "Share"}
             </Button>
           </form>
         </Card>

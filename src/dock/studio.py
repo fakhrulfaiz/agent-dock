@@ -412,10 +412,38 @@ class Studio:
         base = self.front.web_url or self.front.base(request)
         return {"who": shared["who"] if shared else None, "visitor": shared["visitor"] if shared else share.VISITOR, "day": shared["day"] if shared else share.DAY,
                 "used": await asyncio.to_thread(shares.used, agent.id), "address": f"{base}/{agent.id}/chat/" if base else None, "base": self.front.web_url, "fixed": bool(self.settings.web_url),
-                "port": self.front.port or self.settings.web_port, "not_for": {who: share.hindrance(agent, who) for who in share.WAYS}}
+                "port": self.front.port or self.settings.web_port, "not_for": {who: share.hindrance(agent, who) for who in share.WAYS}, "page": await self.page_share(request, agent)}
+
+    async def page_share(self, request: Request, agent: Agent) -> dict | None:
+        """The same for its own page. None: its code has none that agent-dock knows how to start."""
+        if agent.serve is None and not await asyncio.to_thread(web.suggest, agent.directory):
+            return None
+        shared, now = await asyncio.to_thread(self.front.shares.of, share.page_of(agent.id)), self.web.about(agent.id)
+        base = self.front.web_url or self.front.base(request)
+        return {"who": "anyone" if self.front.choices.of(agent.id)["public"] else shared["who"] if shared else None, "address": f"{base}/{agent.id}/app/" if base else None,
+                "ready": agent.serve is not None, "state": now["state"], "problem": now["problem"], "pages": now["pages"], "limited": agent.connection is not None,
+                "not_for": {who: share.hindrance(agent, who, page=True) for who in share.WAYS}}
+
+    async def share_page(self, request: Request, agent: Agent, who: str, password: str | None) -> None:
+        """Its page has a door of its own already, so everybody who has the password gets one."""
+        if agent.serve is None:
+            raise FileProblem("Start its web app under Settings first, so that its command is known", 409)
+        place, public = share.page_of(agent.id), self.front.choices.of(agent.id)["public"]
+        if self.web.about(agent.id)["state"] not in ("starting", "running"):
+            await self.start_server(request, {})
+        if who == "password":
+            await asyncio.to_thread(self.front.shares.set, place, who, password, share.VISITOR, share.DAY)
+        else:
+            await asyncio.to_thread(self.front.shares.forget, place)
+        self.front.choices.set(agent.id, public=who == "anyone")
+        if password is not None or public != (who == "anyone"):
+            self.front.doors.shut(agent.id)
 
     async def start_share(self, request: Request, body: dict) -> dict:
-        agent, before = self.agent_of(request), self.front.shares.of(request.path_params["agent_id"])
+        agent, what = self.agent_of(request), body.get("what", "chat")
+        if what not in ("chat", "page"):
+            raise FileProblem("Send what as chat or page")
+        before = self.front.shares.of(share.page_of(agent.id) if what == "page" else agent.id)
         who, password, visitor, day = body.get("who"), body.get("password"), body.get("visitor", share.VISITOR), body.get("day", share.DAY)
         if who not in share.WAYS:
             raise FileProblem("Send who as password or anyone")
@@ -425,15 +453,23 @@ class Studio:
             raise FileProblem("Choose a password", 422)
         if any(isinstance(many, bool) or not isinstance(many, int) or not 1 <= many <= 1_000_000 for many in (visitor, day)):
             raise FileProblem("Messages a day must be a whole number, 1 or more", 422)
-        if reason := share.hindrance(agent, who):
+        if reason := share.hindrance(agent, who, page=what == "page"):
             raise FileProblem(reason, 422)
+        if what == "page":
+            await self.share_page(request, agent, who, password)
+            return await self.share_state(request, agent)
         await self.front.listen()
         await asyncio.to_thread(self.front.shares.set, agent.id, who, password, visitor, day)
         return await self.share_state(request, agent)
 
     async def stop_share(self, request: Request, body: dict) -> dict:
         agent = self.agent_of(request)
-        await asyncio.to_thread(self.front.shares.forget, agent.id)
+        if body.get("what") == "page":
+            await asyncio.to_thread(self.front.shares.forget, share.page_of(agent.id))
+            self.front.choices.set(agent.id, public=False)
+            self.front.doors.shut(agent.id)
+        else:
+            await asyncio.to_thread(self.front.shares.forget, agent.id)
         return await self.share_state(request, agent)
 
     async def set_share_address(self, request: Request, body: dict) -> dict:
@@ -1349,7 +1385,7 @@ class Studio:
             self.trials.forget(agent.id)
             self.front.doors.shut(agent.id)
             self.front.choices.forget(agent.id)
-            self.front.shares.forget(agent.id)
+            self.front.shares.forget_all(agent.id)
             await self.helper.discard(agent)
             await self.pool.settled(agent.id)
             await self.servers.leave(agent.directory)
