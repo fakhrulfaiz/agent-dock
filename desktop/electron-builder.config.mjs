@@ -8,6 +8,6 @@ export default {
   extraResources: ['python', 'uv', 'git', 'examples', 'licenses'].map((name) => ({ from: `${process.env.DOCK_BUILD_DIR}/resources/${name}`, to: name })),
   win: { target: ['nsis'], icon: 'assets/icon.png' },
   // It asks where the program goes. The app itself asks where the agents go, when it starts for the first time.
-  nsis: { oneClick: false, perMachine: false, allowElevation: false, allowToChangeInstallationDirectory: true, artifactName: 'Agent-dock-Setup-${version}.${ext}' },
+  nsis: { packElevateHelper: false, oneClick: false, perMachine: false, allowElevation: false, allowToChangeInstallationDirectory: true, artifactName: 'Agent-dock-Setup-${version}.${ext}' },
   npmRebuild: false,
 }

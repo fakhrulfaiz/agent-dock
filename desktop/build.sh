@@ -34,6 +34,9 @@ uv pip install "${WINDOWS[@]}" --only-binary :all: --require-hashes -r "$DOCK_BU
 uv build --quiet --wheel --project "$ROOT" -o "$DOCK_BUILD_DIR/wheel" "$ROOT"
 uv pip install "${WINDOWS[@]}" --no-deps --reinstall "$DOCK_BUILD_DIR"/wheel/agent_dock-*.whl
 
+# uv does what pip does, and nothing uses these. Small unsigned programs make antivirus programs suspicious. Those in Lib/venv stay: uv makes environments with them.
+rm -rf "$SITE"/pip "$SITE"/pip-*.dist-info "$OUT/python/Lib/ensurepip" "$OUT/python/Scripts" "$SITE/bin" "$SITE/pythonwin" "$SITE/win32/pythonservice.exe"
+
 # Two agents to begin with, which need no key.
 for one in approve-expense trip-planner; do
   git -C "$ROOT" ls-files -z "agents/$one" | (cd "$ROOT" && xargs -0 cp --parents -t "$DOCK_BUILD_DIR/")
