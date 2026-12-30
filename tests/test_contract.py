@@ -7,7 +7,7 @@ from concurrent.futures import ThreadPoolExecutor
 import pytest
 
 from dock.kinds import KINDS
-from helpers import TOKEN, reply_of, said, state_of, wait_until
+from helpers import SLOW, TOKEN, reply_of, said, state_of, wait_until
 from samples import ENVIRONMENTS, WRITE, fake_programs, works_in, write_sample
 
 ABILITIES = {"stream", "steps", "ask", "models", "keeps", "history", "waits", "offers", "shared", "picture", "usage", "again", "fork", "pause", "more", "only", "settings"}
@@ -97,7 +97,7 @@ def test_stop_ends_one_run_and_leaves_the_others(sample):
     wait_until(lambda: expected <= set(lines()), 60)
     started = time.monotonic()
     assert state_of(dock.rpc("sample", "CancelTask", {"id": task_id})["result"]) == "CANCELED"
-    assert time.monotonic() - started < 4
+    assert time.monotonic() - started < 4 * SLOW
     assert state_of(list(hanging)[-1]["statusUpdate"]) == "CANCELED"
     assert state_of(list(other)[-1]["statusUpdate"]) == "COMPLETED"
     assert reply_of(dock.send("sample", "c1", "next")) == "got next"
