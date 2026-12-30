@@ -7,23 +7,37 @@ import {
   PlayIcon,
   SparklesIcon,
   SplineIcon,
+  Maximize2Icon,
+  Minimize2Icon,
   Trash2Icon,
   XIcon,
 } from "lucide-react"
 import { useEffect, useRef, useState } from "react"
 
 import { Listing } from "@/components/code"
+import { Problem } from "@/components/form"
 import { Menu, type MenuItem } from "@/components/menu"
 import { State } from "@/components/state"
 import { Tries } from "@/components/steps"
 import { StepInOut } from "@/components/trace-view"
 import { TryNode } from "@/components/try-node"
 import { Button } from "@/components/ui/button"
+import { messageOf, of, send } from "@/lib/api"
+import { dock } from "@/lib/dock"
 import type { EditAction, SharedField } from "@/lib/edits"
 import { duration } from "@/lib/format"
 import { linkTo } from "@/lib/route"
 import type { Line } from "@/lib/layout"
-import type { Agent, Crew, GraphNode, Step, Tool, Where } from "@/lib/types"
+import { cn } from "@/lib/utils"
+import type {
+  Agent,
+  CodeServer,
+  Crew,
+  GraphNode,
+  Step,
+  Tool,
+  Where,
+} from "@/lib/types"
 
 const isLines = (a: EditAction) => a.id === "lines"
 
@@ -51,24 +65,152 @@ function Text({ label, text }: { label: string; text?: string | null }) {
   )
 }
 
-function Tools({ tools }: { tools: Tool[] }) {
-  return tools.map((t) => (
-    <section key={t.name}>
-      <h4 className="font-mono text-xs font-semibold">{t.name}</h4>
-      <p className="text-sm">{t.description}</p>
-      <dl className="mt-1 grid gap-0.5 text-xs text-muted-foreground">
-        {t.args.map((a) => (
-          <div key={a.name}>
-            <dt className="inline font-mono text-foreground">{a.name}</dt>{" "}
-            <dd className="inline">
-              {a.type}
-              {a.default !== null && ` = ${a.default}`} {a.description}
-            </dd>
+/** Two lines of a long text, until a person wants all of it. */
+function About({ text }: { text: string }) {
+  const [open, setOpen] = useState(false)
+  const long = text.length > 160
+  return (
+    <>
+      <p className={cn("text-sm", long && !open && "line-clamp-2")}>{text}</p>
+      {long && (
+        <button
+          type="button"
+          aria-expanded={open}
+          className="text-xs text-primary hover:underline"
+          onClick={() => setOpen(!open)}
+        >
+          {open ? "Less" : "More"}
+        </button>
+      )}
+    </>
+  )
+}
+
+function Tools({ tools, agent }: { tools: Tool[]; agent: Agent }) {
+  return tools.map((t) =>
+    t.servers ? (
+      <CodeServers key={t.name} servers={t.servers} agent={agent} />
+    ) : (
+      <section key={t.name}>
+        <h4 className="font-mono text-xs font-semibold">{t.name}</h4>
+        <About text={t.description} />
+        <dl className="mt-1 grid gap-0.5 text-xs text-muted-foreground">
+          {t.args.map((a) => (
+            <div key={a.name}>
+              <dt className="inline font-mono text-foreground">{a.name}</dt>{" "}
+              <dd className="inline">
+                {a.type}
+                {a.default !== null && ` = ${a.default}`} {a.description}
+              </dd>
+            </div>
+          ))}
+        </dl>
+      </section>
+    )
+  )
+}
+
+type Offered = Record<string, { tools?: Tool[]; problem?: string }>
+const offered = new Map<string, Offered>() // by agent and version, so that a server is not started for each look
+
+/** The MCP servers in the code of an agent: what each needs, and its tools once it was asked. */
+function CodeServers(props: { servers: CodeServer[]; agent: Agent }) {
+  const { servers, agent } = props
+  const key = `${agent.id} ${agent.version}`
+  const [found, setFound] = useState(offered.get(key))
+  const [busy, setBusy] = useState(false)
+  const [problem, setProblem] = useState("")
+  const ask = async () => {
+    setBusy(true)
+    setProblem("")
+    try {
+      const answer = await send<{ servers: Offered }>(
+        "POST",
+        of(agent.id, "/offered"),
+        {}
+      )
+      offered.set(key, answer.servers)
+      setFound(answer.servers)
+    } catch (error) {
+      setProblem(messageOf(error))
+    }
+    setBusy(false)
+  }
+  return (
+    <section className="grid gap-3">
+      <div className="flex items-center gap-2">
+        <h4 className="mr-auto text-xs font-medium text-muted-foreground">
+          {servers.length === 1 ? "MCP server" : "MCP servers"}
+        </h4>
+        {dock.canEdit && (
+          <Button
+            size="sm"
+            variant="outline"
+            disabled={busy}
+            title="Starts the server to ask it"
+            onClick={() => void ask()}
+          >
+            {busy ? "Asking…" : found ? "Ask again" : "Show tools"}
+          </Button>
+        )}
+      </div>
+      <Problem>{problem}</Problem>
+      {servers.map((server) => {
+        const one = found?.[server.name]
+        return (
+          <div key={server.name} className="grid gap-2 rounded-lg bg-well p-3">
+            <div>
+              <h5 className="text-sm font-semibold wrap-anywhere">
+                {server.name}
+              </h5>
+              <p className="font-mono text-xs wrap-anywhere text-muted-foreground">
+                {server.command ?? server.url}
+              </p>
+              {server.place && (
+                <a
+                  className="font-mono text-xs text-primary hover:underline"
+                  href={linkTo(agent.id, "code", server.place)}
+                >
+                  {server.place}
+                </a>
+              )}
+            </div>
+            {server.missing && (
+              <p className="text-sm text-destructive">
+                {server.missing} is not installed on this computer
+              </p>
+            )}
+            {server.needs && (
+              <ul className="text-xs">
+                {server.needs.map((need) => (
+                  <li key={need.name}>
+                    <span className="font-mono">{need.name}</span>{" "}
+                    <span
+                      className={
+                        need.set ? "text-muted-foreground" : "text-destructive"
+                      }
+                    >
+                      {need.set ? "is set" : "is not set"}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            )}
+            <Problem>{one?.problem}</Problem>
+            {one?.tools && (
+              <div className="grid gap-3 border-t pt-2">
+                {one.tools.length ? (
+                  <Tools tools={one.tools} agent={agent} />
+                ) : (
+                  <p className="text-sm text-muted-foreground">No tools</p>
+                )}
+              </div>
+            )}
           </div>
-        ))}
-      </dl>
+        )
+      })}
     </section>
-  ))
+  )
 }
 
 /** What this node did in the run that is shown: each time it ran, and why it failed. */
@@ -184,6 +326,8 @@ export function NodeDetails(props: {
   canTry: boolean // it can run alone
   nameOf: (node: string) => string
   onClose: () => void
+  wide: boolean // over the whole graph
+  onWide: (wide: boolean) => void
 }) {
   const { node, crew, path, steps, where } = props
   const [trying, setTrying] = useState(false)
@@ -233,7 +377,10 @@ export function NodeDetails(props: {
       ref={panel}
       tabIndex={-1}
       aria-label={`Details of ${node.title ?? node.id}`}
-      className="from-right flex w-[min(24rem,42%)] shrink-0 flex-col border-l bg-card outline-none max-[860px]:absolute max-[860px]:inset-0 max-[860px]:z-10 max-[860px]:w-full"
+      className={cn(
+        "from-right flex w-[min(24rem,42%)] shrink-0 flex-col border-l bg-card outline-none max-[860px]:absolute max-[860px]:inset-0 max-[860px]:z-10 max-[860px]:w-full",
+        props.wide && "absolute inset-0 z-10 w-full"
+      )}
     >
       <header className="flex items-start gap-2 border-b p-3">
         <div className="min-w-0 flex-1">
@@ -254,6 +401,16 @@ export function NodeDetails(props: {
             )}
           </p>
         </div>
+        <Button
+          variant="ghost"
+          size="icon-sm"
+          className="max-[860px]:hidden"
+          aria-label={props.wide ? "Make smaller" : "Expand"}
+          title={props.wide ? "Make smaller" : "Expand"}
+          onClick={() => props.onWide(!props.wide)}
+        >
+          {props.wide ? <Minimize2Icon /> : <Maximize2Icon />}
+        </Button>
         <Button
           variant="ghost"
           size="icon-sm"
@@ -386,7 +543,7 @@ export function NodeDetails(props: {
             <Text label="Goal" text={member.goal} />
             <Text label="Backstory" text={member.backstory} />
             <Text label="Model" text={member.model} />
-            <Tools tools={member.tools} />
+            <Tools tools={member.tools} agent={props.agent} />
           </>
         )}
         {task && (
@@ -404,7 +561,7 @@ export function NodeDetails(props: {
               label="Gets the results of"
               text={task.context.map((c) => `Task ${c + 1}`).join(", ")}
             />
-            <Tools tools={task.tools} />
+            <Tools tools={task.tools} agent={props.agent} />
           </>
         )}
         {node.prompts?.map((p, i) => (
@@ -414,7 +571,9 @@ export function NodeDetails(props: {
             text={p.text}
           />
         ))}
-        {node.kind === "tools" && <Tools tools={node.tools ?? []} />}
+        {node.kind === "tools" && (
+          <Tools tools={node.tools ?? []} agent={props.agent} />
+        )}
         {node.source && (
           <section>
             <h4 className="mb-1 text-xs font-medium text-muted-foreground">

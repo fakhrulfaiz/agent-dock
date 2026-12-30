@@ -171,6 +171,16 @@ export type Tool = {
     description: string
     default: string | null
   }[]
+  servers?: CodeServer[] // that its code names, when it stands for the tools of MCP servers
+}
+/** An MCP server in the code of an agent. */
+export type CodeServer = {
+  name: string
+  place?: string // file:line
+  command?: string
+  url?: string
+  missing?: string // a program that is not on this computer
+  needs?: { name: string; set: boolean }[] // variables and headers
 }
 export type GraphNode = {
   id: string

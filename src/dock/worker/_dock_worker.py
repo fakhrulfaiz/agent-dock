@@ -135,6 +135,10 @@ async def serve(inbox: asyncio.Queue, send) -> None:
             except Exception as error:
                 traceback.print_exc()
                 send({"type": "described", "problem": describe(error, command)})
+        elif op == "offered":  # while runs go on
+            waiting = asyncio.create_task(offered(adapter, command, send))
+            background.add(waiting)
+            waiting.add_done_callback(background.discard)
         elif op == "run":
             run_id = command["run"]
             futures: set = set()
@@ -150,6 +154,14 @@ async def serve(inbox: asyncio.Queue, send) -> None:
             waiting = asyncio.create_task(cancel(command["run"], runs, send))
             background.add(waiting)
             waiting.add_done_callback(background.discard)
+
+
+async def offered(adapter, command: dict, send) -> None:
+    try:
+        send({"type": "offered", "servers": await adapter.offered()})
+    except Exception as error:
+        traceback.print_exc()
+        send({"type": "offered", "problem": describe(error, command)})
 
 
 async def run(adapter, command: dict, send) -> None:

@@ -48,7 +48,7 @@ there when the next message in the same conversation arrives.
 
 When the function of a node makes a graph of its own and runs it, the picture shows that graph inside the node, and a run shows its steps. It is read from the code, so names and lines have to be written
 out there, not made in a loop. `create_agent` and `create_react_agent` are known too. A node whose model goes to its tools and back is shown as an agent; one that only asks a model is a step. Tools of
-MCP servers are known only once the agent runs.
+MCP servers that the code gives to `MultiServerMCPClient` are named with their command or address and the variables they need. **Show tools** starts them and lists their tools.
 
 A node that runs several graphs shows each one, without lines between them, as the code does not say plainly which comes first. A graph can also be kept in an object, as in `self.graph`. When two of them have
 a node with the same name, a run does not show which of the two it was.

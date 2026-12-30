@@ -289,6 +289,7 @@ class Worker:
         self._cancels: dict[str, asyncio.Future] = {}
         self._loaded: asyncio.Future | None = None
         self._described: asyncio.Future | None = None
+        self._offered: asyncio.Future | None = None
         self._reader: asyncio.Task | None = None
         self._secrets = [agent.value_of(agent.key_for(name)) or "" for name in agent.env if variables.may_be_secret(name) and name not in agent.values]  # as they are now; they can be set anew while it runs
         self.access: Access | None = None  # to its model, when that is asked through agent-dock
@@ -522,6 +523,16 @@ class Worker:
             raise AgentError(reply.get("problem", "The agent's process stopped"))
         return reply["view"]
 
+    async def offered(self) -> dict:
+        """The tools of the MCP servers in its code, by server."""
+        if self._offered is None or self._offered.done():
+            self._offered = asyncio.get_running_loop().create_future()
+            self._send({"op": "offered"})
+        reply = await asyncio.shield(self._offered)
+        if "servers" not in reply:
+            raise AgentError(reply.get("problem", "The agent's process stopped"))
+        return {name: {**one, **({"problem": self._hide(one["problem"])} if "problem" in one else {})} for name, one in reply["servers"].items()}
+
     async def _read(self) -> None:
         try:
             while line := await self.process.stdout.readline():
@@ -532,6 +543,8 @@ class Worker:
                     self._loaded.set_result(event)
                 elif event["type"] == "described":
                     self._described.set_result(event)
+                elif event["type"] == "offered":
+                    self._offered.set_result(event)
                 elif event["type"] == "cancelled":
                     future = self._cancels.get(event["run"])
                     if future and not future.done():
@@ -550,6 +563,8 @@ class Worker:
                 self._loaded.set_result({"ok": False})
             if self._described is not None and not self._described.done():
                 self._described.set_result({})
+            if self._offered is not None and not self._offered.done():
+                self._offered.set_result({})
             for queue in self._runs.values():
                 queue.put_nowait({"type": "error", "message": "The agent's process stopped"})
             for future in self._cancels.values():

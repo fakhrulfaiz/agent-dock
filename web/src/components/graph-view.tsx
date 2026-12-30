@@ -466,6 +466,7 @@ function Board({ agent, inside }: { agent: Agent; inside: Inside }) {
   const offers = bench?.offers ?? null
   const editing = bench?.editing ?? null
   const [sharing, share] = useState(false) // the state is open
+  const [wide, setWide] = useState(false) // the details are over the whole graph
   const shared = offers?.state
   const set = (next: Editing | null) => dock.setBench(id, { editing: next })
   const before = useRef<HTMLElement | null>(null) // where the keyboard was
@@ -865,6 +866,8 @@ function Board({ agent, inside }: { agent: Agent; inside: Inside }) {
               !open.path.includes(":")
             }
             nameOf={nameAt}
+            wide={wide}
+            onWide={setWide}
             onClose={close}
           />
         ) : sharing && offers && shared ? (

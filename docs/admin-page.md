@@ -56,11 +56,11 @@ Until you move it, a large graph follows the nodes that work.
 During a run the nodes light up, and show how long they took and which one failed or waits for an answer.
 Work started by another app is shown too.
 
-Click a node to look inside, or go to it with Tab and press Enter. Escape closes it. First you see what it did in this run:
+Click a node to look inside, or go to it with Tab and press Enter. The arrows at the top make the panel as wide as the graph. Escape closes it. First you see what it did in this run:
 how long it took, tries that failed, and the line of an error. A node that runs several times at once shows each one, with what it was given. Below that:
 
 - a function: its code, and the prompts it uses
-- a tools node: each tool with its description and arguments
+- a tools node: each tool with its description and arguments. MCP servers in the code are there too, with what they need, and **Show tools** asks them
 - an agent: its instructions and its model
 - a crew member: role, goal, backstory, model and tools
 - a task: description, expected output, who does it and which results it gets

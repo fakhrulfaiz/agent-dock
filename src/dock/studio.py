@@ -659,6 +659,20 @@ class Studio:
             text = starters.with_setting(text, name, None if name == "record" and value else value)  # kept is what it is without the line
         return await self.rewrite(agent, ON_PAGE, files.write, agent.directory, "agent.yaml", text, version)
 
+    async def offered(self, request: Request, body: dict) -> dict:
+        """The tools of the MCP servers that its code names. It starts them, as a message would."""
+        agent = self.agent_of(request)
+        if agent.kind.adapter != "_dock_langgraph":
+            raise FileProblem("Only a LangGraph agent can be asked for this", 404)
+        try:
+            worker = await self.pool.acquire(agent)
+            try:
+                return {"servers": await worker.offered()}
+            finally:
+                self.pool.release(worker)
+        except AgentError as problem:
+            raise FileProblem(str(problem), 502) from None
+
     # ---------- a harness ----------
 
     async def harness(self, request: Request, agent: Agent) -> dict:
@@ -1480,6 +1494,7 @@ class Studio:
         one = "/agents/{agent_id}"
         return [
             Route("/agents", self.writes(self.create), methods=["POST"]),
+            Route(f"{one}/offered", self.writes(self.offered), methods=["POST"]),
             Route(f"{one}/harness", self.reads(self.harness), methods=["GET"]),
             Route(f"{one}/harness", self.writes(self.switch_parts), methods=["PUT"]),
             Route(f"{one}/harness", self.writes(self.add_to_harness), methods=["POST"]),

@@ -3,11 +3,17 @@
 from __future__ import annotations
 
 import ast
+import asyncio
 import inspect
+import os
+import re
+import shlex
+import shutil
 import sys
 import textwrap
 from collections.abc import Callable
 from pathlib import Path
+from urllib.parse import urlsplit
 
 START, END = "__start__", "__end__"
 ENDS = {"START": START, "END": END, START: START, END: END}
@@ -47,6 +53,7 @@ class Within:
         self.ready: dict[int, tuple[str, object]] = {}  # graphs that are made already, which it runs, with their names
         self.tools: dict[str, object] = {}
         self.servers = False
+        self.connections: dict[str, tuple[dict, str | None]] = {}  # of MCP servers that its code names: how each is reached, and where that is written
         waiting, seen = [function], set()
         while waiting and len(self.functions) < MOST:
             one = waiting.pop(0)
@@ -54,6 +61,7 @@ class Within:
                 continue
             seen.add(id(one))
             self.functions.append((one, tree))
+            self.take_servers(one, tree)
             for value, name in self.kept(one, tree):  # in an object, as in self.graph
                 if inspect.ismethod(value):
                     waiting.append(value)
@@ -64,6 +72,9 @@ class Within:
             for name in dict.fromkeys(n.id for n in ast.walk(tree) if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Load)):
                 self.servers = self.servers or name in SERVERS
                 value = self.value(one, tree, name)
+                if type(value).__name__ == "MultiServerMCPClient":  # made when the file was loaded
+                    self.servers = True
+                    self.keep_servers(getattr(value, "connections", None))
                 if inspect.isfunction(value):
                     waiting.append(inspect.unwrap(value))
                 elif is_graph(value):
@@ -97,6 +108,27 @@ class Within:
                     if (a.asname or a.name) == name:
                         return getattr(sys.modules.get(node.module or ""), a.name, None)
         return getattr(function, "__globals__", {}).get(name)
+
+    def take_servers(self, function, tree: Tree) -> None:
+        """What is given to a client of MCP servers, when that is there already or written out."""
+        for node in ast.walk(tree):
+            if called(node) != "MultiServerMCPClient":
+                continue
+            given = node.args[0] if node.args else next((k.value for k in node.keywords if k.arg == "connections"), None)
+            if isinstance(given, ast.Name) and (value := self.value(function, tree, given.id)) is None:
+                given = next((n.value for n in ast.walk(tree) if isinstance(n, ast.Assign) and any(getattr(t, "id", "") == given.id for t in n.targets)), None)
+            elif isinstance(given, ast.Name):
+                self.keep_servers(value)
+                continue
+            try:
+                self.keep_servers(ast.literal_eval(given))
+            except (ValueError, TypeError, SyntaxError):
+                pass  # worked out while it runs
+
+    def keep_servers(self, value) -> None:
+        if isinstance(value, dict):
+            place = written_at(value, self.directory)
+            self.connections |= {str(name): (dict(one), place) for name, one in value.items() if isinstance(one, dict)}
 
     def take_tools(self, value) -> None:
         for one in value if isinstance(value, (list, tuple)) else [value]:
@@ -139,8 +171,80 @@ def name_for(tree: Tree, made: ast.Call, by_function: bool) -> str:
     return tree.name if by_function and others == 1 or not variable else variable
 
 
+connections: dict[str, dict] = {}  # of all MCP servers that were found, so that they can be asked for their tools
+SECRET = re.compile("KEY|TOKEN|SECRET|PASSWORD|CREDENTIAL", re.IGNORECASE)
+
+
+def written_at(value, directory: Path) -> str | None:
+    """The file and line where the agent gives this value a name."""
+    for module in list(sys.modules.values()):
+        try:
+            path = Path(module.__file__).resolve().relative_to(directory.resolve())
+            names = {name for name, one in vars(module).items() if one is value}
+        except (AttributeError, TypeError, ValueError, OSError):
+            continue
+        if not names or ".venv" in path.parts:
+            continue
+        try:
+            nodes = ast.parse((directory / path).read_text(encoding="utf-8")).body
+        except (OSError, SyntaxError, ValueError):
+            continue
+        for node in nodes:
+            targets = node.targets if isinstance(node, ast.Assign) else [node.target] if isinstance(node, ast.AnnAssign) else []
+            if any(getattr(target, "id", None) in names for target in targets):
+                return f"{path.as_posix()}:{node.lineno}"
+    return None
+
+
+def without_secrets(text: str) -> str:
+    for name, value in os.environ.items():
+        if SECRET.search(name) and len(value) > 5:
+            text = text.replace(value, f"${name}")
+    return text
+
+
+def about_server(name: str, given: dict, place: str | None) -> dict:
+    """What a person has to know of it. The values of its variables and headers are not told."""
+    about: dict = {"name": name, **({"place": place} if place else {})}
+    if command := given.get("command"):
+        about["command"] = without_secrets(shlex.join([str(command), *map(str, given.get("args") or [])]))
+        if shutil.which(str(command)) is None:
+            about["missing"] = str(command)
+    elif url := given.get("url"):
+        parts = urlsplit(str(url))
+        about["url"] = without_secrets(f"{parts.scheme}://{parts.netloc.rpartition('@')[2]}{parts.path}")
+    values = {**(given.get("env") or {}), **(given.get("headers") or {})}
+    if values:
+        about["needs"] = [{"name": str(key), "set": bool(value)} for key, value in values.items()]
+    return about
+
+
+async def offered(describe_tool: Callable, seconds: float) -> dict:
+    """The tools of each server that was found, or why it does not answer. It starts or reaches them as the agent would."""
+    from langchain_mcp_adapters.client import MultiServerMCPClient
+
+    async def ask(name: str, one: dict) -> dict:
+        try:
+            async with asyncio.timeout(seconds):
+                return {"tools": [describe_tool(tool) for tool in await MultiServerMCPClient({name: one}).get_tools()]}
+        except TimeoutError:
+            return {"problem": f"It did not answer in {seconds:.0f} seconds"}
+        except Exception as error:
+            while isinstance(error, BaseExceptionGroup):
+                error = error.exceptions[0]
+            return {"problem": without_secrets(str(error) or type(error).__name__)[:500]}
+
+    known = dict(connections)
+    return dict(zip(known, await asyncio.gather(*(ask(name, one) for name, one in known.items()))))
+
+
 def tools_of(found: Within, describe_tool: Callable) -> list[dict]:
-    more = [{"name": "MCP tools", "description": "Known once the agent runs", "args": []}] if found.servers else []
+    more = []
+    if found.connections:
+        more = [{"name": "MCP tools", "description": "", "args": [], "servers": [about_server(name, one, place) for name, (one, place) in found.connections.items()]}]
+        connections.update({name: one for name, (one, _) in found.connections.items()})
+    elif found.servers:
+        more = [{"name": "MCP tools", "description": "Known once the agent runs", "args": []}]
     return [*(describe_tool(one) for one in found.tools.values()), *more]
 
 

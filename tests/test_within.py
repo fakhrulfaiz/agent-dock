@@ -135,3 +135,55 @@ def test_a_function_that_runs_several_graphs(server, tmp_path):
     [run] = dock.http.get("/agents/one/runs").json()["runs"]
     paths = [s["path"] for s in dock.http.get(f"/agents/one/runs/{run['id']}").json()["steps"]]
     assert paths.count("executor:model") == 2 and "executor:polish" in paths
+
+
+def test_mcp_servers_in_the_code_are_named_and_asked_for_their_tools(server, tmp_path):
+    folder = write_agent(tmp_path / "agents", "sample", HEAD + '''
+import os
+from langchain_mcp_adapters.client import MultiServerMCPClient
+from places import SERVERS
+
+async def search(state):
+    tools = [look, *await MultiServerMCPClient(SERVERS).get_tools()]
+    inner = StateGraph(Talk)
+    inner.add_node("model", make_model(tools))
+    inner.add_node("tools", use_tools)
+    inner.add_edge(START, "model")
+    inner.add_conditional_edges("model", goes_on)
+    inner.add_edge("tools", "model")
+    return {"text": "x"}
+
+builder = StateGraph(State)
+builder.add_node("search", search)
+builder.add_edge(START, "search")
+builder.add_edge("search", END)
+''', "env: [SHOP_KEY]\n")
+    (folder / "places.py").write_text('import os\n\nSERVERS = {\n    "shop": {"command": "no-such-program", "args": ["--key", os.environ["SHOP_KEY"]], "env": {"SHOP_KEY": os.environ["SHOP_KEY"], "OTHER": ""}},\n'
+                                      '    "far": {"url": "https://me:pass@far.example/mcp?key=abc", "transport": "http"},\n}\n', encoding="utf-8")
+    (folder / "langchain_mcp_adapters").mkdir()
+    (folder / "langchain_mcp_adapters/client.py").write_text('''
+from langchain_core.tools import tool
+
+@tool
+def buy(what: str) -> str:
+    "Buys."
+
+class MultiServerMCPClient:
+    def __init__(self, connections):
+        self.connections = connections
+
+    async def get_tools(self):
+        if "far" in self.connections:
+            raise ExceptionGroup("several", [ConnectionError("far is closed to sesame-open")])
+        return [buy]
+''', encoding="utf-8")
+    dock = server({"DOCK_EDIT": "1", "SHOP_KEY": "sesame-open"})
+    inside = dock.http.get("/agents/sample/inside?settled=1", timeout=60)
+    [node] = [one for one in inside.json()["graph"]["nodes"] if one["id"] == "search"]
+    [mcp] = [tool for one in node["graph"]["nodes"] for tool in one.get("tools", []) if tool["name"] == "MCP tools"]
+    assert mcp["servers"] == [
+        {"name": "shop", "place": "places.py:3", "command": "no-such-program --key $SHOP_KEY", "missing": "no-such-program", "needs": [{"name": "SHOP_KEY", "set": True}, {"name": "OTHER", "set": False}]},
+        {"name": "far", "place": "places.py:3", "url": "https://far.example/mcp"}]
+    asked = dock.http.post("/agents/sample/offered", json={}, timeout=60)
+    assert asked.json()["servers"]["shop"]["tools"][0]["name"] == "buy" and asked.json()["servers"]["shop"]["tools"][0]["args"][0]["name"] == "what"
+    assert "far is closed" in asked.json()["servers"]["far"]["problem"] and "sesame-open" not in asked.text + inside.text

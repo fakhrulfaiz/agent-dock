@@ -25,7 +25,8 @@ from pydantic import TypeAdapter, ValidationError
 import _dock_routes
 import dock_tools
 from _dock_calls import Calls, States, said
-from _dock_graph_view import describe_graph
+from _dock_graph_view import describe_graph, describe_tool
+from _dock_within import offered
 
 
 GO_ON = "Continue"
@@ -436,6 +437,11 @@ class Adapter:
             if node["id"] in self.builder.nodes:
                 node["takes"] = [{"name": name, "type": "messages" if self.has_messages(name, annotation) else named(annotation)} for name, annotation in self.taken_by(node["id"]).items()]
         return {"graph": graph, "more": [{"name": name, "type": named(annotation)} for name, annotation in more.items()]}
+
+    async def offered(self) -> dict:
+        """The tools of the MCP servers that its code names."""
+        describe_graph(self.builder, self.directory)  # finds them
+        return await offered(describe_tool, 90)
 
     def taken_by(self, node: str) -> dict:
         """The fields of the state that a node gets, with their types."""
