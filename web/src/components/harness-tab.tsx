@@ -3,30 +3,19 @@ import { PencilIcon, Trash2 } from "lucide-react"
 import { useEffect, useState } from "react"
 
 import { Check, Field, Problem } from "@/components/form"
+import { HarnessPicture } from "@/components/harness-picture"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select"
 import { Textarea } from "@/components/ui/textarea"
 import { filePath, get, messageOf, of, send } from "@/lib/api"
 import { dock } from "@/lib/dock"
+import type { Level, Part } from "@/lib/harness"
 import { linkTo } from "@/lib/route"
 import type { Agent } from "@/lib/types"
 import { cn } from "@/lib/utils"
 import { useWatched } from "@/lib/watched"
 
-type Level = "allow" | "ask" | "off"
-type Part = {
-  key: string
-  group: "instructions" | "memory" | "may" | "skills" | "subagents" | "tools"
-  name: string
-  about: string
-  path: string | null
-  tokens: number
-  on: boolean
-  level: Level | null // null: it is only on or off
-  files?: number // of a skill
-  line?: number // of a tool in tools.py
-}
 type Found = {
   parts: Part[]
   tokens: number
@@ -71,6 +60,7 @@ export function HarnessTab({ agent }: { agent: Agent }) {
   const [found, setFound] = useState<Found | null>(null)
   const [problem, setProblem] = useState("")
   const [busy, setBusy] = useState(false)
+  const [open, setOpen] = useState<string[]>([]) // the parts whose text is shown
   useEffect(() => {
     let current = true
     get<Found>(of(id, "/harness")).then(
@@ -100,6 +90,15 @@ export function HarnessTab({ agent }: { agent: Agent }) {
     setBusy(false)
     return done
   }
+  /** From the picture to its place in the list. */
+  const pick = (key: string) => {
+    const part = found?.parts.find((p) => p.key === key)
+    if (part?.path && part.group !== "tools" && !open.includes(key))
+      setOpen([...open, key])
+    const row = document.getElementById(`part-${key}`)
+    row?.scrollIntoView({ block: "start" })
+    row?.focus({ preventScroll: true })
+  }
   return (
     <div className="h-full overflow-y-auto">
       <div className="mx-auto grid max-w-3xl gap-6 p-4 sm:p-6">
@@ -114,6 +113,9 @@ export function HarnessTab({ agent }: { agent: Agent }) {
         <Problem>{problem || found?.problem}</Problem>
         {!found && !problem && (
           <p className="text-sm text-muted-foreground">Loading…</p>
+        )}
+        {found && (
+          <HarnessPicture agent={agent} parts={found.parts} onPick={pick} />
         )}
         {found &&
           GROUPS.map((group) => {
@@ -130,6 +132,13 @@ export function HarnessTab({ agent }: { agent: Agent }) {
                       boxed={found.boxed}
                       busy={busy}
                       change={change}
+                      open={open.includes(part.key)}
+                      onOpen={(shown) =>
+                        setOpen((now) => [
+                          ...now.filter((key) => key !== part.key),
+                          ...(shown ? [part.key] : []),
+                        ])
+                      }
                     />
                   ))}
                   {!parts.length && (
@@ -159,14 +168,19 @@ function PartRow(props: {
   boxed: boolean
   busy: boolean
   change: Change
+  open: boolean
+  onOpen: (open: boolean) => void
 }) {
-  const { agent, part, busy, change } = props
-  const [open, setOpen] = useState(false)
+  const { agent, part, busy, change, open, onOpen: setOpen } = props
   const [sure, setSure] = useState(false)
   const locked = !dock.canEdit || busy
   const removable = part.path && ["skills", "subagents"].includes(part.group)
   return (
-    <li className="grid gap-3 p-3">
+    <li
+      id={`part-${part.key}`}
+      tabIndex={-1}
+      className="grid scroll-mt-4 gap-3 p-3 outline-none focus-visible:ring-2 focus-visible:ring-ring"
+    >
       <div className="flex items-center gap-x-3">
         <div className="flex min-w-0 flex-1 flex-col gap-x-3 sm:flex-row sm:items-center">
           <div className={cn("min-w-0 flex-1", !part.on && "opacity-60")}>

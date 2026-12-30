@@ -38,7 +38,7 @@ Of these, the steps, the reply and the picture are solved by an adapter and a pa
 
 ## The page
 
-**Harness** takes the place of **Graph**: a card for each part, with what it adds to every message in tokens, a switch, and its editor. Add, change and remove skills, subagents and
+**Harness** takes the place of **Graph**: a picture of the parts that lights up during a run, and a card for each part, with what it adds to every message in tokens, a switch, and its editor. Add, change and remove skills, subagents and
 tools there. The steps of a run show the model, its tools and its subagents, and leave out the rest.
 
 ## What it may do
