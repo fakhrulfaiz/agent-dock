@@ -88,7 +88,7 @@ def python(name: str, packages: list[str]) -> str:
         return str(agent / ".venv/bin/python")
     own, wanted = ROOT / "python", json.dumps(packages)
     if kept("python.json") != wanted:
-        step(why, "uv", "venv", "--quiet", "--clear", "--python", "3.12", str(own))
+        step(why, "uv", "venv", "--quiet", "--clear", "--python", ">=3.12,<3.15", str(own))
         if packages:
             step(why, "uv", "pip", "install", "--quiet", "--python", str(own), *packages)
         (ROOT / "python.json").write_text(wanted, encoding="utf-8")

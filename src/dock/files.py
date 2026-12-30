@@ -39,6 +39,7 @@ TEST_FILES = "test-files"  # the folder with files of those messages; no part of
 
 LINK = ".dock-code"  # in the folder of an agent whose code is elsewhere, see dock.linked. Its name begins with a dot, so nothing that a page or a coding agent sends can write it
 COMPILED = ".pycache"  # there too: what Python compiles of the code elsewhere
+NAMED_PYTHON = ".python-version"  # the only file with a dot that counts: which Python uv takes for an agent
 OURS = ("agent.yaml", TESTS, TEST_FILES)  # what stays in the agent's own folder then
 GONE = "Its folder {} is not there any more"
 
@@ -56,7 +57,7 @@ for _kind, _end in (("font/woff2", ".woff2"), ("font/woff", ".woff"), ("font/ttf
 
 
 def allowed(name: str) -> bool:
-    return not name.startswith(".") and name not in SKIPPED and not REFUSED.search(name) and system.good_name(name)
+    return name == NAMED_PYTHON or not name.startswith(".") and name not in SKIPPED and not REFUSED.search(name) and system.good_name(name)
 
 
 def code_of(root: Path) -> Path:

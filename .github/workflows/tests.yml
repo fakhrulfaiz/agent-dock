@@ -14,6 +14,7 @@ jobs:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, windows-latest]
+        python: ["3.12", "3.14"]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     steps:
@@ -22,6 +23,7 @@ jobs:
         with:
           enable-cache: true
           cache-dependency-glob: "**/uv.lock"
+      - run: uv python pin ${{ matrix.python }}  # for agent-dock, and for each agent that lets it in
       - run: uv sync --locked
       - run: uv run pytest
 

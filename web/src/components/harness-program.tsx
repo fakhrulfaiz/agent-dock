@@ -86,7 +86,7 @@ export function HarnessProgram({ agent }: { agent: Agent }) {
           <div className="grid min-w-0 gap-4">
             <Field label="Install">
               {() => (
-                <Line text={`uv tool install --python 3.12 "${address}"`} />
+                <Line text={`uv tool install --python 3.14 "${address}"`} />
               )}
             </Field>
             <Field label="Then, in the folder of a project">

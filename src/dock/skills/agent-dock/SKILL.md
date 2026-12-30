@@ -38,7 +38,7 @@ env: [DEEPSEEK_API_KEY]     # the names of the variables it needs; NAME=OTHER gi
 [project]
 name = "expense-helper"
 version = "0.1.0"
-requires-python = ">=3.12,<3.13"
+requires-python = ">=3.12,<3.15"
 dependencies = ["langgraph==1.3.5"]  # every package with an exact version
 
 [tool.uv]

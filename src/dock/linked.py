@@ -35,11 +35,11 @@ def derive(home: Path, kind: Kind) -> None:
     else:
         try:
             about = tomllib.loads(text)["project"]
-            name, have = about["name"], {bring.package_name(one) for one in about.get("dependencies", [])}
+            name, wanted, have = about["name"], about.get("requires-python", ""), {bring.package_name(one) for one in about.get("dependencies", [])}
         except (tomllib.TOMLDecodeError, KeyError, TypeError, AttributeError):
             raise FileProblem(f"{PROJECT} in {project.root} has no [project] with a name", 422) from None
         # uv reads their list itself, and puts neither a lock file nor an installed copy into their folder.
-        made = starters.project("dock-packages", [name, *(one for one in kind.packages if bring.package_name(one) not in have)])
+        made = starters.project("dock-packages", [name, *(one for one in kind.packages if bring.package_name(one) not in have)], bring.python_of(project, wanted))
         made += f"\n[tool.uv.sources]\n{json.dumps(name)} = {{ path = {json.dumps(str(project.root))}, package = false }}\n"
     if kind.least:
         made = re.sub(r"^\[tool\.uv\]\n", lambda found: f"{found[0]}constraint-dependencies = {json.dumps(list(kind.least))}\n", made, count=1, flags=re.MULTILINE)

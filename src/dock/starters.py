@@ -175,13 +175,13 @@ def with_setting(text: str, name: str, value: str | list | dict | bool) -> str:
     return changed
 
 
-PYTHON = ">=3.12,<3.13"  # the one that the packages of every kind work with
+PYTHON = ">=3.12,<3.15"  # what a new agent may run with. The tests run with the first and the last
 
 
-def project(agent_id: str, packages: list[str]) -> str:
+def project(agent_id: str, packages: list[str], python: str = PYTHON) -> str:
     listed = "\n" + "".join(f'  "{p}",\n' for p in packages) if packages else ""
     return (
-        f'[project]\nname = "{agent_id}"\nversion = "0.1.0"\nrequires-python = "{PYTHON}"\n'
+        f'[project]\nname = "{agent_id}"\nversion = "0.1.0"\nrequires-python = "{python}"\n'
         f"dependencies = [{listed}]\n\n[tool.uv]\npackage = false\n"
     )
 

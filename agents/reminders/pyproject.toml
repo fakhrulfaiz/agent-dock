@@ -1,7 +1,7 @@
 [project]
 name = "reminders"
 version = "0.1.0"
-requires-python = ">=3.12,<3.13"
+requires-python = ">=3.12,<3.15"
 dependencies = [
   "pydantic-ai-slim[openai]==2.83.0",
 ]

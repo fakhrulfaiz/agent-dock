@@ -5,7 +5,7 @@ description = "Runs your own LangGraph, CrewAI and Python agents and serves them
 license = "MIT"
 license-files = ["LICENSE"]
 readme = "README.md"
-requires-python = ">=3.12,<3.13"
+requires-python = ">=3.12,<3.15"
 dependencies = [
   "a2a-sdk[http-server,sqlite]==1.4.1",
   "httpx==0.29.0",

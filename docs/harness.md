@@ -63,7 +63,7 @@ In a test a harness may change files without a yes when it works in its own fold
 **Get as CLI** on the **Harness** tab makes your harness a CLI of its own. Choose its name, such as `reviewer`, and run the line it shows on the computer where you want it:
 
 ```bash
-uv tool install --python 3.12 "https://…/agent_dock_harness_reviewer-….whl"
+uv tool install --python 3.14 "https://…/agent_dock_harness_reviewer-….whl"
 cd my-project
 reviewer
 ```

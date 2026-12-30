@@ -199,7 +199,7 @@ Packages go in a `pyproject.toml` beside `agent.yaml`:
 [project]
 name = "invoice-checker"
 version = "0.1.0"
-requires-python = ">=3.12,<3.13"
+requires-python = ">=3.12,<3.15"
 dependencies = [
   "langgraph==1.3.5",
   "langgraph-checkpoint-sqlite==3.2.0",
@@ -213,3 +213,6 @@ A LangGraph agent needs `langgraph` and `langgraph-checkpoint-sqlite`. A crew ne
 A Python function needs only what it imports.
 agent-dock installs them into the agent's own folder on first use. Without a `pyproject.toml`, the
 agent uses the packages of agent-dock itself.
+
+Each agent has its own Python too. uv takes one that is on the computer and that `requires-python` lets in, or gets one. agent-dock is tested with 3.12 and 3.14. To choose one, write it in a file
+`.python-version` beside `agent.yaml`, such as `3.14`.

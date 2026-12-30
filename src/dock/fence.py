@@ -228,6 +228,8 @@ class Fence:
                 links[one] = os.readlink(one)
             elif os.path.isdir(one):
                 add("--ro-bind", one)
+        if (named := _python_link()) and named.is_symlink():
+            links[str(named)] = os.readlink(named)
         home = Path.home()
         for one in (WORKER, sys.prefix, sys.base_prefix, os.environ.get("UV_PYTHON_INSTALL_DIR") or home / ".local/share/uv/python", home / ".pyenv/versions",
                     os.environ.get("RUSTUP_HOME") or home / ".rustup", home / ".cargo/bin", *(os.environ.get(name) for name in TOOLCHAINS if name != "GOTOOLCHAIN"), *self.needs.read):
@@ -467,6 +469,16 @@ class Fence:
 
 def _in_system(path: Path) -> bool:
     return any(path.is_relative_to(one) for one in SYSTEM)
+
+
+def _python_link() -> Path | None:
+    """The folder of Python as our environment names it. uv names it by a link such as cpython-3.14, which `sys.base_prefix` does not show."""
+    link = Path(sys.executable)
+    while link.is_symlink():
+        link = link.parent / os.readlink(link)
+        if link.parent != Path(sys.executable).parent:
+            return link.parent.parent
+    return None
 
 
 def _holds(path: Path) -> bool:

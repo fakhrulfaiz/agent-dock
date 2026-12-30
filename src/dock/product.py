@@ -103,7 +103,7 @@ def made(agent: Agent, command: str, memory: bool = False, update: dict | None =
     info = f"{project.replace('-', '_')}-{version}.dist-info"
     summary = " ".join((agent.description or agent.name).split())
     contents[f"{info}/METADATA"] = "\n".join([
-        "Metadata-Version: 2.1", f"Name: {project}", f"Version: {version}", f"Summary: {summary}", "Requires-Python: >=3.12,<3.13", *(f"Requires-Dist: {one}" for one in requirements()), "",
+        "Metadata-Version: 2.1", f"Name: {project}", f"Version: {version}", f"Summary: {summary}", "Requires-Python: >=3.12,<3.15", *(f"Requires-Dist: {one}" for one in requirements()), "",
     ]).encode()
     contents[f"{info}/WHEEL"] = b"Wheel-Version: 1.0\nGenerator: agent-dock\nRoot-Is-Purelib: true\nTag: py3-none-any\n"
     contents[f"{info}/entry_points.txt"] = f"[console_scripts]\n{command} = {module}:main\n".encode()
@@ -198,7 +198,7 @@ def update(about: dict, home: Path) -> None:
     shutil.rmtree(place, ignore_errors=True)
     place.mkdir(parents=True, mode=0o700)
     (place / name).write_bytes(got.content)
-    install = ["uv", "tool", "install", "--python", "3.12", "--force", str(place / name)]
+    install = ["uv", "tool", "install", "--python", "3.14", "--force", str(place / name)]
     if os.name == "nt":  # a program that runs cannot be replaced there
         raise SystemExit(f"The new version is here. Install it with:\n{subprocess.list2cmdline(install)}")
     if (uv := shutil.which("uv")) is None:

@@ -195,6 +195,11 @@ def of_poetry(text: str) -> list[str] | None:
     return found
 
 
+def python_of_poetry(text: str) -> str:
+    said = tomllib.loads(text)["tool"]["poetry"].get("dependencies", {}).get("python")
+    return version_of(said) if isinstance(said, str) and said.strip()[:1] in tuple("^~<>") else ""
+
+
 def version_of(one: str) -> str:
     """`^1.2` and `~1.2` of Poetry as the versions that every tool knows."""
     one = one.strip()
@@ -225,7 +230,7 @@ def packages(project: Project, agent_id: str, needed: tuple[str, ...], wanted: l
             have = {package_name(line) for line in listed}
             listed += [p for p in more if package_name(p) not in have]
         project.known.setdefault("pyproject.toml", None)
-        made = starters.project(agent_id, [line.replace('"', "'") for line in listed])
+        made = starters.project(agent_id, [line.replace('"', "'") for line in listed], python_of(project, python_of_poetry(text) if poetry is not None else ""))
         project.new["pyproject.toml"] = f"{made}\n{text}" if tools else made
         return
     if needed or wanted:
@@ -262,19 +267,32 @@ def at_least(project: Project, least: tuple[str, ...]) -> None:
     project.write("pyproject.toml", changed)
 
 
+def python_of(project: Project, wanted: str = "") -> str:
+    """The `requires-python` of a project from elsewhere: the one Python that it names, otherwise 3.12, for which older packages are made too.
+    uv looks for packages for every Python that a project lets in, and may take the newest. `wanted`: what it says itself, which stays when it rules out 3.12."""
+    if not all(map(with_ours, filter(None, wanted.split(",")))):
+        return wanted
+    named = project.read(files.NAMED_PYTHON)
+    said = re.match(r"\s*(?:cpython@?)?3\.(\d+)", named or "")
+    minor = int(said[1]) if said else 0
+    if named is not None and minor < 12:
+        project.write(files.NAMED_PYTHON, "3.12\n")
+    minor = max(minor, 12)
+    return f">=3.{minor},<3.{minor + 1}"
+
+
 def of_python(project: Project) -> None:
-    """Lets the project have only the Python that our packages work with. uv looks for packages for every Python that a project
-    names, also for those it never runs with, and finds none for the older ones. One that rules out ours stays as it is."""
+    """Puts it into the pyproject.toml that is there."""
     text = project.read("pyproject.toml")
     try:
         about = tomllib.loads(text)["project"]
         wanted = about.get("requires-python", "")
-        if "requires-python" in about.get("dynamic", []) or not all(map(with_ours, filter(None, wanted.split(",")))):
+        if "requires-python" in about.get("dynamic", []) or (python := python_of(project, wanted)) == wanted:
             return
         at = re.search(r"^\[project\][^\n]*\n", text, re.MULTILINE).end()
-        line = f'requires-python = "{starters.PYTHON}"'
+        line = f'requires-python = "{python}"'
         changed = text[:at] + (re.sub(r"^requires-python\s*=\s*([\"'])[^\"'\n]*\1", line, text[at:], count=1, flags=re.MULTILINE) if wanted else f"{line}\n{text[at:]}")
-        if tomllib.loads(changed)["project"] != about | {"requires-python": starters.PYTHON}:
+        if tomllib.loads(changed)["project"] != about | {"requires-python": python}:
             return
     except (tomllib.TOMLDecodeError, KeyError, TypeError, AttributeError):  # written in another way; loading says what is missing
         return

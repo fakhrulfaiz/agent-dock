@@ -51,10 +51,10 @@ export async function start({ resources, data, workspace, ended }) {
   const python = join(resources, 'python', 'python.exe')
   const env = Object.fromEntries(Object.entries(process.env).filter(([name]) => !/^(PYTHON|VIRTUAL_ENV|ELECTRON_|UV_|PATH$)/i.test(name)))
   const path = Object.entries(process.env).find(([name]) => name.toUpperCase() === 'PATH')?.[1] ?? ''
-  // Their own git first: it has their sign-ins.
+  // Their own git first: it has their sign-ins. Our Python is last, where uv finds it for an agent; for one that needs a newer Python uv gets that.
   Object.assign(env, {
-    PATH: [join(resources, 'uv'), path, join(resources, 'git', 'cmd')].join(delimiter),
-    UV_PYTHON: python, PYTHONUTF8: '1',
+    PATH: [join(resources, 'uv'), path, join(resources, 'git', 'cmd'), join(resources, 'python')].join(delimiter),
+    PYTHONUTF8: '1',
     DOCK_TOKEN: key, DOCK_EDIT: '1', DOCK_HOST: '127.0.0.1', DOCK_PORT: String(port), DOCK_WEB_PORT: String(port + 1),
     DOCK_AGENTS_DIR: workspace.folder, DOCK_STATE_DIR: workspace.state,
   })

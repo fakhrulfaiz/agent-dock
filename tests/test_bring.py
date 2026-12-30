@@ -73,6 +73,23 @@ def test_packages_of_a_poetry_project(tmp_path):
     assert "build-system" not in about and about["tool"]["uv"]["package"] is False
 
 
+def test_the_python_a_project_names(tmp_path):
+    def made(named: str | None, files: dict[str, str]) -> tuple[str, str | None]:
+        root = tmp_path / str(len(list(tmp_path.iterdir())))
+        root.mkdir()
+        for path, text in ({".python-version": named} | files if named else files).items():
+            (root / path).write_text(text, encoding="utf-8")
+        project = Project(root)
+        packages(project, "shop", ("extra==1.0",))
+        return tomllib.loads(project.new["pyproject.toml"])["project"]["requires-python"], project.new.get(".python-version")
+
+    own = {"pyproject.toml": '[project]\nname = "x"\nversion = "1"\nrequires-python = ">=3.10"\ndependencies = []\n'}
+    poetry = lambda python: {"pyproject.toml": f'[tool.poetry]\nname = "x"\n[tool.poetry.dependencies]\npython = "{python}"\n'}  # noqa: E731
+    assert made("3.13.2\n", own) == (">=3.13,<3.14", None) and made("3.14", {"requirements.txt": "rich"}) == (">=3.14,<3.15", None)
+    assert made("3.11", own) == (">=3.12,<3.13", "3.12\n")  # uv refuses a project whose two files do not agree
+    assert made(None, poetry("^3.10")) == (">=3.12,<3.13", None) and made(None, poetry("^3.13")) == (">=3.13,<4.0", None)
+
+
 @pytest.mark.parametrize("wanted, python", [
     ('requires-python = ">=3.10"\n', ">=3.12,<3.13"),  # uv looks for packages for each Python it names, and ours are not for all
     ("requires-python = '>=3.9, <4.0'\n", ">=3.12,<3.13"),
