@@ -218,6 +218,11 @@
   [role="button"]:not(:disabled) {
     cursor: pointer;
   }
+  /* What is hidden for screen readers is placed in the area that scrolls. Else it sticks out below, and the whole page can be scrolled. */
+  .overflow-y-auto,
+  .overflow-auto {
+    position: relative;
+  }
   html {
     @apply font-sans;
     scrollbar-color: var(--scroll) transparent;
