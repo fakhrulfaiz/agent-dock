@@ -493,7 +493,11 @@ function Main(props: {
                 {label}
                 {(name === "code"
                   ? dock.unsaved(id)
-                  : name === "settings" && dock.forms.has(id)) && (
+                  : name === "harness"
+                    ? [...dock.typing.keys()].some((k) =>
+                        k.startsWith(`${id} harness`)
+                      )
+                    : name === "settings" && dock.forms.has(id)) && (
                   <span
                     role="img"
                     aria-label="Unsaved"

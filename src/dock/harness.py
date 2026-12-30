@@ -119,28 +119,38 @@ def parts(agent) -> dict:
     # What comes with the first of a group.
     shared = sum(BUILT_IN[group] for group in ("skills", "subagents") if any(one["group"] == group for one in on))
     ready = [{"id": key, "name": name} for key, name in starters.TOOL_NAMES.items() if f"tools/{key}" not in {one["key"] for one in found}]
-    return {"parts": found, "tokens": sum(one["tokens"] for one in on) + tokens(shared), "boxed": boxed, "folder": agent.folder or "work", "ready": ready, "problem": problem}
+    return {"parts": found, "tokens": sum(one["tokens"] for one in on) + tokens(shared), "shared": {group: tokens(BUILT_IN[group]) for group in ("skills", "subagents")}, "boxed": boxed, "folder": agent.folder or "work", "ready": ready, "problem": problem}
 
 
-def changed(agent, key: str, on: bool | None, level: str | None) -> str:
-    """The text of harness.yaml with one part switched, or with another level."""
-    one = next((one for one in parts(agent)["parts"] if one["key"] == key), None)
-    if one is None or key == "instructions":
-        raise FileProblem("There is no such part", 404)
+def changed(agent, changes) -> tuple[str, str]:
+    """The text of harness.yaml with some parts switched or on another level, and the version it was made from. All of them or none."""
+    if not isinstance(changes, list) or not changes or not all(isinstance(one, dict) for one in changes):
+        raise FileProblem("Send changes, a list with part and on or level")
+    there = {one["key"]: one for one in parts(agent)["parts"]}
     try:
-        now, text = settings(agent.code), files.read(agent.directory, FILE)["text"]
+        now, file = settings(agent.code), files.read(agent.directory, FILE)
     except ValueError as problem:
         raise FileProblem(str(problem)) from None
-    if one["level"] is None:
-        if not isinstance(on, bool):
-            raise FileProblem("Send on, true or false")
-        return starters.with_setting(text, "without", [*(k for k in now["without"] if k != key), *([] if on else [key])])
-    if level not in LEVELS:
-        raise FileProblem("Send level: allow, ask or off")
-    if key == "commands" and level == "allow" and not agent.runs_in:
-        raise FileProblem("Commands can reach all that you can. Give the agent a fence or a sandbox first, under Settings")
-    kind, name = ("tools", one["name"]) if one["group"] == "tools" else ("may", key)
-    return starters.with_setting(text, kind, now[kind] | {name: level})
+    text = file["text"]
+    for change in changes:
+        key, level = change.get("part"), change.get("level")
+        one = there.get(key) if isinstance(key, str) else None
+        if one is None or key == "instructions":
+            raise FileProblem("There is no such part", 404)
+        if one["level"] is None:
+            if not isinstance(change.get("on"), bool):
+                raise FileProblem("Send on, true or false")
+            now["without"] = [*(k for k in now["without"] if k != key), *([] if change["on"] else [key])]
+            text = starters.with_setting(text, "without", now["without"])
+            continue
+        if level not in LEVELS:
+            raise FileProblem("Send level: allow, ask or off")
+        if key == "commands" and level == "allow" and not agent.runs_in:
+            raise FileProblem("Commands can reach all that you can. Give the agent a fence or a sandbox first, under Settings")
+        kind, name = ("tools", one["name"]) if one["group"] == "tools" else ("may", key)
+        now[kind] = now[kind] | {name: level}
+        text = starters.with_setting(text, kind, now[kind])
+    return text, file["version"]
 
 
 def new(agent, group: str, name, about) -> tuple[str, str]:

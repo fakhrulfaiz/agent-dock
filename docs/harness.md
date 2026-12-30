@@ -26,6 +26,7 @@ folder: /home/me/papers   # leave it out for the folder work beside its files
 
 The tab **Harness** begins with a picture: the model, what it knows on the left and what it can do on the right. The parts light up while it works, and a press on one leads to it
 in the list. There is no **Graph**, as the model finds its way itself. Below, the tab shows each part with a switch, its text, and about how many tokens it adds to every message. A new one with nothing in it sends about 4,000.
+Switches wait for **Save**, so that a few of them are one [version](admin-page.md#versions), which you can go back to. The agent works with what is saved.
 MCP servers from **Settings** work too; their tools are not counted there.
 
 An agent of yours that calls `create_deep_agent` itself runs as a [LangGraph agent](langgraph-agents.md), without this page.

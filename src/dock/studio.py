@@ -666,12 +666,11 @@ class Studio:
             raise FileProblem("This agent is no harness", 404)
         return await asyncio.to_thread(harness.parts, agent)
 
-    async def switch_part(self, request: Request, body: dict) -> dict:
-        """Turns a part on or off, or says whether it asks first."""
+    async def switch_parts(self, request: Request, body: dict) -> dict:
+        """Turns parts on or off, or says whether they ask first. All of them are one version."""
         agent = self.agent_of(request)
-        text = await self.change(harness.changed, agent, str(body.get("part")), body.get("on"), body.get("level"))
-        now = await self.change(files.read, agent.directory, harness.FILE)
-        await self.rewrite(agent, ON_PAGE, files.write, agent.directory, harness.FILE, text, now["version"])
+        text, version = await self.change(harness.changed, agent, body.get("changes"))
+        await self.rewrite(agent, ON_PAGE, files.write, agent.directory, harness.FILE, text, version)
         return await self.harness(request, agent)
 
     async def add_to_harness(self, request: Request, body: dict) -> dict:
@@ -1482,7 +1481,7 @@ class Studio:
         return [
             Route("/agents", self.writes(self.create), methods=["POST"]),
             Route(f"{one}/harness", self.reads(self.harness), methods=["GET"]),
-            Route(f"{one}/harness", self.writes(self.switch_part), methods=["PUT"]),
+            Route(f"{one}/harness", self.writes(self.switch_parts), methods=["PUT"]),
             Route(f"{one}/harness", self.writes(self.add_to_harness), methods=["POST"]),
             Route(f"{one}/harness", self.writes(self.take_from_harness), methods=["DELETE"]),
             Route(f"{one}/parts", self.reads(self.list_parts), methods=["GET"]),

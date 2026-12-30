@@ -53,3 +53,34 @@ export function lightsOf(steps: Step[], parts: Part[]) {
   }
   return found
 }
+
+/** What was switched and not saved: on or off, or the level, by the key of a part. */
+export type Switches = Record<string, boolean | Level>
+
+/** The parts as they would be when saved, and what they would add to every message. */
+export function switched(
+  parts: Part[],
+  switches: Switches,
+  shared: Record<string, number>
+) {
+  const changed: Part[] = []
+  const now = parts.map((part) => {
+    const value = switches[part.key]
+    if (value === undefined || value === (part.level ?? part.on)) return part
+    const next =
+      typeof value === "boolean"
+        ? { ...part, on: value }
+        : { ...part, level: value, on: value !== "off" }
+    changed.push(next)
+    return next
+  })
+  const on = now.filter((p) => p.on)
+  const groups = new Set<string>(on.map((p) => p.group))
+  const tokens =
+    on.reduce((sum, p) => sum + p.tokens, 0) +
+    Object.entries(shared).reduce(
+      (sum, [g, n]) => sum + (groups.has(g) ? n : 0),
+      0
+    )
+  return { parts: now, changed, tokens }
+}

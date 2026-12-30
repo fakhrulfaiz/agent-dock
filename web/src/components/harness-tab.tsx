@@ -1,5 +1,5 @@
 // The parts of a harness: what each adds to every message, whether it is on, and its text.
-import { PencilIcon, Trash2 } from "lucide-react"
+import { CheckIcon, PencilIcon, Trash2 } from "lucide-react"
 import { useEffect, useState } from "react"
 
 import { Check, Field, Problem } from "@/components/form"
@@ -10,7 +10,7 @@ import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select"
 import { Textarea } from "@/components/ui/textarea"
 import { filePath, get, messageOf, of, send } from "@/lib/api"
 import { dock } from "@/lib/dock"
-import type { Level, Part } from "@/lib/harness"
+import { switched, type Level, type Part, type Switches } from "@/lib/harness"
 import { linkTo } from "@/lib/route"
 import type { Agent } from "@/lib/types"
 import { cn } from "@/lib/utils"
@@ -19,6 +19,7 @@ import { useWatched } from "@/lib/watched"
 type Found = {
   parts: Part[]
   tokens: number
+  shared: Record<string, number> // tokens that come with the first skill and the first subagent
   boxed: boolean // it runs in a fence or a sandbox
   folder: string
   ready: { id: string; name: string }[]
@@ -60,6 +61,7 @@ export function HarnessTab({ agent }: { agent: Agent }) {
   const [found, setFound] = useState<Found | null>(null)
   const [problem, setProblem] = useState("")
   const [busy, setBusy] = useState(false)
+  const [saved, setSaved] = useState(false)
   const [open, setOpen] = useState<string[]>([]) // the parts whose text is shown
   useEffect(() => {
     let current = true
@@ -90,6 +92,32 @@ export function HarnessTab({ agent }: { agent: Agent }) {
     setBusy(false)
     return done
   }
+  // Switches are kept until Save, so that a few of them are one version.
+  const key = `${id} harness`
+  const switches = (dock.typing.get(key) ?? {}) as Switches
+  const { parts, tokens, changed } = switched(
+    found?.parts ?? [],
+    switches,
+    found?.shared ?? {}
+  )
+  const flip = (part: Part, value: boolean | Level) => {
+    setSaved(false)
+    const rest = Object.fromEntries(
+      Object.entries(switches).filter(([one]) => one !== part.key)
+    )
+    const was = found?.parts.find((p) => p.key === part.key)
+    const same = value === (was?.level ?? was?.on)
+    const next = same ? rest : { ...rest, [part.key]: value }
+    dock.keepTyping(key, Object.keys(next).length ? next : null)
+  }
+  const save = async () => {
+    const changes = changed.map((p) =>
+      p.level ? { part: p.key, level: p.level } : { part: p.key, on: p.on }
+    )
+    if (!(await change("PUT", { changes }))) return
+    dock.keepTyping(key, null)
+    setSaved(true)
+  }
   /** From the picture to its place in the list. */
   const pick = (key: string) => {
     const part = found?.parts.find((p) => p.key === key)
@@ -106,7 +134,7 @@ export function HarnessTab({ agent }: { agent: Agent }) {
           <h2 className="text-base font-semibold">Harness</h2>
           {found && (
             <p className="text-sm text-muted-foreground tabular-nums">
-              {cost(found.tokens)} with every message
+              {cost(tokens)} with every message
             </p>
           )}
         </header>
@@ -114,17 +142,15 @@ export function HarnessTab({ agent }: { agent: Agent }) {
         {!found && !problem && (
           <p className="text-sm text-muted-foreground">Loading…</p>
         )}
-        {found && (
-          <HarnessPicture agent={agent} parts={found.parts} onPick={pick} />
-        )}
+        {found && <HarnessPicture agent={agent} parts={parts} onPick={pick} />}
         {found &&
           GROUPS.map((group) => {
-            const parts = found.parts.filter((p) => group.has.includes(p.group))
+            const own = parts.filter((p) => group.has.includes(p.group))
             return (
               <section key={group.title} aria-label={group.title}>
                 <h3 className="mb-2 text-sm font-semibold">{group.title}</h3>
                 <ul className="divide-y rounded-lg border">
-                  {parts.map((part) => (
+                  {own.map((part) => (
                     <PartRow
                       key={part.key}
                       agent={agent}
@@ -132,6 +158,8 @@ export function HarnessTab({ agent }: { agent: Agent }) {
                       boxed={found.boxed}
                       busy={busy}
                       change={change}
+                      changed={changed.includes(part)}
+                      onFlip={(value) => flip(part, value)}
                       open={open.includes(part.key)}
                       onOpen={(shown) =>
                         setOpen((now) => [
@@ -141,7 +169,7 @@ export function HarnessTab({ agent }: { agent: Agent }) {
                       }
                     />
                   ))}
-                  {!parts.length && (
+                  {!own.length && (
                     <li className="p-3 text-sm text-muted-foreground">None</li>
                   )}
                 </ul>
@@ -158,6 +186,34 @@ export function HarnessTab({ agent }: { agent: Agent }) {
             )
           })}
       </div>
+      <div role="status" className="sticky bottom-0 z-10">
+        {changed.length > 0 ? (
+          <div className="flex flex-wrap items-center gap-2 border-t bg-card px-4 py-3 shadow-panel sm:px-6">
+            <p className="mr-auto text-sm font-medium">
+              {changed.length === 1
+                ? "1 change not saved"
+                : `${changed.length} changes not saved`}
+            </p>
+            <Button
+              variant="ghost"
+              disabled={busy}
+              onClick={() => dock.keepTyping(key, null)}
+            >
+              Discard
+            </Button>
+            <Button disabled={busy} onClick={() => void save()}>
+              {busy ? "Saving…" : "Save"}
+            </Button>
+          </div>
+        ) : (
+          saved && (
+            <p className="flex items-center gap-1.5 border-t bg-card px-4 py-3 text-sm text-ok sm:px-6">
+              <CheckIcon aria-hidden className="size-4" />
+              Saved
+            </p>
+          )
+        )}
+      </div>
     </div>
   )
 }
@@ -168,6 +224,8 @@ function PartRow(props: {
   boxed: boolean
   busy: boolean
   change: Change
+  changed: boolean // and not saved
+  onFlip: (value: boolean | Level) => void
   open: boolean
   onOpen: (open: boolean) => void
 }) {
@@ -179,12 +237,19 @@ function PartRow(props: {
     <li
       id={`part-${part.key}`}
       tabIndex={-1}
-      className="grid scroll-mt-4 gap-3 p-3 outline-none focus-visible:ring-2 focus-visible:ring-ring"
+      className="grid scroll-mt-4 scroll-mb-20 gap-3 p-3 outline-none focus-visible:ring-2 focus-visible:ring-ring"
     >
       <div className="flex items-center gap-x-3">
         <div className="flex min-w-0 flex-1 flex-col gap-x-3 sm:flex-row sm:items-center">
           <div className={cn("min-w-0 flex-1", !part.on && "opacity-60")}>
-            <h4 className="text-sm font-medium break-words">{part.name}</h4>
+            <h4 className="text-sm font-medium break-words">
+              {part.name}
+              {props.changed && (
+                <span className="ml-2 text-xs font-normal text-warn">
+                  Not saved
+                </span>
+              )}
+            </h4>
             {part.about && (
               <p className="line-clamp-2 text-xs text-muted-foreground">
                 {part.about}
@@ -206,9 +271,7 @@ function PartRow(props: {
             className="w-28"
             value={part.level}
             disabled={locked}
-            onChange={(e) =>
-              void change("PUT", { part: part.key, level: e.target.value })
-            }
+            onChange={(e) => props.onFlip(e.target.value as Level)}
           >
             {LEVELS.map(([level, label]) => (
               <NativeSelectOption
@@ -224,11 +287,7 @@ function PartRow(props: {
           </NativeSelect>
         ) : (
           part.group !== "instructions" && (
-            <Check
-              checked={part.on}
-              disabled={locked}
-              onChange={(on) => void change("PUT", { part: part.key, on })}
-            >
+            <Check checked={part.on} disabled={locked} onChange={props.onFlip}>
               <span className="sr-only">{part.name}</span>
               On
             </Check>

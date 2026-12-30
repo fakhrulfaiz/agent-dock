@@ -37,9 +37,8 @@ def test_each_part_can_be_switched(agent):
     by = {one["key"]: one for one in shown["parts"]}
     assert by["skills/invoice"]["about"] == 'Use it for "bills": always' and by["subagents/reader"]["about"] == "Reads long files"
     assert [by[key]["level"] for key in ("read", "change", "commands", "tools/calculator")] == ["allow", "ask", "off", "allow"]
-    write(agent, harness.FILE, harness.changed(agent(), "skills/invoice", False, None))
-    write(agent, harness.FILE, harness.changed(agent(), "change", None, "off"))
-    write(agent, harness.FILE, harness.changed(agent(), "tools/calculator", None, "ask"))
+    changes = [{"part": "skills/invoice", "on": False}, {"part": "change", "level": "off"}, {"part": "tools/calculator", "level": "ask"}]
+    write(agent, harness.FILE, harness.changed(agent(), changes)[0])
     now = harness.parts(agent())
     assert {one["key"] for one in now["parts"] if not one["on"]} == {"skills/invoice", "change", "commands"} and now["tokens"] < shown["tokens"]
     assert harness.settings(agent().code)["tools"] == {"calculator": "ask"}
@@ -52,7 +51,7 @@ def test_a_coding_agent_can_make_one_with_a_name():
 
 def test_commands_ask_without_a_fence(agent):
     with pytest.raises(FileProblem, match="fence or a sandbox"):
-        harness.changed(agent(), "commands", None, "allow")
+        harness.changed(agent(), [{"part": "commands", "level": "allow"}])
     write(agent, harness.FILE, "may: {commands: allow, read: off}\n")
     by = {one["key"]: one["level"] for one in harness.parts(agent())["parts"]}
     assert (by["commands"], by["read"]) == ("ask", "off")  # a plain off is false in YAML
@@ -75,7 +74,7 @@ def test_behind_a_fence_its_rules_stay(dock, tmp_path):
     folder = tmp_path / "agents/helper"
     with (folder / "agent.yaml").open("a", encoding="utf-8") as file:
         file.write(f"runs_in: fence\nnetwork: ['{dock.provider.url[7:]}']\n")
-    assert dock.http.put("/agents/helper/harness", json={"part": "commands", "level": "allow"}).status_code == 200
+    assert dock.http.put("/agents/helper/harness", json={"changes": [{"part": "commands", "level": "allow"}]}).status_code == 200
     command = "echo 'may: {}' > ../harness.yaml; echo x > ../harness.py; touch ../tools2.py; echo Tea > ../memory/MEMORY.md; echo hi > made"
     before = {name: (folder / name).read_text(encoding="utf-8") for name in ("harness.yaml", "harness.py")}
     got = dock.http.post("/agents/helper/invoke", json={"input": f"use execute {json.dumps({'command': command})}"}, timeout=280).json()
@@ -126,7 +125,7 @@ def test_what_it_may_do(dock, tmp_path):
     use("edit_file", "yes", file_path="/memory/MEMORY.md", old_string="# What to remember", new_string="# Tea")
     assert "# Tea" in (folder / "memory/MEMORY.md").read_text(encoding="utf-8")
 
-    assert dock.http.put("/agents/helper/harness", json={"part": "commands", "level": "ask"}).status_code == 200
+    assert dock.http.put("/agents/helper/harness", json={"changes": [{"part": "commands", "level": "ask"}]}).status_code == 200
     question, told = use("execute", "yes", command="set" if os.name == "nt" else "env")
     assert question and "PATH" in told and KEY not in told  # its commands get no keys
 
