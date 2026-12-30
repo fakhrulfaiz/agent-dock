@@ -78,7 +78,7 @@ class Editor:
                 continue
             beside, here, what = [self.named(one) for one in beside if one != own], self.path(name), called(call)
             if what not in IN_ORDER or not beside:
-                found.append((here, f"{WAYS.get(what, 'Handed over to by')} {name}"))
+                found.append((here, f"{WAYS.get(what, 'Sub-agent of')} {name}"))
                 continue
             found.append((f"{self.path(beside[-1])}{WAY}{AFTER}", f"Runs last in {name}"))
             found += [(f"{self.path(one)}{WAY}{AFTER}", f"Runs after {one} in {name}") for one in beside[:-1]]
@@ -117,8 +117,8 @@ class Editor:
     def fields(self) -> list[Field]:
         return [Field(self.INSTRUCTIONS, "Instructions", "text", words="prompt"),
                 Field(self.ABOUT, "Description", note="Other agents read it to know when to hand over", required=False),
-                Field("include_contents", "Gets", "choice", "default", choices=[("default", "The whole conversation"), ("none", "Only the newest message")]),
-                Field("output_key", "Answer is kept as", note="Such as summary. Others can use it, as in {summary?}", required=False), tools_field()]
+                Field("include_contents", "Input", "choice", "default", choices=[("default", "All messages"), ("none", "Current turn only")]),
+                Field("output_key", "Output key", note="Such as summary, used as {summary?}", required=False), tools_field()]
 
     def shared(self) -> dict | None:
         """What agents keep for each other."""
@@ -261,7 +261,7 @@ class Editor:
 
     def check_key(self, values: dict) -> None:
         if (key := values.get("output_key")) and not key.isidentifier():
-            raise FileProblem("What the answer is kept as has letters, digits and _, and starts with a letter")
+            raise FileProblem("The output key has letters, digits and _, and starts with a letter")
 
     def new_agent(self, before: str, values: dict) -> str:
         """Writes an agent above the one called `before`, and returns its variable."""

@@ -411,9 +411,9 @@ that code before anything is saved.
   your own function, written right there, one from a file of the agent, a model with a prompt, tools, or a question to a person. **File** can be a new one, such as `steps.py`.
 - What a node can use is beside its prompt or code, as in `{draft}`: first what the nodes before it return, then the rest of the state. Drag it into the text, or press it. In a prompt, `{last_message}`
   is the newest message. Other words in braces stay as they are. On the right is what went in and out in the last run.
-- **Gets** and **Answer goes in** (LangGraph, a model with a prompt): the whole conversation, only the last message, one field of the state, or only the prompt; and where its answer is kept. They can be
-  changed later as long as the function is as the page wrote it. **Several fields** asks the model for an answer with exactly these parts, and can add new fields to the state.
-- Google ADK: **Answer is kept as** gives an answer a name, which the instructions of other agents can use, as in `{summary?}`. CrewAI: **Gets the results of** says which earlier tasks a task gets.
+- **Input** and **Output** (LangGraph, a model with a prompt): all messages, the last message, one field of the state, or the prompt only; and the field that its answer goes in. They can be
+  changed later as long as the function is as the page wrote it. **Structured output** asks the model for an answer with exactly these parts, and can add new fields to the state.
+- Google ADK: **Output key** gives an answer a name, which the instructions of other agents can use, as in `{summary?}`. CrewAI: **Context** says which earlier tasks a task gets.
 - **Connections** (under **⋯** on a node or an agent). Google ADK: which agent hands over to it, or its place in a flow. OpenAI Agents SDK: who hands over to it, and to whom it hands over. LangGraph: all that leads to it, each way out of a router too, and all that follows it. What no longer leads to it goes on to what came after it.
 - **Comes after**, for a new node, can also be one way out of a router, or a new way.
 - **Pull a line** from a node to an empty place: a new node after it. To another node: connects them.

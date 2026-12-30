@@ -65,7 +65,7 @@ class Editor:
         if own is None or isinstance(who, ast.Name) and who.id in self.members:
             fields.append(Field("member", "Done by", "choice", who.id if who else self.members[0], choices=[(m, self.title(m)) for m in self.members]))
         if own and (given := self.given(own)) is not None and place:
-            fields.append(Field("context", "Gets the results of", "tools", given, required=False, choices=[(t, self.about(t)) for t in self.tasks[:place]]))
+            fields.append(Field("context", "Context", "tools", given, required=False, choices=[(t, self.about(t)) for t in self.tasks[:place]]))
         if len(places) > 1:
             fields.append(Field("place", "When", "choice", [FIRST, *self.tasks][place], choices=places))
         return fields

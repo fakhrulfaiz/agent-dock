@@ -432,13 +432,13 @@ class Editor:
                 fields += model_fields(MODEL)
             fields.append(Field("question", "Question", "text", when=ASK))
             if not state["messages"]:
-                fields.append(Field("writes", "Writes", "choice", texts[-1][0], "The field the answer goes in", choices=texts, when=ASK))
+                fields.append(Field("writes", "Output", "choice", texts[-1][0], "", choices=texts, when=ASK))
         if ("agent", "Another agent") in kinds:
             fields.append(Field("agent", "Agent", "choice", mates[0][0], "It sees only what this node sends, and has its own model, tools and limits", choices=mates, when=AGENT))
             if not state["messages"]:
                 texts = [(n, n) for n in state["texts"]]
-                fields += [Field("reads", "Sends", "choice", texts[0][0], "The field of the state it gets", choices=texts, when=AGENT),
-                           Field("writes", "Writes", "choice", texts[-1][0], "The field its reply goes in", choices=texts, when=AGENT)]
+                fields += [Field("reads", "Input", "choice", texts[0][0], "", choices=texts, when=AGENT),
+                           Field("writes", "Output", "choice", texts[-1][0], "", choices=texts, when=AGENT)]
         if models and places:
             servers = servers_field(self.agent.servers, when=TOOL_NODE)
             fields += [tools_field(required=not servers, when=TOOL_NODE), *servers, Field("after", "Used by", "choice", models[-1][0], choices=models, when=TOOL_NODE)]
@@ -459,13 +459,13 @@ class Editor:
         """What a model gets beside its prompt, and where its answer goes."""
         texts = [(n, n) for n in state["texts"]]
         talk = state["messages"]
-        gets = [*([("messages", "The whole conversation"), (LAST, "Only the last message")] if talk else []), *texts, (ALONE, "Only the prompt")]
-        goes = [*([("messages", "The conversation")] if talk else []), *texts, (SEVERAL, "Several fields")]
-        fields = [Field("reads", "Gets", "choice", reads, choices=gets, when=when), Field("writes", "Answer goes in", "choice", writes, choices=goes, when=when)]
+        gets = [*([("messages", "All messages"), (LAST, "Last message")] if talk else []), *texts, (ALONE, "Prompt only")]
+        goes = [*([("messages", "messages")] if talk else []), *texts, (SEVERAL, "Structured output")]
+        fields = [Field("reads", "Input", "choice", reads, choices=gets, when=when), Field("writes", "Output", "choice", writes, choices=goes, when=when)]
         when, there = {**(when or {}), "writes": SEVERAL}, [(n, n) for n in self.answerable(state)]
         if there:
-            fields.append(Field("fills", "Fields", "tools", list(fills), required=False, choices=there, when=when))
-        return [*fields, Field("more", "New fields", note="Text. Such as title, summary", required=False, when=when)]
+            fields.append(Field("fills", "Output fields", "tools", list(fills), required=False, choices=there, when=when))
+        return [*fields, Field("more", "New state fields", note="Such as title, summary", required=False, when=when)]
 
     def answerable(self, state: dict) -> list[str]:
         """The fields that a model can fill in."""
@@ -483,7 +483,7 @@ class Editor:
             State(self).add_all(new, "text")
         found = [*values.get("fills", []), *new]
         if not found:
-            raise FileProblem("Choose at least one field that the answer goes in")
+            raise FileProblem("Choose at least one output field")
         return found
 
     def answer_class(self, name: str, state: dict, fills: list[str]) -> str:

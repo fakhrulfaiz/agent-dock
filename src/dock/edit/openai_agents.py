@@ -29,9 +29,9 @@ class Editor(adk.Editor):
         open_ = [n for n, call in self.calls.items() if self.scope.listed(call, self.LIST) is not None and n not in self.below(name)]
         can = [n for n in self.calls if self.names[n] and name not in self.below(n)]
         now = [self.named(one) for one in self.scope.listed(self.calls[name], self.LIST) or ()]
-        fields = [Field("from", "Handed over to by", "tools", self.above(name), choices=[(n, n) for n in open_])]
+        fields = [Field("from", "Handoffs from", "tools", self.above(name), choices=[(n, n) for n in open_])]
         if can and self.scope.listed(self.calls[name], self.LIST) is not None:
-            fields.append(Field("to", "Hands over to", "tools", now, required=False, choices=[(n, n) for n in can]))
+            fields.append(Field("to", "Handoffs to", "tools", now, required=False, choices=[(n, n) for n in can]))
         return fields
 
     def do_lines(self, name: str, values: dict, fields: list) -> None:
