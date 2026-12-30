@@ -11,6 +11,7 @@ The order of the core, and what each part means, is in [design/core.md](design/c
 |---|---|---|
 | **Windows, on a real computer** | S | Tried on 2026-12-30: install, run, questions, sharing, linked folders, a crash, and the app. Left: a coding agent, agents with a model, and a person using it for a while |
 | **A harness of your own** | L | A new one with its parts as files and cards is there. Next: comparing two of them, then improving one. See [design/harness.md](design/harness.md) |
+| **`dock chat`: a harness in the terminal** | M | It works in the folder you are in, and asks there. A full screen after that. Planned in [design/terminal.md](design/terminal.md) |
 | **Add-on for the Agentry desktop app** | L | A switch in the app downloads, starts, watches and stops agent-dock |
 | **A finished image to download** | S | `docker compose up` fetches it from a registry instead of building it. It needs a decision where, and a release for each version |
 
