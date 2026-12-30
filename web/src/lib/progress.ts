@@ -132,6 +132,19 @@ export function progressOf(
     for (const line of into.get(`${above}__end__`) ?? [])
       if (group.now.some((s) => s.path === line.from)) lines.add(line.id)
   }
+  // A router is no step. It ran when it was told as a choice, or when a line that it chooses was taken.
+  for (const { path, node } of picture.nodes) {
+    if (node.kind !== "router") continue
+    const told = all.findLast((s) => isChoice(s) && s.path === path)
+    const taken = picture.lines.some((l) => l.by === path && lines.has(l.id))
+    if (!told && !taken) continue
+    const state = told?.state ?? "done"
+    const running = state === "running" ? 1 : 0
+    const since = told?.since ?? told?.started ?? 0
+    nodes.set(path, { state, times: 1, running, since, quiet: true })
+    const stem = into.get(path)?.[0]
+    if (stem) lines.add(stem.id)
+  }
   return { nodes, lines }
 }
 

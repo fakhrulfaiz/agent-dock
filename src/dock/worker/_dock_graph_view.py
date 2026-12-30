@@ -8,6 +8,7 @@ import functools
 import inspect
 import re
 import textwrap
+from collections.abc import Callable
 from pathlib import Path
 
 from langchain_core.messages import BaseMessage
@@ -39,6 +40,7 @@ def describe_graph(builder: StateGraph, directory: Path, depth: int = 0) -> dict
             nodes.append({"id": name, "decides": bool(builder.nodes[name].ends), **describe_node(builder.nodes[name].runnable, directory, depth)})
         else:
             nodes.append({"id": name, "kind": "step"})
+    routers = routers_of(builder, directory)
     edges = []
     for edge in drawn.edges:
         if edge.conditional and (choices := choices_of(builder, edge.source)) is not None and edge.target not in choices:
@@ -48,8 +50,28 @@ def describe_graph(builder: StateGraph, directory: Path, depth: int = 0) -> dict
             labels = labels_of(builder, edge.source, edge.target)
         edges.append({
             "from": edge.source, "to": edge.target, "conditional": bool(edge.conditional), "label": ", ".join(labels),
+            **({"by": by} if edge.conditional and (by := next((r["id"] for r, goes in routers if r["of"] == edge.source and goes(edge.target)), None)) else {}),
         })
-    return {"nodes": nodes, "edges": edges}
+    return {"nodes": nodes, "edges": edges, "routers": [router for router, _ in routers]}
+
+
+def routers_of(builder: StateGraph, directory: Path) -> list[tuple[dict, Callable]]:
+    """The deciding functions of conditional edges that the author wrote, each with whether it can lead to a node. LangGraph has them on the lines,
+    not as nodes. `id` is the path that _dock_routes.py tells their choices under, when a node has one of them."""
+    found = []
+    for source, branches in builder.branches.items():
+        own = []
+        for branch in branches.values():
+            function = function_of(branch.path)
+            about = describe_function(function, directory) if function is not None else {}
+            if about.get("file") and function.__name__ != "<lambda>":
+                own.append(({"kind": "router", "title": function.__name__, "of": source, **about}, lambda to, ends=branch.ends: ends is None or to in ends.values()))
+        found += [({"id": router_id(source, i if len(branches) > 1 else 0), **router}, goes) for i, (router, goes) in enumerate(own, 1)]
+    return found
+
+
+def router_id(source: str, number: int = 0) -> str:
+    return f"{source} → {number}" if number else f"{source} →"
 
 
 def choices_of(builder: StateGraph, source: str) -> set[str] | None:

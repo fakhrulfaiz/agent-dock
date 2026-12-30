@@ -168,7 +168,7 @@ def written(function, tree: Tree, made: ast.Call, found: Within, describe: Calla
     builder = next((n.targets[0].id for n in ast.walk(tree) if isinstance(n, ast.Assign) and n.value is made and isinstance(n.targets[0], ast.Name)), None)
     if builder is None:
         return None
-    nodes, edges = {START: {"id": START, "kind": "start"}}, []
+    nodes, edges, routers = {START: {"id": START, "kind": "start"}}, [], []
     calls = [n for n in ast.walk(tree) if isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute) and getattr(n.func.value, "id", "") == builder]
 
     def end(node: ast.AST | None) -> str:
@@ -198,8 +198,14 @@ def written(function, tree: Tree, made: ast.Call, found: Within, describe: Calla
             elif what in ("add_conditional_edges", "set_conditional_entry_point"):
                 entry = what == "set_conditional_entry_point"
                 start = START if entry else end(arg(0, "source"))
-                for answer, to in ways(function, tree, arg(0 if entry else 1, "path"), arg(1 if entry else 2, "path_map"), end):
-                    edges.append(line(start, to, True, "" if answer == to else answer))
+                path = arg(0 if entry else 1, "path")
+                value = Within.value(function, tree, path.id) if isinstance(path, ast.Name) else None
+                about = describe(value) if inspect.isfunction(value) else {}
+                by = f"{start} →" if about.get("file") and all(one["of"] != start for one in routers) else None
+                if by:
+                    routers.append({"id": by, "kind": "router", "title": path.id, "of": start, **about})
+                for answer, to in ways(function, tree, path, arg(1 if entry else 2, "path_map"), end):
+                    edges.append({**line(start, to, True, "" if answer == to else answer), **({"by": by} if by else {})})
             elif what == "add_sequence":
                 return None
     except ValueError:
@@ -207,7 +213,7 @@ def written(function, tree: Tree, made: ast.Call, found: Within, describe: Calla
     if len(nodes) == 1 or any(name not in nodes for e in edges for name in (e["from"], e["to"]) if name != END):
         return None
     nodes[END] = {"id": END, "kind": "end"}
-    return {"nodes": list(nodes.values()), "edges": edges}
+    return {"nodes": list(nodes.values()), "edges": edges, "routers": routers}
 
 
 def ways(function, tree: Tree, path: ast.AST | None, ends: ast.AST | None, end: Callable) -> list[tuple[str, str]]:

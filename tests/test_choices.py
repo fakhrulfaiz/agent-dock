@@ -45,3 +45,13 @@ def test_a_choice_is_a_step(server, tmp_path, compiled):
         ("Chose answer", "again", "done"), ("answer", None, "done"),
     ]
     assert steps[0]["work"]["output"] == '{"source": "papers"}' and steps[0]["again"] is False
+
+
+def test_a_router_is_on_the_picture(server, tmp_path):
+    write_agent(tmp_path / "agents", "talk", ROUTED)
+    graph = server().http.get("/agents/talk/inside").json()["graph"]
+    assert [(r["id"], r["title"], r["of"]) for r in graph["routers"]] == [("__start__ →", "route", "__start__"), ("answer →", "good", "answer")]
+    assert '"papers" in model' in graph["routers"][0]["source"]
+    assert {(e["by"], e["to"], e["label"]) for e in graph["edges"] if e.get("by")} == {
+        ("__start__ →", "search", "vectors"), ("__start__ →", "web", ""), ("answer →", "answer", "again"), ("answer →", "__end__", "good"),
+    }

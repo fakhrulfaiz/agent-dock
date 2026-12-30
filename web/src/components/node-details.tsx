@@ -22,6 +22,7 @@ import { Button } from "@/components/ui/button"
 import type { EditAction, SharedField } from "@/lib/edits"
 import { duration } from "@/lib/format"
 import { linkTo } from "@/lib/route"
+import type { Line } from "@/lib/layout"
 import type { Agent, Crew, GraphNode, Step, Tool, Where } from "@/lib/types"
 
 const isLines = (a: EditAction) => a.id === "lines"
@@ -35,6 +36,7 @@ const KINDS: Record<string, string> = {
   agent: "Agent",
   task: "Task",
   step: "Step",
+  router: "Router",
 }
 
 function Text({ label, text }: { label: string; text?: string | null }) {
@@ -174,6 +176,7 @@ export function NodeDetails(props: {
   where: Where | null
   actions: EditAction[]
   onAction: (action: string) => void
+  ways: Line[] // out of a router
   onAsk?: () => void // a coding agent, about this node
   pausing?: { before: boolean; after: boolean } // whether runs wait there; without it they cannot
   onPause: (when: "before" | "after") => void
@@ -344,16 +347,37 @@ export function NodeDetails(props: {
             onClose={() => setTrying(false)}
           />
         )}
-        {steps.length > 0 && !member && (
-          <InRun
-            agent={props.agent}
-            steps={own}
-            run={props.run}
-            problem={props.problem}
-            where={where}
-          />
-        )}
+        {steps.length > 0 &&
+          !member &&
+          (node.kind !== "router" || own.length > 0) && (
+            <InRun
+              agent={props.agent}
+              steps={own}
+              run={props.run}
+              problem={props.problem}
+              where={where}
+            />
+          )}
         <Text label="What it is for" text={node.about} />
+        {props.ways.length > 0 && (
+          <section>
+            <h4 className="mb-1 text-xs font-medium text-muted-foreground">
+              Goes to
+            </h4>
+            <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1 text-sm">
+              {props.ways.map((l) => (
+                <div key={l.id} className="col-span-2 grid grid-cols-subgrid">
+                  <dt className="font-mono text-xs leading-5">
+                    {l.label?.text ?? props.nameOf(l.to)}
+                  </dt>
+                  <dd className="text-muted-foreground">
+                    {l.label && `→ ${props.nameOf(l.to)}`}
+                  </dd>
+                </div>
+              ))}
+            </dl>
+          </section>
+        )}
         <Text label="Reads from the state" text={touched("reads").join(", ")} />
         <Text label="Writes to the state" text={touched("writes").join(", ")} />
         <Inner node={node} path={path} steps={steps} />

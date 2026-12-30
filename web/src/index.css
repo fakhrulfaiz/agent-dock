@@ -275,6 +275,31 @@
 .react-flow {
   --xy-background-color: transparent;
 }
+/* The name of a router, beside it while it is pointed at. */
+.named {
+  position: absolute;
+  top: 50%;
+  left: calc(100% + 0.5rem);
+  translate: 0 -50%;
+  padding: 0.25rem 0.5rem;
+  border: 1px solid color-mix(in oklab, var(--edge) 40%, transparent);
+  border-radius: 0.5rem;
+  background: var(--card);
+  color: var(--card-foreground);
+  box-shadow: var(--shadow-node);
+  font-size: 0.8125rem;
+  font-weight: 600;
+  white-space: nowrap;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.12s;
+}
+.react-flow__node:is(:hover, :focus-visible):has(.named) {
+  z-index: 1000 !important;
+}
+.react-flow__node:is(:hover, :focus-visible) .named {
+  opacity: 1;
+}
 .react-flow__node:focus-visible {
   outline: none;
 }

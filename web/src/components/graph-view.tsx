@@ -97,6 +97,7 @@ const ICONS: Record<string, typeof BoxIcon> = {
   person: UserIcon,
   agent: BotIcon,
   task: ListChecksIcon,
+  router: SplitIcon,
 }
 
 const HUE: Record<string, string> = {
@@ -107,6 +108,7 @@ const HUE: Record<string, string> = {
   person: "hue-1",
   agent: "hue-0",
   task: "hue-2",
+  router: "hue-5",
 }
 
 const RING: Record<string, string> = {
@@ -175,6 +177,26 @@ function Box({ data, selected }: NodeProps<BoxNode>) {
       ? ""
       : about(node)
   const title = node.title ?? node.id
+  if (node.kind === "router")
+    return (
+      <div
+        data-path={path}
+        data-state={lit?.state}
+        className={cn(
+          "hue-5 grid size-full place-items-center rounded-full border border-edge/40 bg-tile! shadow-node transition-[border-color,box-shadow] duration-200 hover:border-primary",
+          fresh.has(path) && "arrives",
+          lit && RING[lit.state],
+          lights.used && !lit && "opacity-60 shadow-none",
+          selected && "outline-2 outline-offset-3 outline-ring"
+        )}
+      >
+        <Ends path={path} />
+        <SplitIcon aria-hidden className="size-3.5" />
+        <span aria-hidden className="named">
+          {title}
+        </span>
+      </div>
+    )
   return (
     <div
       data-path={path}
@@ -590,6 +612,7 @@ function Board({ agent, inside }: { agent: Agent; inside: Inside }) {
         ?.focus({ preventScroll: true })
   }
   const open = picture.nodes.find((n) => n.path === picked)
+  const routed = picture.lines.find((l) => l.to === picked)?.from ?? ""
   const closeState = () => {
     share(false)
     board.current
@@ -795,10 +818,18 @@ function Board({ agent, inside }: { agent: Agent; inside: Inside }) {
             run={pinned?.run ?? foreign?.task ?? mine?.task ?? chat.task}
             problem={wrong?.problem ?? ""}
             where={wrong?.where ?? null}
-            actions={offers?.nodes[open.path] ?? []}
-            onAction={(action) => start(open.path, action)}
+            actions={
+              // Where the ways of a router go is changed at its node.
+              open.node.kind === "router"
+                ? (offers?.nodes[routed]?.filter((a) => a.id === "lines") ?? [])
+                : (offers?.nodes[open.path] ?? [])
+            }
+            onAction={(action) =>
+              start(open.node.kind === "router" ? routed : open.path, action)
+            }
+            ways={picture.lines.filter((l) => l.by === open.path)}
             pausing={
-              canWait && !open.path.includes(":")
+              canWait && open.node.kind !== "router" && !open.path.includes(":")
                 ? {
                     before: waits.before.includes(open.path),
                     after: waits.after.includes(open.path),

@@ -132,7 +132,7 @@ def test_the_same_problem_again_ends_it(new):
 
 
 def test_each_try_is_told_what_was_before(new):
-    wrong = [f"write graph.py import other_{n}\n" for n in (1, 2, 3)]
+    wrong = [f"write graph.py import other_{n}{" " * n}\n" for n in (1, 2, 3)]  # of other sizes: Python takes a file of the same size and second for the same
     dock, _, place = new(script=[*wrong, f"write graph.py {TALK}"])
     press(dock)
     done = ended(dock)

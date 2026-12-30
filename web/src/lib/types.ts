@@ -187,6 +187,7 @@ export type GraphNode = {
   prompts?: { name: string; text: string }[]
   tools?: Tool[]
   graph?: Graph | null
+  of?: string // a router: the node that it decides after
 }
 /** A field of the state of a graph. The type is in the words of the code, or `messages`. */
 export type StateField = { name: string; type: string }
@@ -195,9 +196,11 @@ export type GraphEdge = {
   to: string
   conditional?: boolean
   label?: string
+  by?: string // the router that chooses it
 }
 export type Graph = {
   nodes: GraphNode[]
+  routers?: GraphNode[] // functions of conditional edges, which stand between a node and where they lead
   edges: GraphEdge[]
   several?: boolean // each node is a graph that the node around them runs, in an order that is not known
 }

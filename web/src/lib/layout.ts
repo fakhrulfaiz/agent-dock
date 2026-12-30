@@ -2,10 +2,12 @@
 import type { Crew, Graph, GraphEdge, GraphNode } from "./types"
 
 const RANK = 60
+const NEAR = 38
 const LANE = 24 // between two lines that run sideways in the same room
 const GAP = 32
 const HEIGHT = 52
 const PAD = 16
+const PORT = 22 // between two lines that leave a node side by side
 const HEAD = 34
 const NAME = '600 13px "Inter Variable", system-ui, sans-serif'
 const SUB = '12px "Inter Variable", system-ui, sans-serif'
@@ -37,6 +39,7 @@ export type Line = {
   label: { text: string; x: number; y: number } | null // from its left side
   maybe: boolean
   link: boolean // who does a task, not an order
+  by?: string // the router that chooses it
   middle: { x: number; y: number } // where it can be opened for one more node
 }
 export type Picture = { nodes: Placed[]; lines: Line[] }
@@ -68,7 +71,7 @@ export function about(n: GraphNode) {
   if (n.sub !== undefined) return n.sub
   if (n.kind === "tools")
     return (n.tools ?? []).map((t) => t.name).join(", ") || "no tools"
-  if (n.kind === "graph" || n.kind === "agent") return ""
+  if (n.kind === "graph" || n.kind === "agent" || n.kind === "router") return ""
   if (n.asks) return "asks a question"
   if (n.kind !== "function") return n.kind
   return n.file ? `${n.file}:${n.line}` : (n.from ?? "")
@@ -92,9 +95,31 @@ function cellOf(node: GraphNode): Cell {
   return { ...cell, w: Math.min(288, Math.ceil(text) + 100), h: HEIGHT }
 }
 
-function arrange(graph: Graph): Part {
+/** A line as it is laid out: one that a router chooses begins there, and `of` is the node that it belongs to. */
+type Laid = GraphEdge & { of?: string }
+
+/** The graph with its routers as boxes, each after its node. */
+function withRouters(graph: Graph): { nodes: GraphNode[]; edges: Laid[] } {
+  const plain = new Set(
+    graph.edges.filter((e) => !e.by).map((e) => JSON.stringify([e.from, e.to]))
+  )
+  const edges: Laid[] = graph.edges.map((e) =>
+    e.by && !plain.has(JSON.stringify([e.from, e.to]))
+      ? { ...e, from: e.by, of: e.from }
+      : e
+  )
+  const used = new Set(edges.filter((e) => e.of).map((e) => e.from))
+  const routers = (graph.routers ?? []).filter((r) => r.of && used.has(r.id))
+  return {
+    nodes: [...graph.nodes, ...routers],
+    edges: [...edges, ...routers.map((r) => ({ from: r.of!, to: r.id }))],
+  }
+}
+
+function arrange(whole: Graph): Part {
+  const graph = withRouters(whole)
   const cells = new Map(graph.nodes.map((n) => [n.id, cellOf(n)]))
-  const pairs = new Map<string, GraphEdge>()
+  const pairs = new Map<string, Laid>()
   for (const e of graph.edges) {
     if (!cells.has(e.from) || !cells.has(e.to)) continue
     const key = JSON.stringify([e.from, e.to])
@@ -104,14 +129,22 @@ function arrange(graph: Graph): Part {
   }
   const edges = [...pairs.values()]
 
+  // A router is only as wide as its ways out; its name shows when it is pointed at.
+  for (const c of cells.values())
+    if (c.node!.kind === "router") {
+      const ways = edges.filter((e) => e.from === c.id).length
+      c.w = Math.max(36, ways * PORT + 6)
+      c.h = 26
+    }
+
   for (const e of edges)
     if (e.from === e.to)
       cells.get(e.from)!.beside = 34 + (e.label ? wide(e.label, SUB) + 12 : 0)
 
   // An edge back to a node we are still coming from closes a loop: it is laid out the other way round.
-  const out = new Map([...cells.keys()].map((id) => [id, [] as GraphEdge[]]))
+  const out = new Map([...cells.keys()].map((id) => [id, [] as Laid[]]))
   for (const e of edges) if (e.from !== e.to) out.get(e.from)!.push(e)
-  const back = new Set<GraphEdge>()
+  const back = new Set<Laid>()
   const seen = new Set<string>()
   const open = new Set<string>()
   const order: string[] = []
@@ -215,7 +248,15 @@ function arrange(graph: Graph): Part {
   for (let turn = 0; turn < 24; turn += 1) {
     for (const row of turn % 2 ? [...ranks].reverse() : ranks) {
       const wish = row.map((c) => {
-        const near = turn > 16 ? [...c.up, ...c.down] : turn % 2 ? c.down : c.up
+        // A router stays below its node.
+        const near =
+          c.node?.kind === "router" && c.up.length
+            ? c.up
+            : turn > 16
+              ? [...c.up, ...c.down]
+              : turn % 2
+                ? c.down
+                : c.up
         return near.length ? mean(near, (m) => m.x) : c.x
       })
       const room = (i: number) =>
@@ -277,7 +318,8 @@ function arrange(graph: Graph): Part {
   }
   for (const { cell, list } of ends.values()) {
     list.sort((a, b) => a.x - b.x || a.back - b.back)
-    const step = Math.min(22, (cell.w - 24) / list.length)
+    const room = cell.node?.kind === "router" ? 0 : 24
+    const step = Math.min(PORT, (cell.w - room) / list.length)
     list.forEach((p, i) => p.set(cell.x + (i - (list.length - 1) / 2) * step))
   }
 
@@ -312,12 +354,23 @@ function arrange(graph: Graph): Part {
   const lanes = runs.map(inLanes)
 
   // Nodes hang from the top of their rank, so lines below a small one run beside a tall one, not behind it.
+  // Where all lines go straight down and none has a name, two ranks are closer.
+  const calm = runs.map(
+    (list, i) =>
+      !list.length &&
+      !down.some(
+        ({ edge, a, b }) => edge.label && rank.get(a)! <= i && rank.get(b)! > i
+      )
+  )
   const tops: number[] = []
   let y = 0
   ranks.forEach((row, i) => {
     tops.push(y)
     for (const c of row) c.y = y
-    y += Math.max(...row.map((c) => c.h)) + RANK + (lanes[i] - 1) * LANE
+    y +=
+      Math.max(...row.map((c) => c.h)) +
+      (calm[i] ? NEAR : RANK) +
+      (lanes[i] - 1) * LANE
   })
 
   const lines: Drawn[] = down.map((line) => {
@@ -342,8 +395,9 @@ function arrange(graph: Graph): Part {
     if (turned) points.reverse()
     const [tipX, tipY] = points.at(-1)!
     return {
-      from: edge.from,
+      from: edge.of ?? edge.from,
       to: edge.to,
+      by: edge.of && edge.from,
       points,
       tip: { x: tipX, y: tipY, to: turned ? "up" : "down" },
       middle: { x: 0, y: 0 },
@@ -401,7 +455,7 @@ function arrange(graph: Graph): Part {
     lines,
     left: least,
     width: most - least,
-    height: y - RANK,
+    height: y - (calm.at(-1) ? NEAR : RANK),
   }
 }
 
@@ -562,6 +616,7 @@ export function graphPicture(graph: Graph): Picture {
       to,
       maybe,
       link,
+      by,
     } of part.lines)
       lines.push({
         id: `${above}${from} → ${to}`,
@@ -573,6 +628,7 @@ export function graphPicture(graph: Graph): Picture {
         label: label && { ...label, x: label.x + dx, y: label.y + dy },
         maybe,
         link,
+        by: by && above + by,
       })
   }
   put(arrange(graph), 0, 0, "")
