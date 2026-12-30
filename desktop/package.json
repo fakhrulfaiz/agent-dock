@@ -1,0 +1,13 @@
+{
+  "name": "agent-dock-desktop",
+  "productName": "Agent dock",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Agent dock as an app: the service, its page in a window, and a tray icon",
+  "author": "fakhrulfaiz",
+  "license": "MIT",
+  "type": "module",
+  "main": "main.mjs",
+  "scripts": { "build": "./build.sh" },
+  "devDependencies": { "electron": "44.11.5", "electron-builder": "26.18.0" }
+}

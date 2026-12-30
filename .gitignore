@@ -8,3 +8,5 @@ __pycache__/
 
 plugin/node_modules/
 plugin/lib/
+desktop/node_modules/
+desktop/dist/

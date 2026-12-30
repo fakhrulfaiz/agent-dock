@@ -10,7 +10,7 @@ from pathlib import Path
 
 from dock import limits, system
 
-PASSED_ON = (*system.ENVIRONMENT, "UV_CACHE_DIR", "UV_PYTHON_INSTALL_DIR")
+PASSED_ON = (*system.ENVIRONMENT, "UV_CACHE_DIR", "UV_PYTHON", "UV_PYTHON_INSTALL_DIR")
 
 
 def base_env() -> dict[str, str]:

@@ -66,7 +66,7 @@ Apps talk to agent-dock with plain JSON, or with [A2A](https://a2a-protocol.org)
 
 ## Quick start
 
-You need Linux or Windows, git, and [uv](https://docs.astral.sh/uv/getting-started/installation/), which fetches
+There is an [app for Windows](docs/desktop.md) that you build yourself for now. Otherwise you need Linux or Windows, git, and [uv](https://docs.astral.sh/uv/getting-started/installation/), which fetches
 Python. The commands are the same on both, unless there is a second block for PowerShell on Windows.
 
 ```sh
