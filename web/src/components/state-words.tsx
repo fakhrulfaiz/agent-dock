@@ -64,7 +64,9 @@ export function StateWords(props: {
                 }}
                 onClick={() => onPick(f[as])}
               >
-                {as === "prompt" ? f.prompt.slice(1, -1) : f.name}
+                {f.name === "messages" && as === "prompt"
+                  ? "last_message"
+                  : f.name}
               </button>
             ))}
           </div>

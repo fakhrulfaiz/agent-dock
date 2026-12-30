@@ -53,23 +53,45 @@ class Editor:
     # ---------- what can be done ----------
 
     def member_fields(self) -> list[Field]:
-        return [Field("role", "Role"), Field("goal", "Goal", "text"), Field("backstory", "Backstory", "text"), tools_field()]
+        return [Field("role", "Role"), Field("goal", "Goal", "text", words="prompt"), Field("backstory", "Backstory", "text", words="prompt"), tools_field()]
 
     def task_fields(self, own: str | None = None) -> list[Field]:
         note = f"{{{self.word()}}} is what the person writes"
         who = option(self.call(own), "agent") if own else None
         places = [(FIRST, "First"), *((t, f"After task {self.tasks.index(t) + 1}") for t in self.tasks if t != own)]
         place = self.tasks.index(own) if own else len(self.tasks)
-        fields = [Field("description", "Description", "text", note=note), Field("expected_output", "Expected output", "text"),
+        fields = [Field("description", "Description", "text", note=note, words="prompt"), Field("expected_output", "Expected output", "text", words="prompt"),
                   Field("guardrail", "Check", "text", note="Such as: It names the total. A model compares the result with this, and the task is done again when it does not fit, up to 3 times", required=False)]
         if own is None or isinstance(who, ast.Name) and who.id in self.members:
             fields.append(Field("member", "Done by", "choice", who.id if who else self.members[0], choices=[(m, self.title(m)) for m in self.members]))
+        if own and (given := self.given(own)) is not None and place:
+            fields.append(Field("context", "Gets the results of", "tools", given, required=False, choices=[(t, self.about(t)) for t in self.tasks[:place]]))
         if len(places) > 1:
             fields.append(Field("place", "When", "choice", [FIRST, *self.tasks][place], choices=places))
         return fields
 
+    def given(self, own: str) -> list[str] | None:
+        """The tasks whose results it gets: all before it when the code does not say. None when the code says it in another way."""
+        value = option(self.call(own), "context")
+        names = self.tasks[:self.tasks.index(own)] if value is None else names_in(value)
+        return names if names is not None and set(names) <= set(self.tasks) else None
+
+    def about(self, task: str) -> str:
+        text = " ".join((text_in(option(self.call(task), "description")) or task).split())
+        return f"Task {self.tasks.index(task) + 1}: {text if len(text) <= 60 else text[:59].rstrip() + '…'}"
+
+    def shared(self) -> dict:
+        """What CrewAI fills in where a text names it."""
+        uses: dict[str, list[str]] = {self.word(): []}
+        for kind, names in (("member", self.members), ("task", self.tasks)):
+            for i, name in enumerate(names):
+                for word in {w for k in self.call(name).keywords for n in ast.walk(k.value) if (t := text_in(n)) for w in PLACEHOLDER.findall(t)}:
+                    uses.setdefault(word, []).append(f"{kind}-{i}")
+        return {"fields": [{"at": f"state:{word}", "name": word, "type": "Text", "note": "Your message" if word == self.word() else "", "reads": reads, "writes": [],
+                            "prompt": f"{{{word}}}", "code": ""} for word, reads in uses.items()], "unclear": []}
+
     def offers(self) -> Offers:
-        found = Offers(file=self.source.path)
+        found = Offers(file=self.source.path, state=self.shared())
         found.board = [Action("add_task", "Add task", self.task_fields()), Action("add_member", "Add member", self.member_fields())]
         if takers := [(m, self.title(m)) for m in self.members if can_take(self.call(m))]:
             found.board.append(Action("tool", "New tool", tool_fields(self.project, takers, "For")))
@@ -78,7 +100,7 @@ class Editor:
         for i, name in enumerate(self.tasks):
             fields = self.task_fields(name)
             texts = shown(self.call(name), [f for f in fields if f.type == "text"])
-            found.nodes[f"task-{i}"] = [Action("change_task", "Change", [*texts, *(f for f in fields if f.type == "choice")]), Action("remove_task", "Remove task")]
+            found.nodes[f"task-{i}"] = [Action("change_task", "Change", [*texts, *(f for f in fields if f.type in ("choice", "tools"))]), Action("remove_task", "Remove task")]
         return found
 
     # ---------- doing it ----------
@@ -185,6 +207,11 @@ class Editor:
             if self.scope.of[values["member"]][0].lineno > self.scope.of[name][0].lineno:
                 raise FileProblem(f"{self.title(values['member'])} is made further down in the code. Move it up there first", 422)
             self.source.replace(who, values["member"])
+        if "context" in values and values["context"] != self.given(name):
+            for one in values["context"]:
+                if self.scope.of[one][0].lineno > self.scope.of[name][0].lineno:
+                    raise FileProblem(f"Task {self.tasks.index(one) + 1} is made further down in the code. Move it up there first", 422)
+            self.source.set_option(self.call(name), "context", f"[{', '.join(values['context'])}]")
         if "place" in values:
             self.put(name, values["place"])
         return ""

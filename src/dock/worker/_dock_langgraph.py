@@ -181,9 +181,9 @@ class Tries(BaseCallbackHandler):
         self.failed: dict[str, list[str]] = {}  # by task id
 
     def on_chain_start(self, serialized, inputs, *, run_id, metadata=None, **kwargs) -> None:
-        space = (metadata or {}).get("langgraph_checkpoint_ns", "")
-        if kwargs.get("name") == (metadata or {}).get("langgraph_node") and ":" in space:
-            self.nodes[run_id] = space.rsplit(":", 1)[1]
+        space = _dock_routes.places((metadata or {}).get("langgraph_checkpoint_ns"))
+        if kwargs.get("name") == (metadata or {}).get("langgraph_node") and space:
+            self.nodes[run_id] = space[-1].rsplit(":", 1)[1]
 
     def on_chain_error(self, error, *, run_id, **kwargs) -> None:
         task = self.nodes.get(run_id)
@@ -227,8 +227,8 @@ class Told(BaseCallbackHandler):
 
     @staticmethod
     def step(metadata) -> str | None:
-        space = (metadata or {}).get("langgraph_checkpoint_ns", "")
-        return space.rsplit(":", 1)[1] if ":" in space else None
+        space = _dock_routes.places((metadata or {}).get("langgraph_checkpoint_ns"))
+        return space[-1].rsplit(":", 1)[1] if space else None
 
     @staticmethod
     def message(one) -> dict:
@@ -551,6 +551,7 @@ class Adapter:
             pause = {"interrupt_after": [only["node"]]}
         stream = graph.astream(graph_input, config, **pause, stream_mode=["tasks", "messages", *(["values"] if self.shows or states.on else [])], subgraphs=True)
         async for space, mode, data in without_open_ends(stream, active, inside, emit, ends):
+            space = _dock_routes.places(space)
             within = space[-1].rsplit(":", 1)[1] if space else ""
             if mode == "values":
                 states.now(data, ended.pop(within, ()), within)

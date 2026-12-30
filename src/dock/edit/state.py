@@ -12,6 +12,7 @@ from dock.edit.pieces import FUNCTIONS, function_in, good_name, python_files
 from dock.edit.source import Source, called, option, text_in
 from dock.files import FileProblem
 
+ANSWERS = {"text": "str", "whole": "int", "number": "float", "yes": "bool", "list": "list[str]", "grows": "list[str]"}  # what a model can fill in, as it is asked for
 LIST = "state:"  # the place of the whole state; a field is at state:<name>. No node can have : in its name
 GROWS = "Annotated[list, operator.add]"
 # By kind: its name on the page, its type in Python, and how it starts where a value is needed.
@@ -238,10 +239,15 @@ class State:
         return first
 
     def add(self, values: dict) -> str:
-        name, kind, known = self.new_name(values["name"]), values["kind"], {}
+        return self.add_all([values["name"]], values["kind"])
+
+    def add_all(self, names: list[str], kind: str) -> str:
+        names, known = [self.new_name(name) for name in names], {}
         source = self.source_of(self.found["source"].path, known) if self.found["class"] else self.editor.source
         rest = f" = {self.start(kind, source)}" if self.attribute else ""
-        self.editor.put_field(self.found, source, f"{name}: {self.typed(kind, source)}{rest}")
+        typed, made = self.typed(kind, source), self.found["class"]
+        indent = made.body[0].col_offset if made else 4
+        self.editor.put_field(self.found, source, f"\n{' ' * indent}".join(f"{name}: {typed}{rest}" for name in names))
         self.save(known)
         # With one more field it would no longer be clear which one gets the message.
         for end in self.unsaid:
@@ -258,6 +264,8 @@ class State:
         kind = values.get("kind")
         if kind and kind != kind_of(line.annotation):
             self.retype(line, kind, source)
+            for made, _ in self.answers(name):
+                self.editor.source.replace(made.annotation, ANSWERS.get(kind, "str"))
         said = ""
         if new != name:
             self.new_name(new)
@@ -276,6 +284,11 @@ class State:
                         into.changes.append(change)
             for node in self.editor.nodes:
                 self.rename_in_prompt(node, name, new)
+            for made, given in self.answers(name):
+                self.editor.source.replace(made.target, new)
+                for one in given:
+                    end = self.editor.source.span(one)[1]
+                    self.editor.source.changes.append((end - len(name), end, new))
             for end, field in self.ends.items():
                 if field == name and end not in self.unsaid:
                     self.set_end(end, new)
@@ -284,6 +297,16 @@ class State:
                 said += f" {', '.join(unclear)} may use it in a way that cannot be read here, so look at the code."
         self.save(known)
         return said
+
+    def answers(self, name: str) -> list[tuple[ast.AnnAssign, list[ast.Attribute]]]:
+        """Where models fill in this field among several: the line of the class, and where its value is read."""
+        found = {}
+        for node in self.editor.nodes:
+            now, function = self.editor.model_of(node), self.editor.function(node)
+            if now and now[3] and name in now[3][1]:
+                line = next(n for n in self.editor.answer_of(function).body if n.target.id == name)
+                found[id(line)] = line, [n for n in ast.walk(function) if isinstance(n, ast.Attribute) and n.attr == name and getattr(n.value, "id", "") == "answer"]
+        return list(found.values())
 
     def rename_in_prompt(self, node: str, name: str, new: str) -> None:
         """`{draft}` in a prompt, and where the function fills it in."""
@@ -307,6 +330,7 @@ class State:
         """Refuses a new name when the old one also stands somewhere that nobody can be sure about."""
         known = {(source.path, p.lineno, p.col_offset) for pairs in self.used.values() for source, uses in pairs
                  for p in [*uses.reads.get(name, []), *uses.writes.get(name, [])]}
+        known |= {(self.editor.source.path, p.lineno, p.col_offset) for _, given in self.answers(name) for p in given}
         for path in python_files(self.project):
             try:
                 source = self.editor.source if path == self.editor.source.path else self.project.source(path)

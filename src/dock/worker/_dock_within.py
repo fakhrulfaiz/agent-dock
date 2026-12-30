@@ -44,7 +44,7 @@ class Within:
     def __init__(self, function, directory: Path) -> None:
         self.directory = directory
         self.functions: list[tuple[object, Tree]] = []
-        self.ready: dict[int, object] = {}  # graphs that are made already, which it runs
+        self.ready: dict[int, tuple[str, object]] = {}  # graphs that are made already, which it runs, with their names
         self.tools: dict[str, object] = {}
         self.servers = False
         waiting, seen = [function], set()
@@ -54,15 +54,39 @@ class Within:
                 continue
             seen.add(id(one))
             self.functions.append((one, tree))
+            for value, name in self.kept(one, tree):  # in an object, as in self.graph
+                if inspect.ismethod(value):
+                    waiting.append(value)
+                elif is_graph(value):
+                    self.ready[id(value)] = name, value
+                else:
+                    self.take_tools(value)
             for name in dict.fromkeys(n.id for n in ast.walk(tree) if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Load)):
                 self.servers = self.servers or name in SERVERS
                 value = self.value(one, tree, name)
                 if inspect.isfunction(value):
                     waiting.append(inspect.unwrap(value))
-                elif type(getattr(value, "builder", None)).__name__ == "StateGraph":
-                    self.ready[id(value)] = value
+                elif is_graph(value):
+                    self.ready[id(value)] = name, value
                 else:
                     self.take_tools(value)
+
+    def kept(self, function, tree: Tree) -> list[tuple[object, str]]:
+        """What the objects of the agent hold that the function uses. Nothing is worked out: only what is there already."""
+        found, me = {}, getattr(function, "__self__", None)
+        first = tree.args.args[0].arg if me is not None and tree.args.args else None
+        for node in ast.walk(tree):
+            if not isinstance(node, ast.Attribute) or not isinstance(node.value, ast.Name):
+                continue
+            of = me if node.value.id == first else self.value(function, tree, node.value.id)
+            if of is None or inspect.ismodule(of) or inspect.isclass(of) or is_graph(of):
+                continue
+            value = getattr(of, "__dict__", {}).get(node.attr)
+            if value is None and inspect.isfunction(inspect.getattr_static(type(of), node.attr, None)):
+                value = getattr(of, node.attr)
+            if value is not None:
+                found[node.attr] = value, node.attr
+        return list(found.values())
 
     @staticmethod
     def value(function, tree: Tree, name: str):
@@ -80,20 +104,39 @@ class Within:
                 self.tools[one.name] = one
 
 
+def is_graph(value) -> bool:
+    return type(getattr(value, "builder", None)).__name__ == "StateGraph"
+
+
 def within(function, directory: Path, describe: Callable, describe_tool: Callable, describe_graph: Callable) -> dict | None:
-    """The one graph that a function runs, as `graph`, and whether it is an `agent`. None when there is none, or when it is not sure which one."""
+    """The graph that a function runs, as `graph`, and whether it is an `agent`. With several, each is a node of that graph, without lines, as their
+    order is not known. None when there is none, or when one of them cannot be read."""
     found = Within(function, directory)
-    drawn = [(describe_graph(one.builder), one) for one in found.ready.values()]
+    drawn = [(describe_graph(one.builder), name) for name, one in found.ready.values()]
     for of, tree in found.functions:
         for node in ast.walk(tree):
             if called(node) == "StateGraph":
-                drawn.append((written(of, tree, node, found, describe, describe_tool), None))
+                drawn.append((written(of, tree, node, found, describe, describe_tool), name_for(tree, node, of is not found.functions[0][0])))
             elif called(node) in READY and isinstance(node, ast.Call):
-                drawn.append((ready_made(READY[called(node)], tools_of(found, describe_tool)), None))
-    if len(drawn) != 1 or drawn[0][0] is None:
+                drawn.append((ready_made(READY[called(node)], tools_of(found, describe_tool)), name_for(tree, node, of is not found.functions[0][0])))
+    if not drawn or any(graph is None for graph, _ in drawn):
         return None
-    [(graph, _)] = drawn
-    return {"graph": graph, "agent": uses_tools(graph)}
+    if len(drawn) == 1:
+        return {"graph": drawn[0][0], "agent": uses_tools(drawn[0][0])}
+    nodes: dict[str, dict] = {}
+    for graph, name in drawn:
+        own, number = name, 2
+        while own in nodes:
+            own, number = f"{name}_{number}", number + 1
+        nodes[own] = {"id": own, "kind": "agent" if uses_tools(graph) else "graph", "graph": graph}
+    return {"graph": {"nodes": list(nodes.values()), "edges": [], "several": True}, "agent": False}
+
+
+def name_for(tree: Tree, made: ast.Call, by_function: bool) -> str:
+    """What the author calls a graph: the function that makes it, or its variable in the node's own function."""
+    variable = next((n.targets[0].id for n in ast.walk(tree) if isinstance(n, ast.Assign) and any(one is made for one in ast.walk(n.value)) and isinstance(n.targets[0], ast.Name)), "")
+    others = sum(called(n) == "StateGraph" or called(n) in READY for n in ast.walk(tree) if isinstance(n, ast.Call))
+    return tree.name if by_function and others == 1 or not variable else variable
 
 
 def tools_of(found: Within, describe_tool: Callable) -> list[dict]:

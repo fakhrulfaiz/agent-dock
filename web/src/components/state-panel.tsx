@@ -8,6 +8,7 @@ import type { Offers, SharedField } from "@/lib/edits"
 function Users(props: {
   label: string
   nodes: string[]
+  nameOf: (node: string) => string
   onPick: (node: string) => void
 }) {
   if (!props.nodes.length) return null
@@ -21,7 +22,7 @@ function Users(props: {
             className="min-h-6 text-primary hover:underline"
             onClick={() => props.onPick(node)}
           >
-            {node}
+            {props.nameOf(node)}
           </button>
         </dd>
       ))}
@@ -31,6 +32,7 @@ function Users(props: {
 
 export function StatePanel(props: {
   offers: Offers & { state: NonNullable<Offers["state"]> }
+  nameOf: (node: string) => string
   onAction: (at: string, action: string) => void
   onPick: (node: string) => void
   onClose: () => void
@@ -77,8 +79,18 @@ export function StatePanel(props: {
                 </p>
                 {f.note && <p className="text-xs">{f.note}</p>}
                 <dl className="text-xs">
-                  <Users label="Written by" nodes={f.writes} onPick={onPick} />
-                  <Users label="Read by" nodes={f.reads} onPick={onPick} />
+                  <Users
+                    label="Written by"
+                    nodes={f.writes}
+                    nameOf={props.nameOf}
+                    onPick={onPick}
+                  />
+                  <Users
+                    label="Read by"
+                    nodes={f.reads}
+                    nameOf={props.nameOf}
+                    onPick={onPick}
+                  />
                 </dl>
                 {unused(f) && (
                   <p className="text-xs text-muted-foreground">

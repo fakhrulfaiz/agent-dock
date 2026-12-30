@@ -507,6 +507,14 @@ def test_members_and_tasks_of_a_crew(crew_environment, server, tmp_path):
     assert (len(crew["members"]), len(crew["tasks"])) == (count[0] + 1, count[1] + 1)
     assert crew["members"][-1]["backstory"] == 'Says "no" often' and crew["members"][-1]["tools"][0]["name"]
     assert crew["tasks"][-1]["description"] == "Shorten {topic}" and crew["tasks"][-1]["agent"] == len(crew["members"]) - 1
+    # It gets the results of all tasks before it until some are chosen.
+    now = fields_of(bench, f"task-{count[1]}", "change_task")["context"]
+    assert now["value"] == [one for one, _ in now["choices"]] and len(now["value"]) == count[1]
+    bench.do("change_task", f"task-{count[1]}", context=now["value"][:1])
+    assert fields_of(bench, f"task-{count[1]}", "change_task")["context"]["value"] == now["value"][:1]
+    bench.do("change_task", f"task-{count[1]}", context=[])
+    assert fields_of(bench, f"task-{count[1]}", "change_task")["context"]["value"] == []
+    assert [f["prompt"] for f in offered_state(bench)] == ["{topic}"]
     bench.do("remove_task", f"task-{count[1]}")
     bench.do("remove_member", f"member-{count[0]}")
     assert len(bench.picture()["crew"]["members"]) == count[0]
@@ -531,6 +539,63 @@ def test_agents_of_adk(adk_environment, server, tmp_path):
     assert "checker" in [t["name"] for t in tools] and bench.ask("helper", "translator", name="checker", instruction="x", description="y").status_code == 400
 
 
+def offered_state(bench):
+    return bench.http.get(bench.url).json()["state"]["fields"]
+
+
+def fields_of(bench, node, action):
+    offered = bench.http.get(bench.url).json()
+    return {f["name"]: f for one in (offered["nodes"][node] if node else offered["board"]) if one["id"] == action for f in one["fields"]}
+
+
+FLOW = """
+from google.adk.agents import LlmAgent, SequentialAgent
+from google.adk.models import BaseLlm, LlmResponse
+from google.genai import types
+
+class Fake(BaseLlm):
+    async def generate_content_async(self, request, stream=False):
+        yield LlmResponse(content=types.Content(role="model", parts=[types.Part(text=f"<{request.config.system_instruction}>")]))
+
+def build():
+    flow = SequentialAgent(name="flow", sub_agents=[writer, checker])
+    return flow
+
+writer = LlmAgent(name="writer", model=Fake(model="fake"), instruction="Write")
+checker = LlmAgent(name="checker", model=Fake(model="fake"), instruction="Check")
+"""
+
+
+def test_agents_of_adk_keep_answers_and_move(adk_environment, server, tmp_path):
+    from samples import write_with
+    # In one function, as the page reads them; `helper` is made below the flow that is going to use it.
+    code = FLOW.replace("def build():\n", "def build():\n    writer = LlmAgent(name=\"writer\", model=Fake(model=\"fake\"), instruction=\"Write\")\n    checker = LlmAgent(name=\"checker\", model=Fake(model=\"fake\"), instruction=\"Check\")\n").split("\nwriter = ")[0] + "\n"
+    write_with(tmp_path / "agents", "one", code, "language-desk", "adk")
+    dock = server({"DOCK_EDIT": "1"})
+    bench = Bench(dock, "one")
+    assert bench.http.get(bench.url).json()["state"] is None
+    bench.do("change", "writer", instruction="Write", description="", output_key="draft", include_contents="default", tools=[])
+    [kept] = bench.http.get(bench.url).json()["state"]["fields"]
+    assert (kept["name"], kept["prompt"], kept["writes"]) == ("draft", "{draft?}", ["writer"])
+    bench.do("change", "checker", instruction="Check {draft?}", description="", output_key="", include_contents="none", tools=[])
+    said = reply_of(dock.send("one", "a", "hi"))
+    assert "Check <" in said and "Write" in said, said  # what the first one answered is in what the second one is told
+    # Another name reaches those who use it, and it does not go while they do.
+    bench.do("change", "writer", output_key="text")
+    assert fields_of(bench, "checker", "change")["instruction"]["value"] == "Check {text?}"
+    assert "checker still uses" in bench.ask("change", "writer", output_key="").json()["error"]
+    assert "checker still uses" in bench.ask("remove", "writer").json()["error"]
+
+    bench.do("add", name="looker", instruction="Look", description="", output_key="", under="writer → after")
+    assert {"writer → looker", "looker → checker"} <= bench.graph()[1]
+    assert fields_of(bench, "looker", "lines")["from"]["value"] == "writer → after"
+    bench.do("lines", "looker", **{"from": "flow → first"})
+    assert {"__start__ → looker", "looker → writer"} <= bench.graph()[1]
+    bench.do("lines", "looker", **{"from": "writer"})  # now writer hands over to it
+    assert {"writer → looker", "writer → checker", "__start__ → writer"} <= bench.graph()[1]
+    assert dock.send("one", "b", "hi")["status"]["state"].endswith("COMPLETED")
+
+
 def test_the_agent_of_pydantic_ai(pydantic_ai_environment, server, tmp_path):
     copy(tmp_path / "agents", "reminders")
     bench = Bench(server({"DOCK_EDIT": "1", "DEEPSEEK_API_KEY": "k"}), "reminders")
@@ -552,6 +617,14 @@ def test_agents_of_openai_agents(openai_agents_environment, server, tmp_path):
     bench.do("tool", code='def rhyme(word: str) -> str:\n    """Finds a rhyme."""\n    return word', file="words.py", owner="poet")
     tools = next(n for n in bench.picture()["graph"]["nodes"] if n["id"] == "poet tools")["tools"]
     assert [t["name"] for t in tools] == ["current_time", "rhyme"]
+    # Who hands over to whom, also to one that is made further down in the code.
+    assert fields_of(bench, "refunds", "lines")["from"]["value"] == ["front_desk"]
+    bench.do("lines", "refunds", **{"from": ["front_desk", "orders"], "to": []})
+    assert {"front_desk → refunds", "orders → refunds"} <= bench.graph()[1]
+    bench.do("lines", "refunds", **{"from": ["orders"], "to": []})
+    assert "Nobody would hand over to refunds" in bench.ask("lines", "orders", **{"from": ["front_desk"], "to": []}).json()["error"]
+    bench.do("lines", "refunds", **{"from": ["front_desk"], "to": []})
+    assert "orders → refunds" not in bench.graph()[1]
     bench.do("remove", "poet")
     assert bench.graph()[0] == {"front_desk", "orders", "orders tools", "refunds", "refunds tools"}
     bench.do("helper", "refunds", name="checker", instructions="Check it", handoff_description="Checks facts", tools=["calculator"])

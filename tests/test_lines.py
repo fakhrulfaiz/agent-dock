@@ -156,3 +156,56 @@ def test_a_prompt_in_code_of_the_author(server, tmp_path):
     assert 'content="Shorten {sketch}".replace("{sketch}", given.get("sketch") or "")' in file.read_text(encoding="utf-8")
     bench.do("change", "simplify", prompt="Be short")
     assert 'SystemMessage(content="Be short")' in file.read_text(encoding="utf-8")
+
+
+FILLS = """
+from langchain_core.language_models import BaseChatModel
+from langchain_core.messages import AIMessage
+from langchain_core.outputs import ChatGeneration, ChatResult
+
+class ChatFake(BaseChatModel):
+    model: str = ""
+    _llm_type = "fake"
+
+    def bind_tools(self, tools, **kwargs):
+        return self.bind(asked=tools[0].model_json_schema())
+
+    def _generate(self, messages, *args, asked=None, **kwargs):
+        if asked is None:
+            return ChatResult(generations=[ChatGeneration(message=AIMessage("plain"))])
+        given = {name: 7 if about["type"] == "integer" else f"a {name}" for name, about in asked["properties"].items()}
+        return ChatResult(generations=[ChatGeneration(message=AIMessage("", tool_calls=[{"name": asked["title"], "args": given, "id": "1"}]))])
+"""
+
+
+def test_an_answer_fills_several_fields(server, tmp_path):
+    folder = write_agent(tmp_path / "agents", "one", TALK, "")
+    (folder / "langchain_fake.py").write_text(FILLS, encoding="utf-8")
+    dock = server({"DOCK_EDIT": "1"})
+    bench, file = Bench(dock, "one"), folder / "graph.py"
+    offered = fields(dock, bench, "simplify", "change")
+    assert dict(offered["fills"]["choices"]) == {"sketch": "sketch", "tries": "tries"}
+    assert bench.ask("change", "simplify", prompt="Say", reads="messages", writes=":fields").status_code == 400
+    bench.do("change", "simplify", prompt="Say", reads="messages", writes=":fields", fills=["sketch", "tries"], more="title, summary")
+    code = file.read_text(encoding="utf-8")
+    assert "class SimplifyAnswer(BaseModel):\n    sketch: str\n    tries: int\n    title: str\n    summary: str\n" in code
+    assert reply_of(dock.send("one", "a", "hi")) == "refined a sketch"
+    offered = fields(dock, bench, "simplify", "change")
+    assert offered["writes"]["value"] == ":fields" and offered["fills"]["value"] == ["sketch", "tries", "title", "summary"]
+    state = {f["name"]: f["writes"] for f in dock.http.get(bench.url).json()["state"]["fields"]}
+    assert "simplify" in state["title"] and "simplify" in state["sketch"]
+
+    # Another name and kind reach the class too, and the page still knows the node.
+    bench.do("change_field", "state:sketch", name="outline")
+    bench.do("change_field", "state:summary", name="summary", kind="list")
+    code = file.read_text(encoding="utf-8")
+    assert "    outline: str\n" in code and '"outline": answer.outline' in code and "    summary: list[str]\n" in code
+    assert fields(dock, bench, "simplify", "change")["fills"]["value"] == ["outline", "tries", "title", "summary"]
+
+    bench.do("change", "simplify", prompt="Say", reads="messages", writes="outline")
+    assert "SimplifyAnswer" not in file.read_text(encoding="utf-8")
+    bench.do("add", name="look", what="model", prompt="Look", reads=":nothing", writes=":fields", more="found", after="refine")
+    assert "class LookAnswer(BaseModel):\n    found: str\n" in file.read_text(encoding="utf-8")
+    assert dock.send("one", "b", "hi")["status"]["state"].endswith("COMPLETED")
+    bench.do("remove", "look")
+    assert "LookAnswer" not in file.read_text(encoding="utf-8")

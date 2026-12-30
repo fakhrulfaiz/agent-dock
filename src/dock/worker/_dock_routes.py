@@ -18,12 +18,17 @@ deciding: ContextVar = ContextVar("deciding", default=None)
 plain = {"tools"}  # the nodes that run tools: that a model called one is told by the tool itself
 
 
+def places(space) -> list[str]:
+    """The steps that something is inside of, each as `node:id`. LangGraph puts a bare number between them for the second graph that one node runs."""
+    return [part for part in (space.split("|") if isinstance(space, str) else space or ()) if ":" in part]
+
+
 class Choice:
     """One decision. It is told from when a model is asked, as that takes time, or else once it is made."""
 
     def __init__(self, emit, config: dict) -> None:
         self.emit, self.id, self.told, self.said = emit, str(uuid.uuid4()), False, []
-        space = str((config.get("metadata") or {}).get("langgraph_checkpoint_ns") or "").split("|")
+        space = places((config.get("metadata") or {}).get("langgraph_checkpoint_ns"))
         self.parent = space[-2].rsplit(":", 1)[-1] if len(space) > 1 else None
         self.source = (config.get("metadata") or {}).get("langgraph_node") or START
 

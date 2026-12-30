@@ -62,7 +62,7 @@ import {
   type Picture,
   type Placed,
 } from "@/lib/layout"
-import { progressOf, type Progress } from "@/lib/progress"
+import { inPicture, progressOf, type Progress } from "@/lib/progress"
 import { pauses } from "@/lib/pauses"
 import { linkTo } from "@/lib/route"
 import type { Agent, Inside } from "@/lib/types"
@@ -480,7 +480,10 @@ function Board({ agent, inside }: { agent: Agent; inside: Inside }) {
   const pin = dock.pinned.get(agent.id)
   const pinned = pin?.turns === chat.turns.length ? pin : null
   const foreign = !pinned && mine?.state !== "running" && other ? other : null
-  const steps = pinned?.steps ?? foreign?.steps ?? mine?.steps ?? []
+  const steps = inPicture(
+    pinned?.steps ?? foreign?.steps ?? mine?.steps ?? [],
+    inside.graph
+  )
   const own = dock.runs.find((r) => r.task === chat.task)
   const state = pinned
     ? pinned.state
@@ -828,6 +831,7 @@ function Board({ agent, inside }: { agent: Agent; inside: Inside }) {
         ) : sharing && offers && shared ? (
           <StatePanel
             offers={{ ...offers, state: shared }}
+            nameOf={nameAt}
             onAction={start}
             onPick={(node) => {
               share(false)

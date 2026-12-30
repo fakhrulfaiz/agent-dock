@@ -50,6 +50,9 @@ When the function of a node makes a graph of its own and runs it, the picture sh
 out there, not made in a loop. `create_agent` and `create_react_agent` are known too. A node whose model goes to its tools and back is shown as an agent; one that only asks a model is a step. Tools of
 MCP servers are known only once the agent runs.
 
+A node that runs several graphs shows each one, without lines between them, as the code does not say plainly which comes first. A graph can also be kept in an object, as in `self.graph`. When two of them have
+a node with the same name, a run does not show which of the two it was.
+
 ## The state
 
 The state is what the nodes share. Each node reads fields from it, and returns the fields it wants to change. It is a class in your code:

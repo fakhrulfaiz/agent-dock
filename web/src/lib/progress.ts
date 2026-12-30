@@ -1,6 +1,6 @@
 // What a run did so far, seen on the picture: the state of each node, and the lines that were taken.
 import type { Line, Picture } from "./layout"
-import type { Crew, Step, StepState } from "./types"
+import type { Crew, Graph, Step, StepState } from "./types"
 
 export type Lit = {
   state: StepState
@@ -19,6 +19,32 @@ const graphOf = (s: Step) => s.path.slice(0, -s.name.length)
 
 /** What a graph chose at a fork, which is told as a step but is no node (_dock_routes.py). */
 export const isChoice = (s: Step) => s.path.endsWith(" →")
+
+/** Steps say only which node they are inside. When that one runs several graphs, the one with a node of that name is meant, if there is just one. */
+export function inPicture(steps: Step[], graph?: Graph | null): Step[] {
+  const placed = (path: string[], here?: Graph | null): string[] => {
+    if (!path.length || !here) return path
+    const [first, ...rest] = path
+    if (here.several) {
+      const fit = here.nodes.filter((n) =>
+        n.graph?.nodes.some((inner) => inner.id === first)
+      )
+      return fit.length === 1
+        ? [fit[0].id, ...placed(path, fit[0].graph)]
+        : path
+    }
+    const node = here.nodes.find((n) => n.id === first)
+    return [first, ...placed(rest, node?.graph)]
+  }
+  return steps.map((s) => {
+    const end = isChoice(s) ? " →" : ""
+    const path = placed(
+      s.path.slice(0, s.path.length - end.length).split(":"),
+      graph
+    )
+    return { ...s, path: path.join(":") + end }
+  })
+}
 
 export function progressOf(
   picture: Picture,
@@ -97,9 +123,11 @@ export function progressOf(
     if (drawn.has(back) && s.state === "done") lines.add(back)
   }
   for (const [above, group] of groups) {
-    const done = above
-      ? nodes.get(above.slice(0, -1))?.state === "done"
-      : completed
+    // One of several graphs of a node has no step of its own, so that of the node counts.
+    let outer = above.slice(0, -1)
+    while (outer && !nodes.has(outer))
+      outer = outer.slice(0, Math.max(outer.lastIndexOf(":"), 0))
+    const done = outer ? nodes.get(outer)!.state === "done" : completed
     if (!done) continue
     for (const line of into.get(`${above}__end__`) ?? [])
       if (group.now.some((s) => s.path === line.from)) lines.add(line.id)

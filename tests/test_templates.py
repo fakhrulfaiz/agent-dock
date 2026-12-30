@@ -97,8 +97,9 @@ def installed(folder):
 
 
 def steps_of(service):
+    """The nodes that ran, without what was chosen between them."""
     run = service.http.get("/agents/one/runs").json()["runs"][0]
-    return [s["name"] for s in service.http.get(f"/agents/one/runs/{run['id']}").json()["steps"]]
+    return [s["name"] for s in service.http.get(f"/agents/one/runs/{run['id']}").json()["steps"] if not s["path"].endswith(" →")]
 
 
 def test_reflection_writes_again_with_the_faults_until_the_most_drafts(agent):

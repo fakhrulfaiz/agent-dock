@@ -122,7 +122,7 @@ const WAY = " → " // between a node and one of its ways out
 
 /** The nodes that a new or changed node comes after, as far as the form says. */
 export function sourcesOf(offers: Offers, editing: Editing, now: Values) {
-  const from = now.after ?? now.from
+  const from = now.after ?? now.under ?? now.from
   if (from?.length) return ([from].flat() as string[]).map(nodeOf)
   if (editing.at.includes(WAY)) return [nodeOf(editing.at)]
   return leadTo(offers, editing.at)
@@ -130,9 +130,11 @@ export function sourcesOf(offers: Offers, editing: Editing, now: Values) {
 const nodeOf = (place: string) => place.split(WAY)[0]
 const leadTo = (offers: Offers, node: string) =>
   (
-    (offers.nodes[node]
-      ?.find((a) => a.id === "lines")
-      ?.fields.find((f) => f.name === "from")?.value ?? []) as string[]
+    [
+      offers.nodes[node]
+        ?.find((a) => a.id === "lines")
+        ?.fields.find((f) => f.name === "from")?.value ?? [],
+    ].flat() as string[]
   ).map(nodeOf)
 
 /** What the nodes before return, by node, then all other fields of the state. A router returns nothing, so what came before it counts. */

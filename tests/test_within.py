@@ -95,3 +95,43 @@ def test_an_agent_made_in_a_function(server, tmp_path):
 def test_what_else_a_function_can_run(server, tmp_path, work, kind):
     write_agent(tmp_path / "agents", "one", HEAD + work + TAIL, "input: text\noutput: text\n")
     assert picture(server({}))["executor"]["kind"] == kind
+
+
+TWO = """
+def research(text):
+    builder = StateGraph(Talk)
+    builder.add_node("model", make_model([look]))
+    builder.add_node("tools", use_tools)
+    builder.add_edge(START, "model")
+    builder.add_conditional_edges("model", goes_on)
+    builder.add_edge("tools", "model")
+    return builder.compile().invoke({"messages": [AIMessage(text)]})["messages"][-1].content
+
+class Desk:
+    def __init__(self):
+        self.graph = StateGraph(State).add_node("polish", choose).add_edge(START, "polish").add_edge("polish", END).compile()
+
+    def run(self, text):
+        return self.graph.invoke({"text": text})["text"]
+
+desk = Desk()
+
+def executor(state):
+    return {"text": desk.run(research(state["text"]))}
+"""
+
+
+def test_a_function_that_runs_several_graphs(server, tmp_path):
+    write_agent(tmp_path / "agents", "one", HEAD + TWO + TAIL, "input: text\noutput: text\n")
+    dock = server({"DOCK_EDIT": "1"})
+    node = picture(dock)["executor"]
+    inner = {n["id"]: n for n in node["graph"]["nodes"]}
+    assert node["kind"] == "graph" and node["graph"]["several"] and node["graph"]["edges"] == []
+    assert {name: n["kind"] for name, n in inner.items()} == {"research": "agent", "graph": "graph"}
+    assert "polish" in [n["id"] for n in inner["graph"]["graph"]["nodes"]]
+    assert reply_of(dock.send("one", "a", "tea")) == "done tea!"
+    assert "lines" in [a["id"] for a in dock.http.get("/agents/one/edits").json()["nodes"]["executor"]]  # the graphs inside do not stand in its way
+    # LangGraph counts the graphs that one node runs; the steps of the second one have a place like any other.
+    [run] = dock.http.get("/agents/one/runs").json()["runs"]
+    paths = [s["path"] for s in dock.http.get(f"/agents/one/runs/{run['id']}").json()["steps"]]
+    assert paths.count("executor:model") == 2 and "executor:polish" in paths

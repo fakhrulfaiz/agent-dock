@@ -39,8 +39,11 @@ import { linkTo } from "@/lib/route"
 import type { Agent, Step } from "@/lib/types"
 import { cn } from "@/lib/utils"
 
-/** Puts text into the prompt or the code that is open. */
-type Insert = React.RefObject<((text: string) => void) | null>
+/** Puts text into the prompt or the code that was used last. */
+type Insert = React.RefObject<{
+  id: string
+  put: (text: string) => void
+} | null>
 const MANY = 10 // choices, before they can be searched
 
 export function EditPanel(props: {
@@ -63,11 +66,13 @@ export function EditPanel(props: {
   const [busy, setBusy] = useState(false)
   const panel = useRef<HTMLElement>(null)
   const title = action.label
-  const isLarge = action.fields.some((f) => f.words)
+  const isLarge = action.fields.some((f) => /^(text|code)$/.test(f.type))
   const offers = dock.bench(agent.id)?.offers
   // A prompt or code needs room, and what it can use beside it.
   const text = shown.find((f) => f.words)
   const sources = offers ? sourcesOf(offers, editing, now) : []
+  const words = offers && text && wordsFrom(offers, sources, editing.at)
+  const hasWords = Boolean(words?.groups.length || words?.others.length)
   const insertRef: Insert = useRef(null)
   const own = offers && editing.at in offers.nodes ? editing.at : sources[0]
   const last = props.steps.findLast((s) => s.path === own)
@@ -236,22 +241,22 @@ export function EditPanel(props: {
             className={cn(
               "min-h-0 flex-1",
               isLarge
-                ? "grid grid-cols-[15rem_minmax(0,1fr)_17rem] divide-x max-[860px]:block max-[860px]:overflow-y-auto"
+                ? cn(
+                    "grid divide-x max-[860px]:block max-[860px]:overflow-y-auto",
+                    hasWords
+                      ? "grid-cols-[15rem_minmax(0,1fr)_17rem]"
+                      : "grid-cols-[minmax(0,1fr)_17rem]"
+                  )
                 : "contents"
             )}
           >
-            {isLarge && (
+            {isLarge && hasWords && words && text?.words && (
               <div className="min-h-0 overflow-y-auto p-3">
-                {offers && text?.words && (
-                  <StateWords
-                    words={{
-                      ...wordsFrom(offers, sources, editing.at),
-                      nameOf: props.nameOf,
-                    }}
-                    as={text.words}
-                    onPick={(word) => insertRef.current?.(word)}
-                  />
-                )}
+                <StateWords
+                  words={{ ...words, nameOf: props.nameOf }}
+                  as={text.words}
+                  onPick={(word) => insertRef.current?.put(word)}
+                />
               </div>
             )}
             <div className="grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)] content-start gap-4 overflow-y-auto p-3">
@@ -263,6 +268,7 @@ export function EditPanel(props: {
                   key={keyOf(field)}
                   field={field}
                   insertRef={insertRef}
+                  isOnly={shown.filter((f) => f.words).length === 1}
                   onChange={(value) =>
                     props.onChange({
                       ...editing,
@@ -354,6 +360,7 @@ export function EditPanel(props: {
 function Control(props: {
   field: EditField & { now: Value }
   insertRef?: Insert
+  isOnly?: boolean // the one prompt of its form
   onChange: (value: Value) => void
 }) {
   const { field, onChange } = props
@@ -412,7 +419,10 @@ function Control(props: {
       onSave={() => setLarge(false)}
       onReady={(editor) => {
         if (insertRef && field.words)
-          insertRef.current = editor && ((text) => editor.insert(text))
+          insertRef.current = editor && {
+            id: field.name,
+            put: (text) => editor.insert(text),
+          }
       }}
     />
   )
@@ -455,6 +465,7 @@ function Control(props: {
           field.words ? (
             <Prompt
               id={id}
+              isOnly={props.isOnly ?? false}
               required={required}
               value={value}
               insertRef={props.insertRef}
@@ -522,32 +533,46 @@ function Control(props: {
 /** A prompt, which fields of the state can be put into. */
 function Prompt(props: {
   id: string
+  isOnly: boolean // it gets all the room
   required: boolean
   value: string
   insertRef?: Insert
   onChange: (value: string) => void
 }) {
   const { value, insertRef, onChange } = props
+  const { id } = props
   const area = useRef<HTMLTextAreaElement>(null)
+  const used = useRef(false) // before that, the place of the cursor says nothing
+  const put = (text: string) => {
+    const on = area.current!
+    const [from, to] = used.current
+      ? [on.selectionStart, on.selectionEnd]
+      : [value.length, value.length]
+    onChange(value.slice(0, from) + text + value.slice(to))
+    requestAnimationFrame(() => {
+      on.focus()
+      on.setSelectionRange(from + text.length, from + text.length)
+    })
+  }
   useEffect(() => {
     if (!insertRef) return
-    insertRef.current = (text) => {
-      const on = area.current!
-      const { selectionStart: from, selectionEnd: to } = on
-      onChange(value.slice(0, from) + text + value.slice(to))
-      requestAnimationFrame(() => {
-        on.focus()
-        on.setSelectionRange(from + text.length, from + text.length)
-      })
+    if (insertRef.current && insertRef.current.id !== id) return
+    insertRef.current = { id, put }
+    return () => {
+      if (insertRef.current?.put === put) insertRef.current = null
     }
   })
   return (
     <Textarea
       ref={area}
-      id={props.id}
+      id={id}
       required={props.required}
-      rows={14}
-      className="min-h-64 text-base leading-relaxed"
+      rows={props.isOnly ? 14 : 5}
+      className={cn("text-base leading-relaxed", props.isOnly && "min-h-64")}
+      onSelect={() => (used.current = true)}
+      onFocus={() => {
+        if (insertRef) insertRef.current = { id, put }
+      }}
       value={value}
       onChange={(e) => onChange(e.target.value)}
     />

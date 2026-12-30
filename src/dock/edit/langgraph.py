@@ -5,6 +5,7 @@ from __future__ import annotations
 import ast
 import keyword
 import re
+from collections.abc import Sequence
 
 from dock.edit import Action, Field, Offers, Project, filled, model_fields, servers_field, tools_field
 from dock.edit.pieces import (
@@ -12,7 +13,7 @@ from dock.edit.pieces import (
 )
 from dock.edit.routers import NOTHING, OTHERWISE, RULES, Router, chooser, routers_in, same
 from dock.edit.source import Source, called, from_server, names_in, option, text_in
-from dock.edit.state import LIST, State, kind_of, may_miss
+from dock.edit.state import ANSWERS, LIST, State, kind_of, may_miss
 from dock.files import FileProblem
 from dock.starters import TOOLS, Model, literal
 
@@ -29,6 +30,7 @@ WRITE, FOUND = {"what": "function"}, {"what": "found"}
 LAST, ALONE = ":last", ":nothing"
 LAST_WORD = "last_message"  # in a prompt: {last_message}
 WAY = " → "  # between a node and one of its ways out, as in `choose → refund`
+SEVERAL = ":fields"  # an answer that fills several fields of the state
 MORE = "+"  # a way that is not there yet
 
 
@@ -123,7 +125,10 @@ class Editor:
         apart = {id(one) for n in others for one in ast.walk(n)}
         for node in ast.walk(inside or source.tree):
             if isinstance(node, ast.Attribute) and node.attr in BUILDS and node not in calls and id(node) not in apart:
-                if getattr(node.value, "id", "") == builder or isinstance(node.value, ast.Call):
+                first = node.value  # of lines in one, as in StateGraph(State).add_node(…).add_edge(…)
+                while isinstance(first, ast.Call) and isinstance(first.func, ast.Attribute):
+                    first = first.func.value
+                if getattr(first, "id", "") == builder or isinstance(first, ast.Call) and called(first) != "StateGraph":
                     raise unusual(f"line {node.lineno} of {source.path}")
         for function, (statement, call) in calls.items():
             if function.attr in BUILDS:
@@ -450,14 +455,41 @@ class Editor:
             fields[2:2] = where  # what the node can use depends on it
         return fields
 
-    @staticmethod
-    def model_ends(state: dict, reads: str, writes: str, when: dict | None = None) -> list[Field]:
+    def model_ends(self, state: dict, reads: str, writes: str, when: dict | None = None, fills: Sequence[str] = ()) -> list[Field]:
         """What a model gets beside its prompt, and where its answer goes."""
         texts = [(n, n) for n in state["texts"]]
         talk = state["messages"]
         gets = [*([("messages", "The whole conversation"), (LAST, "Only the last message")] if talk else []), *texts, (ALONE, "Only the prompt")]
-        goes = [*([("messages", "The conversation")] if talk else []), *texts]
-        return [Field("reads", "Gets", "choice", reads, choices=gets, when=when), Field("writes", "Answer goes in", "choice", writes, choices=goes, when=when)]
+        goes = [*([("messages", "The conversation")] if talk else []), *texts, (SEVERAL, "Several fields")]
+        fields = [Field("reads", "Gets", "choice", reads, choices=gets, when=when), Field("writes", "Answer goes in", "choice", writes, choices=goes, when=when)]
+        when, there = {**(when or {}), "writes": SEVERAL}, [(n, n) for n in self.answerable(state)]
+        if there:
+            fields.append(Field("fills", "Fields", "tools", list(fills), required=False, choices=there, when=when))
+        return [*fields, Field("more", "New fields", note="Text. Such as title, summary", required=False, when=when)]
+
+    def answerable(self, state: dict) -> list[str]:
+        """The fields that a model can fill in."""
+        counters = {r.counter for r in self.routers.values()}
+        return [n for n, (line, _) in state["fields"].items() if n != "messages" and n not in counters and kind_of(line.annotation) in ANSWERS]
+
+    def fills(self, name: str, state: dict, values: dict) -> list[str]:
+        """The fields an answer goes in. New ones are added to the state."""
+        new = list(dict.fromkeys(re.split(r"[\s,]+", values["more"].strip()))) if values["more"].strip() else []
+        if name in new:
+            raise FileProblem(f"There is a node called {name}. A field needs another name")
+        if bad := next((n for n in [*values.get("fills", []), *new] if n.startswith("_")), None):
+            raise FileProblem(f"A model cannot fill in {bad}, as it starts with _")
+        if new:
+            State(self).add_all(new, "text")
+        found = [*values.get("fills", []), *new]
+        if not found:
+            raise FileProblem("Choose at least one field that the answer goes in")
+        return found
+
+    def answer_class(self, name: str, state: dict, fills: list[str]) -> str:
+        self.source.need("pydantic", "BaseModel")
+        lines = "".join(f"    {one}: {ANSWERS[kind_of(state['fields'][one][0].annotation)] if one in state['fields'] else 'str'}\n" for one in fills)
+        return f"class {name}(BaseModel):\n{lines}"
 
     def mates(self) -> list[tuple[str, str]]:
         """Other agents a node can ask: those that take a text, and would not wait for this one."""
@@ -490,7 +522,8 @@ class Editor:
         if prompt is None:
             return []
         ends = self.model_of(name)
-        return [Field("prompt", "Prompt", "text", prompt.value.strip(), words="prompt"), *(self.model_ends(self.state(), *ends[:2]) if ends else [])]
+        return [Field("prompt", "Prompt", "text", prompt.value.strip(), words="prompt"),
+                *(self.model_ends(self.state(), *ends[:2], fills=ends[3][1] if ends[3] else ()) if ends else [])]
 
     def limit_fields(self, name: str) -> list[Field]:
         """How often a node is tried and how long it may take, when the code says it plainly or not at all."""
@@ -566,8 +599,9 @@ class Editor:
             code += f".replace({literal('{' + word + '}')}, {value})"
         return code
 
-    def model_code(self, name: str, state: dict, prompt: str, text: str, typed: str, llm: str, reads: str, writes: str) -> str:
-        """The function of a model with a prompt."""
+    def model_code(self, name: str, state: dict, prompt: str, text: str, typed: str, llm: str, reads: str, writes: str,
+                   answer: tuple[str, list[str]] | None = None) -> str:
+        """The function of a model with a prompt. `answer` is the class with the fields it fills in, when there are several."""
         said, talk = prompt + self.fill(text), "state.messages" if state["style"] == "attribute" else 'state["messages"]'
         if reads == ALONE:
             ask = f"[HumanMessage({said})]"
@@ -575,14 +609,17 @@ class Editor:
             ask = f"[SystemMessage({said}), *{talk}]"
         else:
             ask = f"[SystemMessage({said}), HumanMessage({f'{talk}[-1].text' if reads == LAST else self.reading(state, reads)})]"
-        if writes == "messages":
+        if answer:
+            given = ", ".join(f"{literal(one)}: answer.{one}" for one in answer[1])
+            body = f"    answer = await llm.with_structured_output({answer[0]}).ainvoke({ask})\n    return {{{given}}}\n"
+        elif writes == "messages":
             body = f'    return {{"messages": [await llm.ainvoke({ask})]}}\n'
         else:
             body = f'    answer = await llm.ainvoke({ask})\n    return {{"{writes}": answer.text}}\n'
         return f"async def {name}({typed}, config: RunnableConfig):\n    llm = {llm}\n{body}"
 
-    def model_of(self, name: str) -> tuple[str, str, str] | None:
-        """What a model gets, where its answer goes, and the code of the model, when its function is still as it was made here."""
+    def model_of(self, name: str) -> tuple[str, str, str, tuple[str, list[str]] | None] | None:
+        """What a model gets, where its answer goes, the code of the model, and the class of an answer with several fields, when its function is still as it was made here."""
         function, there, state = self.function(name), self.prompt_at(name), self.state()
         if not function or not there or not state or not function.args.args:
             return None
@@ -594,8 +631,18 @@ class Editor:
         for reads in [*(["messages", LAST] if state["messages"] else []), *state["texts"], ALONE]:
             for writes in [*(["messages"] if state["messages"] else []), *state["texts"]]:
                 if same(function, self.model_code(function.name, state, bare.id, there[0].value, typed, code, reads, writes)):
-                    return reads, writes, code
+                    return reads, writes, code, None
+            made = self.answer_of(function)
+            answer = (made.name, [n.target.id for n in made.body]) if made else None
+            if answer and set(answer[1]) <= set(self.answerable(state)) and same(function, self.model_code(function.name, state, bare.id, there[0].value, typed, code, reads, SEVERAL, answer)):
+                return reads, SEVERAL, code, answer
         return None
+
+    def answer_of(self, function) -> ast.ClassDef | None:
+        """The class that says which fields a model fills in."""
+        names = {c.args[0].id for c in ast.walk(function) if called(c) == "with_structured_output" and c.args and isinstance(c.args[0], ast.Name)} if function else set()
+        return next((n for n in self.source.tree.body if isinstance(n, ast.ClassDef) and {n.name} == names and [getattr(b, "id", "") for b in n.bases] == ["BaseModel"]
+                     and all(isinstance(line, ast.AnnAssign) and isinstance(line.target, ast.Name) for line in n.body)), None)
 
     def tool_part(self, name: str) -> tuple[ast.Expr, str, str] | None:
         """For a model that uses tools_condition and nothing else: that line, the node with its tools, and where it goes without them."""
@@ -1197,8 +1244,12 @@ class Editor:
         else:
             prompt, reads = self.constant(f"{name.upper()}_PROMPT"), values["reads"]
             self.need_messages(reads)
-            made = self.model_code(name, state, prompt, values["prompt"], typed, self.llm() or self.new_llm(values), reads, values["writes"])
-            code = f"{prompt} = {literal(values['prompt'])}\n\n\n{made}"
+            answer, extra = None, ""
+            if values["writes"] == SEVERAL:
+                answer = self.constant("".join(part[:1].upper() + part[1:] for part in name.split("_")) + "Answer"), self.fills(name, state, values)
+                extra = self.answer_class(answer[0], state, answer[1]) + "\n\n"
+            made = self.model_code(name, state, prompt, values["prompt"], typed, self.llm() or self.new_llm(values), reads, values["writes"], answer)
+            code = f"{prompt} = {literal(values['prompt'])}\n\n\n{extra}{made}"
         if code:
             source.put_before(self.made, code)
         source.add_after(self.last(self.nodes.values()), f"{self.builder}.add_node({literal(name)}, {runs})\n")
@@ -1391,7 +1442,17 @@ class Editor:
             if now and "reads" in values:
                 self.need_messages(values["reads"])
                 source.replace(constant, literal(text))
-                source.replace_lines(function, self.model_code(function.name, self.state(), bare.id, text, source.of(function.args.args[0]), now[2], values["reads"], values["writes"]))
+                state, there, answer, extra = self.state(), self.answer_of(function), None, ""
+                if values["writes"] == SEVERAL:
+                    name = there.name if there else self.constant("".join(part[:1].upper() + part[1:] for part in function.name.split("_")) + "Answer")
+                    answer = name, self.fills(at, state, values)
+                    if there:
+                        source.replace_lines(there, self.answer_class(name, state, answer[1]))
+                    else:
+                        extra = self.answer_class(name, state, answer[1]) + "\n\n"
+                elif there and len(source.used(there.name)) == 1:
+                    source.drop(there)
+                source.replace_lines(function, extra + self.model_code(function.name, state, bare.id, text, source.of(function.args.args[0]), now[2], values["reads"], values["writes"], answer))
                 return ""
             given = next((a.arg for a in [*function.args.posonlyargs, *function.args.args]), "state")
             source.replace(used, (literal(text) if bare is constant else source.of(bare)) + self.fill(text, given))
@@ -1418,6 +1479,8 @@ class Editor:
         if function and len(source.used(function.name)) == 1:
             source.drop(function)
             inside = {id(n) for n in ast.walk(function)}
+            if (answer := self.answer_of(function)) and len(source.used(answer.name)) == 1:
+                source.drop(answer)
             for statement in source.tree.body:
                 target = statement.targets[0] if isinstance(statement, ast.Assign) and len(statement.targets) == 1 else None
                 used = source.used(target.id) if isinstance(target, ast.Name) else []

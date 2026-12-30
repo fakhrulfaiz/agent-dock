@@ -189,7 +189,11 @@ export type GraphEdge = {
   conditional?: boolean
   label?: string
 }
-export type Graph = { nodes: GraphNode[]; edges: GraphEdge[] }
+export type Graph = {
+  nodes: GraphNode[]
+  edges: GraphEdge[]
+  several?: boolean // each node is a graph that the node around them runs, in an order that is not known
+}
 export type Crew = {
   process: string
   members: {
