@@ -106,12 +106,13 @@ def test_a_run_ends_when_its_time_is_over(sample):
     kind, server, directory, lines = sample
     dock = server()
     dock.send("sample", "c0", "first")  # an agent somewhere else has to start too, which on a slow computer takes longer than the limit
-    with open(directory / "agent.yaml", "a", encoding="utf-8") as file:
-        file.write("limits: {minutes: 0.05}\n")
+    about = (directory / "agent.yaml").read_text(encoding="utf-8")
+    (directory / "agent.yaml").write_text(about + "limits: {minutes: 0.05}\n", encoding="utf-8")
     name = dock.http.get("/agents").json()["agents"][0]["name"]
     ended = dock.send("sample", "c1", "hang")
     assert (state_of(ended), said(ended)) == ("FAILED", f"{name} was stopped: it worked longer than 0.05 minutes")
     assert "start hang" in lines()
+    (directory / "agent.yaml").write_text(about, encoding="utf-8")  # it starts again, which can take longer than the limit
     assert reply_of(dock.send("sample", "c1", "next")) == "got next"
     assert [r["status"] for r in dock.http.get("/agents/sample/runs").json()["runs"]] == ["completed", "failed", "completed"]
 

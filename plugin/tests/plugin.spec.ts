@@ -41,12 +41,12 @@ beforeAll(async () => {
     },
     stdio: ['pipe', 'ignore', 'ignore'],
   })
-  for (let i = 0; i < 200; i++) {
+  for (let i = 0; i < 1200; i++) {
     if (await fetch(`http://127.0.0.1:${port}/healthz`).then(r => r.ok, () => false)) return
     await new Promise(resolve => setTimeout(resolve, 50))
   }
   throw new Error('dock serve did not start')
-}, 30_000)
+}, 90_000) // Windows can take long for the first start
 
 afterAll(async () => {
   const ended = new Promise(resolve => server.once('exit', resolve))

@@ -11,7 +11,7 @@ import pytest
 
 from dock import knowledge
 from dock.front import cookies_of, under
-from helpers import wait_until, write_agent
+from helpers import SLOW, fetch, visitor, wait_until, write_agent
 
 CODE = '''
 from typing import TypedDict
@@ -89,14 +89,14 @@ def opened(dock, name="shop"):
 def test_a_person_comes_in_with_a_ticket_that_works_once(shop):
     found = go(shop)
     assert found["pages"] and [a["app"] for a in shop.http.get("/agents").json()["agents"]] == [None, "pages"]
-    assert httpx.get(found["address"]).status_code == 401
+    assert fetch("GET", found["address"]).status_code == 401
     ticket = opened(shop)
-    assert httpx.get(ticket.replace("/shop/", "/other/")).status_code == 401
+    assert fetch("GET", ticket.replace("/shop/", "/other/")).status_code == 401
     ticket = opened(shop)
-    with httpx.Client(follow_redirects=True) as person:
+    with visitor() as person:
         page = person.get(ticket + "&tab=2")
         assert page.status_code == 200 and page.url.query == b"tab=2" and page.json()["path"] == "/?tab=2"
-        assert httpx.get(ticket).status_code == 401
+        assert fetch("GET", ticket).status_code == 401
         assert "frame-src http://127.0.0.1:" in shop.http.get("/").headers["content-security-policy"]
         assert f"frame-ancestors 'self' {shop.url}" in page.headers["content-security-policy"]
         assert not {"x-frame-options", "strict-transport-security"} & set(page.headers)
@@ -110,37 +110,37 @@ def test_a_person_comes_in_with_a_ticket_that_works_once(shop):
 def test_what_the_app_sees_and_what_its_links_become(shop):
     found = go(shop)
     host = found["address"].split("/")[2]
-    with httpx.Client() as person:
+    with httpx.Client(timeout=30 * SLOW) as person:
         person.get(opened(shop))
         door = person.cookies["dock_door"]
         cookie = f"dock_door={door}; agentry_session=secret; dock.shop.session=mine; dock.other.session=theirs"
-        seen = httpx.get(found["address"] + "a%2Fb?x=1&x=2", headers={"Cookie": cookie, "Origin": f"http://{host}", "Referer": f"http://{host}/shop/app/list?p=1", "X-Forwarded-For": "1.2.3.4"})
+        seen = fetch("GET", found["address"] + "a%2Fb?x=1&x=2", headers={"Cookie": cookie, "Origin": f"http://{host}", "Referer": f"http://{host}/shop/app/list?p=1", "X-Forwarded-For": "1.2.3.4"})
         told = seen.json()
         own = f"127.0.0.1:{found['port']}"
         assert (told["path"], told["host"], told["origin"], told["referer"]) == ("/a%2Fb?x=1&x=2", own, f"http://{own}", f"http://{own}/list?p=1")
         assert told["cookie"] == "session=mine" and "x-forwarded-for" not in told and told["x-forwarded-prefix"] == "/shop/app"
         assert "secret" not in seen.text and door not in seen.text
-        assert httpx.get(found["address"], headers={"Cookie": cookie, "Origin": "https://evil.example"}).json()["origin"] == "https://evil.example"
-        moved = httpx.get(found["address"] + "old", headers={"Cookie": cookie})
+        assert fetch("GET", found["address"], headers={"Cookie": cookie, "Origin": "https://evil.example"}).json()["origin"] == "https://evil.example"
+        moved = fetch("GET", found["address"] + "old", headers={"Cookie": cookie})
         assert moved.headers["location"] == "/shop/app/login/?next=/"
         # A link such as /static/a.css on its page.
-        back = httpx.post(f"http://{host}/api/x?y=1", headers={"Referer": found["address"] + "list"})
+        back = fetch("POST", f"http://{host}/api/x?y=1", headers={"Referer": found["address"] + "list"})
         assert (back.status_code, back.headers["location"]) == (307, "/shop/app/api/x?y=1")
-        assert httpx.get(f"http://{host}/api/x").status_code == 404 and httpx.get(f"http://{host}/api/x", headers={"Referer": "http://evil.example/shop/app/"}).status_code == 404
+        assert fetch("GET", f"http://{host}/api/x").status_code == 404 and fetch("GET", f"http://{host}/api/x", headers={"Referer": "http://evil.example/shop/app/"}).status_code == 404
 
 
 def test_the_token_of_an_app_and_open_to_all(shop):
     found = go(shop)
     token = shop.http.post("/apps", json={"name": "bot", "agents": ["shop"]}).json()["token"]
     for headers in ({"Authorization": f"Bearer {token}"}, {"X-Dock-Token": token, "Authorization": "Basic abc"}):
-        told = httpx.get(found["address"] + "api/", headers=headers).json()
+        told = fetch("GET", found["address"] + "api/", headers=headers).json()
         assert told.get("authorization") == (headers["Authorization"] if len(headers) == 2 else None) and token not in json.dumps(told)
     go(shop, "other")
-    assert httpx.get(found["address"].replace("/shop/", "/other/"), headers={"X-Dock-Token": token}).status_code == 401
+    assert fetch("GET", found["address"].replace("/shop/", "/other/"), headers={"X-Dock-Token": token}).status_code == 401
     assert shop.http.put("/agents/shop/server/share", json={"public": True}).json()["public"]
-    assert httpx.get(found["address"]).status_code == 200
+    assert fetch("GET", found["address"]).status_code == 200
     shop.http.put("/agents/shop/server/share", json={"public": False})
-    assert httpx.get(found["address"]).status_code == 401
+    assert fetch("GET", found["address"]).status_code == 401
 
 
 def test_a_live_connection(shop):
@@ -150,7 +150,7 @@ def test_a_live_connection(shop):
     (shop.root / "agents/shop/site.py").write_text(WS, encoding="utf-8")
     found = go(shop)
     address = found["address"].replace("http", "ws")
-    with httpx.Client() as person:
+    with httpx.Client(timeout=30 * SLOW) as person:
         person.get(opened(shop))
         cookie = {"Cookie": f"dock_door={person.cookies['dock_door']}; dock.shop.a=1; agentry_session=secret"}
         origin = "http://" + found["address"].split("/")[2]
@@ -206,7 +206,7 @@ def test_pages_that_are_only_files_talk_with_their_agent(shop):
     (folder / "agent.yaml").write_text(about[:about.index("serve:")] + "serve: {folder: ui}\n", encoding="utf-8")
     found = go(shop)
     here = {"Origin": found["address"].split("/shop")[0]}
-    with httpx.Client(follow_redirects=True) as person, httpx.Client(follow_redirects=True) as another:
+    with visitor() as person, visitor() as another:
         assert person.get(found["address"]).status_code == 401
         assert person.get(opened(shop)).text == "<h1>Shop</h1>"
         another.get(opened(shop))
@@ -221,10 +221,10 @@ def test_pages_that_are_only_files_talk_with_their_agent(shop):
         assert person.post(found["address"] + ".dock/invoke", json=ask).status_code == 403
         for closed in (".dock/settings", ".dock/files", ".dock/../files"):
             assert person.get(found["address"] + closed).status_code == 404
-    assert httpx.post(found["address"] + ".dock/invoke", json=ask, headers=here).status_code == 401
+    assert fetch("POST", found["address"] + ".dock/invoke", json=ask, headers=here).status_code == 401
     shop.http.put("/agents/shop/server/share", json={"public": True})
-    assert httpx.post(found["address"] + ".dock/invoke", json=ask, headers=here).status_code == 401  # nobody could tell whose conversation it is
-    with httpx.Client() as guest, httpx.Client() as another:
+    assert fetch("POST", found["address"] + ".dock/invoke", json=ask, headers=here).status_code == 401  # nobody could tell whose conversation it is
+    with httpx.Client(timeout=30 * SLOW) as guest, httpx.Client(timeout=30 * SLOW) as another:
         assert "default-src 'self'" in guest.get(found["address"]).headers["content-security-policy"]
         another.get(found["address"])
         ask["conversation"] = "c2"
@@ -235,7 +235,7 @@ def test_pages_that_are_only_files_talk_with_their_agent(shop):
 def test_it_comes_back_with_agent_dock(shop):
     go(shop)
     assert "dock_ticket" not in shop.log()
-    httpx.get(opened(shop))
+    fetch("GET", opened(shop))
     assert "dock_ticket=…" in shop.log()
     shop.stop()
     shop.start()
@@ -287,8 +287,8 @@ def test_pages_and_a_server_are_one_site(shop):
         shop.http.put(f"/agents/shop/variables/{name}", json={"value": f"the-{name.lower()}"}).raise_for_status()
     found = go(shop)
     root = "/".join(found["address"].split("/")[:3])
-    assert httpx.get(root + "/login").status_code == 404
-    with httpx.Client(follow_redirects=True) as person:
+    assert fetch("GET", root + "/login").status_code == 404
+    with visitor() as person:
         page = person.get(opened(shop), headers={"Accept": "text/html"})
         assert str(page.url) == root + "/login" and page.headers["cache-control"] == "no-cache"
         assert "<head><script src=\"/.dock/cookies.js\"></script>" in page.text
@@ -302,7 +302,7 @@ def test_pages_and_a_server_are_one_site(shop):
     go(shop)
     assert (folder / "web/b").read_text() == "b"  # built once
     shop.http.put("/agents/shop/server/share", json={"public": True})
-    with httpx.Client(follow_redirects=True) as anybody:
+    with visitor() as anybody:
         assert anybody.get(found["address"]).url.path == "/login"
         shop.http.put("/agents/shop/server/share", json={"public": False})
         assert anybody.get(root + "/login").status_code == 401

@@ -189,6 +189,15 @@ def running(pid: int) -> bool:
         return False
 
 
+def visitor(**more) -> httpx.Client:
+    """Somebody in a browser. The first answer loads a framework, for which the five seconds of httpx can be too short."""
+    return httpx.Client(timeout=30 * SLOW, follow_redirects=True, **more)
+
+
+def fetch(method: str, url: str, **more) -> httpx.Response:
+    return httpx.request(method, url, timeout=30 * SLOW, **more)
+
+
 def wait_until(condition, seconds: float = 15):
     deadline = time.monotonic() + seconds * SLOW
     while time.monotonic() < deadline:
