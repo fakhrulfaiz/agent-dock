@@ -4,11 +4,14 @@ Agent dock in a window of its own, with a tray icon. It brings Python, uv and gi
 
 | | |
 |---|---|
-| Your agents | `agent-dock\agents` in your user folder. Two examples are there at first |
-| Conversations, runs and saved keys | `%LOCALAPPDATA%\agent-dock\state` |
+| Your agents | The folder you choose at the first start; `agent-dock\agents` in your user folder is filled in. An empty one gets two examples |
+| Conversations, runs and saved keys | `%LOCALAPPDATA%\agent-dock\workspaces`, for each folder of agents its own |
 | Log | `%LOCALAPPDATA%\agent-dock\service.log`, or **Log** in the tray menu |
 | Token | `%APPDATA%\agent-dock\token`, the same as with `uv run start.py`. The window signs in by itself |
 
+- **Change agents folder…** in the tray menu opens another one. A folder that has agents is opened as it is. Into an empty one you can move yours, with their conversations and
+  keys, or begin with the examples. What is running stops.
+- A folder with other things in it gets a folder `agent-dock` for the agents. One on the network or in WSL cannot be chosen, and OneDrive would sync all installed packages.
 - Closing the window leaves agent-dock running, so shared agents and timers go on. **Quit** in the tray menu stops it, and everything it started.
 - **Start with Windows** is in the tray menu too, and off at first.
 - It uses port 8790, or the next free ten (8800, 8810) when something answers there, and the same one next time.

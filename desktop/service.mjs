@@ -1,12 +1,11 @@
 // Starts agent-dock's service with the Python, uv and git that the app brings. The service ends by itself when its input closes, however the app ends.
 import { spawn } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
-import { cpSync, createWriteStream, existsSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs'
+import { createWriteStream, existsSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs'
 import { createServer, connect } from 'node:net'
 import { homedir } from 'node:os'
 import { delimiter, join } from 'node:path'
-
-export const AGENTS = join(homedir(), 'agent-dock', 'agents')
+import { keep, readSettings } from './workspace.mjs'
 
 /** The same place as `uv run start.py`, so `dock` in a terminal finds it too. */
 export function token() {
@@ -34,12 +33,11 @@ async function free(port) {
 }
 
 /** Two ports beside each other: the page, and the web apps of agents. The one of last time first, so that addresses stay. */
-async function ports(settings) {
-  let kept
-  try { kept = JSON.parse(readFileSync(settings, 'utf8')).port } catch { /* the first start */ }
+async function ports(data) {
+  const kept = readSettings(data).port
   for (const port of [...(Number.isInteger(kept) ? [kept] : []), ...Array.from({ length: 50 }, (_, n) => 8790 + 10 * n)]) {
     if (await free(port) && await free(port + 1)) {
-      writeFileSync(settings, JSON.stringify({ port }))
+      keep(data, { port })
       return port
     }
   }
@@ -47,13 +45,9 @@ async function ports(settings) {
 }
 
 /** Resolves when it answers. `ended` is called when it stops without being asked. */
-export async function start({ resources, data, ended }) {
-  mkdirSync(data, { recursive: true })
-  if (!existsSync(AGENTS)) {
-    mkdirSync(join(AGENTS, '..'), { recursive: true })
-    cpSync(join(resources, 'examples'), AGENTS, { recursive: true })
-  }
-  const port = await ports(join(data, 'settings.json')), key = token()
+export async function start({ resources, data, workspace, ended }) {
+  mkdirSync(workspace.state, { recursive: true })
+  const port = await ports(data), key = token()
   const python = join(resources, 'python', 'python.exe')
   const env = Object.fromEntries(Object.entries(process.env).filter(([name]) => !/^(PYTHON|VIRTUAL_ENV|ELECTRON_|UV_|PATH$)/i.test(name)))
   const path = Object.entries(process.env).find(([name]) => name.toUpperCase() === 'PATH')?.[1] ?? ''
@@ -62,7 +56,7 @@ export async function start({ resources, data, ended }) {
     PATH: [join(resources, 'uv'), path, join(resources, 'git', 'cmd')].join(delimiter),
     UV_PYTHON: python, PYTHONUTF8: '1',
     DOCK_TOKEN: key, DOCK_EDIT: '1', DOCK_HOST: '127.0.0.1', DOCK_PORT: String(port), DOCK_WEB_PORT: String(port + 1),
-    DOCK_AGENTS_DIR: AGENTS, DOCK_STATE_DIR: join(data, 'state'),
+    DOCK_AGENTS_DIR: workspace.folder, DOCK_STATE_DIR: workspace.state,
   })
   const file = join(data, 'service.log')
   if (existsSync(file) && statSync(file).size > 5_000_000) renameSync(file, `${file}.old`)

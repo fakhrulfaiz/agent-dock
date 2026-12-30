@@ -2,13 +2,16 @@ import { app, BrowserWindow, dialog, ipcMain, Menu, nativeImage, shell, Tray } f
 import { existsSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { AGENTS, start } from './service.mjs'
+import { start } from './service.mjs'
+import * as workspaces from './workspace.mjs'
 
 const here = dirname(fileURLToPath(import.meta.url))
 const data = join(process.env.LOCALAPPDATA ?? app.getPath('appData'), 'agent-dock')
 const icon = join(here, 'assets', 'icon.png')
 const background = process.argv.includes('--background')
-let service = null, window = null, tray = null, leaving = false
+const program = app.isPackaged ? dirname(process.execPath) : here
+const examples = join(process.resourcesPath, 'examples')
+let service = null, window = null, tray = null, leaving = false, choosing = null, changing = false
 
 app.setPath('userData', join(data, 'window'))
 app.setAppUserModelId('dev.agentdock.desktop')
@@ -26,6 +29,25 @@ else {
     const from = event.senderFrame
     event.returnValue = service && from && from === event.sender.mainFrame && URL.canParse(from.url) && new URL(from.url).origin === service.address ? service.key : null
   })
+  // The page that asks where the agents are. Only that page may.
+  const setup = (event) => choosing && event.senderFrame === window?.webContents.mainFrame && event.senderFrame.url.startsWith('file:') && event.senderFrame.url.endsWith('/setup.html')
+  ipcMain.handle('setup-about', (event) => setup(event) ? { folder: choosing.folder, problem: choosing.problem } : null)
+  ipcMain.handle('setup-choose', async (event) => {
+    if (!setup(event)) return null
+    const folder = await pick()
+    return folder && { folder, problem: workspaces.hindrance(folder, { data, program }) }
+  })
+  ipcMain.handle('setup-use', (event, folder) => {
+    if (!setup(event)) return null
+    const problem = workspaces.hindrance(folder, { data, program })
+    if (problem) return { problem }
+    try {
+      workspaces.begin(folder, examples)
+      workspaces.use(data, folder)
+    } catch (error) { return { problem: `The folder could not be made: ${error.code ?? error.message}` } }
+    choosing.done()
+    return { problem: null }
+  })
   app.whenReady().then(run)
 }
 
@@ -35,15 +57,73 @@ async function run() {
   tray.setToolTip('Agent dock')
   tray.on('click', show)
   menu()
-  if (!background) show()
+  const found = workspaces.current(data)
+  if (!background && found && !found.missing) show()
   await begin()
+}
+
+async function pick() {
+  const { canceled, filePaths: [folder] } = await dialog.showOpenDialog(window ?? undefined, { title: 'Where to keep your agents', defaultPath: choosing?.folder ?? workspaces.current(data)?.folder, properties: ['openDirectory', 'createDirectory'] })
+  return canceled || !folder ? null : workspaces.placeIn(folder)
+}
+
+/** The folder with the agents. Asks for it at the first start, and when it is gone, such as on a drive that is not connected. */
+async function chosen() {
+  for (;;) {
+    const found = workspaces.current(data)
+    if (found && !found.missing) return found
+    await new Promise((done) => {
+      choosing = { folder: found?.folder ?? workspaces.USUAL, problem: found ? `${found.folder} is not there` : null, done }
+      if (window) load()
+      show()
+    })
+    choosing = null
+    load()
+  }
+}
+
+function load() {
+  if (!window) return
+  if (service && !choosing) void window.loadURL(`${service.address}/`)
+  else void window.loadFile(join(here, choosing ? 'setup.html' : 'starting.html'))
+}
+
+async function change() {
+  if (changing || choosing || leaving) return
+  changing = true
+  try {
+    const now = workspaces.current(data), folder = await pick()
+    if (!folder || !now || folder.toLowerCase() === now.folder.toLowerCase()) return
+    const say = (message, detail) => dialog.showMessageBox({ type: 'warning', title: 'Agent dock', message, detail })
+    const problem = workspaces.hindrance(folder, { data, program })
+    if (problem) return void await say('This folder cannot be used', problem)
+    const full = workspaces.hasAgents(folder)
+    const buttons = full ? ['Open', 'Cancel'] : ['Move my agents', 'Start with examples', 'Cancel']
+    const { response } = await dialog.showMessageBox({ type: 'question', title: 'Agent dock', message: full ? 'Open the agents in this folder?' : 'Move your agents to this folder?', detail: `${folder}\n\nAnything that is running stops.`, buttons, defaultId: 0, cancelId: buttons.length - 1 })
+    if (response === buttons.length - 1) return
+    const old = service
+    service = null
+    load()
+    await old?.stop()
+    try {
+      if (!full && response === 0) {
+        const left = workspaces.move(data, now.folder, folder)
+        if (left.length) await say('Your agents were moved', `Another program uses some of the old files, so they are still in ${now.folder}`)
+      } else {
+        if (!full) workspaces.begin(folder, examples)
+        workspaces.use(data, folder)
+      }
+    } catch (error) { await say('Nothing was changed', error.message) }
+    await begin()
+  } finally { changing = false }
 }
 
 async function begin() {
   try {
-    service = await start({ resources: process.resourcesPath, data, ended: (why) => { service = null; void failed(why) } })
+    const workspace = await chosen()
+    service = await start({ resources: process.resourcesPath, data, workspace, ended: (why) => { service = null; void failed(why) } })
     if (leaving) return void service.stop()
-    if (window) void window.loadURL(`${service.address}/`)
+    load()
     // For a look from outside, such as a test of the build.
     if (process.argv.includes('--quit-when-ready')) setTimeout(() => app.quit(), 4000)
   } catch (error) {
@@ -64,7 +144,8 @@ function menu() {
   tray.setContextMenu(Menu.buildFromTemplate([
     { label: 'Open', click: show },
     { label: 'Open in browser', click: () => service && shell.openExternal(service.address) },
-    { label: 'Agents folder', click: () => shell.openPath(AGENTS) },
+    { label: 'Agents folder', click: () => { const found = workspaces.current(data); if (found) void shell.openPath(found.folder) } },
+    { label: 'Change agents folder…', click: () => void change() },
     { label: 'Log', click: () => existsSync(join(data, 'service.log')) && shell.openPath(join(data, 'service.log')) },
     { type: 'separator' },
     { label: 'Start with Windows', type: 'checkbox', checked: starts, click: ({ checked }) => app.setLoginItemSettings({ openAtLogin: checked, args: ['--background'] }) },
@@ -108,5 +189,5 @@ function show() {
     if (input.type === 'keyDown' && (input.key === 'F5' || input.control && input.key.toLowerCase() === 'r')) page.reload()
   })
   page.session.setPermissionRequestHandler((_, permission, answer) => answer(['clipboard-sanitized-write', 'fullscreen', 'notifications'].includes(permission)))
-  void window.loadURL(service ? `${service.address}/` : `file://${join(here, 'starting.html').replaceAll('\\', '/')}`)
+  load()
 }
