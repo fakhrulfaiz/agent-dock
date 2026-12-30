@@ -46,6 +46,10 @@ def test_each_part_can_be_switched(agent):
     assert [(one["path"], one["after"] is None) for one in harness.without(agent(), "skills/invoice")] == [("skills/invoice/SKILL.md", True), (harness.FILE, False)]
 
 
+def test_a_coding_agent_can_make_one_with_a_name():
+    assert "model: deepseek-flash" in kinds.files_for("harness", "a", {"id": "a", "name": "A", "description": ""})["agent.yaml"]
+
+
 def test_commands_ask_without_a_fence(agent):
     with pytest.raises(FileProblem, match="fence or a sandbox"):
         harness.changed(agent(), "commands", None, "allow")

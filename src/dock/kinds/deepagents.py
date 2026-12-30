@@ -27,6 +27,8 @@ def needs(agent) -> fence.Needs:
 
 
 def made(agent_id: str, data: dict) -> dict[str, str]:
+    if "model" not in data:  # made by a coding agent, with a name only
+        data = {"provider": "deepseek", "model": "deepseek-flash", "key": "DEEPSEEK_API_KEY", "prompt": "You are a helpful assistant."} | data
     model, tools = Model(data), tools_field(data)
     about = model.about
     files = {
@@ -47,7 +49,7 @@ def made(agent_id: str, data: dict) -> dict[str, str]:
 
 KIND = Kind(
     name="Deep Agents", icon="langgraph", adapter="_dock_deepagents", file="harness.py", shared=True, again=True, harness=True, check=check, needs=needs, packages=tuple(PACKAGES),
-    apart=("work", "memory"), sources=(".py", ".yaml", ".yml", ".toml", ".md"), docs="https://docs.langchain.com/oss/python/deepagents.md",
+    apart=("work", "memory"), sources=(".py", ".yaml", ".yml", ".toml", ".md"), docs="https://docs.langchain.com/_llms/agent-runtime/build/python.txt",
     tools_note="It gets them by itself.", settings=(Setting("folder", "Folder it works in", "work", folder=True),),
     starters=(Starter("harness", "Harness", made, form="prompt", architecture="Harness", picture=(("start", "model"), ("model", "tools"), ("model", "subagents"), ("tools", "model"), ("subagents", "model"), ("model", "end")),
                       about="Long, open work with files, skills, memory and subagents.", folder=True),),
