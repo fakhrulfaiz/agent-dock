@@ -81,6 +81,42 @@ connection: deepseek
 - [Coding agents](coding-agents.md) cannot have one. They use their own sign-in, or a key in `env`.
 - This keeps a key from getting out by mistake. It is no protection from code that is out to do harm, see [Security](security.md#keys).
 
+## Use another model
+
+An agent whose code asks Gemini can be answered by DeepSeek, without a change of its code. When a key is missing, press **Use another model** beside it, or choose one in
+**Settings** under **Model that answers**. In `agent.yaml`:
+
+```yaml
+swap: deepseek/deepseek-chat                    # answers for every model in the code
+models: [deepseek/deepseek-reasoner, openai/gpt-5.6-luna]   # what a chat may choose besides
+```
+
+or one for each model that the code names; the others stay as they are, unless `"*"` says what answers for the rest:
+
+```yaml
+swap:
+  gemini-2.5-pro: openai/gpt-5.6-luna
+  gemini-2.5-flash: deepseek/deepseek-chat
+```
+
+**Settings** shows a line for each model that the agent has asked, once there are two. The agent never gets a key. **Default model** under **Keys and accounts** is what is
+offered first; agent-dock never changes a model by itself.
+
+| Provider | Key | Another address |
+|---|---|---|
+| `deepseek`, `openai`, `gemini` | as above | as above |
+| `anthropic` | `ANTHROPIC_API_KEY` | `DOCK_ANTHROPIC_URL` |
+| `groq` | `GROQ_API_KEY` | `DOCK_GROQ_URL` |
+| `openrouter` | `OPENROUTER_API_KEY` | `DOCK_OPENROUTER_URL` |
+| `ollama` | none | `DOCK_OLLAMA_URL`, usually `http://127.0.0.1:11434/v1` |
+
+- **LiteLLM.** Gemini, Anthropic and the newer API of OpenAI are asked in forms of their own. When the other provider does not know that form, LiteLLM translates. It is installed when an
+  agent needs it first (about 300 MB), runs beside agent-dock, never has a key, and ends after 15 minutes without a question.
+- **Tools of one provider**, such as Google Search, are left out, and the chat says so. The agent's own tools work.
+- **Embeddings** are not replaced. An agent that searches in documents still needs the key for those, and the chat says which.
+- **An address in the code itself** goes past agent-dock. The chat says so, and the code has to be changed.
+- Another model may answer worse, or not keep to a structured output. [Tests](tests.md) show whether it does.
+
 ## Where you start agent-dock
 
 As an environment variable, see [Settings](settings.md#keys-for-your-agents). This suits servers that get their keys from another

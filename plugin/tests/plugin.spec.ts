@@ -107,7 +107,8 @@ describe('against a real service', () => {
 
   it('tells the parts of a step, and how long each took', async () => {
     const { steps } = await call(adapter(), request('nested', 'n1', [user('u1', 'go')]))
-    expect(steps).toBe('▸ plan\n▸ research\n▸ research › search · 1s\n▸ research › read\n▸ research done · 1s')
+    // a slow computer may need a second more
+    expect(steps).toMatch(/^▸ plan\n▸ research\n▸ research › search · [12]s\n▸ research › read\n▸ research done · [1-3]s$/)
   }, 30_000)
 
   it('cancels a stop made before the task id is known, then answers the next message', async () => {

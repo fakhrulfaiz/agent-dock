@@ -38,6 +38,7 @@ env: [DEEPSEEK_API_KEY]
 | `values` | none | Plain values for variables, such as `LLM_MODEL: deepseek-chat`. A value typed on the page counts first. Keys and passwords are refused here |
 | `optional` | none | Names of variables that the agent works without |
 | `connection` | none | `deepseek`, `openai` or `gemini`: agent-dock [keeps the key and asks the model](keys.md#keep-a-key-away-from-the-agent) for the agent. `deepseek=OTHER` uses the key `OTHER`. Not for a coding agent |
+| `swap` | none | Another model than the one in the code: `deepseek/deepseek-chat` for all, or one for each, such as `{gpt-5.6-luna: deepseek/deepseek-chat}`. See [Use another model](keys.md#use-another-model). Not together with `connection`, and not for a coding agent |
 | `judge` | the agent's `connection` and `model` | Which model [judges replies](tests.md#let-a-model-judge) in tests that ask for it: `{connection: deepseek, model: deepseek-flash}`. Not for a coding agent |
 | `check` | none | What an answer must be [before you get it](check-answers.md), such as `{judge: It names a source, rounds: 3}`. One that is not right goes back to the agent |
 | `limits` | none | [Limits](limits.md): `{minutes: 10, tokens: 200000, money: 5}` for one message, one day, and one month in US dollars. `at_once` and `waiting` for a busy agent |

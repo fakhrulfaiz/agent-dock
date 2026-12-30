@@ -534,6 +534,8 @@ function Settings(loaded: Loaded) {
           )}
           {text("models", "Models to choose from", {
             note: program ? "Empty: all" : "Commas in between",
+            placeholder:
+              values.swap === '""' ? undefined : "deepseek/deepseek-chat",
           })}
           {text("env", "Variable names", { placeholder: "OPENAI_API_KEY" })}
           {kind.connects && (
