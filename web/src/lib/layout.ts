@@ -438,8 +438,8 @@ function arrange(whole: Graph): Part {
     ])
   )
 
-  let least = 0
-  let most = 0
+  let least = Infinity
+  let most = -Infinity
   const reach = (from: number, to: number) => {
     least = Math.min(least, from)
     most = Math.max(most, to)
@@ -450,6 +450,7 @@ function arrange(whole: Graph): Part {
     if (!label) continue
     reach(label.x, label.x + wide(label.text, SUB) + 5)
   }
+  if (!cells.size) reach(0, 0)
   return {
     cells: [...cells.values()],
     lines,
