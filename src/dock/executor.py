@@ -174,7 +174,9 @@ class Run:
 
     def note(self, event: dict) -> dict:
         """Takes in the start or the end of a step; returns it as clients see it."""
-        now = time.time()
+        now, when = time.time(), event.get("when")
+        if isinstance(when, float) and now - 60 < when < now:
+            now = when
         if self.record and len(self.steps) < MAX_STEPS and (kept := {k: event[k] for k in ("got", "gave") if event.get(k)}):
             self.keep(event["id"], **kept)
         step, work = self.steps.get(event["id"]), {k: event[k] for k in ("work", "about", "parent", "tries", "at") if event.get(k) or k == "at" and k in event}

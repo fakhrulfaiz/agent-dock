@@ -172,6 +172,8 @@ async def run(adapter, command: dict, send) -> None:
     def emit(event: dict) -> None:
         if event["type"] in ("done", "interrupt", "error") and command.get("practice"):
             send({"run": run_id, **sys.modules["_dock_practice"].current.report()})
+        if event["type"] == "node":  # by the clock that times its models too, so that they stay in order when agent-dock is busy
+            event = {**event, "when": time.time()}
         if tries := event.get("tries"):
             event = {**event, "tries": [hide(text, command)[:300] for text in tries]}
         if event["type"] != "trace" and ("got" in event or "gave" in event):  # what went in and out of a step leaves only when agent.yaml says so

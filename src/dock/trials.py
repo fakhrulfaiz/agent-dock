@@ -250,7 +250,7 @@ async def attempt(agent: Agent, result: Result, place: Path, servers: Servers | 
                     checking.note(event)
                 if event["type"] == "fenced":  # nobody is there to ask, so it was blocked
                     key = f"fence-{len(run.steps)}"
-                    run.steps[key] = {"id": key, "path": key, "name": event["text"], "state": "failed", "started": time.time(), "seconds": 0}
+                    run.steps[key] = {"id": key, "path": key, "name": event["text"], "state": "done" if event.get("fine") else "failed", "started": time.time(), "seconds": 0}
                 elif event["type"] in ("step", "node"):
                     run.note(event)
                     seen.ran |= {event[name].casefold() for name in ("node", "path") if event.get(name)}
