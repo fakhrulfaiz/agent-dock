@@ -309,6 +309,11 @@ own editor.
 Choose **Code I have**, then where the code is:
 
 - **A folder here**: press **Choose…** and open the folder, or type its full path.
+  Under **Its files** choose what happens to them:
+  - **Copy**: agent-dock gets files of its own. Your folder stays as it is, and later changes in it do not count.
+  - **Use this folder**: the code stays where it is. A change in your editor counts from the next message, and what you save in agent-dock changes your files. `agent.yaml`, tests,
+    versions and packages stay with agent-dock, nothing is committed to Git, and deleting the agent leaves your folder alone. Works without a fence or a sandbox, and only while the
+    folder is there. **Settings → Its folder** copies the files later. A [backup](docker.md#backup) does not have the code.
 - **A Git address**, such as `https://github.com/someone/agents`: press **Look at it**. agent-dock gets the code and shows its files, the packages it installs,
   the keys it gets and the commands it runs. Click a file to read it. Nothing of it is installed or run before you press **Set up** later. When there are several agents
   in it, choose the folder of one.
@@ -319,7 +324,7 @@ over to them. A node that is a whole agent shows on the graph with its own nodes
 answers, through a small file `dock_team.py`; then there is no graph. When some agents have nothing to do with the chosen one, a line above the graph lets you choose, and
 **Settings**, **Entry** always does. Main agents come first, with how many others each uses and the file that runs it. The one that the web app of the project has work, such as `server.py`, is first: with old and new ones in the code, that is usually the right one. For a folder of examples, the choice is only a guess.
 
-agent-dock copies the files into `agents`. The original stays as it is. **Set up** installs its packages and runs its code as you, so do that only
+Unless you use the folder itself, agent-dock copies the files into `agents` and the original stays as it is. **Set up** installs its packages and runs its code as you, so do that only
 with code you trust. `.env` files, keys, databases and hidden files are left out.
 
 The new agent is **Not set up**: you can read its code and settings, and nothing of it is installed or run. **Set up** installs its packages and loads it. When it

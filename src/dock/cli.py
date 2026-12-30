@@ -132,7 +132,7 @@ async def run(settings: Settings, agent: Agent, message: str, model: str | None,
                 for file in asked.given[len(given):]:
                     keep(file)
                 return
-            worker.answer(run_id, event["id"], *await servers.call(agent.directory, wanted, event["arguments"]))
+            worker.answer(run_id, event["id"], *await servers.call(agent.code, wanted, event["arguments"]))
 
         try:
             await worker.start(Path(scratch) / "checkpoints.sqlite3")
@@ -444,7 +444,7 @@ def bring_in(settings: Settings, options) -> int | None:
         print(f"Next: uv run dock check {agent_id}. This installs the packages and runs its code as you.")
         return None
     place = bring.found_folder(str(Path(options.folder).expanduser().resolve()), settings)
-    making.put_in_place(settings.agents_dir, agent_id, lambda folder: bring.bring(place, folder, agent_id, options.name or agent_id))
+    making.put_in_place(settings.agents_dir, agent_id, lambda folder: (bring.bring_linked if options.stay else bring.bring)(place, folder, agent_id, options.name or agent_id))
     print(settings.agents_dir / agent_id)
     print(f"Next: uv run dock check {agent_id}")
 
@@ -584,6 +584,7 @@ def command() -> None:
     bringing.add_argument("--name")
     bringing.add_argument("--folder", dest="inside", help="the folder in the repository that has the agent")
     bringing.add_argument("--yes", action="store_true", help="do not ask before copying from a Git address")
+    bringing.add_argument("--stay", action="store_true", help="use the code in its folder on this computer, without copying it")
     saving = commands.add_parser("backup", help="write all agents, conversations and saved keys into one file")
     saving.add_argument("file", nargs="?", help="the new file; without it, one with the date in this folder")
     returning = commands.add_parser("restore", help="put a backup back, here or on another computer")

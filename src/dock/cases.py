@@ -220,7 +220,7 @@ def opened(directory: Path, one: Case, largest: int) -> list[dict]:
     for path in one.files:
         *folders, name = files.parts_of(path)
         try:
-            with files.folder(directory, folders) as place, place.open(name) as opened:
+            with files.folder(files.place_of(directory, path.split("/")[0]), folders) as place, place.open(name) as opened:
                 found.append(attachments.made(name, "", opened.read(largest + 1)))
         except FileProblem as problem:
             raise attachments.Refused(f"There is no file {path}" if problem.status == 404 else f"{path} cannot be opened") from problem

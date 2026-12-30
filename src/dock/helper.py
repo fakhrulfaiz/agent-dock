@@ -13,7 +13,7 @@ from dataclasses import replace
 from pathlib import Path
 from urllib.parse import urlsplit
 
-from dock import files, keys, kinds, knowledge, makers, overview, system, waiting
+from dock import files, keys, kinds, knowledge, linked, makers, overview, system, waiting
 from dock.agents import Agent, TESTS, TEST_FILES, leaves_its_place, list_agents, load_agent
 from dock.config import Settings
 from dock.files import FileProblem
@@ -145,6 +145,14 @@ class Helper:
 
     def copy_of(self, agent: Agent) -> Path:
         return self.place(agent) / COPY
+
+    def packages_of(self, agent: Agent) -> Path:
+        """Where the packages of the copy are installed from: of a linked agent not the copy itself, see dock.linked."""
+        return self.place(agent) / "packages" if agent.linked else self.copy_of(agent)
+
+    def loaded(self, agent: Agent) -> Agent | None:
+        copy = load_agent(self.place(agent), COPY)
+        return replace(copy, packages=self.packages_of(agent)) if copy and agent.linked else copy
 
     def note(self, agent: Agent) -> dict:
         """The chosen coding agent, and the versions the copy was made from."""
@@ -311,8 +319,12 @@ class Helper:
         for path in [p for p in base if p not in theirs and p in mine and self.version(copy, p) == base[p]]:
             (copy / path).unlink()  # it was removed from the agent
             del base[path]
+        packages = self.packages_of(agent)
+        if agent.linked and not packages.is_dir():
+            packages.mkdir()
+            linked.link(packages, copy)
         if (agent.directory / LOCK).is_file():
-            shutil.copyfile(agent.directory / LOCK, copy / LOCK)
+            shutil.copyfile(agent.directory / LOCK, packages / LOCK)
         self.keep(agent, base=base)
 
     @staticmethod
@@ -345,7 +357,7 @@ class Helper:
 
     def check_changed(self, agent: Agent) -> dict | None:
         """What the coding agent did to the check of each answer. A person has to see that, as an agent that cannot pass its check can also be helped by a weaker one."""
-        copy = load_agent(self.place(agent), COPY)
+        copy = self.loaded(agent)
         before, after = (one.check.written() if one and one.check else None for one in (agent, copy))
         return None if copy is None or copy.problem or before == after else {"before": before, "after": after}
 
@@ -381,7 +393,7 @@ class Helper:
 
     async def check(self, agent: Agent, whole: bool = False) -> dict:
         """Loads the copy, which runs its code. Returns what is in it, or what is wrong. For an agent that is not set up, big downloads are left out unless `whole`."""
-        copy = load_agent(self.place(agent), COPY)
+        copy = self.loaded(agent)
         if copy is None:
             return {"ok": False, "problem": "There is no agent.yaml", "where": None}
         if copy.problem:
@@ -394,7 +406,7 @@ class Helper:
 
     def lacks(self, agent: Agent) -> list[str]:
         """The names without a value that the copy still asks for."""
-        copy = load_agent(self.place(agent), COPY)
+        copy = self.loaded(agent)
         return [name for name in replace(copy, counted_as=agent.id).missing() if not agent.value_of(name)] if copy and not copy.problem else []
 
     def project(self, agent: Agent) -> str:
@@ -403,7 +415,7 @@ class Helper:
 
     def other_ai(self, agent: Agent) -> dict | None:
         """The makers of the models whose keys it asks for, before and after, when the copy asks for another one."""
-        copy = load_agent(self.place(agent), COPY)
+        copy = self.loaded(agent)
         if copy is None or copy.problem:
             return None
         before, after = ([m for m in makers.MAKERS if m in makers.MODELS and m in map(makers.maker_of, one.variables)] for one in (agent, copy))
@@ -422,7 +434,7 @@ class Helper:
             raise FileProblem("An agent needs its agent.yaml, and the coding agent removed it")
         if not changes:
             raise FileProblem("Nothing is different")
-        copy = load_agent(self.place(agent), COPY)
+        copy = self.loaded(agent)
         if copy and copy.problem and copy.problem != agent.problem:  # nobody could say what it would become, not even whether it keeps its fence
             raise FileProblem(f"The agent would not load with this change: {copy.problem}", 422)
         if copy and (out := leaves_its_place(agent, copy)):
@@ -430,7 +442,7 @@ class Helper:
         if shown != {c["path"]: [c["version"], c["becomes"]] for c in changes}:
             raise FileProblem("The files were changed after you looked at them. Look at the changes again, then save", 409)
         files.apply(agent.directory, changes, trash)
-        if any(c["path"] == "pyproject.toml" for c in changes):
+        if any(c["path"] == "pyproject.toml" for c in changes) and not agent.linked:
             take_versions(self.copy_of(agent) / LOCK, agent.directory / LOCK)
         base = self.note(agent).get("base", {})
         for change in changes:
@@ -454,7 +466,7 @@ class Helper:
 
     def remove(self, agent: Agent) -> None:
         kept = {key: value for key, value in self.note(agent).items() if key in ("choice", "own_setup", "asks_me", "model")}
-        forget_packages(replace(agent, directory=self.place(agent) / COPY))
+        forget_packages(replace(agent, directory=self.packages_of(agent)))
         if self.place(agent).is_dir():
             system.retry(shutil.rmtree, self.place(agent))
         if self.settings.state_dir.is_dir():

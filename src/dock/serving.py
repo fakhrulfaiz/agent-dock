@@ -40,7 +40,7 @@ def free_port() -> int:
 async def surroundings(agent: Agent, state_dir: Path, say: Callable[[str], None]) -> dict[str, str]:
     """The variables of a program from an agent's code, with its packages in place."""
     env = agent_env(agent, state_dir) | {"PYTHONUNBUFFERED": "1"}
-    if agent.kind.code and (agent.directory / "pyproject.toml").is_file():
+    if agent.kind.code and ((agent.directory / "pyproject.toml").is_file() or agent.linked and agent.kind.command is None):
         say("Installing packages")
         python = Path(await interpreter(agent))
         env["VIRTUAL_ENV"] = str(environment_of(agent))
@@ -64,7 +64,7 @@ async def run_command(agent: Agent, state_dir: Path, say: Callable[[str], None],
     if (found := shutil.which(command[0], path=env.get("PATH"))) is None:
         raise AgentError(f"There is no program {command[0]}")
     say(line)
-    process, group = await system.start(*system.tied([found, *command[1:]]), merged=True, env=env, cwd=folder or agent.directory, stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE)
+    process, group = await system.start(*system.tied([found, *command[1:]]), merged=True, env=env, cwd=folder or agent.code, stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE)
     try:
         secrets = [value for name in agent.env if may_be_secret(name) and name not in agent.values and len(value := agent.value_of(agent.key_for(name)) or "") >= 6]
         tail: deque[str] = deque(maxlen=5)
@@ -127,11 +127,11 @@ class WebServers:
         if agent.serve is None:
             raise FileProblem("agent.yaml says nothing about a server. Give a command first")
         if agent.serve.folder:
-            folder = agent.directory / agent.serve.folder
+            folder = agent.code / agent.serve.folder
             if not (folder / "index.html").is_file():
                 raise FileProblem(f"There is no {agent.serve.folder}/index.html", 404)
             one = self.running[agent.id] = Running(None)
-            one.folder, one.pages, one.state = (agent.directory, agent.serve.folder), True, "running"
+            one.folder, one.pages, one.state = (agent.code, agent.serve.folder), True, "running"
             return
         if waiting.held(self.state_dir, agent.id):
             raise FileProblem(waiting.WORDS)
@@ -191,11 +191,11 @@ class WebServers:
             if agent.fenced:
                 around = fence.Fence(agent.walls, agent.kind.needs(agent), inbound=one.port, ports=[access.port] if access else [], note=one.lines.append)
                 await around.open()
-                command, env = around.command(command, agent.directory), around.environment(env)
+                command, env = around.command(command, agent.code), around.environment(env)
                 way = await asyncio.start_server(self._inwards(around), "127.0.0.1", one.port)
             secrets = [value for name in agent.env if may_be_secret(name) and name not in agent.values and len(value := agent.value_of(agent.key_for(name)) or "") >= 6]
             secrets += [value for value in (access.key, access.token) if value] if access else []
-            await self._hold(one, command, env, agent.directory, secrets, around)
+            await self._hold(one, command, env, agent.code, secrets, around)
         except (AgentError, FileProblem, OSError) as error:
             log.error("The server of agent %s could not start: %s", agent.id, error)
             one.problem = str(error)
@@ -228,7 +228,7 @@ class WebServers:
     async def _run_pages(self, agent: Agent, one: Running, pages: frontend.Pages) -> None:
         """Builds the pages when they or their values changed, and shows them. They get their own variables, not the keys of the agent."""
         try:
-            folder = agent.directory / pages.folder
+            folder = agent.code / pages.folder
             if not folder.is_dir():
                 raise AgentError(f"There is no folder {pages.folder}")
             alone = replace(agent, env=[name for name in agent.env if name in pages.env], requires={})

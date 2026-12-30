@@ -205,8 +205,8 @@ def inside(path: str, start: str, roots: list[str], system=os.path) -> tuple[str
 
 def fetched(agent, path: str, largest: int, tmp: Path | None = None) -> bytes:
     """A file of an agent on this computer. Links are not followed. `tmp`: what is /tmp behind its fence."""
-    roots = [str(agent.directory), *([agent.folder] if agent.folder else []), "/tmp" if tmp else tempfile.gettempdir()]
-    root, [*folders, name] = inside(path, str(agent.directory), roots)
+    roots = [str(agent.code), *([agent.folder] if agent.folder else []), "/tmp" if tmp else tempfile.gettempdir()]
+    root, [*folders, name] = inside(path, str(agent.code), roots)
     if tmp and root in ("/tmp", os.path.realpath("/tmp")):
         root = str(tmp)
     try:

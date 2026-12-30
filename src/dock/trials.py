@@ -18,7 +18,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 
-from dock import attachments, cases, files, forms, judge, practice, system, versions
+from dock import attachments, cases, files, forms, judge, linked, practice, system, versions
 from dock.agents import Agent, leaves_its_place, load_agent
 from dock.attachments import Refused
 from dock.cases import Case, Seen
@@ -128,7 +128,7 @@ def copied(source: Path, target: Path, changes: tuple[dict, ...]) -> None:
         here = Path(folder)
         return SKIPPED(folder, names) | {n for n in names if system.left_out(str(here / n)) or files.made_by_tool(str(here / n))}
 
-    shutil.copytree(source, target, symlinks=True, ignore=left_out)
+    linked.gather(source, target, left_out)
     for change in changes:
         path = target / change["path"]
         if change["after"] is None:
@@ -149,7 +149,7 @@ def as_tried(agent: Agent, folder: Path, side: Side) -> Agent:
         raise AgentError(f"The change gives the agent {', '.join(new)}. Save it first if that is right" if side.changed else f"Version {side.version} needs {', '.join(new)}, which the agent does not get any more")
     if out := leaves_its_place(agent, copy):
         raise AgentError(out, {"file": "agent.yaml", "line": 1})
-    return replace(copy, check=None if side.unchecked else copy.check, limits=agent.limits, counted_as=agent.counted_as or agent.id, network=agent.network, packages=side.packages if side.own_packages else agent.directory)
+    return replace(copy, check=None if side.unchecked else copy.check, limits=agent.limits, counted_as=agent.counted_as or agent.id, network=agent.network, packages=side.packages if side.own_packages else agent.packages or agent.directory)
 
 
 async def attempt(agent: Agent, result: Result, place: Path, servers: Servers | None) -> None:
@@ -313,7 +313,7 @@ async def use(worker: Worker, run_id: str, event: dict, result: Result, place: P
     elif tool.server is TEAM:
         worker.answer(run_id, event["id"], *await ask_agent(worker.agent, tool.original, event, result, place, servers))
     else:
-        worker.answer(run_id, event["id"], *await servers.call(worker.agent.directory, tool, event["arguments"]))
+        worker.answer(run_id, event["id"], *await servers.call(worker.agent.code, tool, event["arguments"]))
 
 
 async def ask_agent(agent: Agent, other_id: str, event: dict, result: Result, place: Path, servers: Servers) -> tuple[bool, str]:
@@ -485,7 +485,12 @@ async def packages_for(agent: Agent, sides: list[Side]):
 def prepare_packages(agent: Agent, side: Side) -> None:
     side.packages.mkdir(parents=True, mode=0o700)
     if text := next(change["after"] for change in side.changes if change["path"] == "pyproject.toml"):
-        (side.packages / "pyproject.toml").write_bytes(files.encode(text))
+        place = side.packages
+        if agent.linked:
+            place = side.packages / "code"
+            place.mkdir()
+            linked.link(side.packages, place)
+        (place / "pyproject.toml").write_bytes(files.encode(text))
         if (agent.directory / "uv.lock").is_file():
             shutil.copyfile(agent.directory / "uv.lock", side.packages / "uv.lock")
 

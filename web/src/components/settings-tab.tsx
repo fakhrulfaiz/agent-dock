@@ -131,6 +131,7 @@ export function SettingsTab({ agent, part }: { agent: Agent; part?: string }) {
         <Facts agent={loaded.agent} inside={loaded.inside} />
         {dock.canEdit && (
           <>
+            {agent.linked && <CopyIn agent={agent} />}
             <Copy key={agent.name} agent={agent} />
             <Delete agent={agent} />
           </>
@@ -950,7 +951,7 @@ function Facts({ agent, inside }: { agent: Agent; inside: Inside }) {
   return (
     <Card title="What it has">
       <dl className="grid grid-cols-[6rem_minmax(0,1fr)] gap-x-4 gap-y-2 text-sm">
-        {fact("Folder", inFolder(dock.agentsDir, agent.id))}
+        {fact("Folder", agent.linked ?? inFolder(dock.agentsDir, agent.id))}
         {python &&
           fact(
             "Entry",
@@ -967,6 +968,38 @@ function Facts({ agent, inside }: { agent: Agent; inside: Inside }) {
               : "those of agent-dock"
           )}
       </dl>
+    </Card>
+  )
+}
+
+/** Its code is in a folder of the person. */
+function CopyIn({ agent }: { agent: Agent }) {
+  const [busy, setBusy] = useState(false)
+  const [problem, setProblem] = useState("")
+  return (
+    <Card title="Its folder">
+      <p className="text-sm">
+        <Path>{agent.linked}</Path>
+      </p>
+      <Problem>{problem}</Problem>
+      <Button
+        variant="outline"
+        className="justify-self-start"
+        disabled={busy}
+        onClick={async () => {
+          setBusy(true)
+          setProblem("")
+          try {
+            await send("POST", of(agent.id, "/copy-in"), {})
+            await dock.refresh()
+          } catch (error) {
+            setProblem(messageOf(error))
+          }
+          setBusy(false)
+        }}
+      >
+        Copy its files into Agent dock
+      </Button>
     </Card>
   )
 }
@@ -1024,7 +1057,14 @@ function Delete({ agent }: { agent: Agent }) {
           }
         }}
       >
-        <Field label={`Type ${agent.name}`} note="Moves to the trash folder">
+        <Field
+          label={`Type ${agent.name}`}
+          note={
+            agent.linked
+              ? "Your folder and its files stay"
+              : "Moves to the trash folder"
+          }
+        >
           {(id) => (
             <Input
               id={id}

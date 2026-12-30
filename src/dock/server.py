@@ -337,7 +337,7 @@ def create_app(settings: Settings, token: str):
             state, problem = status_of(settings.state_dir, agent)
             rows.append({
                 "id": agent.id, "name": agent.name, "description": agent.description,
-                "framework": agent.framework, "icon": agent.icon, "state": state, "problem": problem,
+                "framework": agent.framework, "icon": agent.icon, "linked": str(agent.code) if agent.linked else None, "state": state, "problem": problem,
                 "warning": agent.warning if agent.framework in KINDS and not agent.problem else None,
                 "model": agent.model, "models": agent.models, "offers": offered(settings.state_dir, agent), "version": agent.fingerprint(), "takes": forms.names(agent.takes), "returns": forms.names(agent.returns), "fields": forms.fields(agent.takes),
                 "files": attachments.offer(agent) if agent.framework in KINDS else None,

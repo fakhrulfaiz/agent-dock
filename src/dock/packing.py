@@ -62,7 +62,7 @@ def gather(agents_dir: Path, wanted: list[str]) -> tuple[Packed, list[Agent]]:
             packed.programs = sorted({*packed.programs, program})
         if program or needs_node(agent):
             packed.base = "node"
-        packed.left_out += [f"{agent.id}/{path}" for path in left_out(agent.directory)]
+        packed.left_out += [f"{agent.id}/{path}" for path in left_out(agent.code)]
     return packed, agents
 
 
@@ -87,6 +87,8 @@ def copy(agent: Agent, target: Path) -> None:
     if len(found) >= MOST:
         raise FileProblem(f"{agent.name} has {MOST} files or more in its folder. Move what it does not need elsewhere")
     paths = [one["path"] for one in found]
+    if agent.linked:
+        raise FileProblem(f"The code of {agent.name} is in a folder of its own. Copy its files into agent-dock first, under Settings")
     if (agent.directory / "uv.lock").is_file() and not (agent.directory / "uv.lock").is_symlink():
         paths.append("uv.lock")
     for path in paths:

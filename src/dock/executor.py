@@ -626,7 +626,7 @@ class DockExecutor(AgentExecutor):
         elif kept_here and history and not known:
             self.ledger.remember(run.context_id, "user", f"Earlier in this conversation:\n{history}")
         earlier_said = self.ledger.conversation(run.context_id) if kept_here and not run.work else []
-        before = await asyncio.to_thread(wrote.look, agent.directory) if run.record and not run.work and not agent.folder else None
+        before = await asyncio.to_thread(wrote.look, agent.code) if run.record and not run.work and not agent.folder else None
         run.work = run.work or Work(run.id, run.worker.run(
             run.id, context=run.context_id, messages=new, model=model or agent.model, attended=run.attended,
             resume=bool(known and known["waiting_task"]), history=None if known else history, **data,
@@ -946,7 +946,7 @@ class DockExecutor(AgentExecutor):
             if worker.tools[event["name"]].server is TEAM:
                 await self._ask_agent(worker, work, event, said)
                 return
-            answer = await worker.servers.call(worker.agent.directory, worker.tools[event["name"]], event["arguments"])
+            answer = await worker.servers.call(worker.agent.code, worker.tools[event["name"]], event["arguments"])
             self._answer(worker, work, event, *answer)
 
         def ended(task: asyncio.Task) -> None:

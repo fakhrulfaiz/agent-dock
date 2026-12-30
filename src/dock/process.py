@@ -17,11 +17,11 @@ import time
 from dataclasses import replace
 from pathlib import Path, PurePosixPath
 
-from dock import attachments, fence, forms, heavy, needs, practice, system, team, variables, waiting
+from dock import attachments, fence, forms, heavy, linked, needs, practice, system, team, variables, waiting
 from dock.agents import Agent, remember_load
 from dock.config import allowed_variable, base_env, file_bytes, number
 from dock.connections import Access, through
-from dock.files import FileProblem
+from dock.files import COMPILED, FileProblem
 from dock.limits import Full, Gate, in_dollars, too_much
 from dock.messages import MAX_LINE, BadMessage, checked, explained
 from dock.sandbox import Relay, SandboxProblem, There, prepare
@@ -81,6 +81,8 @@ def agent_env(agent: Agent, state: Path) -> dict[str, str]:
     for name in agent.env:
         if allowed_variable(name) and (value := agent.value_of(agent.key_for(name))):
             env[name] = value
+    if agent.linked:  # Python writes nothing into the folder of the person
+        env["PYTHONPYCACHEPREFIX"] = str(agent.directory.resolve() / COMPILED)
     return env | agent.kind.environment(agent, state)
 
 
@@ -128,7 +130,7 @@ async def installing(agent: Agent, command: list[str], env: dict[str, str], bloc
     around = fence.Fence(agent.walls, needs, installs=True, note=blocked.append)
     try:
         await around.open()
-        wrapped = around.command(command, agent.directory), around.environment(env)
+        wrapped = around.command(command, agent.code), around.environment(env)
         yield wrapped
     finally:
         around.close()
@@ -160,6 +162,11 @@ async def interpreter(agent: Agent, light: heavy.Light | None = None) -> str:
     """The Python of the agent's own uv environment (ours when it has no pyproject.toml). With `light`, big packages are not installed; it gets which."""
     if agent.packages:
         agent = replace(agent, directory=agent.packages, packages=None)
+    if agent.kind.code and agent.linked:
+        try:
+            await asyncio.to_thread(linked.derive, agent.directory, agent.kind)
+        except FileProblem as problem:
+            raise InstallError(str(problem)) from None
     if not agent.kind.code or not (agent.directory / "pyproject.toml").is_file():
         return sys.executable
     python = environment_of(agent) / system.VENV_PYTHON
@@ -238,7 +245,7 @@ async def run_step(agent: Agent, step: list[str]) -> None:
 
 async def built(agent: Agent, step: list[str], command: list[str], env: dict[str, str], said: list[str], blocked: list[str]) -> None:
     try:
-        process, group = await system.start(*command, heard=said.append, env=env, cwd=agent.directory, stdin=asyncio.subprocess.DEVNULL, stdout=asyncio.subprocess.PIPE)
+        process, group = await system.start(*command, heard=said.append, env=env, cwd=agent.code, stdin=asyncio.subprocess.DEVNULL, stdout=asyncio.subprocess.PIPE)
     except OSError as error:
         log.error("Could not start %s: %s", step[0], error)
         raise AgentError(f"{Path(step[0]).name} could not be started; see the service log") from error
@@ -253,7 +260,7 @@ async def built(agent: Agent, step: list[str], command: list[str], env: dict[str
         await group.gone()
     if code != 0:
         log.error("Building agent %s ended with code %s\n%s", agent.id, code, shown)
-        problem, where = explained("".join(said) + "\n" + shown, agent.directory)
+        problem, where = explained("".join(said) + "\n" + shown, agent.code)
         text = f"Could not build {agent.name}: {problem}" if problem else f"Could not build {agent.name}; see the service log"
         raise InstallError(f"{text}{''.join(f'. {one}' for one in blocked[:1])}", where)
 
@@ -329,7 +336,7 @@ class Worker:
             try:
                 mates, missing = await asyncio.to_thread(team.tools_for, self.agent, self.servers.load)
                 wanted = [replace(s, there=self.there.sandbox) if s is OWN_SCREEN else s for s in self.agent.servers]
-                self.tools, self.gone = await self.servers.tools_for(self.agent.directory, wanted)
+                self.tools, self.gone = await self.servers.tools_for(self.agent.code, wanted)
                 self.tools, self.gone = self.tools | mates, self.gone + missing
             except ServerProblem as problem:
                 if extra_env is None:
@@ -357,7 +364,7 @@ class Worker:
                 if self.agent.fenced:
                     command, env = await self._fenced(command, env, checkpoint.parent)
                 self.process, self.group = await system.start(
-                    *command, heard=self._hear if foreign else None, env=env, cwd=self.agent.directory,
+                    *command, heard=self._hear if foreign else None, env=env, cwd=self.agent.code,
                     stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE, limit=64 * 1024 * 1024,
                 )
         except OSError as error:
@@ -369,7 +376,7 @@ class Worker:
         self._reader = asyncio.create_task(self._read())
         self._send({
             "op": "load", "protocol": PROTOCOL, "framework": self.agent.framework, "adapter": self.agent.kind.adapter, "made_with": list(self.agent.kind.packages),
-            "agent_dir": self.there.folder if self.there else str(self.agent.directory),
+            "agent_dir": self.there.folder if self.there else str(self.agent.code),
             "name": self.agent.name, "env": self.agent.given, "entry": self.agent.entry,
             "input": self.agent.input, "output": self.agent.output, "model": self.agent.model, "checkpoint": str(checkpoint),
             **({"takes": forms.names(self.agent.takes)} if self.agent.takes else {}), **({"returns": forms.names(self.agent.returns)} if self.agent.returns else {}),
@@ -408,7 +415,7 @@ class Worker:
         needs.write.append(data)
         self.fence = fence.Fence(self.agent.walls, needs, nests=self.agent.kind.nests, ports=[self.access.port] if self.access else [], ask=None if self.agent.boxed and self.agent.network else self._ask_site, note=self._note)
         await self.fence.open()
-        return self.fence.command(command, self.agent.directory), self.fence.environment(env)
+        return self.fence.command(command, self.agent.code), self.fence.environment(env)
 
     async def _ask_site(self, host: str, port: int) -> bool:
         """Asks the person, when it is clear whose request this is, and one is there."""
@@ -441,7 +448,7 @@ class Worker:
         try:
             self.there = await prepare(self.agent, state_dir or checkpoint.parent)
         except SandboxProblem as problem:
-            why, where = explained(problem.said, self.agent.directory) if problem.said else (None, None)
+            why, where = explained(problem.said, self.agent.code) if problem.said else (None, None)
             raise AgentError(f"{problem}: {why}" if why else str(problem), where) from problem
         self.version, self.agent = version, replace(self.agent, there=str(self.there.root))
         return self.agent.kind.command(self.agent) if self.agent.kind.command else [self.there.python, str(self.there.root / "worker" / WORKER.name)]
@@ -461,14 +468,14 @@ class Worker:
 
     def _hear(self, text: str) -> None:
         if self.there:  # so that a line of its code can be found here
-            text = text.replace(self.there.folder, str(self.agent.directory))
+            text = text.replace(self.there.folder, str(self.agent.code))
         self._words = (self._words + text)[-8000:]
 
     async def _as_ours(self, reply: dict) -> dict:
         """What a program that is not ours answered to `load`, with what it left out."""
         if not reply.get("ok") and "problem" not in reply:  # it ended
             await asyncio.wait([self._reader])
-            problem, where = explained(self._words, self.agent.directory)
+            problem, where = explained(self._words, self.agent.code)
             why = f"{self.agent.name} ended before it was ready"
             return {"ok": False, "protocol": PROTOCOL, "problem": f"{why}: {self._hide(problem)}" if problem else f"{why}; see the service log", "where": where}
         abilities = {*reply.get("abilities", []), "waits"} - {"shared", "offers"}
@@ -691,7 +698,7 @@ def waits(left: heavy.Light | None) -> dict:
 
 async def inspect(agent: Agent, state_dir: Path, servers: Servers | None = None, light: bool = False, seconds: float = INSPECT_TIMEOUT) -> dict:
     """Loads the agent in a process of its own, takes no message, and says what is in it. `light`: without what is big to download; `waits` says what that is."""
-    left = heavy.Light(await asyncio.to_thread(heavy.local_models, agent.directory)) if light and agent.kind.code and agent.kind.command is None and not agent.in_sandbox else None
+    left = heavy.Light(await asyncio.to_thread(heavy.local_models, agent.code)) if light and agent.kind.code and agent.kind.command is None and not agent.in_sandbox else None
     # Code that wants a key while loading gets a stand-in, so an agent can be seen before its keys are set.
     missing = {name: variables.stand_in(name) for name in agent.unfilled()}
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as scratch:

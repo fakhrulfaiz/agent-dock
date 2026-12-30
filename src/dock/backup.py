@@ -23,7 +23,7 @@ from dock.files import FileProblem
 
 FORMAT = 1
 ABOUT = "about.json"
-MADE = {".venv", ".build", ".dock-build", ".ruff_cache", ".pytest_cache", ".mypy_cache", *files.SKIPPED}  # in the folder of an agent, or its copy
+MADE = {".venv", files.COMPILED, ".build", ".dock-build", ".ruff_cache", ".pytest_cache", ".mypy_cache", *files.SKIPPED}  # in the folder of an agent, or its copy
 AGAIN = {"programs", "brought", "trash", "before-update"}  # in the state folder
 LIVE = re.compile(r"-(wal|shm|journal)$")  # beside a database that is in use; what is in them goes into the copy
 OLD = "in-use.sqlite3"  # only a lock

@@ -37,6 +37,12 @@ TESTS = "tests.yaml"  # messages to try an agent with, see dock.cases; no part o
 TEST_FILES = "test-files"  # the folder with files of those messages; no part of it either
 
 
+LINK = ".dock-code"  # in the folder of an agent whose code is elsewhere, see dock.linked. Its name begins with a dot, so nothing that a page or a coding agent sends can write it
+COMPILED = ".pycache"  # there too: what Python compiles of the code elsewhere
+OURS = ("agent.yaml", TESTS, TEST_FILES)  # what stays in the agent's own folder then
+GONE = "Its folder {} is not there any more"
+
+
 class FileProblem(Exception):
     def __init__(self, message: str, status: int = 400, **more) -> None:
         super().__init__(message)
@@ -51,6 +57,19 @@ for _kind, _end in (("font/woff2", ".woff2"), ("font/woff", ".woff"), ("font/ttf
 
 def allowed(name: str) -> bool:
     return not name.startswith(".") and name not in SKIPPED and not REFUSED.search(name) and system.good_name(name)
+
+
+def code_of(root: Path) -> Path:
+    """Where the code of an agent is: in its own folder, or in the one it is linked to."""
+    try:
+        return Path((root / LINK).read_text(encoding="utf-8"))
+    except (FileNotFoundError, NotADirectoryError):
+        return root
+
+
+def place_of(root: Path, name: str) -> Path:
+    """The folder that has the file or folder `name` of an agent."""
+    return root if name in OURS else code_of(root)
 
 
 def parts_of(path: str) -> list[str]:
@@ -98,7 +117,7 @@ def _read(place: system.Folder, name: str, most: int = MAX_SIZE) -> tuple[bytes,
 
 def read(root: Path, path: str) -> dict:
     *folders, name = parts_of(path)
-    with folder(root, folders) as place:
+    with folder(place_of(root, path.split("/")[0]), folders) as place:
         data, _ = _read(place, name)
     try:
         text = data.decode("utf-8")
@@ -115,21 +134,21 @@ def picture(root: Path, path: str) -> tuple[str, str, bytes]:
     kind = PICTURES.get(Path(name).suffix.lower())
     if kind is None:
         raise FileProblem("This is not a picture", 415)
-    with folder(root, folders) as place:
+    with folder(place_of(root, path.split("/")[0]), folders) as place:
         return name, kind, _read(place, name, MAX_PICTURE)[0]
 
 
 def data(root: Path, path: str, most: int) -> bytes:
     """What is in one file, also when it is larger than what the page opens."""
     *folders, name = parts_of(path)
-    with folder(root, folders) as place:
+    with folder(place_of(root, path.split("/")[0]), folders) as place:
         return _read(place, name, most)[0]
 
 
 def page(root: Path, path: str) -> tuple[str, bytes]:
     """A file of an agent's own pages, and its type."""
     *folders, name = parts_of(path)
-    with folder(root, folders) as place:
+    with folder(place_of(root, path.split("/")[0]), folders) as place:
         data = _read(place, name, MAX_PICTURE)[0]
     kind = kinds.guess_type(name)[0] or "application/octet-stream"
     return f"{kind}; charset=utf-8" if kind.startswith("text/") or kind.endswith(("javascript", "json", "svg+xml")) else kind, data
@@ -139,7 +158,7 @@ def write(root: Path, path: str, text: str, version: str | None) -> dict:
     """Saves the file if it still is as the writer saw it. `version` None: it must not exist yet."""
     *folders, name = parts_of(path)
     data = encode(text)
-    with folder(root, folders, create=version is None) as place:
+    with folder(place_of(root, path.split("/")[0]), folders, create=version is None) as place:
         _, mode = _same_version(place, name, version)
         partial = f".dock-{secrets.token_hex(8)}.tmp"
         file = place.create(partial, mode)
@@ -154,23 +173,27 @@ def write(root: Path, path: str, text: str, version: str | None) -> dict:
             with contextlib.suppress(OSError):
                 place.unlink(partial)
             raise
-    forget_compiled(root / path)
+    forget_compiled(place_of(root, path.split("/")[0]) / path, root / COMPILED)
     return {"path": path, "version": version_of(data)}
 
 
-def forget_compiled(file: Path) -> None:
-    """Python takes its compiled copy for the new one when both have the same size and were saved within the same second."""
-    folder = file.parent / "__pycache__"
-    if file.suffix == ".py" and not leads_out(str(folder)):
-        for compiled in folder.glob(f"{glob.escape(file.stem)}.*.pyc"):
-            with contextlib.suppress(OSError):
-                compiled.unlink()
+def forget_compiled(file: Path, apart: Path) -> None:
+    """Python takes its compiled copy for the new one when both have the same size and were saved within the same second. `apart`: where those of a linked agent are."""
+    if file.suffix != ".py":
+        return
+    name, folder = f"{glob.escape(file.stem)}.*.pyc", file.parent / "__pycache__"
+    found = [] if leads_out(str(folder)) else list(folder.glob(name))
+    if apart.is_dir() and not leads_out(str(apart)):  # it has the whole path below it, which Windows writes in another way
+        found += [one for one in apart.rglob(name) if one.parent.name == file.parent.name]
+    for compiled in found:
+        with contextlib.suppress(OSError):
+            compiled.unlink()
 
 
 def remove(root: Path, path: str, version: str, trash: Path) -> None:
     """Moves one file into the trash folder."""
     *folders, name = parts_of(path)
-    with folder(root, folders) as place:
+    with folder(place_of(root, path.split("/")[0]), folders) as place:
         data, _ = _same_version(place, name, version)
         trash.mkdir(parents=True, mode=0o700)
         (trash / name).write_bytes(data)
@@ -230,6 +253,18 @@ def leads_out(folder: str) -> bool:
 
 def listing(root: Path, largest: int = MAX_SIZE, most: int = MAX_FILES, pictures: int = 0) -> list[dict]:
     """The files that may be opened, sorted, agent.yaml first. `pictures`: how large a picture may be, when that is more."""
+    if (code := code_of(root)) != root:
+        theirs = [one for one in _listing(code, largest, most, pictures) if one["path"].split("/")[0] not in OURS]
+        ours = [one for one in _listing(root, largest, most, pictures) if one["path"].split("/")[0] in OURS]
+        return sorted([*ours, *theirs], key=_first)[:most]
+    return _listing(root, largest, most, pictures)
+
+
+def _first(one: dict) -> tuple:
+    return "/" in one["path"], one["path"] != "agent.yaml", one["path"]
+
+
+def _listing(root: Path, largest: int, most: int, pictures: int) -> list[dict]:
     found = []
     for here, folders, names in os.walk(root):
         relative = Path(here).relative_to(root)
@@ -242,4 +277,4 @@ def listing(root: Path, largest: int = MAX_SIZE, most: int = MAX_FILES, pictures
                 found.append({"path": (relative / name).as_posix(), "size": about.st_size})
         if len(found) >= most:
             break
-    return sorted(found, key=lambda f: ("/" in f["path"], f["path"] != "agent.yaml", f["path"]))[:most]
+    return sorted(found, key=_first)[:most]

@@ -2,6 +2,8 @@ import {
   ArrowDownIcon,
   ArrowUpIcon,
   FolderIcon,
+  CopyIcon,
+  LinkIcon,
   FolderInputIcon,
   GitBranchIcon,
   NotebookIcon,
@@ -208,8 +210,37 @@ export function NewAgentForm() {
                 )}
               </Field>
             )}
+            {form.from === "folder" && (
+              <fieldset>
+                <legend className="mb-1.5 text-xs font-medium text-muted-foreground">
+                  Its files
+                </legend>
+                <div className="grid gap-2 sm:grid-cols-2">
+                  {([false, true] as const).map((stays) => (
+                    <Pick
+                      key={String(stays)}
+                      name="stays"
+                      checked={form.stays === stays}
+                      onChange={() => set({ stays })}
+                      className="h-11 items-center gap-2.5 px-3"
+                    >
+                      {stays ? (
+                        <LinkIcon aria-hidden className="size-4" />
+                      ) : (
+                        <CopyIcon aria-hidden className="size-4" />
+                      )}
+                      <span className="text-sm font-medium">
+                        {stays ? "Use this folder" : "Copy"}
+                      </span>
+                    </Pick>
+                  ))}
+                </div>
+              </fieldset>
+            )}
             <p className="text-sm text-muted-foreground">
-              Copied without keys, .env and hidden files.
+              {form.from === "folder" && form.stays
+                ? "Changes you save in Agent dock change the files in this folder."
+                : "Copied without keys, .env and hidden files."}
             </p>
           </Card>
         )}

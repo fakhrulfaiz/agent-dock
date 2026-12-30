@@ -122,7 +122,7 @@ def elsewhere(agent) -> dict[str, str]:
     """For LangGraph's own server, and for Aegra, which reads the same file."""
     module, _, name = agent.entry.partition(":")
     path = module.replace(".", "/")
-    path = f"{path}/__init__.py" if (agent.directory / path).is_dir() else f"{path}.py"
+    path = f"{path}/__init__.py" if (agent.code / path).is_dir() else f"{path}.py"
     about = {"python_version": "3.12", "dependencies": ["."], "graphs": {agent.id: f"./{path}:{name}"}, "env": ".env"}
     return {"langgraph.json": json.dumps(about, indent=2) + "\n"}
 

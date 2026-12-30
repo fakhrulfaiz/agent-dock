@@ -128,6 +128,7 @@ export type Agent = {
   description: string
   framework: string
   icon: string
+  linked: string | null // the folder with its code, when that stays where the person has it
   state: "ready" | "needs_key" | "failed" | "new" // new: nothing of it runs before a person sets it up
   model: string | null
   models: string[]

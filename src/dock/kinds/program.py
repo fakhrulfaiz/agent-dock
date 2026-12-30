@@ -25,7 +25,7 @@ def found(agent, word: str) -> str | None:
     if agent.in_sandbox:  # it is looked for there
         return word
     if "/" in word or "\\" in word:
-        path = agent.directory / word
+        path = agent.code / word
         return shutil.which(path.name, path=str(path.parent)) if path.name else None
     return shutil.which(word)
 
@@ -67,7 +67,7 @@ def check(agent) -> None:
 def needs(agent) -> fence.Needs:
     """What it starts and what builds it, when that is not in a system folder."""
     built = [step[0] for step in build(agent)]
-    return fence.Needs(tools=[*(word for word in (*built, command(agent)[0]) if not Path(word).is_relative_to(agent.directory)), "node", "git"])
+    return fence.Needs(tools=[*(word for word in (*built, command(agent)[0]) if not Path(word).is_relative_to(agent.code)), "node", "git"])
 
 
 def logo(agent) -> str:

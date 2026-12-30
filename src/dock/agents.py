@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import re
@@ -12,6 +13,7 @@ import yaml
 
 from dock import attachments, checks, connections, data as data_of, fence, forms, judge, keys, limits, needs, pages, sandbox, team, variables, waiting
 from dock.config import allowed_variable, words
+from dock import files as agent_files
 from dock.files import TEST_FILES, TESTS, leads_out, made_by_tool
 from dock.kinds import DEFAULT, KINDS, Kind
 from dock.prices import prices
@@ -81,6 +83,15 @@ class Agent:
     agents_dir: Path | None = None  # where the agents are, which its commands need not read
 
     @property
+    def code(self) -> Path:
+        """The folder with its code: `directory`, or the one it is linked to, see dock.linked."""
+        return agent_files.code_of(self.directory)
+
+    @property
+    def linked(self) -> bool:
+        return self.code != self.directory
+
+    @property
     def fenced(self) -> bool:
         """It runs on this computer, behind dock.fence."""
         return self.runs_in == fence.PLACE
@@ -91,7 +102,7 @@ class Agent:
 
     @property
     def walls(self) -> fence.Walls:
-        walls = fence.Walls.of(self.directory, self.id, self.network)
+        walls = fence.Walls.of(self.code, self.id, self.network)
         return replace(walls, data=walls.directory / "box") if self.boxed or self.edits else walls  # not that of the agent it changes
 
     @property
@@ -133,7 +144,7 @@ class Agent:
     def without(self) -> dict[str, str]:
         """The variables that need no value: those of `optional`, and plain ones for which the code has something itself."""
         given = {name for need in self.requires.values() for name in need.gives}  # such as a database at localhost, which is not there
-        code = variables.defaults(self.directory, self.fingerprint()) if self.framework in KINDS and self.kind.code else {}
+        code = variables.defaults(self.code, self.fingerprint()) if self.framework in KINDS and self.kind.code else {}
         return {name: value for name, value in (dict.fromkeys(self.optional, "") | code).items() if name not in given}
 
     def unfilled(self) -> list[str]:
@@ -185,10 +196,14 @@ class Agent:
             except OSError:
                 return "0:0"
         code = self.kind.sources if self.framework in KINDS else (".yaml",)
-        for root, directories, files in os.walk(self.directory):
-            directories[:] = [d for d in directories if (d != TEST_FILES or root != str(self.directory)) and d not in SKIPPED and d[0] != "." and not made_by_tool(os.path.join(root, d)) and not leads_out(os.path.join(root, d))]
+        top = self.code
+        if top != self.directory:
+            with contextlib.suppress(OSError):
+                newest, count = os.stat(self.directory / "agent.yaml").st_mtime_ns, 1
+        for root, directories, files in os.walk(top):
+            directories[:] = [d for d in directories if (d != TEST_FILES or root != str(top)) and d not in SKIPPED and d[0] != "." and not made_by_tool(os.path.join(root, d)) and not leads_out(os.path.join(root, d))]
             for name in files:
-                if not name.endswith(code) or name == TESTS and root == str(self.directory):
+                if not name.endswith(code) or (name == TESTS or name == "agent.yaml" and top != self.directory) and root == str(top):
                     continue
                 try:
                     newest = max(newest, os.stat(os.path.join(root, name)).st_mtime_ns)
@@ -216,6 +231,8 @@ def load_agent(agents_dir: Path, agent_id: str) -> Agent | None:
         data = yaml.safe_load((directory / "agent.yaml").read_text(encoding="utf-8"))
         if not isinstance(data, dict):
             raise ValueError("agent.yaml must be a list of settings")
+        if agent.linked and not agent.code.is_dir():
+            raise ValueError(agent_files.GONE.format(agent.code))
         for key in ("name", "description", "framework", "entry", "input", "output", "model", "program", "folder", "account", "asks", "command", "build", "runs_in", "url", "token", "setup"):
             if data.get(key) is not None:
                 if not isinstance(data[key], str):
@@ -230,6 +247,8 @@ def load_agent(agents_dir: Path, agent_id: str) -> Agent | None:
             raise ValueError(f"Framework '{agent.framework}' is not supported (use {' or '.join(KINDS)})")
         if agent.runs_in and agent.runs_in != fence.PLACE and not agent.in_sandbox:
             raise ValueError(f"runs_in in agent.yaml must be {', '.join((fence.PLACE, *sandbox.PLACES))}, or left out for this computer")
+        if agent.linked and (agent.runs_in or not agent.kind.code):
+            raise ValueError("An agent whose code stays in its folder runs on this computer, without a fence. Copy its files into agent-dock first")
         agent.network = sandbox.read_network(data.get("network"))
         if agent.network is not None and not agent.runs_in:
             raise ValueError("network in agent.yaml needs runs_in: on this computer an agent can reach whatever you can")

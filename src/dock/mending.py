@@ -216,7 +216,7 @@ class Mender:
             return job.finish("failed")
 
         # The copy has other paths, which must not make the same problem look like another one.
-        places = (str(self.helper.copy_of(agent)), str(agent.directory))
+        places = (str(self.helper.copy_of(agent)), str(agent.code))
         same = lambda text: text.replace(places[0], "").replace(places[1], "")  # noqa: E731
         seen = [found["problem"]]
         limit = f"It reached the limit of ${money:.2f}"

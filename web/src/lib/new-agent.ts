@@ -40,7 +40,7 @@ export type Looked = {
   } | null
   problem: string | null
 }
-export const FOLDER = "folder" // not a starter: the files of a folder are copied
+export const FOLDER = "folder" // not a starter: code that is already there
 export type NewAgent = {
   kind: string
   name: string
@@ -63,6 +63,7 @@ export type NewAgent = {
   folder: string
   source: string // a folder with code that is already there
   from: "folder" | "git" | "notebook" // where that code is
+  stays: boolean // it is used where it is, and not copied
   repository: string // its Git address
   notebook: File | null // a Jupyter notebook of the person's own device
   looked: Looked | null // what was found there; a person saw it
@@ -128,6 +129,7 @@ export function emptyAgent(starters: Starter[]): NewAgent {
     folder: "",
     source: "",
     from: "folder",
+    stays: false,
     repository: "",
     notebook: null,
     looked: null,
@@ -156,7 +158,7 @@ export function requestOf(
   if (kind === FOLDER)
     return form.from === "git"
       ? { id, name, looked: form.looked?.looked, pages: form.pages }
-      : { id, name, path: form.source }
+      : { id, name, path: form.source, stays: form.stays }
   const about = { kind, id, name, description }
   const { provider, model, key, address } = form
   const engine = { provider, model, key, address }

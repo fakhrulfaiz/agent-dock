@@ -11,7 +11,7 @@ import tempfile
 import tomllib
 from pathlib import Path
 
-from dock import files, kinds, notebooks, parts, starters
+from dock import files, kinds, linked, notebooks, parts, starters
 from dock.config import Settings, allowed_variable
 from dock.edit import Project
 from dock.edit.source import called, option, text_in
@@ -91,6 +91,23 @@ def bring(source: Path, target: Path, agent_id: str, name: str, notebook: str | 
     (target / "agent.yaml").write_bytes(files.encode(changed))
     for path, text in project.new.items():
         (target / path).write_bytes(files.encode(text))
+
+
+def bring_linked(source: Path, target: Path, agent_id: str, name: str) -> None:
+    """The same, but the code stays in its folder: only agent.yaml and the tests are ours. See docs/design/linked.md."""
+    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as scratch:
+        made = Path(scratch) / "made"
+        made.mkdir()
+        bring(source, made, agent_id, name)
+        new = [one["path"] for one in files.listing(made) if one["path"] not in (*files.OURS, linked.PROJECT) and not there(source, one["path"])]
+        if new:
+            raise FileProblem(f"agent-dock has to write {new[0]} beside this code, so its files have to be copied")
+        for one in files.OURS:
+            if (made / one).is_dir():
+                shutil.copytree(made / one, target / one)
+            elif (made / one).is_file():
+                shutil.copyfile(made / one, target / one)
+    linked.link(target, source)
 
 
 def bring_notebook(name, text, target: Path, agent_id: str, called: str) -> None:

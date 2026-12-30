@@ -89,7 +89,7 @@ def written(answers: list[dict]) -> bytes:
 def read(directory: Path, path: str) -> list[dict]:
     *folders, name = files.parts_of(path)
     try:
-        with files.folder(directory, folders) as place, place.open(name) as opened:
+        with files.folder(files.place_of(directory, path.split("/")[0]), folders) as place, place.open(name) as opened:
             data = opened.read(MOST_BYTES + 1)
         return checked(json.loads(data)["answers"])
     except FileProblem as problem:

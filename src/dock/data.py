@@ -129,7 +129,7 @@ class Loader:
             last = None
         said = agent.data or Data()
         return {
-            **found(agent), "about": said.about, "load": said.load, "takes_files": said.files, "kept": kept(agent.directory), "last": last,
+            **found(agent), "about": said.about, "load": said.load, "takes_files": said.files, "kept": kept(agent.code), "last": last,
             "files": [{"name": one.name, "size": one.stat().st_size} for one in sorted(folder.iterdir()) if one.is_file()] if folder.is_dir() else [],
             "job": {"state": job.state, "problem": job.problem, "log": list(job.lines)} if job else None,
         }

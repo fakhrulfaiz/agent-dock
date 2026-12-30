@@ -22,10 +22,10 @@ from starlette.requests import Request
 from starlette.responses import JSONResponse, Response
 from starlette.routing import Route
 
-from dock import attachments, cases, checks, data, files, folders, forms, judge, keys, kinds, knowledge, limits, makers, making, needs, newer, notebooks, packing, pages, past, practice, programs, routes, sandbox, share, signing, starters, system, team, tracing, variables, versions, web, waiting
+from dock import attachments, cases, checks, data, files, folders, forms, judge, keys, kinds, knowledge, limits, linked, makers, making, needs, newer, notebooks, packing, pages, past, practice, programs, routes, sandbox, share, signing, starters, system, team, tracing, variables, versions, waiting, web
 from dock.agents import Agent, list_agents, load_agent
 from dock.apps import Apps
-from dock.bring import bring, bring_notebook, choices, found_folder
+from dock.bring import bring, bring_linked, bring_notebook, choices, found_folder
 from dock.config import Settings
 from dock.edit import Project
 from dock.files import FileProblem
@@ -191,7 +191,7 @@ class Studio:
         if agent.fenced:
             # A file that is replaced is no longer covered in a fence that is there already, so its processes end first.
             await self.pool.end(agent.id)
-            await self.servers.leave(agent.directory)
+            await self.servers.leave(agent.code)
         try:
             return await self.change(noted)
         finally:
@@ -334,7 +334,7 @@ class Studio:
 
     async def server_state(self, request: Request, agent: Agent) -> dict:
         serve = agent.serve
-        suggested = None if serve else await asyncio.to_thread(web.suggest, agent.directory)
+        suggested = None if serve else await asyncio.to_thread(web.suggest, agent.code)
         if suggested and not suggested.endswith("/") and (not agent.kind.code or agent.in_sandbox):
             suggested = None
         return {"command": serve.written() if serve else None, "beside": serve.pages.folder if serve and serve.pages else None, "suggested": suggested, "port_variable": serve.port_variable if serve else "PORT", **self.web.about(agent.id),
@@ -342,7 +342,7 @@ class Studio:
 
     async def server_has(self, request: Request, agent: Agent) -> dict:
         """What it would show, before anybody starts it."""
-        return await asyncio.to_thread(routes.of, agent.directory)
+        return await asyncio.to_thread(routes.of, agent.code)
 
     async def pages_elsewhere(self, request: Request, agent: Agent) -> dict:
         """The pages of its web app that are in another folder of the repository it came from."""
@@ -357,6 +357,8 @@ class Studio:
 
     async def bring_pages(self, request: Request, body: dict) -> dict:
         agent = self.agent_of(request)
+        if agent.linked:
+            raise FileProblem("Its code is in a folder of yours, where agent-dock adds no pages")
         if agent.runs_in:
             raise FileProblem("Pages beside the server work for an agent without a fence")
         if self.web.about(agent.id)["state"] in ("starting", "running"):
@@ -416,7 +418,7 @@ class Studio:
 
     async def page_share(self, request: Request, agent: Agent) -> dict | None:
         """The same for its own page. None: its code has none that agent-dock knows how to start."""
-        if agent.serve is None and not await asyncio.to_thread(web.suggest, agent.directory):
+        if agent.serve is None and not await asyncio.to_thread(web.suggest, agent.code):
             return None
         shared, now = await asyncio.to_thread(self.front.shares.of, share.page_of(agent.id)), self.web.about(agent.id)
         base = self.front.web_url or self.front.base(request)
@@ -513,8 +515,8 @@ class Studio:
         found = await self.services.about(agent) if agent.requires else []
         suggested = {"needs": {}, "setup": None, "others": []}
         if not agent.requires and agent.kind.code and not agent.runs_in and not agent.problem:
-            read = await asyncio.to_thread(variables.read_by_code, agent.directory)
-            suggested = await asyncio.to_thread(needs.suggest, agent.directory, list(dict.fromkeys((*agent.env, *read))))
+            read = await asyncio.to_thread(variables.read_by_code, agent.code)
+            suggested = await asyncio.to_thread(needs.suggest, agent.code, list(dict.fromkeys((*agent.env, *read))))
         return {"needs": found, "pages": await self.services.pages(agent) if any(one["state"] == "running" for one in found) else [], "docker": shutil.which("docker") is not None, "command": agent.setup, "setup": self.services.setting_up(agent.id), "others": suggested["others"],
                 "suggested": [{"name": name, "title": needs.known(one["image"]).title, "image": one["image"], "gives": list(one.get("gives", {}))} for name, one in suggested["needs"].items()],
                 "suggested_setup": suggested["setup"]}
@@ -525,8 +527,8 @@ class Studio:
         if agent.problem:
             raise FileProblem(agent.problem, 422)
         if not agent.requires:
-            read = await asyncio.to_thread(variables.read_by_code, agent.directory)
-            found = await asyncio.to_thread(needs.suggest, agent.directory, list(dict.fromkeys((*agent.env, *read))))
+            read = await asyncio.to_thread(variables.read_by_code, agent.code)
+            found = await asyncio.to_thread(needs.suggest, agent.code, list(dict.fromkeys((*agent.env, *read))))
             if not found["needs"]:
                 raise FileProblem("Nothing was found that this agent needs")
             now = await asyncio.to_thread(files.read, agent.directory, "agent.yaml")
@@ -771,7 +773,7 @@ class Studio:
                 sides = await self.change(side_by_side, self.settings.agents_dir, agent, body["agents"])
                 return {"trial": self.trials.start(agent, Job.of(found, sides, tests=True)).for_page()}
             if body.get("sides") is not None:
-                sides = await self.change(two_sides, self.settings.state_dir, agent, body["sides"], self.unsaved, self.helper.copy_of(agent), self.trials.root)
+                sides = await self.change(two_sides, self.settings.state_dir, agent, body["sides"], self.unsaved, self.helper.packages_of(agent), self.trials.root)
                 return {"trial": self.trials.start(agent, Job.of(found, sides, tests=True)).for_page()}
         else:
             run, before = await self.run_of(agent, body.get("run"))
@@ -782,7 +784,7 @@ class Studio:
         if changed and not changes:
             raise FileProblem("Nothing is changed yet")
         version = await self.change(versions.note, self.settings.state_dir, agent)
-        job = Job.of(found, [Side(version, changed, tuple(changes), self.helper.copy_of(agent), run and run["model"])], practice=practices, tests=run is None, run=run and run["id"])
+        job = Job.of(found, [Side(version, changed, tuple(changes), self.helper.packages_of(agent), run and run["model"])], practice=practices, tests=run is None, run=run and run["id"])
         if run:
             job.results[0].sent, job.results[0].answers = sent, answers
         return {"trial": self.trials.start(agent, job).for_page()}
@@ -962,7 +964,7 @@ class Studio:
     async def list_variables(self, request: Request, agent: Agent) -> dict:
         """Those of env, each with whether it has a value, and those the code reads that are not in env."""
         found = await asyncio.to_thread(self.described, agent)
-        read = await asyncio.to_thread(variables.read_by_code, agent.directory) if agent.framework in kinds.KINDS else []
+        read = await asyncio.to_thread(variables.read_by_code, agent.code) if agent.framework in kinds.KINDS else []
         return {"variables": found, "suggested": [name for name in read if name not in agent.env]}
 
     def described(self, agent: Agent) -> list[dict]:
@@ -1081,7 +1083,7 @@ class Studio:
 
     async def offer(self, agent: Agent, server: Server) -> dict:
         try:
-            return {"problem": None, "offers": (await self.servers.look(agent.directory, server))["tools"]}
+            return {"problem": None, "offers": (await self.servers.look(agent.code, server))["tools"]}
         except ServerProblem as problem:
             return {"problem": str(problem), "offers": []}
 
@@ -1185,7 +1187,7 @@ class Studio:
         return f"{count} conversation{'' if one else 's'} wait{'s' if one else ''} for an answer{where}, and may not go on after this change. Answer {'it' if one else 'them'} first."
 
     async def bring(self, request: Request, body: dict) -> dict:
-        """A new agent from a folder on this computer, a Git address or a notebook that is sent. Files are copied, so a folder itself stays as it is."""
+        """A new agent from a folder on this computer, a Git address or a notebook that is sent. Files are copied, so a folder itself stays as it is. With `stays` the code is used where it is."""
         agent_id, name = making.free_id(self.settings.agents_dir, body.get("id")), starters.text_field(body, "name", "Name", one_line=True)
         if body.get("looked") is not None:  # from a Git address, which somebody has looked at
             pages = body.get("pages") if isinstance(body.get("pages"), str) else None
@@ -1194,7 +1196,9 @@ class Studio:
             fill = lambda folder: bring_notebook(sent.get("name"), sent.get("text"), folder, agent_id, name)  # noqa: E731
         else:
             place = found_folder(starters.text_field(body, "path", "Folder", one_line=True), self.settings)
-            fill = lambda folder: bring(place, folder, agent_id, name)  # noqa: E731
+            if not isinstance(stays := body.get("stays", False), bool):
+                raise FileProblem("Send stays as true or false")
+            fill = lambda folder: (bring_linked if stays else bring)(place, folder, agent_id, name)  # noqa: E731
         return await self.held_back(agent_id, fill)
 
     async def held_back(self, agent_id: str, fill: Callable[[Path], None]) -> dict:
@@ -1350,13 +1354,27 @@ class Studio:
         text = starters.with_setting(await self.text(agent, "agent.yaml"), "name", name)
 
         def fill(folder: Path) -> None:
-            shutil.copytree(agent.directory, folder, symlinks=True, ignore=not_copied, dirs_exist_ok=True)
+            linked.whole(agent.directory, folder, not_copied)
             (folder / "agent.yaml").unlink()
             (folder / "agent.yaml").write_bytes(files.encode(text))
 
         if waiting.held(self.settings.state_dir, agent.id):
             return await self.held_back(agent_id, fill)
         return await self.change(making.put_in_place, self.settings.agents_dir, agent_id, fill)
+
+    async def copy_in(self, request: Request, body: dict) -> dict:
+        """The code of a linked agent becomes files of its own. The folder of the person stays as it is."""
+        agent = self.agent_of(request)
+        if not agent.linked:
+            raise FileProblem("Its files are here already", 409)
+        entry = self.hosted.get(agent.id)
+        if entry is not None and entry.executor.runs or self.web.about(agent.id)["state"] in ("starting", "running"):
+            raise FileProblem("The agent is working. Stop its runs and its web app first", 409)
+        await self.helper.discard(agent)
+        await self.pool.end(agent.id)
+        await self.servers.leave(agent.code)
+        await self.rewrite(agent, ON_PAGE, linked.copy_in, agent.directory, not_copied, self.settings.state_dir)
+        return {}
 
     async def delete(self, request: Request, body: dict) -> dict:
         """Moves the agent and what the service remembers of it to the trash folder."""
@@ -1388,7 +1406,7 @@ class Studio:
             self.front.shares.forget_all(agent.id)
             await self.helper.discard(agent)
             await self.pool.settled(agent.id)
-            await self.servers.leave(agent.directory)
+            await self.servers.leave(agent.code)
             trash = self.trash(agent.id)
             await self.change(self.to_trash, agent, trash)
             if (entry := self.hosted.pop(agent.id, None)) is not None:
@@ -1471,6 +1489,7 @@ class Studio:
             Route("/programs/{program}/sign-in", self.writes(self.sign_in), methods=["POST"]),
             Route("/programs/{program}/sign-in/cancel", self.writes(self.cancel_sign_in), methods=["POST"]),
             Route("/elsewhere/look", self.writes(self.look_elsewhere), methods=["POST"]),
+            Route(f"{one}/copy-in", self.writes(self.copy_in), methods=["POST"]),
             Route("/bring", self.writes(self.bring, most=3 * notebooks.LARGEST), methods=["POST"]),
             Route("/bring/look", self.writes(self.look_at_repository), methods=["POST"]),
             Route("/bring/{looked}/file", self.file_of_repository, methods=["GET"]),
