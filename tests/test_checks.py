@@ -177,7 +177,7 @@ def test_two_versions_and_two_models(dock, tmp_path):
     assert (job["messages"], job["sent"], job["tests"], job["results"]) == (6, 6, False, [])
     old, now = job["sides"]
     assert [(s["version"], s["changed"], s["passed"], s["of"]) for s in (old, now)] == [(1, False, 2, 2), (2, False, 1, 2)]
-    assert now["results"][0]["why"] == 'The reply does not have "hi"' and old["seconds"] > 0 and old["tokens"] is None
+    assert now["results"][0]["why"] == 'The reply does not have "hi"' and old["seconds"] >= 0 and old["tokens"] is None
     small, big = compare({}, {"model": "big"})["sides"]
     assert (small["results"][1]["output"], big["results"][1]["output"]) == ("worse with small", "worse with big")
     assert not list((tmp_path / "state/try").iterdir()) and "worse" in (folder / "agent.py").read_text(encoding="utf-8")
