@@ -22,7 +22,7 @@ from starlette.requests import Request
 from starlette.responses import JSONResponse, Response
 from starlette.routing import Route
 
-from dock import attachments, cases, checks, data, files, folders, forms, harness, judge, keys, kinds, knowledge, limits, linked, makers, making, needs, newer, notebooks, packing, pages, past, practice, programs, routes, sandbox, share, signing, starters, system, team, tracing, variables, versions, waiting, web
+from dock import attachments, cases, checks, data, files, folders, forms, harness, judge, keys, kinds, knowledge, limits, linked, makers, making, needs, newer, notebooks, packing, pages, past, practice, product, programs, routes, sandbox, share, signing, starters, system, team, tracing, variables, versions, waiting, web
 from dock.agents import Agent, list_agents, load_agent
 from dock.apps import Apps
 from dock.bring import bring, bring_linked, bring_notebook, choices, found_folder
@@ -46,6 +46,7 @@ from dock.ways import Ways, Wrong, read_body
 
 log = logging.getLogger("dock")
 
+PROGRAM_SECONDS = 30 * 60
 MAX_BODY = 4 * 1024 * 1024
 ON_PAGE = "Changed on the page"
 RECENT = 50  # runs of all agents together
@@ -95,6 +96,7 @@ class Studio:
         self.helper, self.servers = helper, servers
         self.settings, self.pool, self.hosted, self.host = settings, pool, hosted, host
         self.inspector = Inspector(settings.state_dir, servers)
+        self.made: dict[str, tuple[str, bytes, float]] = {}  # programs to install, by the secret in their address, and until when
         self.one_at_a_time = asyncio.Lock()
         self.sign_ins = signing.SignIns()
         self.trials = Trials(settings.state_dir, servers)
@@ -702,6 +704,24 @@ class Studio:
             path, text = await self.change(harness.new, agent, body.get("group"), body.get("name"), body.get("about"))
             await self.rewrite(agent, ON_PAGE, files.write, agent.directory, path, text, None)
         return await self.harness(request, agent)
+
+    async def make_program(self, request: Request, body: dict) -> dict:
+        """A file that installs the harness as a command. Its address works for a while without a token, as the program that installs it has none."""
+        agent, command = self.agent_of(request), str(body.get("command") or "").strip()
+        name, data = await asyncio.to_thread(product.made, agent, command, body.get("memory") is True)
+        now = time.monotonic()
+        self.made = {secret: one for secret, one in self.made.items() if one[2] > now}
+        while len(self.made) >= 10:
+            self.made.pop(next(iter(self.made)))
+        secret = secrets.token_urlsafe(24)
+        self.made[secret] = (name, data, now + PROGRAM_SECONDS)
+        return {"path": f"/programs/{secret}/{name}", "name": name, "size": len(data), "minutes": PROGRAM_SECONDS // 60}
+
+    async def give_program(self, request: Request):
+        name, data, until = self.made.get(request.path_params["secret"], ("", b"", 0))
+        if not name or name != request.path_params["name"] or until < time.monotonic():
+            return JSONResponse({"error": "This address is no longer valid. Make the program again"}, 404)
+        return attachments.download(name, "application/octet-stream", data)
 
     async def take_from_harness(self, request: Request, body: dict) -> dict:
         """A skill with all its files, or a subagent, goes to the trash."""
@@ -1495,6 +1515,8 @@ class Studio:
         return [
             Route("/agents", self.writes(self.create), methods=["POST"]),
             Route(f"{one}/offered", self.writes(self.offered), methods=["POST"]),
+            Route(f"{one}/program", self.writes(self.make_program), methods=["POST"]),
+            Route("/programs/{secret}/{name}", self.give_program, methods=["GET"]),
             Route(f"{one}/harness", self.reads(self.harness), methods=["GET"]),
             Route(f"{one}/harness", self.writes(self.switch_parts), methods=["PUT"]),
             Route(f"{one}/harness", self.writes(self.add_to_harness), methods=["POST"]),

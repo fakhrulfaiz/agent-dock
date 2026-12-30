@@ -1,0 +1,212 @@
+"""A harness as a program of its own: one file that installs a command with its name. Agent-dock need not be there.
+
+The file is a wheel with the harness, the part of agent-dock that runs it, and what both need. `uv tool install` puts it into an environment of its own.
+"""
+
+from __future__ import annotations
+
+import argparse
+import asyncio
+import base64
+import hashlib
+import json
+import os
+import re
+import secrets
+import shutil
+import sys
+import tempfile
+import time
+import zipfile
+from dataclasses import replace
+from importlib import metadata
+from pathlib import Path
+
+from dock import files, packing, system
+from dock.agents import Agent
+from dock.files import FileProblem
+
+COMMAND = re.compile(r"[a-z][a-z0-9]*(-[a-z0-9]+)*")
+LEFT_OUT = {"page", "skills", "__pycache__"}  # of agent-dock: the web page, and what coding agents read
+STAMP = "stamp.json"
+SETTINGS = "harness.yaml"
+
+
+# ---------- making the file ----------
+
+
+def hindrance(agent: Agent) -> str | None:
+    """Why it cannot be a program of its own."""
+    if not agent.kind.harness:
+        return "Only a harness can become a program"
+    if agent.problem:
+        return agent.problem
+    if "DOCK_FOLDER" not in (agent.directory / "harness.py").read_text(encoding="utf-8"):
+        return f"The harness.py of {agent.name} is from before programs. It has to take DOCK_FOLDER as its folder, see docs/harness.md"
+    if agent.in_sandbox:
+        return f"{agent.name} runs in a sandbox, so it cannot work in a folder of another computer. Remove runs_in from its agent.yaml first"
+    if agent.agents:
+        return f"{agent.name} asks other agents, which would not be there. Remove agents from its agent.yaml first"
+    return None
+
+
+def requirements() -> list[str]:
+    """What agent-dock needs, with its part for the terminal."""
+    found = []
+    for one in metadata.requires("agent-dock") or []:
+        needed, _, when = one.partition(";")
+        if "extra" not in when:
+            found.append(one)
+        elif "terminal" in when:
+            found.append(needed.strip())
+    return found
+
+
+def made(agent: Agent, command: str, memory: bool = False) -> tuple[str, bytes]:
+    """The name and the content of the file. `memory`: with what it remembers, which may be private."""
+    if why := hindrance(agent):
+        raise FileProblem(why)
+    if not COMMAND.fullmatch(command) or len(command) > 40:
+        raise FileProblem("The command must be small letters, digits and single hyphens, and begin with a letter")
+    module, project = f"harness_{command.replace('-', '_')}", f"agent-dock-harness-{command}"
+    now = time.gmtime()
+    version = f"{now.tm_year}.{now.tm_mon}.{now.tm_mday}.{now.tm_hour * 3600 + now.tm_min * 60 + now.tm_sec}"
+    contents: dict[str, bytes] = {}
+    with tempfile.TemporaryDirectory() as scratch:
+        target = Path(scratch)
+        packing.copy(agent, target)
+        for file in sorted(one for one in target.rglob("*") if one.is_file()):
+            path, data = file.relative_to(target).as_posix(), file.read_bytes()
+            if path.split("/")[0] == "work" or path.startswith("memory/") and not memory:
+                continue
+            if path == "agent.yaml":  # it works in the folder where it is started
+                data = re.sub(rb"(?m)^folder:.*\n?", b"", data)
+            contents[f"{module}/files/{path}"] = data
+    if not memory and (agent.directory / "memory/MEMORY.md").is_file():
+        contents[f"{module}/files/memory/MEMORY.md"] = b"# What to remember\n"
+    about = {"id": agent.id, "command": command, "name": agent.name, "version": version}
+    contents[f"{module}/about.json"] = json.dumps(about, ensure_ascii=False).encode()
+    contents[f"{module}/__init__.py"] = b"from pathlib import Path\n\n\ndef main():\n    from dock.product import main\n\n    main(Path(__file__).parent)\n"
+    ours = Path(__file__).parent
+    for file in sorted(ours.rglob("*")):
+        inside = file.relative_to(ours)
+        if file.is_file() and inside.parts[0] not in LEFT_OUT and "__pycache__" not in inside.parts:
+            contents[f"dock/{inside.as_posix()}"] = file.read_bytes()
+    info = f"{project.replace('-', '_')}-{version}.dist-info"
+    summary = " ".join((agent.description or agent.name).split())
+    contents[f"{info}/METADATA"] = "\n".join([
+        "Metadata-Version: 2.1", f"Name: {project}", f"Version: {version}", f"Summary: {summary}", "Requires-Python: >=3.12,<3.13", *(f"Requires-Dist: {one}" for one in requirements()), "",
+    ]).encode()
+    contents[f"{info}/WHEEL"] = b"Wheel-Version: 1.0\nGenerator: agent-dock\nRoot-Is-Purelib: true\nTag: py3-none-any\n"
+    contents[f"{info}/entry_points.txt"] = f"[console_scripts]\n{command} = {module}:main\n".encode()
+    seal = lambda data: base64.urlsafe_b64encode(hashlib.sha256(data).digest()).rstrip(b"=").decode()
+    record = "".join(f"{path},sha256={seal(data)},{len(data)}\n" for path, data in contents.items()) + f"{info}/RECORD,,\n"
+    with tempfile.TemporaryFile() as out:
+        with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as wheel:
+            for path, data in (*contents.items(), (f"{info}/RECORD", record.encode())):
+                wheel.writestr(path, data)
+        out.seek(0)
+        return f"{project.replace('-', '_')}-{version}-py3-none-any.whl", out.read()
+
+
+# ---------- the program ----------
+
+
+def home_of(command: str) -> Path:
+    """Where its settings, memory, keys and chats are on this computer. An update of the program keeps them."""
+    if given := os.environ.get("HARNESS_HOME"):
+        return Path(given).expanduser().resolve() / command
+    if os.name == "nt":
+        base = Path(os.environ.get("LOCALAPPDATA") or Path.home() / "AppData/Local")
+    elif sys.platform == "darwin":
+        base = Path.home() / "Library/Application Support"
+    else:
+        base = Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local/share")
+    return base / "agent-dock-harness" / command
+
+
+def settle(shipped: Path, about: dict, home: Path) -> Path:
+    """Puts the files of this version into its home. What it remembers and the switches of the person stay. Returns the folder with the agent."""
+    folder, stamp = home / "agents" / about["id"], home / STAMP
+    try:
+        before = json.loads(stamp.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        before = {"version": None, "files": [], "settings": None}
+    if before["version"] == about["version"]:
+        return folder
+    seal = lambda file: hashlib.sha256(file.read_bytes()).hexdigest() if file.is_file() else None
+    new = {file.relative_to(shipped).as_posix() for file in shipped.rglob("*") if file.is_file() and "__pycache__" not in file.parts}
+    kept = {SETTINGS} if before["settings"] and seal(folder / SETTINGS) not in (None, before["settings"]) else set()
+    for path in set(before["files"]) - new:
+        if not path.startswith("memory/"):
+            (folder / path).unlink(missing_ok=True)
+    for path in new - kept:
+        if path.startswith("memory/") and (folder / path).exists():
+            continue
+        (folder / path).parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(shipped / path, folder / path)
+    for one in (home, home / "agents"):
+        one.chmod(0o700)
+    partial = stamp.with_suffix(".new")
+    partial.write_text(json.dumps({"version": about["version"], "files": sorted(new), "settings": seal(shipped / SETTINGS)}), encoding="utf-8")
+    system.retry(os.replace, partial, stamp)
+    return folder
+
+
+def unlock(home: Path) -> None:
+    """Opens the keys that were set here. They are sealed with a token that only this person can read."""
+    from dock.keys import keys
+
+    file = home / "token"
+    if not file.exists():
+        with os.fdopen(os.open(file, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600), "w") as out:
+            out.write(secrets.token_hex(32))
+    keys.open(home / "state", file.read_text(encoding="utf-8").strip())
+
+
+def main(package: Path) -> None:
+    about = json.loads((package / "about.json").read_text(encoding="utf-8"))
+    for stream in (sys.stdout, sys.stderr):
+        if hasattr(stream, "reconfigure"):
+            stream.reconfigure(encoding="utf-8", errors="backslashreplace")
+    parser = argparse.ArgumentParser(prog=about["command"], description=about["name"])
+    parser.add_argument("message", nargs="?", default="", help="the first message")
+    parser.add_argument("-p", "--print", action="store_true", help="answer the message and leave, for scripts. What asks first is refused when nobody is there")
+    parser.add_argument("-c", "--continue", dest="goes_on", action="store_true", help="go on with the last chat of this folder")
+    parser.add_argument("--model")
+    parser.add_argument("--trust", action="store_true", help="trust the files in this folder, without asking")
+    parser.add_argument("--version", action="version", version=f"{about['name']} {about['version']}")
+    options = parser.parse_args()
+
+    from dock.config import Settings
+    from dock.terminal import Trusted, hindrance as unfit
+
+    folder, home = Path.cwd().resolve(), home_of(about["command"])
+    if why := unfit(folder):
+        raise SystemExit(why)
+    home.mkdir(parents=True, exist_ok=True, mode=0o700)
+    settle(package / "files", about, home)
+    os.environ["DOCK_AGENTS_DIR"], os.environ["DOCK_STATE_DIR"] = str(home / "agents"), str(home / "state")
+    settings = Settings.from_env()
+    settings.prepare_state()
+    unlock(home)
+    trusted = Trusted(settings.state_dir / "trusted.json")
+    if options.trust:
+        trusted.add(folder)
+    if options.print:
+        if not options.message:
+            parser.error("--print needs a message")
+        if folder not in trusted:
+            raise SystemExit(f"{folder} is not trusted yet. Start {about['command']} there once, or use --trust")
+        from dock.cli import find, run
+
+        agent = replace(find(settings, about["id"]), folder=str(folder))
+        raise SystemExit(asyncio.run(run(settings, agent, options.message, options.model, env={"DOCK_FOLDER": str(folder)})))
+    if not (sys.stdin.isatty() and sys.stdout.isatty()):
+        parser.error("Without a terminal, use --print")
+    import logging
+
+    logging.basicConfig(filename=home / "log.txt", level=logging.WARNING)
+    from dock.screen import Program
+
+    Program(about["name"], settings.agents_dir, about["id"], folder, settings.state_dir, options.message, options.model, options.goes_on).run()

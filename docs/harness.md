@@ -51,4 +51,37 @@ Each takes `allow`, `ask` or `off`. What is off is not sent to the model either.
 - Behind a fence, commands can write in the folder it works in and in `memory` only, so an agent cannot give itself more.
 - A subagent asks for the same things as the agent.
 
+## As a program of its own
+
+**Get as program** on the **Harness** tab makes your harness into a command. Choose its name, such as `reviewer`, and run the line it shows on the computer where you want it:
+
+```bash
+uv tool install "https://…/agent_dock_harness_reviewer-….whl"
+cd my-project
+reviewer
+```
+
+It needs [uv](https://docs.astral.sh/uv/getting-started/installation/), which brings Python too, and nothing else: agent-dock does not have to run, or be there. The first start installs its packages and asks for its key.
+If the command is not found, run `uv tool update-shell` and open a new terminal.
+
+| | |
+|---|---|
+| `reviewer` | The full screen, in this folder |
+| `reviewer "Look at the last commit"` | The same, with a first message |
+| `reviewer -c` | Goes on with the last chat of this folder |
+| `reviewer -p "How many tests?"` | One answer, for scripts. What asks first is refused when nobody is there |
+| `/` | Commands and skills: `/new`, `/resume`, `/model`, `/parts` for the switches, `/key`, `/help` |
+| **Esc** | Stops the work. **Ctrl+C** on an empty line leaves |
+
+- **It works on your files.** It shows each change as a difference and asks, unless `change` is `allow`. You can answer with a choice, or write what to do instead.
+- It asks once whether you trust a folder, and reads `AGENTS.md` there as instructions. It does not start in your home folder.
+- Its file tools do not open files that are named like secrets, such as `.env`. A command could, so commands ask each time.
+- Its settings, memory, chats and keys are in `~/.local/share/agent-dock-harness/<name>` (Windows: `%LOCALAPPDATA%\agent-dock-harness`). An update keeps them, also the switches you changed there.
+- What it remembers here goes along only when you tick it. Keys never do.
+- To update it, make it again and run the new line. `uv tool uninstall agent-dock-harness-reviewer` removes it.
+- A name that another program has is up to your `PATH`: the first one found starts.
+- `limits` of agent.yaml do not hold there yet. A harness that asks other agents or runs in a sandbox cannot become a program.
+
+A `harness.py` from before 2026-12-31 needs one change first: `WORK` has to begin with `os.environ.get("DOCK_FOLDER") or`.
+
 What it writes in `work` and `memory` is no part of its [versions](admin-page.md#versions).

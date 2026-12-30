@@ -1,0 +1,169 @@
+"""A harness as a program of its own: the file that installs it, its home, and its screen in the folder of a person."""
+
+import asyncio
+import json
+import os
+import subprocess
+import sys
+import time
+import zipfile
+from pathlib import Path
+
+import pytest
+
+from dock import harness, kinds, product, terminal
+from dock.agents import load_agent
+from dock.files import FileProblem
+from dock.keys import keys
+from dock.screen import Ask, Program, Prompt
+from fake_provider import KEY, Provider
+
+FORM = {"name": "Reviewer", "description": "", "provider": "compatible", "model": "small", "key": "MODEL_KEY", "prompt": "You help.", "tools": ["calculator"]}
+
+
+@pytest.fixture
+def made(tmp_path, monkeypatch):
+    """A harness, a folder of a person, and a stand-in for the model."""
+    provider = Provider()
+    for name, text in kinds.files_for("harness", "helper", FORM | {"address": provider.url}).items():
+        (tmp_path / "agents/helper" / name).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / "agents/helper" / name).write_text(text, encoding="utf-8")
+    monkeypatch.setenv("DOCK_STATE_DIR", str(tmp_path / "state"))
+    monkeypatch.setenv("MODEL_KEY", KEY)
+    keys.__init__()
+    (tmp_path / "project").mkdir()
+    (tmp_path / "project/list.txt").write_text("coffee\n", encoding="utf-8")
+    (tmp_path / "project/.env").write_text("TOKEN=sesame\n", encoding="utf-8")
+    provider.root = tmp_path
+    provider.agent = lambda: load_agent(tmp_path / "agents", "helper")
+    provider.told = lambda: str(provider.asked[-1]["body"]["messages"][-1]["content"])
+    yield provider
+    provider.close()
+
+
+def test_the_file_holds_the_harness_and_no_memory(made, tmp_path):
+    folder = made.agent().directory
+    (folder / "memory/MEMORY.md").write_text("Private", encoding="utf-8")
+    (folder / ".env").write_text("MODEL_KEY=x", encoding="utf-8")
+    (folder / "agent.yaml").write_text((folder / "agent.yaml").read_text(encoding="utf-8") + f"folder: {json.dumps(str(tmp_path / 'project'))}\n", encoding="utf-8")
+    name, data = product.made(made.agent(), "my-reviewer")
+    (tmp_path / name).write_bytes(data)
+    wheel = zipfile.ZipFile(tmp_path / name)
+    inside = {one.removeprefix("harness_my_reviewer/files/"): wheel.read(one).decode() for one in wheel.namelist() if one.startswith("harness_my_reviewer/files/")}
+    assert {"harness.py", "agent.yaml", "instructions.md", "tools.py"} <= set(inside) and ".env" not in inside
+    assert "Private" not in inside["memory/MEMORY.md"] and "folder:" not in inside["agent.yaml"]
+    with pytest.raises(FileProblem, match="small letters"):
+        product.made(made.agent(), "My Reviewer")
+
+
+def test_an_update_keeps_what_is_the_persons(tmp_path):
+    shipped, home = tmp_path / "shipped", tmp_path / "home"
+    write = lambda **texts: [((shipped / name.replace("__", "/")).parent.mkdir(parents=True, exist_ok=True), (shipped / name.replace("__", "/")).write_text(text)) for name, text in texts.items()]
+    write(**{"harness.yaml": "may: {}\n", "old.py": "1", "a.py": "1", "memory__MEMORY.md": "new"})
+    folder = product.settle(shipped, {"id": "x", "version": "1"}, home)
+    (folder / "memory/MEMORY.md").write_text("mine")
+    (shipped / "old.py").unlink()
+    write(**{"harness.yaml": "may: {read: ask}\n", "a.py": "2"})
+    product.settle(shipped, {"id": "x", "version": "2"}, home)
+    assert (folder / "a.py").read_text() == "2" and not (folder / "old.py").exists() and (folder / "memory/MEMORY.md").read_text() == "mine"
+    assert "read" in (folder / "harness.yaml").read_text()
+    (folder / "harness.yaml").write_text("may: {read: off}\n")  # with /parts
+    write(**{"harness.yaml": "may: {}\n"})
+    product.settle(shipped, {"id": "x", "version": "3"}, home)
+    assert "off" in (folder / "harness.yaml").read_text()
+
+
+def test_it_starts_in_no_home_folder(tmp_path, monkeypatch):
+    monkeypatch.setattr(Path, "home", lambda: tmp_path / "me")
+    (tmp_path / "me/project").mkdir(parents=True)
+    assert terminal.hindrance(tmp_path / "me") and terminal.hindrance(tmp_path) and not terminal.hindrance(tmp_path / "me/project")
+
+
+def test_its_screen(made, tmp_path):
+    """Trust, a change that asks, no, stop, and going on later."""
+    project = tmp_path / "project"
+
+    async def until(pilot, found, seconds=30):
+        """What it waits for, or what was there instead."""
+        end = time.monotonic() + seconds
+        while not (value := found()):
+            assert time.monotonic() < end, (made.told()[-300:], [str(one.render())[:200] for one in pilot.app.query("#talk Static")][-8:])
+            await pilot.pause(0.05)
+        return value
+
+    async def play() -> None:
+        app = Program("Reviewer", tmp_path / "agents", "helper", project, tmp_path / "state")
+        async with app.run_test(size=(120, 40)) as pilot:
+            async def say(text: str) -> None:
+                app.query_one(Prompt).text = text
+                app.query_one(Prompt).focus()
+                await pilot.press("enter")
+
+            idle = lambda: app.since is None and app.asking is None
+            await until(pilot, lambda: app.asking)
+            await pilot.press("enter")  # yes, it is trusted
+            await until(pilot, lambda: idle() and app.session.worker, 90)  # its packages
+
+            await say('use read_file {"file_path": "/list.txt"}')
+            await until(pilot, lambda: idle() and "coffee" in made.told())
+            await say('use read_file {"file_path": "/.env"}')
+            await until(pilot, lambda: idle() and "cannot resolve" in made.told())
+            await say('use grep {"pattern": "sesame"}')
+            await until(pilot, lambda: idle() and "No matches" in made.told())
+            assert "sesame" not in str([one["body"]["messages"][-1] for one in made.asked if one["body"]["messages"][-1]["role"] == "tool"])
+
+            change = 'use write_file {"file_path": "/new.txt", "content": "tea"}'
+            await say(change)
+            await until(pilot, lambda: app.asking)
+            assert len(app.query(Ask)[-1].query(".change")) == 1 and not (project / "new.txt").exists()
+            await say("Not now")  # words in place of a choice
+            await until(pilot, lambda: idle() and "Not now" in made.told())
+            assert not (project / "new.txt").exists()
+            await say(change)
+            await until(pilot, lambda: app.asking)
+            await pilot.press("down", "enter")  # yes, and for the whole chat
+            await until(pilot, lambda: idle() and (project / "new.txt").exists())
+            await say('use edit_file {"file_path": "/new.txt", "old_string": "tea", "new_string": "milk"}')
+            await until(pilot, lambda: idle() and (project / "new.txt").read_text() == "milk")
+            assert app.changed == ["new.txt"]
+
+            await say("please hang")
+            await until(pilot, lambda: app.doing == "Writing")
+            await pilot.press("escape")
+            await until(pilot, idle, 20)
+            await until(pilot, made.gone.is_set, 20)
+            await say("hello again")
+            await until(pilot, lambda: idle() and app.session.chat.said[-1] == {"who": "agent", "text": "Hello there"})
+
+            await say("/parts")
+            await until(pilot, lambda: len(app.screen_stack) == 2)
+            app.screen.query("Select")[-1].value = "off"
+            await pilot.press("ctrl+s")
+            await until(pilot, lambda: harness.settings(made.agent().code)["tools"] == {"calculator": "off"})
+            await say("and now")
+            await until(pilot, lambda: idle() and "and now" in made.told())
+            assert "calculator" not in [one["function"]["name"] for one in made.asked[-1]["body"]["tools"]]
+
+        later = Program("Reviewer", tmp_path / "agents", "helper", project, tmp_path / "state", goes_on=True)
+        async with later.run_test(size=(80, 24)) as pilot:
+            await until(pilot, lambda: later.session.chat.said and later.since is None)
+            assert later.session.chat.said[-2]["text"] == "and now"
+            later.query_one(Prompt).text = "third"
+            await pilot.press("enter")
+            await until(pilot, lambda: later.since is None and made.told() == "third")
+            assert "coffee" in str(made.asked[-1]["body"]["messages"])  # it still knows
+
+    asyncio.run(play())
+    assert terminal.Chats(tmp_path / "state/chats").of(tmp_path) == []  # of another folder
+
+
+@pytest.mark.skipif(not os.environ.get("CI") and not os.environ.get("INSTALLS"), reason="installs packages; set INSTALLS=1")
+def test_it_installs_a_command(made, tmp_path):
+    name, data = product.made(made.agent(), "my-reviewer")
+    (tmp_path / name).write_bytes(data)
+    env = os.environ | {"UV_TOOL_DIR": str(tmp_path / "tools"), "UV_TOOL_BIN_DIR": str(tmp_path / "bin"), "HARNESS_HOME": str(tmp_path / "home")}
+    subprocess.run(["uv", "tool", "install", "--python", sys.executable, str(tmp_path / name)], env=env, check=True)
+    ran = lambda *words: subprocess.run([str(tmp_path / "bin/my-reviewer"), *words], env=env, cwd=tmp_path / "project", capture_output=True, text=True, encoding="utf-8", timeout=280)
+    assert "is not trusted" in ran("-p", "hi").stderr
+    found = ran("--trust", "-p", 'use read_file {"file_path": "/list.txt"}')
+    assert found.returncode == 0 and found.stdout.count("Hello there") == 1 and "coffee" in made.told(), found.stderr

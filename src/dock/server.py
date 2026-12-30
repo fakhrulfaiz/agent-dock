@@ -106,7 +106,7 @@ class TokenAuth:
         self.app, self.expected, self.apps = app, f"Bearer {token}".encode(), apps
 
     async def __call__(self, scope, receive, send):
-        if scope["type"] == "lifespan" or (scope.get("method") == "GET" and scope.get("path") in OPEN_PATHS):
+        if scope["type"] == "lifespan" or (scope.get("method") == "GET" and scope.get("path") in OPEN_PATHS) or (scope.get("method") in ("GET", "HEAD") and scope.get("path", "").startswith("/programs/")):  # those have a secret in their address
             return await self.app(scope, receive, send)
         if scope["type"] != "http":
             return await send({"type": "websocket.close"})

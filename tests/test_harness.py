@@ -4,6 +4,7 @@ import json
 import os
 from types import SimpleNamespace
 
+import httpx
 import pytest
 
 from dock import fence, harness, kinds
@@ -138,3 +139,12 @@ def test_what_it_may_do(dock, tmp_path):
     assert dock.http.post("/agents/helper/trial", json={"practice": True, "run": run}).status_code == 200
     [found] = wait_until(lambda: (job := dock.http.get("/agents/helper/trial").json()["trial"]) and not job["running"] and job, 90)["results"]
     assert found["passed"] and found["played"]["used"] == found["played"]["of"] == 3 and len(dock.provider.asked) == asked, found
+
+
+def test_it_is_made_into_a_program(dock):
+    """Whoever installs it has no token, so its address is the secret."""
+    assert dock.http.post("/agents/helper/program", json={"command": "Bad Name"}).status_code == 400
+    made = dock.http.post("/agents/helper/program", json={"command": "helper"}).json()
+    given = httpx.get(f"{dock.http.base_url}{made['path']}")
+    assert given.status_code == 200 and len(given.content) == made["size"] and made["name"].endswith(".whl")
+    assert httpx.get(f"{dock.http.base_url}/programs/wrong/{made['name']}").status_code == 404

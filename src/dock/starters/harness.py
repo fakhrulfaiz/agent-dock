@@ -24,7 +24,8 @@ SETTINGS = yaml.safe_load((HERE / "harness.yaml").read_text(encoding="utf-8")) o
 OFF = set(SETTINGS.get("without") or [])  # parts, such as skills/invoice
 MODEL = ABOUT.get("model") or #MODEL#
 GROUPS = {"read": ["ls", "read_file", "glob", "grep"], "change": ["write_file", "edit_file", "delete"], "commands": ["execute"]}
-WORK = (HERE / Path(ABOUT.get("folder") or "work").expanduser()).resolve()
+WORK = (HERE / Path(os.environ.get("DOCK_FOLDER") or ABOUT.get("folder") or "work").expanduser()).resolve()  # DOCK_FOLDER: where its program was started
+SECRET = re.compile(r"\.env(?!\.(example|sample|template)$)(\..+)?$|.*\.(pem|key|p12|pfx|jks|keystore|kdbx)$|id_(rsa|dsa|ecdsa|ed25519)$|credentials(\..*)?$|\.(netrc|npmrc|pypirc|git-credentials)$", re.IGNORECASE)
 WORK.mkdir(exist_ok=True)
 
 
@@ -68,10 +69,33 @@ def without_keys() -> dict[str, str]:
     return {name: value for name, value in os.environ.items() if name not in named and not re.search("KEY|TOKEN|SECRET|PASSWORD|CREDENTIAL", name.upper())}
 
 
+class Careful:
+    """Files whose names say that they hold secrets are not there for its file tools. A command could still read them."""
+
+    def _resolve_path(self, key: str) -> Path:
+        found = super()._resolve_path(key)
+        self._to_virtual_path(found)
+        return found
+
+    def _to_virtual_path(self, path: Path) -> str:  # what fails here is left out of lists and searches
+        for one in (path, path.resolve()):
+            if any(SECRET.match(part) for part in one.relative_to(self.cwd).parts):
+                raise ValueError("Files with this name can hold secrets, so they cannot be read or changed")
+        return super()._to_virtual_path(path)
+
+
+class Files(Careful, FilesystemBackend):
+    pass
+
+
+class Shell(Careful, LocalShellBackend):
+    pass
+
+
 def backend():
     """What its paths mean: / is the folder it works in. Long results it puts aside go with the conversation, not into that folder."""
     routes = {"/.kept/": StateBackend(), "/skills/": FilesystemBackend(HERE / "skills", virtual_mode=True), "/memory/": FilesystemBackend(HERE / "memory", virtual_mode=True)}
-    work = FilesystemBackend(WORK, virtual_mode=True) if LEVELS["commands"] == "off" else LocalShellBackend(WORK, virtual_mode=True, env=without_keys())
+    work = Files(WORK, virtual_mode=True) if LEVELS["commands"] == "off" else Shell(WORK, virtual_mode=True, env=without_keys())
     return CompositeBackend(work, routes, artifacts_root="/.kept/")
 
 
@@ -117,6 +141,13 @@ def subagents() -> list[dict]:
     return found
 
 
+def memories() -> list[str] | None:
+    found = ["/memory/MEMORY.md"] if "memory" not in OFF and (HERE / "memory/MEMORY.md").is_file() else []
+    if os.environ.get("DOCK_FOLDER") and LEVELS["read"] != "off" and (WORK / "AGENTS.md").is_file():  # of a folder that the person trusts
+        found.append("/AGENTS.md")
+    return found or None
+
+
 ASKS = [tool for group, tools in GROUPS.items() if LEVELS[group] == "ask" for tool in tools] + [name for name in TOOLS if may(name, "tools", "allow") == "ask"]
 agent = create_deep_agent(
     limited(chat_model(MODEL)),
@@ -125,7 +156,7 @@ agent = create_deep_agent(
     middleware=[ChosenModel()],
     subagents=subagents(),
     skills=["/skills/"] if any(f"skills/{one.parent.name}" not in OFF for one in (HERE / "skills").glob("*/SKILL.md")) else None,
-    memory=["/memory/MEMORY.md"] if "memory" not in OFF and (HERE / "memory/MEMORY.md").is_file() else None,
+    memory=memories(),
     permissions=rules(),
     backend=backend(),
     interrupt_on=dict.fromkeys(ASKS, True),

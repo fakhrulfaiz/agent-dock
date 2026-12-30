@@ -4,6 +4,7 @@ import { useEffect, useState } from "react"
 
 import { Check, Field, Problem } from "@/components/form"
 import { HarnessPicture } from "@/components/harness-picture"
+import { HarnessProgram } from "@/components/harness-program"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select"
@@ -133,9 +134,12 @@ export function HarnessTab({ agent }: { agent: Agent }) {
         <header className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
           <h2 className="text-base font-semibold">Harness</h2>
           {found && (
-            <p className="text-sm text-muted-foreground tabular-nums">
-              {cost(tokens)} with every message
-            </p>
+            <div className="flex flex-wrap items-center gap-3">
+              <p className="text-sm text-muted-foreground tabular-nums">
+                {cost(tokens)} with every message
+              </p>
+              {dock.canEdit && <HarnessProgram agent={agent} />}
+            </div>
           )}
         </header>
         <Problem>{problem || found?.problem}</Problem>

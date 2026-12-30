@@ -186,7 +186,7 @@ def approval(value) -> dict | None:
     wanted = [f"{one['name']} ({', '.join(f'{k}: {as_text(v)}' for k, v in (one.get('args') or {}).items())})".replace(" ()", "") for one, _ in tools]
     if all("approve" not in takes for _, takes in tools):  # the person answers in place of the tool
         return {"question": "\n".join(wanted)}
-    return dock_tools.permission(f"Allow {' and '.join(wanted)}?")
+    return {**dock_tools.permission(f"Allow {' and '.join(wanted)}?"), "actions": [{"name": one["name"], "args": one.get("args") or {}} for one, _ in tools]}
 
 
 def decided(value, text: str):

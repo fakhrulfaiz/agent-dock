@@ -19,13 +19,13 @@ from urllib.parse import quote
 
 from dock import attachments, forms
 from dock.agents import Agent, load_agent
-from dock.cases import Case, dollars
+from dock.cases import dollars
 from dock.config import Settings, file_bytes, port
 from dock.connections import through
 from dock.process import AgentError, Worker
 from dock.servers import Servers
-from dock.team import TEAM
-from dock.trials import Job, Result, Side, Tested, ask_agent, attempt_all, packages_for, side_by_side, turns, two_sides
+from dock.terminal import use_tool
+from dock.trials import Job, Side, Tested, attempt_all, packages_for, side_by_side, turns, two_sides
 
 
 def find(settings: Settings, agent_id: str) -> Agent:
@@ -90,7 +90,7 @@ def saved(file: dict) -> str:
     raise attachments.Refused(f"There are too many files with the name {name} here")
 
 
-async def run(settings: Settings, agent: Agent, message: str, model: str | None, paths: list[str] = ()) -> int:
+async def run(settings: Settings, agent: Agent, message: str, model: str | None, paths: list[str] = (), env: dict | None = None) -> int:
     if model is not None and not agent.offers(model):
         print(f"{agent.name} does not offer the model '{model}'", file=sys.stderr)
         return 1
@@ -114,28 +114,14 @@ async def run(settings: Settings, agent: Agent, message: str, model: str | None,
             given.append(file)
             print(f"[{saved(file)}]", file=sys.stderr)
 
-        async def tool(run_id: str, event: dict) -> None:
-            """Uses a tool of an MCP server, after a yes when it needs one. Without a terminal nobody can say yes."""
-            wanted = worker.tools.get(event["name"])
-            if wanted is None:
-                worker.answer(run_id, event["id"], False, "There is no such tool")
-                return
-            if wanted.asks:
-                shown = json.dumps(event["arguments"], ensure_ascii=False, indent=2)
-                yes = sys.stdin.isatty() and input(f"\n{agent.name} wants to use {wanted.original} of {wanted.server.name}:\n{shown}\nAllow it? (yes or no) > ")
-                if str(yes).strip().lower() not in ("y", "yes"):
-                    worker.answer(run_id, event["id"], False, "The person did not allow this. Do not try it again in another way")
-                    return
-            if wanted.server is TEAM:
-                asked = Result(Case(message), sent=files, given=[*given])
-                worker.answer(run_id, event["id"], *await ask_agent(agent, wanted.original, event, asked, Path(scratch), servers))
-                for file in asked.given[len(given):]:
-                    keep(file)
-                return
-            worker.answer(run_id, event["id"], *await servers.call(agent.code, wanted, event["arguments"]))
+        async def allowed(wanted, arguments: dict) -> bool:
+            """Without a terminal nobody can say yes."""
+            shown = json.dumps(arguments, ensure_ascii=False, indent=2)
+            yes = sys.stdin.isatty() and input(f"\n{agent.name} wants to use {wanted.original} of {wanted.server.name}:\n{shown}\nAllow it? (yes or no) > ")
+            return str(yes).strip().lower() in ("y", "yes")
 
         try:
-            await worker.start(Path(scratch) / "checkpoints.sqlite3")
+            await worker.start(Path(scratch) / "checkpoints.sqlite3", extra_env=env)
             resume = False
             try:
                 data = forms.taken(agent, message)
@@ -162,7 +148,8 @@ async def run(settings: Settings, agent: Agent, message: str, model: str | None,
                         if not event["answered"].done():
                             event["answered"].set_result(yes.strip().lower() in ("y", "yes"))
                     elif event["type"] == "call":
-                        await tool(run_id, event)
+                        for file in await use_tool(worker, servers, run_id, event, allowed, message, Path(scratch), given, files):
+                            keep(file)
                     elif event["type"] == "file" and (file := await worker.take(run_id, event, len(given))):
                         keep(file)
                     elif event["type"] == "token":
@@ -173,7 +160,7 @@ async def run(settings: Settings, agent: Agent, message: str, model: str | None,
                     print(event["message"], file=sys.stderr)
                     return 1
                 if event["type"] == "done":
-                    if shown and shown == event["reply"]:
+                    if shown and shown.endswith(event["reply"]):
                         print()
                     else:
                         print(("\n" if shown else "") + event["reply"])

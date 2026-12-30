@@ -21,7 +21,8 @@ class Adapter(LangGraph):
             arguments = call.get("args") or {}
             about = next((" ".join(str(arguments[key]).split()) for key in SAYS if arguments.get(key)), "")
             who = arguments.get("subagent_type") if call.get("name") == "task" else None
-            return {"node": str(who or call["name"]), **({"about": about[:80]} if about else {})}
+            plan = arguments.get("todos") if call["name"] == "write_todos" else None
+            return {"node": str(who or call["name"]), "tool": call["name"], **({"about": about[:80]} if about else {}), **({"plan": plan} if isinstance(plan, list) else {})}
         return {"node": name} if name in ("model", "tools") else None
 
     def is_reply(self, node: str, working: list[str]) -> bool:
