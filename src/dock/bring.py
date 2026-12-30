@@ -11,6 +11,8 @@ import tempfile
 import tomllib
 from pathlib import Path
 
+import yaml
+
 from dock import files, kinds, linked, notebooks, parts, starters
 from dock.config import Settings, allowed_variable
 from dock.edit import Project
@@ -22,6 +24,10 @@ from dock.kinds import program
 
 SECRET = re.compile(r"_(KEY|TOKEN|SECRET)$")
 EXAMPLES = (".env.example", ".env.sample", ".env.template", "env.example", ".env.dist")  # where projects name their keys, without the real ones
+NAMED_BY = {"openai": "OPENAI_API_KEY", "anthropic": "ANTHROPIC_API_KEY", "google-gla": "GEMINI_API_KEY", "groq": "GROQ_API_KEY", "deepseek": "DEEPSEEK_API_KEY", "mistral": "MISTRAL_API_KEY"}
+NAMED_MODEL = re.compile(rf"({'|'.join(NAMED_BY)}):[a-z][\w./-]*\d[\w./-]*")  # openai:gpt-5.6, as Pydantic AI and LangChain take it
+PLACEHOLDER = re.compile(r"\{([A-Za-z_][\w-]*)\}")  # as CrewAI reads them
+ON_A_DISK = re.compile(r"\s*@\s*file://.*")  # where conda had it when it made the list
 CHAINED = re.compile(r"compile|with_config|(add|set)_\w+")  # StateGraph(…).add_node(…).compile() is still the graph
 
 MOST_PARTS = 40
@@ -82,12 +88,13 @@ def bring(source: Path, target: Path, agent_id: str, name: str, notebook: str | 
                 said = f"# The code was made from {path}\n" if path.isprintable() else ""
                 if converted.held_key:
                     said += "# A key is written in the notebook. It was not copied into the code; the notebook in this folder still has it\n"
-            changed = starters.settings(name=name, framework=kind, entry=entry, env=env)
+            changed = starters.settings(name=name, framework=kind, entry=entry, env=env, takes=fields_of(project, entry) if kind == "crewai" else None)
             if more := may_need(source, env):
                 changed = f"# Its example of a .env file also names: {', '.join(more)}\n{changed}"
             changed = said + changed
-            packages(project, agent_id, kinds.KINDS[kind].packages, wanted)
-            at_least(project, kinds.KINDS[kind].least)
+            packages(project, agent_id, kinds.KINDS[kind].packages, wanted, kinds.KINDS[kind].least, entry.partition(":")[0])
+            if newer := at_least(project, kinds.KINDS[kind].least):
+                changed = f"# The code asks for {', '.join(newer)}, which is too old for agent-dock. A newer one is installed\n{changed}"
     (target / "agent.yaml").write_bytes(files.encode(changed))
     for path, text in project.new.items():
         (target / path).write_bytes(files.encode(text))
@@ -218,14 +225,53 @@ def package_name(line: str) -> str:
     return re.split(r"[^\w.-]", line, maxsplit=1)[0].lower().replace("_", "-")
 
 
-def packages(project: Project, agent_id: str, needed: tuple[str, ...], wanted: list[str] = ()) -> None:
-    """`wanted`: what a notebook installs; like the lines of requirements.txt."""
-    text = project.read("pyproject.toml")
+def packages_beside(project: Project, module: str) -> str:
+    """The folder, with a slash, nearest above the agent that lists packages."""
+    parts = module.split(".")[:-1]
+    for many in range(len(parts), 0, -1):
+        folder = "/".join(parts[:many]) + "/"
+        if any(project.read(folder + name) is not None for name in ("pyproject.toml", "requirements.txt")):
+            return folder
+    return ""
+
+
+def said_by(text: str) -> tuple[list[str], str]:
+    """The packages and the Python of a pyproject.toml."""
+    try:
+        about = tomllib.loads(text).get("project", {})
+    except tomllib.TOMLDecodeError:
+        return [], ""
+    listed, python = about.get("dependencies", []), about.get("requires-python", "")
+    return [one for one in listed if isinstance(one, str)] if isinstance(listed, list) else [], python if isinstance(python, str) else ""
+
+
+def ranged(package: str, least: tuple[str, ...]) -> str:
+    """Ours up to the version we write for new agents, so that uv can take an older one that the other packages of the project need."""
+    name, _, version = package.partition("==")
+    oldest = next((one.partition(">=")[2] for one in least if package_name(one) == package_name(name)), None)
+    return f"{name}>={oldest},<={version}" if oldest else package
+
+
+def packages(project: Project, agent_id: str, needed: tuple[str, ...], wanted: list[str] = (), least: tuple[str, ...] = (), module: str = "") -> None:
+    """`wanted`: what a notebook installs; like the lines of requirements.txt. `least`: the oldest ones that work, for a project with packages of its own.
+    `module`: where the agent is, as a project of several parts has the packages beside each of them."""
+    text, beside = project.read("pyproject.toml"), ""
+    if (text is None or only_tools(text)) and project.read("requirements.txt") is None:
+        beside = packages_beside(project, module)
+        text = project.read(f"{beside}pyproject.toml") if beside else text
+    if beside and text is not None and of_poetry(text) is None and not only_tools(text):
+        listed, python = said_by(text)
+        listed += [one for one in (ranged(one, least) for one in needed) if package_name(one) not in map(package_name, listed)]
+        project.known.setdefault("pyproject.toml", None)
+        project.new["pyproject.toml"] = starters.project(agent_id, [line.replace('"', "'") for line in listed], python_of(project, python))
+        return
     poetry = of_poetry(text) if text is not None else None
     tools = only_tools(text) if text is not None and poetry is None else False
     if text is None or poetry is not None or tools:
-        listed = [line.split(" #")[0].strip() for line in (project.read("requirements.txt") or "").splitlines()]
+        listed = [ON_A_DISK.sub("", line.split(" #")[0]).strip() for line in (project.read(f"{beside}requirements.txt") or "").splitlines()]
         listed = poetry or [line for line in listed if re.match(r"[A-Za-z0-9]", line)]
+        if listed:
+            needed = tuple(ranged(one, least) for one in needed)
         for more in (wanted, needed):
             have = {package_name(line) for line in listed}
             listed += [p for p in more if package_name(p) not in have]
@@ -235,6 +281,7 @@ def packages(project: Project, agent_id: str, needed: tuple[str, ...], wanted: l
         return
     if needed or wanted:
         of_python(project)
+    needed = tuple(ranged(one, least) for one in needed)
     for one in (*wanted, *needed):
         try:
             project.package(one)
@@ -251,33 +298,79 @@ def only_tools(text: str) -> bool:
     return not {"project", "dependency-groups", "build-system"} & set(about) and "uv" not in about.get("tool", {})
 
 
-def at_least(project: Project, least: tuple[str, ...]) -> None:
-    """Rules out versions that are too old for our adapter, which its uv.lock may name. uv then makes that file new."""
+def at_least(project: Project, least: tuple[str, ...]) -> list[str]:
+    """Rules out versions that are too old for our adapter, which its uv.lock may name. uv then makes that file new.
+    Gives what the project itself asks for and does not get, as only older ones would fit."""
     text = project.read("pyproject.toml")
     try:
-        if not least or "constraint-dependencies" in tomllib.loads(text).get("tool", {}).get("uv", {}):
-            return
-        line = f"constraint-dependencies = {json.dumps(list(least))}\n"
+        about = tomllib.loads(text)
+        uv = about.get("tool", {}).get("uv", {})
+        old = {package_name(one): one for one in about.get("project", {}).get("dependencies", []) if too_old(one, least)}
+        lines = {}
+        if old and "override-dependencies" not in uv:
+            lines["override-dependencies"] = [with_extras(one, old[package_name(one)]) for one in least if package_name(one) in old]
+        else:
+            old = {}
+        if (rest := [one for one in least if package_name(one) not in old]) and "constraint-dependencies" not in uv:
+            lines["constraint-dependencies"] = rest
+        if not lines:
+            return []
+        added = "".join(f"{name} = {json.dumps(value)}\n" for name, value in lines.items())
         header = re.search(r"^\[tool\.uv\][^\n]*\n", text, re.MULTILINE)
-        changed = f"{text[:header.end()]}{line}{text[header.end():]}" if header else f"{text.rstrip()}\n\n[tool.uv]\n{line}"
-        if tomllib.loads(changed)["tool"]["uv"]["constraint-dependencies"] != list(least):
-            return
+        changed = f"{text[:header.end()]}{added}{text[header.end():]}" if header else f"{text.rstrip()}\n\n[tool.uv]\n{added}"
+        if any(tomllib.loads(changed)["tool"]["uv"][name] != value for name, value in lines.items()):
+            return []
     except (tomllib.TOMLDecodeError, KeyError, TypeError, AttributeError):  # written in another way; loading says what is missing
-        return
+        return []
     project.write("pyproject.toml", changed)
+    return [one.split(";")[0].strip() for one in old.values()]
+
+
+def too_old(line: str, least: tuple[str, ...]) -> bool:
+    """Whether a package of the project can only be one that is older than `least`."""
+    from packaging.requirements import InvalidRequirement, Requirement
+
+    oldest = next((one.partition(">=")[2] for one in least if package_name(one) == package_name(line)), None)
+    if oldest is None:
+        return False
+    try:
+        asked = Requirement(line)
+    except InvalidRequirement:
+        return False
+    # A newer one fits when the oldest does, or one that it names itself, or any after those.
+    named = [oldest, *(v for one in asked.specifier if (v := one.version.removesuffix(".*")) and newer_than(v, oldest)), "9999"]
+    return asked.url is None and not any(asked.specifier.contains(v, prereleases=True) for v in named)
+
+
+def newer_than(version: str, other: str) -> bool:
+    from packaging.version import InvalidVersion, Version
+
+    try:
+        return Version(version) > Version(other)
+    except InvalidVersion:
+        return False
+
+
+def with_extras(package: str, asked: str) -> str:
+    """`crewai>=1.14` with the `[tools]` that the project asks for."""
+    extras = re.match(r"\s*[\w.-]+\s*(\[[^\]]*\])", asked)
+    return re.sub(r"^[\w.-]+", lambda name: name[0] + extras[1], package) if extras else package
 
 
 def python_of(project: Project, wanted: str = "") -> str:
-    """The `requires-python` of a project from elsewhere: the one Python that it names, otherwise 3.12, for which older packages are made too.
-    uv looks for packages for every Python that a project lets in, and may take the newest. `wanted`: what it says itself, which stays when it rules out 3.12."""
-    if not all(map(with_ours, filter(None, wanted.split(",")))):
+    """The `requires-python` of a project from elsewhere, always for one Python: the one that it names, otherwise the oldest from 3.12 that it lets in, for which
+    older packages are made too. uv looks for packages for every Python that a project lets in, and takes the newest. `wanted`: what it says itself."""
+    clauses = [one for one in wanted.split(",") if one.strip()]
+    if not all(map(read_clause, clauses)):  # such as ==3.12.*
+        return wanted
+    fits = [minor for minor in range(12, 30) if all(lets_in(one, minor) for one in clauses)]
+    if not fits:
         return wanted
     named = project.read(files.NAMED_PYTHON)
     said = re.match(r"\s*(?:cpython@?)?3\.(\d+)", named or "")
-    minor = int(said[1]) if said else 0
-    if named is not None and minor < 12:
-        project.write(files.NAMED_PYTHON, "3.12\n")
-    minor = max(minor, 12)
+    minor = int(said[1]) if said and int(said[1]) in fits else fits[0]
+    if named is not None and not (said and int(said[1]) == minor):
+        project.write(files.NAMED_PYTHON, f"3.{minor}\n")
     return f">=3.{minor},<3.{minor + 1}"
 
 
@@ -299,13 +392,20 @@ def of_python(project: Project) -> None:
     project.write("pyproject.toml", changed)
 
 
-def with_ours(clause: str) -> bool:
-    """Whether one part of `requires-python` lets Python 3.12 in, and may be replaced."""
-    said = re.fullmatch(r"\s*(>=|>|<|<=|~=)\s*(\d+)(?:\.(\d+))?[\d.]*\s*", clause)
-    if said is None:
-        return False
-    version = (int(said[2]), int(said[3] or 0))
-    return version > (3, 12) if said[1][0] == "<" else version <= (3, 12) if said[1] == ">=" else version < (3, 12)
+def read_clause(clause: str) -> re.Match | None:
+    """One part of `requires-python`, when it is a plain one."""
+    return re.fullmatch(r"\s*(>=|>|<|<=|~=)\s*(\d+)(?:\.(\d+))?([\d.]*)\s*", clause)
+
+
+def lets_in(clause: str, minor: int) -> bool:
+    """Whether it lets Python 3.`minor` in."""
+    said = read_clause(clause)
+    version, ours = (int(said[2]), int(said[3] or 0)), (3, minor)
+    if said[1] in (">=", "~="):
+        return ours >= version if said[1] == ">=" or not said[4] else ours == version
+    if said[1] == ">":
+        return ours > version or bool(said[4]) and ours == version
+    return ours < version or said[1] == "<=" and ours == version
 
 
 def trees_of(project: Project) -> dict[str, ast.Module]:
@@ -324,6 +424,16 @@ def trees_of(project: Project) -> dict[str, ast.Module]:
 def agents_in(trees: dict[str, ast.Module]) -> tuple[list[parts.Part], parts.Uses]:
     own = {module.split(".")[0] for module in trees}  # a folder `agents` of the project is not the package of that name
 
+    def made_from(names: set[str]) -> tuple[str, ...]:
+        """The classes of the project that are made from these."""
+        known, before = set(names), 0
+        while before != len(known):
+            before = len(known)
+            known |= {n.name for t in trees.values() for n in t.body if isinstance(n, ast.ClassDef) and any(ast.unparse(b).split("[")[0].split(".")[-1] in known for b in n.bases)}
+        return tuple(known - names)
+
+    derived = {key: made_from({name for names in kind.made_by.values() for name in names}) for key, kind in kinds.KINDS.items()}
+
     def candidates(module: str, tree: ast.Module):
         imported = {n.module or "" for n in ast.walk(tree) if isinstance(n, ast.ImportFrom)} | {a.name for n in ast.walk(tree) if isinstance(n, ast.Import) for a in n.names}
         for key, kind in kinds.KINDS.items():
@@ -331,7 +441,7 @@ def agents_in(trees: dict[str, ast.Module]) -> tuple[list[parts.Part], parts.Use
                 name for package, names in kind.made_by.items()
                 if package.split(".")[0] not in own and any(i == package or i.startswith(f"{package}.") for i in imported) for name in names
             )
-            for sure, name in entries_in(tree, made) if made else ():
+            for sure, name in entries_in(tree, (*made, *derived[key])) if made else ():
                 yield key, sure * 10 - module.count("."), name
 
     return parts.read(trees, candidates)
@@ -357,6 +467,22 @@ def recognise(project: Project) -> tuple[str, str, list[str], bool]:
         return best.kind, compiled(trees, best), env, True
     run = next((m for m, t in trees.items() for n in t.body if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef)) and n.name == "run"), None)
     return "python", f"{run}:run" if run else "agent:run", env, run is not None
+
+
+def fields_of(project: Project, entry: str) -> dict | None:
+    """The fields of a message for a crew with several placeholders, such as {company}. None when there is only one."""
+    folder = entry.partition(":")[0].replace(".", "/").rpartition("/")[0]
+    before = f"{folder}/" if folder else ""
+    names = {}
+    for one in ("agents", "tasks"):
+        try:
+            listed = yaml.safe_load(project.read(f"{before}config/{one}.yaml") or "")
+        except (yaml.YAMLError, FileProblem):
+            continue
+        for about in listed.values() if isinstance(listed, dict) else ():
+            for part in ("role", "goal", "backstory", "description", "expected_output", "output_file") if isinstance(about, dict) else ():
+                names |= dict.fromkeys(PLACEHOLDER.findall(str(about.get(part) or "")))
+    return dict.fromkeys(names, "text") if len(names) > 1 else None
 
 
 def choices(project: Project, entry: str) -> dict:
@@ -447,14 +573,20 @@ def entries_in(tree: ast.Module, made: tuple[str, ...]) -> list[tuple[int, str]]
 
 def variables(trees) -> list[str]:
     """The keys the code cannot do without."""
-    found = {}
+    found, named, own = {}, {}, {}  # `own`: what the code sets itself. A key it only passes on
     usual = {about["class"]: starters.FIRST_MODELS[name][1] for name, about in starters.PROVIDERS.items() if about and starters.FIRST_MODELS[name][1]}
     for node in (n for tree in trees for n in ast.walk(tree)):
         if isinstance(node, ast.Subscript) and ast.unparse(node.value).endswith("environ"):
-            found[text_in(node.slice)] = True
+            (found if isinstance(node.ctx, ast.Load) else own)[text_in(node.slice)] = True
         elif isinstance(node, ast.Call) and ast.unparse(node.func).endswith(("environ.get", "getenv")) and len(node.args) == 1:
             if SECRET.search(text_in(node.args[0]) or ""):
                 found[text_in(node.args[0])] = True
+        elif isinstance(node, ast.keyword) and node.arg in ("model", "model_name") and isinstance(node.value, ast.Call) and ast.unparse(node.value.func).endswith(("environ.get", "getenv")) and len(node.value.args) == 1:
+            found[text_in(node.value.args[0])] = True  # a model has no name without it
+        elif isinstance(node, ast.Constant) and isinstance(node.value, str) and (said := NAMED_MODEL.fullmatch(node.value)):
+            named[NAMED_BY[said[1]]] = True
         elif called(node) in usual and option(node, "api_key") is None and option(node, "base_url") is None:
             found[usual[called(node)]] = True
-    return [name for name in found if name and allowed_variable(name)][:20]
+    if len(named) == 1:  # more are a list to choose from
+        found |= named
+    return [name for name in found if name and allowed_variable(name) and (name not in own or SECRET.search(name))][:20]

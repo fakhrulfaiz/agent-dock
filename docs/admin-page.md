@@ -364,9 +364,15 @@ About Git addresses:
 - The first line of `agent.yaml` says where the code came from, and which commit. For later changes of the repository, see [Newer code](tests.md#newer-code-from-a-git-address).
 
 If the folder has an `agent.yaml`, it is used. Otherwise agent-dock looks for a graph, a crew or an agent in the code and writes
-`agent.yaml` and, when it is missing or made for Poetry, `pyproject.toml`. To a `pyproject.toml` that is there it adds the packages of the framework, and the Python to use: the one its `.python-version` names, otherwise 3.12, as older packages are not made for newer ones. When its `requires-python` rules out 3.12, that stays. A `langgraph.json` says which graph it is. When the project has an example such as
+`agent.yaml` and, when it is missing or made for Poetry, `pyproject.toml`. To a `pyproject.toml` that is there it adds the packages of the framework, in a version that fits its others, and one Python to use: the one its `.python-version` names, otherwise the oldest from 3.12 that it allows, as older packages are not made for newer ones. When the packages are listed in the folder of the agent and not at the top, those are taken. A `langgraph.json` says which graph it is. When the project has an example such as
 `.env.example`, the keys named there are shown, and written at the top of `agent.yaml`. Maybe not all are needed: add the ones that are under **Settings**. For a Go, Node.js or Rust project without Python it writes the `command` and `build`, and adds the helper file for JavaScript or Go. Then your
-code has to use it, see [Agents in any language](any-language.md). This is a guess. When the agent does not load, the page says why, and you can
+code has to use it, see [Agents in any language](any-language.md).
+
+A project may ask for a framework that is too old for agent-dock, such as `crewai<1.0`. It then gets a newer one, and the top of `agent.yaml` says so. Code can name
+files in its own folder without the path to it, as when it is started there: `from tools import search` in `app/crew.py` finds `app/tools.py`. A crew with several placeholders gets them as
+fields of its message, see [JSON in and out](agent-yaml.md#json-in-and-out).
+
+This is a guess. When the agent does not load, the page says why, and you can
 [ask a coding agent to repair it](#ask-a-coding-agent) or to write a small file that wraps the code.
 
 #### A Jupyter notebook

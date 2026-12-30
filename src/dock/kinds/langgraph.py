@@ -132,7 +132,7 @@ KIND = Kind(
     asks_note="On the picture, choose Add node, then Another agent. For a model that decides by itself, in code: [*mcp_tools(\"agents\")], from dock_tools.",
     tools_note="To let a model use them, choose Add node, then Tools for a model. In code: [*mcp_tools(\"github\")], from dock_tools.",
     templates=templates.Code(chat_model, frozenset(one["package"] for one in starters.PROVIDERS.values() if one), TOOL),
-    packages=tuple(PACKAGES), made_by={
+    packages=tuple(PACKAGES), least=("langgraph>=1.1.6", "langgraph-checkpoint-sqlite>=3.0"), made_by={
         "langgraph": ("StateGraph", "create_react_agent"), "langchain.agents": ("create_agent",), "deepagents": ("create_deep_agent",),
     },
     docs="https://docs.langchain.com/_llms/agent-runtime/build/python.txt",

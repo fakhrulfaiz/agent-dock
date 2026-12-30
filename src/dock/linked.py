@@ -30,7 +30,7 @@ def derive(home: Path, kind: Kind) -> None:
     project = Project(files.code_of(home))
     text = project.read(PROJECT)
     if text is None or bring.of_poetry(text) is not None or bring.only_tools(text):
-        bring.packages(project, "agent", kind.packages)
+        bring.packages(project, "agent", kind.packages, least=kind.least)
         made = project.new[PROJECT]
     else:
         try:
@@ -39,7 +39,7 @@ def derive(home: Path, kind: Kind) -> None:
         except (tomllib.TOMLDecodeError, KeyError, TypeError, AttributeError):
             raise FileProblem(f"{PROJECT} in {project.root} has no [project] with a name", 422) from None
         # uv reads their list itself, and puts neither a lock file nor an installed copy into their folder.
-        made = starters.project("dock-packages", [name, *(one for one in kind.packages if bring.package_name(one) not in have)], bring.python_of(project, wanted))
+        made = starters.project("dock-packages", [name, *(bring.ranged(one, kind.least) for one in kind.packages if bring.package_name(one) not in have)], bring.python_of(project, wanted))
         made += f"\n[tool.uv.sources]\n{json.dumps(name)} = {{ path = {json.dumps(str(project.root))}, package = false }}\n"
     if kind.least:
         made = re.sub(r"^\[tool\.uv\]\n", lambda found: f"{found[0]}constraint-dependencies = {json.dumps(list(kind.least))}\n", made, count=1, flags=re.MULTILINE)

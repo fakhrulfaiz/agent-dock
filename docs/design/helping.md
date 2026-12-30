@@ -74,6 +74,7 @@ to every program and also without the person's own setup. It also says where the
 
 `bring.py` copies a folder and guesses `framework` and `entry` from the code without running it. The guess may be wrong; loading shows it.
 
+- `least` of each kind is the oldest version that its adapter works with. Ours is added as a range from there, so that uv can take what the other packages need.
 - `made_by` of each kind says which packages and names make its entry. `langgraph.json` wins, as it says what LangGraph's own server would run.
 - The graph before `.compile()` is preferred, as only that can be changed on the picture. Not when it was compiled with `interrupt_before`: leaving that out
   would do without asking what its author wanted a yes for. So the compiled one is named, and does not load.

@@ -79,7 +79,7 @@ def test_an_agent_from_a_git_address(server, tmp_path, hosted):
     seen = look(looked=first["looked"], folder="agents/talk").json()
     agent = seen["agent"]
     assert (agent["framework"], agent["entry"], seen["folder"], seen["problem"]) == ("langgraph", "graph:builder", "agents/talk", None)
-    assert "httpx==0.28.1" in agent["packages"] and any(p.startswith("langgraph==") for p in agent["packages"])
+    assert "httpx==0.28.1" in agent["packages"] and any(p.startswith("langgraph>=") for p in agent["packages"])
     assert {"agent.yaml", "graph.py", "new.py"} <= {f["path"] for f in seen["files"]} and ".env" not in str(seen["files"])
     shown = dock.http.get(f"/bring/{first['looked']}/file", params={"path": "graph.py"}).json()
     assert "builder = " in shown["text"]

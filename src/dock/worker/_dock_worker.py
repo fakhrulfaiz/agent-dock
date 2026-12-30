@@ -23,6 +23,7 @@ import time
 import traceback
 
 import _dock_way_out
+import _dock_folders
 import dock_tools
 
 PROTOCOL = 1  # of docs/design/contract.md; the service has the same number
@@ -110,6 +111,7 @@ async def serve(inbox: asyncio.Queue, send) -> None:
                 kept = os.path.join(command["agent_dir"], "src")
                 if os.path.isdir(kept) and not os.path.exists(os.path.join(kept, "__init__.py")):
                     sys.path.insert(0, kept)  # as many projects do, which name their modules without `src`
+                _dock_folders.use(command["agent_dir"])
                 if command.get("stand_ins"):
                     import _dock_stand_ins
 
@@ -228,6 +230,9 @@ def describe(error: BaseException, command: dict) -> str:
         key = error.args[0]
         if isinstance(key, str) and key.isupper() and "_" in key and key not in os.environ:
             return f"{name} needs {key}"
+    module = str(command.get("entry") or "").partition(":")[0]
+    if isinstance(error, ModuleNotFoundError) and error.name and f"{module}.".startswith(f"{error.name}."):
+        return f"No agent was found: entry '{command['entry']}' names {module.replace('.', '/')}.py, which is not there"
     lines = str(error).strip().splitlines()
     return hide(lines[0] if lines else type(error).__name__, command)[:500]
 

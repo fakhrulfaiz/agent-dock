@@ -1,10 +1,15 @@
 """Code from elsewhere, in the shapes that people really publish."""
 
+import json
+import subprocess
+import sys
 import tomllib
+from pathlib import Path
 
 import pytest
 
-from dock.bring import at_least, may_need, packages, recognise
+from dock import files
+from dock.bring import at_least, fields_of, may_need, packages, recognise
 from dock.edit import Project
 from helpers import reply_of, said, write_agent
 from test_connect import TALK
@@ -12,11 +17,15 @@ from test_connect import TALK
 COMPILED = "from langgraph.graph import StateGraph\n\ngraph = StateGraph(dict).add_node(len).add_edge('a', 'b').compile(name='x')\n"
 
 
-def seen(folder, files):
-    for path, text in files.items():
+def put(folder, given):
+    for path, text in given.items():
         (folder / path).parent.mkdir(parents=True, exist_ok=True)
         (folder / path).write_text(text, encoding="utf-8")
-    return recognise(Project(folder))[:2]
+    return Project(folder)
+
+
+def seen(folder, given):
+    return recognise(put(folder, given))[:2]
 
 
 LG = "from langgraph.graph import StateGraph\n"
@@ -87,7 +96,7 @@ def test_the_python_a_project_names(tmp_path):
     poetry = lambda python: {"pyproject.toml": f'[tool.poetry]\nname = "x"\n[tool.poetry.dependencies]\npython = "{python}"\n'}  # noqa: E731
     assert made("3.13.2\n", own) == (">=3.13,<3.14", None) and made("3.14", {"requirements.txt": "rich"}) == (">=3.14,<3.15", None)
     assert made("3.11", own) == (">=3.12,<3.13", "3.12\n")  # uv refuses a project whose two files do not agree
-    assert made(None, poetry("^3.10")) == (">=3.12,<3.13", None) and made(None, poetry("^3.13")) == (">=3.13,<4.0", None)
+    assert made(None, poetry("^3.10")) == (">=3.12,<3.13", None) and made(None, poetry("^3.13")) == (">=3.13,<3.14", None)
 
 
 @pytest.mark.parametrize("wanted, python", [
@@ -147,3 +156,72 @@ def test_a_graph_that_is_compiled_or_made_by_a_function(server, tmp_path):
         assert reply_of(dock.send(name, "c", "milk")) == "got milk", name
     assert "interrupt_before" in said(dock.send("stops", "c", "tea"))
     assert "gives no graph" in said(dock.send("demo", "c", "tea"))
+
+
+def test_our_framework_fits_what_the_project_needs(tmp_path):
+    """An exact version of ours next to theirs could not be installed."""
+    least, ours = ("pydantic-ai-slim>=1.22",), ("pydantic-ai-slim[openai]==2.83.0",)
+    (tmp_path / "pyproject.toml").write_text('[project]\nname = "x"\nversion = "1"\ndependencies = ["pydantic-ai==1.22.0"]\n', encoding="utf-8")
+    project = Project(tmp_path)
+    packages(project, "shop", ours, least=least)
+    assert tomllib.loads(project.new["pyproject.toml"])["project"]["dependencies"] == ["pydantic-ai-slim[openai]>=1.22,<=2.83.0", "pydantic-ai==1.22.0"]
+    (bare := tmp_path / "bare").mkdir()
+    project = Project(bare)
+    packages(project, "shop", ours, least=least)
+    assert tomllib.loads(project.new["pyproject.toml"])["project"]["dependencies"] == list(ours)
+    project = put(tmp_path / "parts", {"python/pyproject.toml": '[project]\nname = "x"\nversion = "1"\nrequires-python = ">=3.13"\ndependencies = ["rich"]\n', "python/app/agent.py": ""})
+    packages(project, "shop", ours, least=least, module="python.app.agent")
+    about = tomllib.loads(project.new["pyproject.toml"])["project"]
+    assert (about["dependencies"], about["requires-python"]) == (["rich", "pydantic-ai-slim[openai]>=1.22,<=2.83.0"], ">=3.13,<3.14")
+
+
+def test_agents_and_keys_that_are_easy_to_overlook(tmp_path):
+    own = "from google.adk.agents import BaseAgent\nclass Bot(BaseAgent):\n    pass\nroot_agent = Bot(name='bot')\n"
+    assert seen(tmp_path / "a", {"app/agent.py": own}) == ("adk", "app.agent:root_agent")
+    model = "import os\nfrom google.adk.agents import Agent\nroot_agent = Agent(name='a', model=os.environ.get('BIG_MODEL'))\n"
+    assert recognise(put(tmp_path / "b", {"agent.py": model}))[2] == ["BIG_MODEL"]
+    one, more = "from pydantic_ai import Agent\nagent = Agent('openai:gpt-5.6')\n", "OTHERS = ['anthropic:claude-sonnet-5-6']\n"
+    assert recognise(put(tmp_path / "c", {"agent.py": one}))[2] == ["OPENAI_API_KEY"]
+    assert recognise(put(tmp_path / "d", {"agent.py": one, "models.py": more}))[2] == []  # a list to choose from
+    sets = "import os\nos.environ['MODE'] = 'x'\nos.environ['A_KEY'] = os.environ['A_KEY']\nprint(os.environ['MODE'], os.environ['PLACE'])\n"
+    assert recognise(put(tmp_path / "e", {"agent.py": sets}))[2] == ["A_KEY", "PLACE"]
+
+
+def test_code_that_names_files_of_its_own_folder(tmp_path):
+    """As it works for a person who starts it in that folder."""
+    put(tmp_path, {"app/crew.py": "from tools.one import ONE\nimport helper\nimport json\nRESULT = (ONE, helper.NAME, json.__name__)\n", "app/tools/one.py": "ONE = 1\n",
+                   "app/helper.py": "NAME = 'app'\n", "web/helper.py": "NAME = 'web'\n", "web/json.py": "raise SystemExit\n"})
+    worker = Path(files.__file__).parent / "worker"
+    code = f"import sys; sys.path[:0] = [{str(worker)!r}, {str(tmp_path)!r}]; import _dock_folders; _dock_folders.use({str(tmp_path)!r}); from app.crew import RESULT; print(RESULT)\ntry:\n    import nowhere\nexcept ImportError as e:\n    print(e)"
+    done = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True)
+    assert done.stdout.splitlines() == ["(1, 'app', 'json')", "No module named 'nowhere'"], done.stderr
+
+
+def test_a_framework_that_is_too_old_for_us(tmp_path):
+    def after(folder, asked):
+        project = put(tmp_path / folder, {"pyproject.toml": f'[project]\nname = "x"\nversion = "1"\ndependencies = [{json.dumps(asked)}]\n'})
+        return at_least(project, ("crewai>=1.14",)), tomllib.loads(project.read("pyproject.toml"))["tool"]["uv"]
+
+    assert after("a", "crewai[tools]>=0.119.0,<1.0.0") == (["crewai[tools]>=0.119.0,<1.0.0"], {"override-dependencies": ["crewai[tools]>=1.14"]})
+    for n, fits in enumerate(("crewai==1.15.2", "crewai>=0.80", "crewai", "crewai~=1.2", "crewai<1.16", "crewai==1.15.*")):
+        assert after(f"b{n}", fits) == ([], {"constraint-dependencies": ["crewai>=1.14"]}), fits
+
+
+def test_a_list_that_conda_made(tmp_path):
+    project = put(tmp_path, {"requirements.txt": "anyio @ file:///home/conda/work/anyio_1/dist\nrich==14.0\n"})
+    packages(project, "shop", ("langgraph==1.3.5",))
+    assert tomllib.loads(project.new["pyproject.toml"])["project"]["dependencies"] == ["anyio", "rich==14.0", "langgraph==1.3.5"]
+
+
+def test_code_without_an_agent_says_so(server, tmp_path):
+    write_agent(tmp_path / "agents", "none", "x = 1\n")
+    about = tmp_path / "agents/none/agent.yaml"
+    about.write_text(about.read_text(encoding="utf-8").replace("graph:builder", "other:build"), encoding="utf-8")
+    assert "entry 'other:build' names other.py, which is not there" in said(server().send("none", "c", "hi"))
+
+
+def test_the_fields_of_a_crew(tmp_path):
+    tasks = "look:\n  description: 'Look at {company} in {year}. Answer as {\"a\": 1}'\n  agent: one\n"
+    project = put(tmp_path / "a", {"src/shop/crew.py": "", "src/shop/config/tasks.yaml": tasks, "src/shop/config/agents.yaml": "one:\n  goal: Know {company}\n"})
+    assert fields_of(project, "src.shop.crew:Shop") == {"company": "text", "year": "text"}
+    assert fields_of(put(tmp_path / "b", {"crew.py": "", "config/tasks.yaml": "look:\n  description: Look at {company}\n"}), "crew:Shop") is None
