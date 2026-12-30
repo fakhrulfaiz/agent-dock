@@ -4,7 +4,9 @@ import { useEffect, useRef, useState } from "react"
 
 import { Check, Field, Problem } from "@/components/form"
 import { Editor } from "@/components/code-editor"
+import { StateWords } from "@/components/state-words"
 import { Diff } from "@/components/steps"
+import { StepInOut } from "@/components/trace-view"
 import { Button } from "@/components/ui/button"
 import {
   Dialog,
@@ -24,6 +26,8 @@ import {
   previewOf,
   saveEdit,
   shownFields,
+  sourcesOf,
+  wordsFrom,
   type EditAction,
   type Edited,
   type EditField,
@@ -32,13 +36,21 @@ import {
   type Way,
 } from "@/lib/edits"
 import { linkTo } from "@/lib/route"
-import type { Agent } from "@/lib/types"
+import type { Agent, Step } from "@/lib/types"
+import { cn } from "@/lib/utils"
+
+/** Puts text into the prompt or the code that is open. */
+type Insert = React.RefObject<((text: string) => void) | null>
+const MANY = 10 // choices, before they can be searched
 
 export function EditPanel(props: {
   agent: Agent
   actions: EditAction[]
   editing: Editing
   place: string // what is changed, in words
+  nameOf: (node: string) => string
+  steps: Step[] // of the run that is shown
+  run?: string | null
   onChange: (editing: Editing) => void
   onSaved: (edited: Edited, words: string) => void
   onClose: () => void
@@ -51,6 +63,14 @@ export function EditPanel(props: {
   const [busy, setBusy] = useState(false)
   const panel = useRef<HTMLElement>(null)
   const title = action.label
+  const isLarge = action.fields.some((f) => f.words)
+  const offers = dock.bench(agent.id)?.offers
+  // A prompt or code needs room, and what it can use beside it.
+  const text = shown.find((f) => f.words)
+  const sources = offers ? sourcesOf(offers, editing, now) : []
+  const insertRef: Insert = useRef(null)
+  const own = offers && editing.at in offers.nodes ? editing.at : sources[0]
+  const last = props.steps.findLast((s) => s.path === own)
 
   const ask = async (work: () => Promise<void>) => {
     setBusy(true)
@@ -99,16 +119,15 @@ export function EditPanel(props: {
       await dock.refresh()
     })
 
-  return (
-    <aside
-      ref={panel}
-      tabIndex={-1}
-      aria-label={title}
-      className="from-right flex w-[min(26rem,46%)] shrink-0 flex-col border-l bg-card outline-none max-[860px]:absolute max-[860px]:inset-0 max-[860px]:z-10 max-[860px]:w-full"
-    >
+  const content = (
+    <>
       <header className="flex items-start gap-2 border-b p-3">
         <div className="min-w-0 flex-1">
-          <h3 className="text-sm font-semibold">{title}</h3>
+          {isLarge ? (
+            <DialogTitle className="text-sm font-semibold">{title}</DialogTitle>
+          ) : (
+            <h3 className="text-sm font-semibold">{title}</h3>
+          )}
           {place && (
             <p className="truncate text-xs text-muted-foreground">{place}</p>
           )}
@@ -213,38 +232,81 @@ export function EditPanel(props: {
             void look()
           }}
         >
-          <div className="grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)] content-start gap-4 overflow-y-auto p-3">
-            {action.note && (
-              <p className="text-sm text-muted-foreground">{action.note}</p>
+          <div
+            className={cn(
+              "min-h-0 flex-1",
+              isLarge
+                ? "grid grid-cols-[15rem_minmax(0,1fr)_17rem] divide-x max-[860px]:block max-[860px]:overflow-y-auto"
+                : "contents"
             )}
-            {shown.map((field) => (
-              <Control
-                key={keyOf(field)}
-                field={field}
-                onChange={(value) =>
-                  props.onChange({
-                    ...editing,
-                    look: false,
-                    values: { ...editing.values, [keyOf(field)]: value },
-                  })
-                }
-              />
-            ))}
-            {direct && busy && (
-              <p className="text-sm text-muted-foreground">Reading the code…</p>
-            )}
-            <Problem>{problem}</Problem>
-            {problem && (
-              <a
-                className="text-sm text-primary underline underline-offset-3"
-                href={linkTo(
-                  agent.id,
-                  "code",
-                  dock.bench(agent.id)?.offers?.file
+          >
+            {isLarge && (
+              <div className="min-h-0 overflow-y-auto p-3">
+                {offers && text?.words && (
+                  <StateWords
+                    words={{
+                      ...wordsFrom(offers, sources, editing.at),
+                      nameOf: props.nameOf,
+                    }}
+                    as={text.words}
+                    onPick={(word) => insertRef.current?.(word)}
+                  />
                 )}
-              >
-                Open the code
-              </a>
+              </div>
+            )}
+            <div className="grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)] content-start gap-4 overflow-y-auto p-3">
+              {action.note && (
+                <p className="text-sm text-muted-foreground">{action.note}</p>
+              )}
+              {shown.map((field) => (
+                <Control
+                  key={keyOf(field)}
+                  field={field}
+                  insertRef={insertRef}
+                  onChange={(value) =>
+                    props.onChange({
+                      ...editing,
+                      look: false,
+                      values: { ...editing.values, [keyOf(field)]: value },
+                    })
+                  }
+                />
+              ))}
+              {direct && busy && (
+                <p className="text-sm text-muted-foreground">
+                  Reading the code…
+                </p>
+              )}
+              <Problem>{problem}</Problem>
+              {problem && (
+                <a
+                  className="text-sm text-primary underline underline-offset-3"
+                  href={linkTo(
+                    agent.id,
+                    "code",
+                    dock.bench(agent.id)?.offers?.file
+                  )}
+                >
+                  Open the code
+                </a>
+              )}
+            </div>
+            {isLarge && (
+              <div className="grid min-h-0 grid-cols-[minmax(0,1fr)] content-start gap-2 overflow-y-auto p-3">
+                <h4 className="text-xs font-medium text-muted-foreground">
+                  {own && last ? `${props.nameOf(own)}, last run` : "Last run"}
+                </h4>
+                {last && props.run ? (
+                  <StepInOut
+                    key={`${props.run} ${last.id}`}
+                    agent={agent.id}
+                    run={props.run}
+                    step={last.id}
+                  />
+                ) : (
+                  <p className="text-sm text-muted-foreground">Nothing yet</p>
+                )}
+              </div>
             )}
           </div>
           {shown.length > 0 && (
@@ -256,17 +318,49 @@ export function EditPanel(props: {
           )}
         </form>
       )}
+    </>
+  )
+  if (isLarge)
+    return (
+      <Dialog
+        open
+        // A press beside it does not throw away what was typed.
+        disablePointerDismissal
+        onOpenChange={(open) => {
+          if (!open) props.onClose()
+        }}
+      >
+        <DialogContent
+          ref={panel as React.Ref<HTMLDivElement>}
+          showCloseButton={false}
+          className="flex h-[min(52rem,calc(100dvh-2rem))] flex-col gap-0 overflow-hidden p-0 sm:max-w-[min(80rem,calc(100%-3rem))]"
+        >
+          {content}
+        </DialogContent>
+      </Dialog>
+    )
+  return (
+    <aside
+      ref={panel}
+      tabIndex={-1}
+      aria-label={title}
+      className="from-right flex w-[min(26rem,46%)] shrink-0 flex-col border-l bg-card outline-none max-[860px]:absolute max-[860px]:inset-0 max-[860px]:z-10 max-[860px]:w-full"
+    >
+      {content}
     </aside>
   )
 }
 
 function Control(props: {
   field: EditField & { now: Value }
+  insertRef?: Insert
   onChange: (value: Value) => void
 }) {
   const { field, onChange } = props
   const { type, label, note, required, choices, now } = field
   const [large, setLarge] = useState(false)
+  const [search, setSearch] = useState("")
+  const { insertRef } = props
   if (type === "tools") {
     const on = now as string[]
     // Tools of the agent's own code stay as they are; the note says so.
@@ -275,17 +369,34 @@ function Control(props: {
         <legend className="mb-1.5 text-xs font-medium text-muted-foreground">
           {label}
         </legend>
-        {choices.map(([value, name]) => (
-          <Check
-            key={value}
-            checked={on.includes(value)}
-            onChange={(yes) =>
-              onChange(yes ? [...on, value] : on.filter((one) => one !== value))
-            }
-          >
-            {name}
-          </Check>
-        ))}
+        {choices.length > MANY && (
+          <Input
+            type="search"
+            aria-label={`Search ${label}`}
+            placeholder="Search"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+          />
+        )}
+        <div className="grid max-h-72 gap-2 overflow-y-auto">
+          {choices
+            .filter(([, name]) =>
+              name.toLowerCase().includes(search.trim().toLowerCase())
+            )
+            .map(([value, name]) => (
+              <Check
+                key={value}
+                checked={on.includes(value)}
+                onChange={(yes) =>
+                  onChange(
+                    yes ? [...on, value] : on.filter((one) => one !== value)
+                  )
+                }
+              >
+                {name}
+              </Check>
+            ))}
+        </div>
         {note && <p className="text-xs text-muted-foreground">{note}</p>}
       </fieldset>
     )
@@ -299,6 +410,10 @@ function Control(props: {
       text={value}
       onChange={onChange}
       onSave={() => setLarge(false)}
+      onReady={(editor) => {
+        if (insertRef && field.words)
+          insertRef.current = editor && ((text) => editor.insert(text))
+      }}
     />
   )
   if (type === "code")
@@ -306,11 +421,18 @@ function Control(props: {
       <div role="group" aria-label={label} className="grid gap-1.5">
         <div className="flex items-center justify-between">
           <p className="text-xs font-medium text-muted-foreground">{label}</p>
-          <Large label={label} isOpen={large} onOpen={setLarge}>
-            {editor}
-          </Large>
+          {!field.words && (
+            <Large label={label} isOpen={large} onOpen={setLarge}>
+              {editor}
+            </Large>
+          )}
         </div>
-        <div className="flex h-64 resize-y overflow-hidden rounded-md bg-well">
+        <div
+          className={cn(
+            "flex resize-y overflow-hidden rounded-md bg-well",
+            field.words ? "h-96" : "h-64"
+          )}
+        >
           {!large && editor}
         </div>
         {note && <p className="text-xs text-muted-foreground">{note}</p>}
@@ -330,27 +452,37 @@ function Control(props: {
     <Field label={required ? label : `${label} (optional)`} note={note}>
       {(id) =>
         type === "text" ? (
-          <div className="relative">
-            <Textarea
+          field.words ? (
+            <Prompt
               id={id}
               required={required}
-              rows={6}
-              className="pr-9"
               value={value}
-              onChange={(e) => onChange(e.target.value)}
+              insertRef={props.insertRef}
+              onChange={onChange}
             />
-            <div className="absolute top-1 right-1">
-              <Large label={label} isOpen={large} onOpen={setLarge}>
-                <Textarea
-                  aria-label={label}
-                  autoFocus
-                  className="h-full max-h-none resize-none border-0 text-base leading-relaxed"
-                  value={value}
-                  onChange={(e) => onChange(e.target.value)}
-                />
-              </Large>
+          ) : (
+            <div className="relative">
+              <Textarea
+                id={id}
+                required={required}
+                rows={6}
+                className="pr-9"
+                value={value}
+                onChange={(e) => onChange(e.target.value)}
+              />
+              <div className="absolute top-1 right-1">
+                <Large label={label} isOpen={large} onOpen={setLarge}>
+                  <Textarea
+                    aria-label={label}
+                    autoFocus
+                    className="h-full max-h-none resize-none border-0 text-base leading-relaxed"
+                    value={value}
+                    onChange={(e) => onChange(e.target.value)}
+                  />
+                </Large>
+              </div>
             </div>
-          </div>
+          )
         ) : type === "choice" ? (
           <NativeSelect
             id={id}
@@ -384,6 +516,41 @@ function Control(props: {
         )
       }
     </Field>
+  )
+}
+
+/** A prompt, which fields of the state can be put into. */
+function Prompt(props: {
+  id: string
+  required: boolean
+  value: string
+  insertRef?: Insert
+  onChange: (value: string) => void
+}) {
+  const { value, insertRef, onChange } = props
+  const area = useRef<HTMLTextAreaElement>(null)
+  useEffect(() => {
+    if (!insertRef) return
+    insertRef.current = (text) => {
+      const on = area.current!
+      const { selectionStart: from, selectionEnd: to } = on
+      onChange(value.slice(0, from) + text + value.slice(to))
+      requestAnimationFrame(() => {
+        on.focus()
+        on.setSelectionRange(from + text.length, from + text.length)
+      })
+    }
+  })
+  return (
+    <Textarea
+      ref={area}
+      id={props.id}
+      required={props.required}
+      rows={14}
+      className="min-h-64 text-base leading-relaxed"
+      value={value}
+      onChange={(e) => onChange(e.target.value)}
+    />
   )
 }
 

@@ -10,9 +10,9 @@ from dock.edit import Action, Field, Offers, Project, filled, model_fields, serv
 from dock.edit.pieces import (
     Piece, change_function, file_field, found_functions, function_in, good_name, names_of, new_tool, put_function, text_of, tool_fields,
 )
-from dock.edit.routers import NOTHING, RULES, Router, chooser, routers_in
+from dock.edit.routers import NOTHING, OTHERWISE, RULES, Router, chooser, routers_in, same
 from dock.edit.source import Source, called, from_server, names_in, option, text_in
-from dock.edit.state import LIST, State, may_miss
+from dock.edit.state import LIST, State, kind_of, may_miss
 from dock.files import FileProblem
 from dock.starters import TOOLS, Model, literal
 
@@ -25,6 +25,11 @@ MODEL = {"what": "model"}
 AGENT = {"what": "agent"}
 ASK = {"what": "ask"}
 WRITE, FOUND = {"what": "function"}, {"what": "found"}
+# What a model gets beside its prompt, when it is not a field of the state. No field can have : in its name.
+LAST, ALONE = ":last", ":nothing"
+LAST_WORD = "last_message"  # in a prompt: {last_message}
+WAY = " → "  # between a node and one of its ways out, as in `choose → refund`
+MORE = "+"  # a way that is not there yet
 
 
 def unusual(what: str) -> FileProblem:
@@ -35,6 +40,13 @@ def assigns(node: ast.stmt) -> str | None:
     """The one name that a line gives a value."""
     targets = node.targets if isinstance(node, ast.Assign) else [node.target] if isinstance(node, ast.AnnAssign) and node.value else []
     return targets[0].id if len(targets) == 1 and isinstance(targets[0], ast.Name) else None
+
+
+def unfilled(node: ast.expr | None) -> ast.expr | None:
+    """`PROMPT` of `PROMPT.replace("{draft}", state["draft"])`."""
+    while called(node) == "replace" and isinstance(node.func, ast.Attribute) and len(node.args) == 2 and re.fullmatch(r"\{\w+\}", text_in(node.args[0]) or ""):
+        node = node.func.value
+    return node
 
 
 class Editor:
@@ -105,8 +117,12 @@ class Editor:
             call = statement.value if isinstance(statement, ast.Expr) else None
             if isinstance(call, ast.Call) and isinstance(call.func, ast.Attribute) and getattr(call.func.value, "id", "") == builder:
                 calls[call.func] = (statement, call)
+        # A function that makes a graph of its own under the same name does not touch this one.
+        others = [n for n in ast.walk(source.tree) if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef)) and n is not inside
+                  and any(assigns(one) == builder for one in ast.walk(n) if isinstance(one, (ast.Assign, ast.AnnAssign)))] if inside is None else []
+        apart = {id(one) for n in others for one in ast.walk(n)}
         for node in ast.walk(inside or source.tree):
-            if isinstance(node, ast.Attribute) and node.attr in BUILDS and node not in calls:
+            if isinstance(node, ast.Attribute) and node.attr in BUILDS and node not in calls and id(node) not in apart:
                 if getattr(node.value, "id", "") == builder or isinstance(node.value, ast.Call):
                     raise unusual(f"line {node.lineno} of {source.path}")
         for function, (statement, call) in calls.items():
@@ -169,7 +185,7 @@ class Editor:
         found = Offers(file=self.source.path)
         everyone = [START, *(n for n in self.nodes if n not in self.routers)]
         places = [(n, NAMES.get(n, n)) for n in everyone]
-        found.board = [Action("add", "Add node", self.add_fields(places)),
+        found.board = [Action("add", "Add node", self.add_fields([*places, *self.way_places()], True)),
                        Action("router", "Add router", self.router_fields(places), "It decides which node comes next.")]
         if holders := [(n, n) for n in self.nodes if called(self.does[n]) == "ToolNode" and self.tool_list(self.does[n]) is not None]:
             found.board.append(Action("tool", "New tool", tool_fields(self.project, holders, "For")))
@@ -183,18 +199,20 @@ class Editor:
             elif fields := self.own_fields(name):
                 mine.append(Action("change", "Change", fields))
             if name not in self.routers and (there := self.written(name)):
-                mine.append(Action("code", "Change code", [Field("code", f"In {there[0].path}", "code", text_of(*there))]))
+                mine.append(Action("code", "Change code", [Field("code", f"In {there[0].path}", "code", text_of(*there), words="code")]))
             if there := self.map_of(name):
                 goes = [(n, NAMES.get(n, n)) for n in [*self.nodes, END] if n != name]
                 mine.append(Action("map", "Change ways", [Field(f"to_{i}", f"{said} goes to", "choice", to, choices=goes) for i, (said, to, _) in enumerate(there)]))
             if name not in self.routers and (fields := self.limit_fields(name)):
                 mine.append(Action("limits", "Retries and time", fields))
+            if lines := self.line_fields(name):
+                mine.append(Action("lines", "Connections", lines))
             if others and name not in self.routers:
                 mine.append(Action("connect", "Connect to", [Field("to", "Then goes to", "choice", choices=others)]))
             if name not in self.routers:
                 mine.append(Action("rename", "Rename", [Field("name", "Name", value=name)]))
                 if (there := self.written(name)) and "Command" not in names_of(there[1], False):  # one that says itself where to go would lead there too
-                    mine.append(Action("copy", "Duplicate", [Field("name", "Name", value=self.free(name)), Field("after", "Comes after", "choice", name, choices=places)]))
+                    mine.append(Action("copy", "Duplicate", [Field("name", "Name", value=self.free(name)), Field("after", "Comes after", "choice", name, choices=[*places, *self.way_places()])]))
             mine.append(Action("remove", "Remove node", self.instead_fields(name)))
         inside = [Action("between", "Add node here", self.add_fields([])), Action("router_between", "Add router here", self.router_fields([]))]
         for a, b in self.edges:
@@ -223,6 +241,126 @@ class Editor:
         after = self.after(name)
         return [Field("instead", "What led here now goes to", "choice", after[0] if after and after[0] in dict(choices) else END, choices=choices)]
 
+    # ---------- where a node comes from ----------
+
+    def way_places(self, but: str = "") -> list[tuple[str, str]]:
+        """Each way out of a router or of the author's own condition, as a place that a node can come after."""
+        found = [(name, way, to) for name, router in self.routers.items() for way, to in router.goes().items()]
+        found += [(name, said, to) for name in self.nodes for said, to, _ in self.map_of(name)]
+        return [(f"{name}{WAY}{way}", f"{name}: {way}") for name, way, _ in found if name != but]
+
+    def way_to(self, name: str, way: str) -> str:
+        """Where a way out goes now."""
+        if name in self.routers:
+            return self.routers[name].goes()[way]
+        return next(to for said, to, _ in self.map_of(name) if said == way)
+
+    def aim_way(self, name: str, way: str, new: str) -> None:
+        """Only this way out goes to `new`. The caller writes a router when all its ways are set."""
+        if name in self.routers:
+            self.routers[name].ways[way]["to"] = new
+        else:
+            self.source.replace(next(place for said, _, place in self.map_of(name) if said == way), self.words(new))
+
+    def line_fields(self, name: str) -> list[Field]:
+        """All that leads to a node and all that follows it, to be chosen again."""
+        served = {part[1] for n in self.nodes if (part := self.tool_part(n))}
+        if name in self.joined or name in served:  # a line that waits for several, and the tools of a model, belong together
+            return []
+        plain = [n for n in [START, *self.nodes] if n not in {name, *self.routers, *served, *self.joined} and (n not in self.decisions or self.tool_part(n) or (n, name) in self.edges)]
+        ways = self.way_places(name)
+        fields = [Field("from", "Comes from", "tools", self.led_from(name), required=False, choices=[*((n, NAMES.get(n, n)) for n in plain), *ways])]
+        if name not in self.routers and name not in self.decisions:
+            goes = [(n, NAMES.get(n, n)) for n in [*self.nodes, END] if n != name]
+            fields.append(Field("to", "Then goes to", "tools", self.after(name), required=False, choices=goes))
+        return fields
+
+    def led_from(self, name: str) -> list[str]:
+        plain = [n for n in [START, *self.nodes] if (n, name) in self.edges or (part := self.tool_part(n)) and part[2] == name]
+        return plain + [place for place, _ in self.way_places(name) if self.way_to(*place.split(WAY, 1)) == name]
+
+    def do_lines(self, at: str, values: dict) -> str:
+        """What leads to a node, and what follows it, are exactly those that were chosen. What no longer leads to it goes on to what came after it."""
+        before, now = self.led_from(at), values["from"]
+        if before and not now:
+            raise FileProblem(f"Choose at least one that leads to {at}, or remove the node")
+        if "to" in values and not values["to"]:
+            raise FileProblem(f"Choose at least one that follows {at}, or End")
+        then = [self.routers[at].otherwise] if at in self.routers else self.after(at)
+        then = [n for n in then if n != END] or [END]
+        edges, written = set(self.edges), set()
+        for place in before:
+            if place in now:
+                continue
+            name, _, way = place.partition(WAY)
+            on = next((n for n in then if n != name), END)
+            if way:
+                self.aim_way(name, way, on)
+                written.add(name)
+            elif part := self.tool_part(name):
+                self.source.replace_lines(part[0], self.tool_line(name, part[1], on))
+            else:
+                edges.discard((name, at))
+                if name not in self.decisions and not any(a == name for a, _ in edges) and not any(one == name for one in now):
+                    edges |= {(name, n) for n in then if n != name}
+        beside = []
+        for place in now:
+            if place in before:
+                continue
+            name, _, way = place.partition(WAY)
+            if way:
+                self.aim_way(name, way, at)
+                written.add(name)
+            elif part := self.tool_part(name):
+                self.source.replace_lines(part[0], self.tool_line(name, part[1], at))
+            else:
+                edges.discard((name, END))  # it no longer ends there
+                if any(a == name for a, _ in edges):
+                    beside.append(name)
+                edges.add((name, at))
+        if "to" in values:
+            edges = {(a, b) for a, b in edges if a != at} | {(at, b) for b in values["to"]}
+        for name in written & set(self.routers):
+            self.write_router(self.routers[name])
+        self.set_edges(edges)
+        return f"{at} runs beside the others that follow {', '.join(NAMES.get(n, n) for n in beside)}" if beside else ""
+
+    def set_edges(self, edges: set[tuple[str, str]]) -> None:
+        """The lines that are always taken, as they should be. A new one stands where one that goes stood, when both start at the same node."""
+        gone, new = [p for p in self.edges if p not in edges], sorted(edges - set(self.edges))
+        follows = lambda name: [b for a, b in edges if a == name]  # noqa: E731
+        for a, b in new:
+            seen, open_ = set(), [b]
+            while open_:
+                if (one := open_.pop()) == a:
+                    raise FileProblem(f"This would go round for ever. For a way back from {a}, add a router after it", 422)
+                if one not in seen:
+                    seen.add(one)
+                    open_ += follows(one)
+        rest = list(new)
+        for pair in gone:
+            mine = [p for p in rest if p[0] == pair[0]]
+            rest = [p for p in rest if p not in mine]
+            if mine:
+                self.source.replace_lines(self.edges[pair], "".join(self.edge(*p) for p in mine))
+            else:
+                self.source.drop(self.edges[pair])
+        if rest:
+            self.add_edges(rest)
+        self.want(edges=new, gone=gone)
+
+    def new_way(self, name: str, node: str, values: dict) -> str:
+        """One more way out of a router, to a new node. Gives its name."""
+        router, way = self.routers[name], (values.get("way") or node).strip()
+        if not re.fullmatch(r"\w[\w -]{0,39}", way):
+            raise FileProblem("The name of a way out has letters, digits, spaces, - and _")
+        if way.casefold() in {one.casefold() for one in router.ways}:
+            raise FileProblem(f"There is more than one way out called {way}")
+        key = {"test": "contains", "about": "when", "": None}[router.ask]
+        last = router.ways.pop(OTHERWISE)
+        router.ways |= {way: {"to": router.goes().get(way, last["to"]), **({key: values["says"]} if key else {})}, OTHERWISE: last}
+        return way
+
     def router_fields(self, places: list[tuple[str, str]]) -> list[Field]:
         state = self.state()
         reads = [*((n, n) for n in state["texts"]), *([("messages", "The last message")] if state["messages"] else [])] if state else []
@@ -237,7 +375,7 @@ class Editor:
         fields += [Field("question", "Question", "text", when=person),
                    Field("shows", "Shows with it", "choice", reads[-1][0] if reads else NOTHING, choices=[*reads, (NOTHING, "Nothing")], when=person)]
         fields += self.ways("ways", goes, [], {"rule": "test", "model": "about", "code": "", "person": ""})
-        fields.append(Field("code", "Function", "code", chooser("choose_way", "code", state, ""), "It returns the name of a way out", when={"how": "code"}))
+        fields.append(Field("code", "Function", "code", chooser("choose_way", "code", state, ""), "It returns the name of a way out", when={"how": "code"}, words="code"))
         fields += self.end_fields(goes, END, RULES["rounds"])
         if places:
             ends = [a for a, b in self.edges if b == END and a in dict(places)]
@@ -260,10 +398,10 @@ class Editor:
         goes = [(n, NAMES.get(n, n)) for n in [*self.nodes, END] if n != name]
         fields = self.ways("ways", goes, router.for_page(), {"": router.ask})
         if router.ask == "":
-            fields.append(Field("code", "Function", "code", text_of(self.source, router.choose), "It returns the name of a way out"))
+            fields.append(Field("code", "Function", "code", text_of(self.source, router.choose), "It returns the name of a way out", words="code"))
         return fields + self.end_fields(goes, router.otherwise, router.rounds)
 
-    def add_fields(self, places: list[tuple[str, str]]) -> list[Field]:
+    def add_fields(self, places: list[tuple[str, str]], board: bool = False) -> list[Field]:
         state = self.state()
         there = found_functions(self.project, self.source, self.taken())
         kinds = [("function", "A function you write"), *([("found", "A function you have")] if there else [])]
@@ -278,15 +416,13 @@ class Editor:
         fields = [Field("name", "Name", note="Such as check_facts"), Field("what", "What it is", "choice", "function", choices=kinds)]
         typed = self.typed()
         fields += [Field("code", "Function", "code", f"def my_step({typed}):\n    # Read what you need from state, and return the fields that change.\n    return {{}}\n",
-                         "It gets the name of the node", when=WRITE), file_field(self.project, self.source.path, WRITE)]
+                         "It gets the name of the node", when=WRITE, words="code"), file_field(self.project, self.source.path, WRITE)]
         if there:
             fields.append(Field("function", "Function", "choice", there[0][0], choices=there, when=FOUND))
         if ("model", "A model with a prompt") in kinds:
-            fields.append(Field("prompt", "Prompt", "text", when=MODEL))
-            if not state["messages"]:
-                texts = [(n, n) for n in state["texts"]]
-                fields += [Field("reads", "Reads", "choice", texts[0][0], "The field of the state it gets", choices=texts, when=MODEL),
-                           Field("writes", "Writes", "choice", texts[-1][0], "The field its answer goes in", choices=texts, when=MODEL)]
+            fields.append(Field("prompt", "Prompt", "text", when=MODEL, words="prompt"))
+            texts = [(n, n) for n in state["texts"]]
+            fields += self.model_ends(state, "messages" if state["messages"] else texts[0][0], "messages" if state["messages"] else texts[-1][0], MODEL)
             if self.llm() is None:
                 fields += model_fields(MODEL)
             fields.append(Field("question", "Question", "text", when=ASK))
@@ -303,11 +439,25 @@ class Editor:
             fields += [tools_field(required=not servers, when=TOOL_NODE), *servers, Field("after", "Used by", "choice", models[-1][0], choices=models, when=TOOL_NODE)]
         if places:
             ends = [a for a, b in self.edges if b == END and a in dict(places)]
-            before = ends[-1] if ends else places[-1][0]
-            for what, _ in kinds:
-                if what != "tools":
-                    fields.append(Field("after", "Comes after", "choice", before, choices=places, when={"what": what}))
+            before = ends[-1] if ends else [n for n, _ in places if WAY not in n][-1]
+            more = [(f"{name}{WAY}{MORE}", f"{name}: a new way") for name in self.routers] if board else []
+            where = [Field("after", "Comes after", "choice", before, choices=[*places, *more], when={"what": what}) for what, _ in kinds if what != "tools"]
+            for place, _ in more:
+                ask, when = self.routers[place.split(WAY)[0]].ask, {"after": place}
+                where.append(Field("way", "Name of the way", note="Empty: the name of the node" if ask else "Your function has to return it. Empty: the name of the node", required=False, when=when))
+                if ask:
+                    where.append(Field("says", "Taken when the text contains" if ask == "test" else "When to take it, for the model", when=when))
+            fields[2:2] = where  # what the node can use depends on it
         return fields
+
+    @staticmethod
+    def model_ends(state: dict, reads: str, writes: str, when: dict | None = None) -> list[Field]:
+        """What a model gets beside its prompt, and where its answer goes."""
+        texts = [(n, n) for n in state["texts"]]
+        talk = state["messages"]
+        gets = [*([("messages", "The whole conversation"), (LAST, "Only the last message")] if talk else []), *texts, (ALONE, "Only the prompt")]
+        goes = [*([("messages", "The conversation")] if talk else []), *texts]
+        return [Field("reads", "Gets", "choice", reads, choices=gets, when=when), Field("writes", "Answer goes in", "choice", writes, choices=goes, when=when)]
 
     def mates(self) -> list[tuple[str, str]]:
         """Other agents a node can ask: those that take a text, and would not wait for this one."""
@@ -337,7 +487,10 @@ class Editor:
             servers = servers_field(self.agent.servers, [name for e in listed.elts if (name := from_server(e))])
             return [tools_field([t for t in TOOLS if t in names_in(listed)], not servers and not set(names_in(listed)) - set(TOOLS)), *servers]
         prompt = self.prompt(name)
-        return [Field("prompt", "Prompt", "text", prompt.value.strip())] if prompt is not None else []
+        if prompt is None:
+            return []
+        ends = self.model_of(name)
+        return [Field("prompt", "Prompt", "text", prompt.value.strip(), words="prompt"), *(self.model_ends(self.state(), *ends[:2]) if ends else [])]
 
     def limit_fields(self, name: str) -> list[Field]:
         """How often a node is tried and how long it may take, when the code says it plainly or not at all."""
@@ -378,13 +531,71 @@ class Editor:
 
     def prompt(self, name: str) -> ast.Constant | None:
         """The text of the one system message in a node's function, there or in a constant of the file."""
+        there = self.prompt_at(name)
+        return there[0] if there else None
+
+    def prompt_at(self, name: str) -> tuple[ast.Constant, ast.expr] | None:
+        """That text, and what the message is given: the text or its name, with fields of the state filled in."""
         function = self.function(name)
-        found = [c.args[0] if c.args else option(c, "content") for c in ast.walk(function) if called(c) == "SystemMessage"] if function else []
+        calls = lambda kind: [c.args[0] if c.args else option(c, "content") for c in ast.walk(function) if called(c) == kind] if function else []  # noqa: E731
+        found = calls("SystemMessage")
+        if not found:  # a model that gets only its prompt gets it as a message of a person, as some refuse to begin without one
+            found = [one for one in calls("HumanMessage") if isinstance(unfilled(one), ast.Name)]
         if len(found) != 1:
             return None
-        there = self.assigned(found[0].id) if isinstance(found[0], ast.Name) else None
-        text = there.value if there else found[0]
-        return text if text_in(text) is not None else None
+        bare = unfilled(found[0])
+        there = self.assigned(bare.id) if isinstance(bare, ast.Name) else None
+        text = there.value if there else bare
+        return (text, found[0]) if text_in(text) is not None else None
+
+    def fill(self, text: str, given: str = "state") -> str:
+        """The code that puts fields of the state where a prompt names them, as in {draft}. Other braces stay as they are."""
+        state, code = self.state(), ""
+        for word in dict.fromkeys(re.findall(r"\{(\w+)\}", text)) if state else ():
+            attribute = state["style"] == "attribute"
+            if word in state["fields"] and word != "messages":
+                annotation = state["fields"][word][0].annotation
+                value = self.reading(state, word, given)
+                if kind_of(annotation) != "text":
+                    value = f"{given}.{word}" if attribute else f"{given}.get({literal(word)}, {literal('')})" if may_miss(annotation) else f"{given}[{literal(word)}]"
+                    value = f"str({value})"
+            elif word == LAST_WORD and state["messages"]:
+                value = f"{given}.messages[-1].text" if attribute else f'{given}["messages"][-1].text'
+            else:
+                continue
+            code += f".replace({literal('{' + word + '}')}, {value})"
+        return code
+
+    def model_code(self, name: str, state: dict, prompt: str, text: str, typed: str, llm: str, reads: str, writes: str) -> str:
+        """The function of a model with a prompt."""
+        said, talk = prompt + self.fill(text), "state.messages" if state["style"] == "attribute" else 'state["messages"]'
+        if reads == ALONE:
+            ask = f"[HumanMessage({said})]"
+        elif reads == "messages":
+            ask = f"[SystemMessage({said}), *{talk}]"
+        else:
+            ask = f"[SystemMessage({said}), HumanMessage({f'{talk}[-1].text' if reads == LAST else self.reading(state, reads)})]"
+        if writes == "messages":
+            body = f'    return {{"messages": [await llm.ainvoke({ask})]}}\n'
+        else:
+            body = f'    answer = await llm.ainvoke({ask})\n    return {{"{writes}": answer.text}}\n'
+        return f"async def {name}({typed}, config: RunnableConfig):\n    llm = {llm}\n{body}"
+
+    def model_of(self, name: str) -> tuple[str, str, str] | None:
+        """What a model gets, where its answer goes, and the code of the model, when its function is still as it was made here."""
+        function, there, state = self.function(name), self.prompt_at(name), self.state()
+        if not function or not there or not state or not function.args.args:
+            return None
+        llm = next((n.value for n in function.body if assigns(n) == "llm"), None)
+        bare = unfilled(there[1])
+        if llm is None or not isinstance(bare, ast.Name):
+            return None
+        typed, code = self.source.of(function.args.args[0]), self.source.of(llm)
+        for reads in [*(["messages", LAST] if state["messages"] else []), *state["texts"], ALONE]:
+            for writes in [*(["messages"] if state["messages"] else []), *state["texts"]]:
+                if same(function, self.model_code(function.name, state, bare.id, there[0].value, typed, code, reads, writes)):
+                    return reads, writes, code
+        return None
 
     def tool_part(self, name: str) -> tuple[ast.Expr, str, str] | None:
         """For a model that uses tools_condition and nothing else: that line, the node with its tools, and where it goes without them."""
@@ -771,10 +982,21 @@ class Editor:
             return self.give_tools(self.new_name(values["name"]), values)
         name = self.new_name(values["name"], values)
         self.make_node(name, values)
-        return self.put_after(name, values["after"])
+        return self.put_after(name, values["after"], values)
 
-    def put_after(self, name: str, before: str) -> str:
-        """The lines of a new node that comes after another one."""
+    def put_after(self, name: str, before: str, values: dict | None = None) -> str:
+        """The lines of a new node that comes after another one, or on one way out of a router."""
+        if WAY in before:
+            start, way = before.split(WAY, 1)
+            if way == MORE:
+                way = self.new_way(start, name, values or {})
+            to = self.way_to(start, way)
+            self.aim_way(start, way, name)
+            if start in self.routers:
+                self.write_router(self.routers[start])
+            self.add_edges([(name, to)])
+            self.want({name}, [(name, to)])
+            return ""
         after = self.after(before)
         if part := self.tool_part(before):
             return self.put_between(name, before, part[2])
@@ -973,30 +1195,25 @@ class Editor:
                 body = f'    return {{"{values["writes"]}": {asked(self.reading(state, values["reads"]))}}}\n'
             code = f"async def {name}({typed}):\n{body}"
         else:
-            prompt, field = self.constant(f"{name.upper()}_PROMPT"), (lambda f: f"state.{f}" if state["style"] == "attribute" else f'state["{f}"]')
-            source.need("langchain_core.runnables", "RunnableConfig")
-            source.need("langchain_core.messages", "SystemMessage")
-            llm = self.llm() or self.new_llm(values)
-            if state["messages"]:
-                ask, answer = f"*{field('messages')}", '{"messages": [await llm.ainvoke([SystemMessage(%s), %s])]}'
-                body = f"    return {answer % (prompt, ask)}\n"
-            else:
-                source.need("langchain_core.messages", "HumanMessage")
-                read = self.reading(state, values["reads"])
-                body = (f"    answer = await llm.ainvoke([SystemMessage({prompt}), HumanMessage({read})])\n"
-                        f"    return {{\"{values['writes']}\": answer.text}}\n")
-            code = f"{prompt} = {literal(values['prompt'])}\n\n\nasync def {name}({typed}, config: RunnableConfig):\n    llm = {llm}\n{body}"
+            prompt, reads = self.constant(f"{name.upper()}_PROMPT"), values["reads"]
+            self.need_messages(reads)
+            made = self.model_code(name, state, prompt, values["prompt"], typed, self.llm() or self.new_llm(values), reads, values["writes"])
+            code = f"{prompt} = {literal(values['prompt'])}\n\n\n{made}"
         if code:
             source.put_before(self.made, code)
         source.add_after(self.last(self.nodes.values()), f"{self.builder}.add_node({literal(name)}, {runs})\n")
 
+    def need_messages(self, reads: str) -> None:
+        self.source.need("langchain_core.runnables", "RunnableConfig")
+        self.source.need("langchain_core.messages", *([] if reads == ALONE else ["SystemMessage"]), *([] if reads == "messages" else ["HumanMessage"]))
+
     @staticmethod
-    def reading(state: dict, field: str) -> str:
+    def reading(state: dict, field: str, given: str = "state") -> str:
         """A field of the state that is text, as source."""
         attribute = state["style"] == "attribute"
         if may_miss(state["fields"][field][0].annotation):  # nobody may have filled it in yet
-            return f'{f"state.{field}" if attribute else f"state.get({literal(field)})"} or ""'
-        return f"state.{field}" if attribute else f'state["{field}"]'
+            return f'{f"{given}.{field}" if attribute else f"{given}.get({literal(field)})"} or ""'
+        return f"{given}.{field}" if attribute else f'{given}["{field}"]'
 
     def new_llm(self, values: dict) -> str:
         model = Model(values)
@@ -1169,7 +1386,17 @@ class Editor:
         source, does = self.source, self.does[at]
         self.want()
         if "prompt" in values:
-            source.replace(self.prompt(at), literal(values["prompt"]))
+            constant, used = self.prompt_at(at)
+            text, bare, function, now = values["prompt"], unfilled(used), self.function(at), self.model_of(at)
+            if now and "reads" in values:
+                self.need_messages(values["reads"])
+                source.replace(constant, literal(text))
+                source.replace_lines(function, self.model_code(function.name, self.state(), bare.id, text, source.of(function.args.args[0]), now[2], values["reads"], values["writes"]))
+                return ""
+            given = next((a.arg for a in [*function.args.posonlyargs, *function.args.args]), "state")
+            source.replace(used, (literal(text) if bare is constant else source.of(bare)) + self.fill(text, given))
+            if bare is not constant:
+                source.replace(constant, literal(text))
             return ""
         listed = self.tool_list(does)
         there, chosen = names_in(listed), values["tools"]

@@ -14,6 +14,7 @@ export type EditField = {
   choices: [string, string][]
   when: Record<string, string> | null
   ask: "" | "test" | "about" // what each way out of a router needs
+  words: "" | "prompt" | "code" // how a field of the state is named in its text
 }
 export type EditAction = {
   id: string
@@ -29,6 +30,8 @@ export type SharedField = {
   note: string
   reads: string[]
   writes: string[]
+  prompt: string // how a prompt names it; empty when nobody should
+  code: string
 }
 export type Offers = {
   board: EditAction[]
@@ -113,4 +116,39 @@ export async function takeBack(id: string, { changes }: Edited) {
     else if (version === null)
       await send("DELETE", filePath(id, path), { version: saved })
     else await send("PUT", filePath(id, path), { text: before, version: saved })
+}
+
+const WAY = " → " // between a node and one of its ways out
+
+/** The nodes that a new or changed node comes after, as far as the form says. */
+export function sourcesOf(offers: Offers, editing: Editing, now: Values) {
+  const from = now.after ?? now.from
+  if (from?.length) return ([from].flat() as string[]).map(nodeOf)
+  if (editing.at.includes(WAY)) return [nodeOf(editing.at)]
+  return leadTo(offers, editing.at)
+}
+const nodeOf = (place: string) => place.split(WAY)[0]
+const leadTo = (offers: Offers, node: string) =>
+  (
+    (offers.nodes[node]
+      ?.find((a) => a.id === "lines")
+      ?.fields.find((f) => f.name === "from")?.value ?? []) as string[]
+  ).map(nodeOf)
+
+/** What the nodes before return, by node, then all other fields of the state. A router returns nothing, so what came before it counts. */
+export function wordsFrom(offers: Offers, sources: string[], itself = "") {
+  const fields = (offers.state?.fields ?? []).filter((f) => f.prompt)
+  const groups: { node: string; fields: SharedField[] }[] = []
+  const seen = new Set([itself])
+  const open = [...sources]
+  while (open.length) {
+    const node = open.shift()!
+    if (seen.has(node)) continue
+    seen.add(node)
+    const mine = fields.filter((f) => f.writes.includes(node))
+    if (mine.length) groups.push({ node, fields: mine })
+    else open.push(...leadTo(offers, node))
+  }
+  const shown = new Set(groups.flatMap((g) => g.fields))
+  return { groups, others: fields.filter((f) => !shown.has(f)) }
 }

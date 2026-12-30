@@ -16,6 +16,8 @@ from langchain_core.runnables import Runnable, RunnableSequence
 from langgraph.graph import END, START, StateGraph
 from langgraph.prebuilt import ToolNode
 
+from _dock_within import within
+
 MAX_DEPTH = 4
 PROMPT_NAME = re.compile(r"prompt|instruction|system", re.IGNORECASE)
 
@@ -78,7 +80,10 @@ def describe_node(runnable, directory: Path, depth: int) -> dict:
     function = function_of(runnable)
     if function is None:
         return {"kind": "chain" if isinstance(runnable, RunnableSequence) else "step", "prompts": prompts_in(runnable)}
-    return {"kind": "function", **describe_function(function, directory)}
+    about = describe_function(function, directory)
+    if depth < MAX_DEPTH and (found := within(function, directory, lambda one: describe_function(one, directory), describe_tool, lambda one: describe_graph(one, directory, depth + 1))):
+        return {**about, "kind": "agent" if found["agent"] else "graph", "graph": found["graph"]}
+    return {"kind": "function", **about}
 
 
 def describe_tool(tool) -> dict:
@@ -129,7 +134,7 @@ def describe_function(function, directory: Path) -> dict:
 def prompts_used(function, source: str) -> list[dict]:
     """System messages written in the function, and the named prompts it uses. Nothing is guessed."""
     found = []
-    names = getattr(getattr(function, "__code__", None), "co_names", ())
+    names = names_of(getattr(function, "__code__", None))
     for name in names:
         value = getattr(function, "__globals__", {}).get(name)
         if isinstance(value, str) and PROMPT_NAME.search(name):
@@ -155,6 +160,13 @@ def prompts_used(function, source: str) -> list[dict]:
         if constant(text) is not None:
             found.append({"name": "", "text": constant(text)})
     return found
+
+
+def names_of(code) -> list[str]:
+    """The names that a function uses, also in functions made inside it."""
+    if code is None:
+        return []
+    return list(dict.fromkeys([*code.co_names, *(name for one in code.co_consts if inspect.iscode(one) for name in names_of(one))]))
 
 
 def constant(node) -> str | None:

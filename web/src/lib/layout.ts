@@ -79,7 +79,7 @@ export const isEnd = (n: GraphNode) => n.kind === "start" || n.kind === "end"
 function cellOf(node: GraphNode): Cell {
   const cell = { id: node.id, node, x: 0, y: 0, i: 0, up: [], down: [] }
   if (isEnd(node)) return { ...cell, w: 60, h: 26 }
-  if (node.kind === "graph" && node.graph) {
+  if (node.graph) {
     const inner = arrange(node.graph)
     const w = Math.max(inner.width + 2 * PAD, wide(node.id, NAME) + 138)
     return { ...cell, inner, w, h: inner.height + HEAD + 2 * PAD }

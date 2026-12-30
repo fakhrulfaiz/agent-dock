@@ -452,6 +452,12 @@ export class CodeEditor {
     })
   }
 
+  /** Puts text where the cursor is. */
+  insert(text: string) {
+    this.view.dispatch(this.view.state.replaceSelection(text))
+    this.view.focus()
+  }
+
   goTo(number: number) {
     const line = atLine(this.view.state, number)
     if (!line) return

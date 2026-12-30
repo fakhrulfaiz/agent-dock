@@ -32,6 +32,7 @@ class Field:
     choices: Sequence[tuple[str, str]] = ()  # of a line: what to suggest; of ways: where they can go
     when: dict[str, str] | None = None  # only shown while other fields have these values
     ask: str = ""  # of ways: what else each one needs, `test` (a rule) or `about` (words for a model)
+    words: str = ""  # fields of the state can be put into its text, the way a `prompt` or `code` names them
 
 
 @dataclass(frozen=True)

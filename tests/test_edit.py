@@ -358,7 +358,7 @@ def test_the_state_of_a_graph(server, tmp_path):
     bench = Bench(dock, "one")
     state = lambda: {f["name"]: f for f in dock.http.get(bench.url).json()["state"]["fields"]}
     assert state() == {"text": {"at": "state:text", "name": "text", "type": "Text", "note": "Your message, and the reply",
-                                "reads": ["shout", "end"], "writes": ["shout", "end"]}}
+                                "reads": ["shout", "end"], "writes": ["shout", "end"], "prompt": "{text}", "code": 'state["text"]'}}
     # A second text: what gets the message and what is the reply stays as it was.
     changes = bench.do("add_field", "state:", name="city", kind="text")
     assert {c["path"] for c in changes} == {"graph.py", "agent.yaml"}

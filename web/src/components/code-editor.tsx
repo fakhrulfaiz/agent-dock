@@ -20,6 +20,7 @@ export function Editor(props: {
   className?: string
   onChange: (text: string) => void
   onSave: () => void
+  onReady?: (editor: CodeEditor | null) => void
   onAsk?: (from: number, to: number, text: string) => void
 }) {
   const { path, text, line, readOnly = false, against = null } = props
@@ -42,12 +43,14 @@ export function Editor(props: {
         const { text, readOnly = false } = first.current
         made = new CodeEditor(host.current, path, text, readOnly, first.current)
         setEditor(made)
+        first.current.onReady?.(made)
       },
       () => setProblem("The editor could not be loaded. Load the page again")
     )
     return () => {
       gone = true
       made?.close()
+      first.current.onReady?.(null)
       setEditor(null)
     }
   }, [path])

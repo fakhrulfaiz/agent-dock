@@ -409,6 +409,12 @@ that code before anything is saved.
   is left to the code: **ask a coding agent** has it written another way.
 - **Add** a node, an agent, a task or a member: fill in what it is and where it belongs. A node can be
   your own function, written right there, one from a file of the agent, a model with a prompt, tools, or a question to a person. **File** can be a new one, such as `steps.py`.
+- What a node can use is beside its prompt or code, as in `{draft}`: first what the nodes before it return, then the rest of the state. Drag it into the text, or press it. In a prompt, `{last_message}`
+  is the newest message. Other words in braces stay as they are. On the right is what went in and out in the last run.
+- **Gets** and **Answer goes in** (LangGraph, a model with a prompt): the whole conversation, only the last message, one field of the state, or only the prompt; and where its answer is kept. They can be
+  changed later as long as the function is as the page wrote it.
+- **Connections** (LangGraph, under **⋯** on a node): all that leads to it, each way out of a router too, and all that follows it. What no longer leads to it goes on to what came after it.
+- **Comes after**, for a new node, can also be one way out of a router, or a new way.
 - **Pull a line** from a node to an empty place: a new node after it. To another node: connects them.
 - **Try** (LangGraph, on a node) changes no code: it [runs only that node](run-again.md#try-one-node-alone), with the state you fill in.
 - **Pause** (LangGraph, on a node), before or after it, changes no code: runs from this page [wait there](run-again.md#stop-at-a-step).
@@ -421,7 +427,7 @@ that code before anything is saved.
 - **State** (LangGraph): the [fields that the nodes share](langgraph-agents.md#the-state), and who reads and writes each one.
 - **New tool**: a function that a model can call. The first line between three quotes tells the model what it does.
 - The **+** on a line puts a node or a router there, or removes the line.
-- To connect two nodes, drag from the point under one node to the other. With the keyboard, open the node and choose **Connect to**.
+- To connect two nodes, drag from the point under one node to the other. With the keyboard, open the node and choose **Connections**.
 - Click a node to change its prompt, code, ways, instructions or tools, or to remove it. For a long prompt or code, **Open large** gives it a window.
 - **Rename** (LangGraph, under **⋯** on a node): its name in the graph and on every line. Its function keeps its name. A router cannot be renamed here.
 - **Duplicate** (LangGraph, under **⋯**, for a node with a function of its own): the same node once more, with its own function and prompt, so changing one leaves the other as it is.

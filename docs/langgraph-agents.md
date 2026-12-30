@@ -44,6 +44,12 @@ For a larger graph, look at [`agents/trip-planner`](../agents/trip-planner). Its
 `uv run dock check <id>` shows what was chosen. The rest of the state is saved too, and is still
 there when the next message in the same conversation arrives.
 
+## An agent inside a node
+
+When the function of a node makes a graph of its own and runs it, the picture shows that graph inside the node, and a run shows its steps. It is read from the code, so names and lines have to be written
+out there, not made in a loop. `create_agent` and `create_react_agent` are known too. A node whose model goes to its tools and back is shown as an agent; one that only asks a model is a step. Tools of
+MCP servers are known only once the agent runs.
+
 ## The state
 
 The state is what the nodes share. Each node reads fields from it, and returns the fields it wants to change. It is a class in your code:

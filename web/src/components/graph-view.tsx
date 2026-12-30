@@ -766,6 +766,9 @@ function Board({ agent, inside }: { agent: Agent; inside: Inside }) {
             actions={actions}
             editing={editing}
             place={editing.at.split(" → ").map(nameAt).join(" to ")}
+            nameOf={nameAt}
+            steps={steps}
+            run={pinned?.run ?? foreign?.task ?? mine?.task ?? chat.task}
             onChange={set}
             onSaved={(edited, name) => {
               const { label } =

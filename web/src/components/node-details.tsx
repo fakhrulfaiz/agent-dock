@@ -24,6 +24,8 @@ import { duration } from "@/lib/format"
 import { linkTo } from "@/lib/route"
 import type { Agent, Crew, GraphNode, Step, Tool, Where } from "@/lib/types"
 
+const isLines = (a: EditAction) => a.id === "lines"
+
 const KINDS: Record<string, string> = {
   function: "Function",
   tools: "Tools",
@@ -199,12 +201,14 @@ export function NodeDetails(props: {
   const [first] = props.actions.filter((a) => !a.id.startsWith("remove"))
   const others: MenuItem[] = props.actions
     .filter((a) => a !== first)
+    // Drawing a line only adds one; Connections has them all.
+    .filter((a, _, all) => a.id !== "connect" || !all.some(isLines))
     .map((a) => ({
       id: a.id,
       label: a.label,
       icon: a.id.startsWith("remove")
         ? Trash2Icon
-        : a.id === "connect"
+        : a.id === "connect" || isLines(a)
           ? SplineIcon
           : a.id === "copy"
             ? CopyIcon

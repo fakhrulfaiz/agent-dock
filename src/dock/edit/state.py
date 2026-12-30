@@ -159,12 +159,21 @@ class State:
             kind = kind_of(line.annotation)
             fields.append({
                 "at": LIST + name, "name": name, "type": KINDS[kind][0] if kind else "Messages" if name == "messages" else ast.unparse(bare(line.annotation)),
-                "note": self.note(name), "reads": self.users(name, "reads"), "writes": self.users(name, "writes"),
+                "note": self.note(name), "reads": self.users(name, "reads"), "writes": self.users(name, "writes"), **self.words(name, line),
             })
         if self.found["messages"] and "messages" not in self.fields:  # LangGraph's own class has it
             fields.insert(0, {"at": LIST + "messages", "name": "messages", "type": "Messages", "note": self.note("messages"),
-                              "reads": self.users("messages", "reads"), "writes": self.users("messages", "writes")})
+                              "reads": self.users("messages", "reads"), "writes": self.users("messages", "writes"), **self.words("messages")})
         return {"fields": fields, "unclear": self.unclear()}
+
+    def words(self, name: str, line: ast.AnnAssign | None = None) -> dict[str, str]:
+        """How a prompt and how code name a field."""
+        if any(router.counter == name for router in self.editor.routers.values()):
+            return {"prompt": "", "code": ""}  # only its router needs it
+        prompt = "{" + ("last_message" if name == "messages" else name) + "}"
+        if self.attribute:
+            return {"prompt": prompt, "code": f"state.{name}"}
+        return {"prompt": prompt, "code": f'state.get("{name}")' if line is not None and may_miss(line.annotation) else f'state["{name}"]'}
 
     def note(self, name: str) -> str:
         router = next((r.name for r in self.editor.routers.values() if r.counter == name), None)
@@ -265,6 +274,8 @@ class State:
                         change = (*into.span(place), quote + new + quote)
                     if change not in into.changes:  # two nodes can share a function
                         into.changes.append(change)
+            for node in self.editor.nodes:
+                self.rename_in_prompt(node, name, new)
             for end, field in self.ends.items():
                 if field == name and end not in self.unsaid:
                     self.set_end(end, new)
@@ -273,6 +284,19 @@ class State:
                 said += f" {', '.join(unclear)} may use it in a way that cannot be read here, so look at the code."
         self.save(known)
         return said
+
+    def rename_in_prompt(self, node: str, name: str, new: str) -> None:
+        """`{draft}` in a prompt, and where the function fills it in."""
+        old, source, there = "{" + name + "}", self.editor.source, self.editor.prompt_at(node)
+        if there is None or old not in there[0].value:
+            return
+        keys = [one for one in ast.walk(there[1]) if text_in(one) == old and one is not there[0]]
+        if not keys:
+            return
+        for one, text in [(there[0], there[0].value.replace(old, "{" + new + "}")), *((key, "{" + new + "}") for key in keys)]:
+            change = (*source.span(one), starters.literal(text))
+            if change not in source.changes:
+                source.changes.append(change)
 
     def retype(self, line: ast.AnnAssign, kind: str, source: Source) -> None:
         source.replace(line.annotation, self.typed(kind, source))

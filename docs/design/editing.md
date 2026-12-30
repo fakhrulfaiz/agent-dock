@@ -27,7 +27,7 @@ For people who build agent-dock. What a person can do is in [the web page](../ad
 
 `GET /agents/<id>/edits` answers `board`, `nodes` (by node), `lines` (by `"from → to"`), each with a list of actions, and `joins`, the nodes
 a new line can start from. `state` has the fields that nodes share, or nothing; their actions are in `nodes` under `state:<field>`, and `state:` adds one. An action has an `id`, a `label`, and `fields` with a `type` (`line`, `text`, `code`, `choice`, `tools` or `ways`), a value,
-and `when`: which other fields need which values for it to be shown. The page draws these and knows nothing about kinds. When only the code
+`words` when fields of the state can be put into it, and `when`: which other fields need which values for it to be shown. The page draws these and knows nothing about kinds. When only the code
 can change the agent, the answer is 422 with the reason.
 
 `POST /agents/<id>/edits` takes `action`, `at` and `values`. Without `versions` it answers with `changes`, each with `path`, `version`,
