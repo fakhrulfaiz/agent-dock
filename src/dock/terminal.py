@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import tempfile
@@ -14,12 +15,15 @@ from pathlib import Path
 from dock import system
 from dock.agents import Agent, load_agent
 from dock.cases import Case
+from dock.files import MAX_SIZE
 from dock.kinds.acp import check_folder
 from dock.process import AgentError, Worker
 from dock.servers import Servers
 from dock.team import TEAM
 from dock.trials import Result, ask_agent
 
+WORDS = {"read_file": "Read", "write_file": "Write", "edit_file": "Edit", "delete": "Delete", "execute": "Run", "ls": "List", "glob": "Find", "grep": "Search", "write_todos": "Plan"}
+CHANGES = {"write_file", "edit_file"}  # that a person may allow for a whole chat
 REFUSED = "The person did not allow this. Do not try it again in another way"
 
 
@@ -28,6 +32,18 @@ def hindrance(folder: Path) -> str | None:
     if Path.home().resolve().is_relative_to(folder.resolve()):
         return f"{folder} holds your home folder. Go to the folder of a project first"
     return None
+
+
+def changed_text(folder: Path, name: str, args: dict) -> tuple[str, str] | None:
+    """What a tool that changes a file replaces, and what it writes instead."""
+    if name == "edit_file":
+        return str(args.get("old_string") or ""), str(args.get("new_string") or "")
+    if name != "write_file":
+        return None
+    there, old = (folder / str(args.get("file_path") or "").lstrip("/")).resolve(), ""
+    if there.is_relative_to(folder) and there.is_file() and there.stat().st_size < MAX_SIZE:
+        old = there.read_text(encoding="utf-8", errors="replace")
+    return old, str(args.get("content") or "")
 
 
 async def use_tool(worker: Worker, servers: Servers, run_id: str, event: dict, allowed: Callable, message: str, scratch: Path, given: list[dict] = (), sent: list[dict] = ()) -> list[dict]:
@@ -139,6 +155,7 @@ class Session:
             yield {"type": "error", "message": str(problem)}
             return
         run_id = self.run_id = str(uuid.uuid4())
+        last: dict | None = None
         with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as scratch:
             try:
                 events = worker.run(run_id, context=self.chat.id, messages=[{"id": run_id, "text": message}], model=self.model or worker.agent.model, resume=resume, history=None, attended=True)
@@ -160,14 +177,19 @@ class Session:
                         self.waits = True
                     elif event["type"] == "done":
                         self.chats.add(self.chat, "agent", event["reply"])
-                    yield event
                     if event["type"] in ("done", "interrupt", "error", "stopped"):
-                        return
+                        last = event
+                        break
+                    yield event
             except AgentError as problem:
-                yield {"type": "stopped"} if self.stopped else {"type": "error", "message": str(problem)}
+                last = {"type": "stopped"} if self.stopped else {"type": "error", "message": str(problem)}
             finally:
+                if last is None and worker.alive:  # nobody listens any more
+                    with contextlib.suppress(AgentError):
+                        await worker.cancel(run_id)
                 worker.forget(run_id)
                 self.run_id = None
+        yield last  # when all is put away, as the next message can follow at once
 
     async def stop(self) -> None:
         """Ends what it does now. The conversation stays."""

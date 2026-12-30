@@ -70,6 +70,7 @@ If the command is not found, run `uv tool update-shell` and open a new terminal.
 | `reviewer "Look at the last commit"` | The same, with a first message |
 | `reviewer -c` | Goes on with the last chat of this folder |
 | `reviewer -p "How many tests?"` | One answer, for scripts. What asks first is refused when nobody is there |
+| `reviewer acp` | For a program that starts it: [an editor or another host](#in-an-editor-or-another-host) |
 | `/` | Commands and skills: `/new`, `/resume`, `/model`, `/parts` for the switches, `/key`, `/help` |
 | **Esc** | Stops the work. **Ctrl+C** on an empty line leaves |
 
@@ -81,6 +82,24 @@ If the command is not found, run `uv tool update-shell` and open a new terminal.
 - To update it, make it again and run the new line. `uv tool uninstall agent-dock-harness-reviewer` removes it.
 - A name that another program has is up to your `PATH`: the first one found starts.
 - `limits` of agent.yaml do not hold there yet. A harness that asks other agents or runs in a sandbox cannot become a program.
+
+### In an editor or another host
+
+`reviewer acp` speaks the [Agent Client Protocol](https://agentclientprotocol.com), as Claude Code and Codex do with their adapters. The host draws the chat and starts the program itself. In
+[Zed](https://zed.dev/docs/ai/external-agents), for example, add this to the settings:
+
+```json
+{
+  "agent_servers": {
+    "Reviewer": { "type": "custom", "command": "reviewer", "args": ["acp"] }
+  }
+}
+```
+
+- Start `reviewer` once in a terminal first: there it asks for its key.
+- The host shows its answer, thoughts, tools and plan, asks you before a change with the difference, stops it, opens earlier chats, and offers its skills as commands and its `models`.
+- The folder is the one the host opens, and the choice of it is yours there: the program does not ask whether you trust it, and reads `AGENTS.md` in it.
+- MCP servers that a host wants to give it are not used. Its own are in `agent.yaml`. Pictures and sound are not taken.
 
 A `harness.py` from before 2026-12-31 needs one change first: `WORK` has to begin with `os.environ.get("DOCK_FOLDER") or`.
 

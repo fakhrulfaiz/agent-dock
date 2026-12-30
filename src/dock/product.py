@@ -170,7 +170,7 @@ def main(package: Path) -> None:
         if hasattr(stream, "reconfigure"):
             stream.reconfigure(encoding="utf-8", errors="backslashreplace")
     parser = argparse.ArgumentParser(prog=about["command"], description=about["name"])
-    parser.add_argument("message", nargs="?", default="", help="the first message")
+    parser.add_argument("message", nargs="?", default="", help="the first message, or acp: an editor or another host starts it and talks to it")
     parser.add_argument("-p", "--print", action="store_true", help="answer the message and leave, for scripts. What asks first is refused when nobody is there")
     parser.add_argument("-c", "--continue", dest="goes_on", action="store_true", help="go on with the last chat of this folder")
     parser.add_argument("--model")
@@ -182,7 +182,7 @@ def main(package: Path) -> None:
     from dock.terminal import Trusted, hindrance as unfit
 
     folder, home = Path.cwd().resolve(), home_of(about["command"])
-    if why := unfit(folder):
+    if options.message != "acp" and (why := unfit(folder)):  # a host names the folder of each session
         raise SystemExit(why)
     home.mkdir(parents=True, exist_ok=True, mode=0o700)
     settle(package / "files", about, home)
@@ -191,6 +191,13 @@ def main(package: Path) -> None:
     settings.prepare_state()
     unlock(home)
     trusted = Trusted(settings.state_dir / "trusted.json")
+    if options.message == "acp":
+        import logging
+
+        from dock.speaks import serve
+
+        logging.basicConfig(filename=home / "log.txt", level=logging.WARNING)
+        return asyncio.run(serve(about, settings.agents_dir, settings.state_dir))
     if options.trust:
         trusted.add(folder)
     if options.print:

@@ -11,7 +11,7 @@ from pathlib import Path
 
 import pytest
 
-from dock import harness, kinds, product, terminal
+from dock import harness, kinds, product, speaks, terminal
 from dock.agents import load_agent
 from dock.files import FileProblem
 from dock.keys import keys
@@ -155,6 +155,65 @@ def test_its_screen(made, tmp_path):
 
     asyncio.run(play())
     assert terminal.Chats(tmp_path / "state/chats").of(tmp_path) == []  # of another folder
+
+
+def test_a_host_talks_to_it_over_acp(made, tmp_path):
+    """Its answer, a tool, a change that asks, a stop, and an earlier chat. Without a terminal."""
+    project, said, choice = tmp_path / "project", asyncio.Queue(), ["yes"]
+
+    async def play() -> None:
+        about = {"id": "helper", "command": "helper", "name": "Helper", "version": "1"}
+        server = speaks.Server(about, tmp_path / "agents", tmp_path / "state", lambda line: said.put_nowait(json.loads(line)))
+        count, told = iter(range(1, 100)), []
+
+        async def ask(method: str, until: str | None = None, **params) -> dict:
+            """Its answer, or the first update of this kind. What it told meanwhile is in `told`."""
+            told.clear()
+            number = next(count)
+            server.take(json.dumps({"id": number, "method": method, "params": params}))
+            while True:
+                message = await asyncio.wait_for(said.get(), 90)
+                if message.get("method") == "session/request_permission":
+                    told.append(message["params"])
+                    outcome = {"outcome": "selected", "optionId": choice[0]} if choice[0] else {"outcome": "cancelled"}
+                    server.take(json.dumps({"id": message["id"], "result": {"outcome": outcome}}))
+                elif message.get("method") == "session/update":
+                    told.append(message["params"]["update"])
+                    if told[-1]["sessionUpdate"] == until:
+                        return told[-1]
+                elif message["id"] == number:
+                    return message["error"] if "error" in message else message["result"]
+
+        async def say(text: str, **more) -> dict:
+            return await ask("session/prompt", sessionId=session, prompt=[{"type": "text", "text": text}], **more)
+
+        assert (await ask("initialize", protocolVersion=1))["protocolVersion"] == 1
+        assert "home folder" in (await ask("session/new", cwd=str(Path.home()), mcpServers=[]))["message"]
+        session = (await ask("session/new", cwd=str(project), mcpServers=[]))["sessionId"]
+        assert await say('use read_file {"file_path": "/list.txt"}') == {"stopReason": "end_turn"}
+        assert [(one["title"], one["kind"]) for one in told if one["sessionUpdate"] == "tool_call"] == [("Read list.txt", "read")] and "coffee" in made.told()
+
+        change = 'use write_file {"file_path": "/new.txt", "content": "tea"}'
+        for choice[0], reason, there in (("no", "end_turn", False), (None, "cancelled", False), ("all", "end_turn", True)):
+            assert await say(change) == {"stopReason": reason} and (project / "new.txt").exists() is there
+            [asked] = [one["toolCall"] for one in told if "toolCall" in one]
+            if not choice[0]:  # the next message answers what was left open
+                assert await say("Something else") == {"stopReason": "end_turn"} and "Something else" in made.told()
+            assert asked["content"] == [{"type": "diff", "path": str(project.resolve() / "new.txt"), "oldText": None, "newText": "tea"}]
+        assert await say(change.replace("tea", "milk")) == {"stopReason": "end_turn"} and not [one for one in told if "toolCall" in one]
+
+        await say("please hang", until="agent_message_chunk")
+        server.take(json.dumps({"method": "session/cancel", "params": {"sessionId": session}}))
+        while "result" not in (last := await asyncio.wait_for(said.get(), 30)):
+            pass
+        assert last["result"] == {"stopReason": "cancelled"}
+        await ask("session/load", sessionId=session, cwd=str(project), mcpServers=[])
+        assert told[0] == {"sessionUpdate": "user_message_chunk", "content": {"type": "text", "text": 'use read_file {"file_path": "/list.txt"}'}}
+        assert "Something else" in [one["content"]["text"] for one in told if "content" in one]
+        assert await say("hello") == {"stopReason": "end_turn"} and "coffee" in str(made.asked[-1]["body"]["messages"])
+        await server.close()
+
+    asyncio.run(play())
 
 
 @pytest.mark.skipif(not os.environ.get("CI") and not os.environ.get("INSTALLS"), reason="installs packages; set INSTALLS=1")

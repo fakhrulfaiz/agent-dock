@@ -23,10 +23,8 @@ from dock import files, harness
 from dock.files import FileProblem
 from dock.keys import keys
 from dock.process import AgentError
-from dock.terminal import Chat, Session, Trusted
+from dock.terminal import CHANGES, WORDS, Chat, Session, Trusted, changed_text
 
-WORDS = {"read_file": "Read", "write_file": "Write", "edit_file": "Edit", "delete": "Delete", "execute": "Run", "ls": "List", "glob": "Find", "grep": "Search", "write_todos": "Plan"}
-CHANGES = {"write_file", "edit_file"}  # that a person may allow for a whole chat
 MARKS = {"completed": "✓", "in_progress": "▸", "pending": "·"}
 COMMANDS = {
     "new": "Start a new chat", "resume": "Go on with an earlier chat of this folder", "model": "Choose the model", "parts": "What is on, and what asks first",
@@ -41,17 +39,9 @@ HELP = """**Enter** sends, **Ctrl+J** makes a new line, **Up** brings back what 
 
 def changed_lines(folder: Path, name: str, args: dict) -> str | None:
     """What a change of a file would do, as a diff."""
-    path = str(args.get("file_path") or "")
-    if name == "edit_file":
-        old, new = str(args.get("old_string") or ""), str(args.get("new_string") or "")
-    elif name == "write_file":
-        old, new = "", str(args.get("content") or "")
-        there = (folder / path.lstrip("/")).resolve()
-        if there.is_relative_to(folder) and there.is_file() and there.stat().st_size < files.MAX_SIZE:
-            old = there.read_text(encoding="utf-8", errors="replace")
-    else:
+    if (texts := changed_text(folder, name, args)) is None:
         return None
-    lines = list(difflib.unified_diff(old.splitlines(), new.splitlines(), lineterm="", n=2))[3:]  # without the names and the first place
+    lines = list(difflib.unified_diff(texts[0].splitlines(), texts[1].splitlines(), lineterm="", n=2))[3:]  # without the names and the first place
     return "\n".join(" …" if line.startswith("@@") else line for line in lines)
 
 

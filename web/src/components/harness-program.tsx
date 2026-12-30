@@ -59,6 +59,9 @@ export function HarnessProgram({ agent }: { agent: Agent }) {
             <Field label="Then, in the folder of a project">
               {() => <Line text={command} />}
             </Field>
+            <Field label="In an editor or another host, over ACP">
+              {() => <Line text={`${command} acp`} />}
+            </Field>
             <Field label="Without uv, first: Linux and macOS">
               {() => (
                 <Line text="curl -LsSf https://astral.sh/uv/install.sh | sh" />

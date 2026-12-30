@@ -12,7 +12,7 @@ The order of the core, and what each part means, is in [design/core.md](design/c
 | **Windows, on a real computer** | S | Tried on 2026-12-30: install, run, questions, sharing, linked folders, a crash, and the app. Left: a coding agent, agents with a model, and a person using it for a while |
 | **A harness of your own** | L | A new one with its parts as files and cards is there. Next: comparing two of them, then improving one. See [design/harness.md](design/harness.md) |
 | **A harness as a program, further** | M | Done: install it, type its name, full screen. Left: `limits` there, its chats under **Runs**, undo of what it changed, files with a message, a choice of what to go back to, an update by itself. Not tried: macOS, a real Windows terminal, a real model |
-| **A harness in an editor** | M | It would speak [ACP](https://agentclientprotocol.com) as an agent, so that Zed and others can use it |
+| **A harness in a host, further** | S each | `<name> acp` is there. Not tried in Zed or another real editor. MCP servers that a host gives. Pictures in a message. A way for agent-dock and Agentry to start a program that speaks ACP and is not on their list, so that a harness of a person can be a brain there |
 | **Webhooks and a gateway for a harness** | L | An event from outside starts it, such as a pull request, and people reach it from chat apps. Needs a design: who may start it, what it may do when nobody is there to ask |
 | **Add-on for the Agentry desktop app** | L | A switch in the app downloads, starts, watches and stops agent-dock |
 | **A finished image to download** | S | `docker compose up` fetches it from a registry instead of building it. It needs a decision where, and a release for each version |
