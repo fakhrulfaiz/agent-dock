@@ -2,13 +2,50 @@
 
 # agent-dock
 
-Run your own AI agents, built with LangGraph, CrewAI, Google ADK, Pydantic AI, the OpenAI Agents SDK or plain Python, or coding agents such as OpenCode, and talk to all of them the same way.
+A workbench for your AI agents. See an agent as a picture, change it there or in its code, watch every step while it works, repair it with a coding agent, and use it from your apps.
 
-An agent usually starts life as a Python script on your laptop. Put it in an agent-dock folder, and
-it gets a chat page, a command to try it, and an address your apps can call. Every agent has its own
-Python packages, so two agents that need different versions do not break each other.
+It works with LangGraph, CrewAI, Google ADK, Pydantic AI, the OpenAI Agents SDK, plain Python and other languages, and with coding agents such as Claude and OpenCode.
+Your agents stay ordinary code in ordinary folders. Each has its own packages, so two agents that need different versions do not break each other.
 
 ![An agent at work on the agent-dock page: its graph in the middle, the chat on the right](docs/images/graph.png)
+
+## What you can do
+
+### Build on the picture
+
+Add nodes, crew members, tools and agents, choose where each one comes from and goes to, and drag what earlier steps found into a prompt. In LangGraph, a model can answer
+with [structured output](docs/admin-page.md#change-the-picture) that fills several fields. You see the code before it is saved, and you can always write it yourself.
+
+![The dialog of a node: the fields it can use on the left, its prompt in the middle](docs/images/edit-node.png)
+
+Or start from one of [seven architectures](docs/admin-page.md#architectures), a folder, a notebook, or [a Git address](docs/public-agents.md).
+
+### See what it did
+
+Every run keeps its steps with the calls of models and tools in them, what went in and out, times, tokens and cost.
+[Run again from a step](docs/run-again.md), change the state first, pause at a node, or try one node alone.
+
+![A run as a tree of steps, with what went in and out of the chosen one](docs/images/run.png)
+
+### Repair and test it
+
+Press **Ask**, and Claude, Codex, OpenCode or Gemini CLI [changes a copy of the agent](docs/admin-page.md#ask-a-coding-agent). You look at the changes, try the same message
+with them, and save them or not. [Tests](docs/tests.md) tell you when something breaks, **Improve** works until they pass, practice runs cost nothing, and every version can be brought back.
+
+### Use it
+
+- Conversations that survive a restart, agents that ask you and wait for the answer, [files and pictures](docs/files.md) both ways
+- [One JSON request](docs/use-from-your-app.md) from your app, [a chat for your web page](docs/web-page.md), A2A, and a token for each app that opens only the agents you choose
+- The [pages and the API](docs/web-apps.md) that a project brings, and the [database](docs/needs.md) it needs, started for you
+- [Tools of MCP servers](docs/mcp-servers.md), each off, allowed, or asking you first, and [agents that ask other agents](docs/other-agents.md)
+
+### Keep it in hand
+
+- [Keys](docs/keys.md) by agent, which can stay out of the agent's own process
+- [Limits](docs/limits.md) on time, tokens and money
+- A [fence](docs/fence.md) or a [sandbox](docs/sandbox.md) around an agent you do not trust yet
+
+What works for which framework, and what is still missing, is in the [backlog](docs/backlog.md#not-the-same-everywhere-yet).
 
 ## How it works
 
@@ -103,23 +140,6 @@ Now `uv run dock run greeter "Ada"` prints `Hello, Ada!`, and the agent is on th
 
 Or make one on the page without writing code. Press **New**.
 Read [what that allows](docs/security.md#editing-on-the-page) first.
-
-## Features
-
-- LangGraph graphs, CrewAI crews, agents of Google ADK, Pydantic AI and the OpenAI Agents SDK, and plain Python functions, side by side, each with its own packages
-- Agents in JavaScript, Go or any other language, with a small helper file or a few lines of JSON
-- OpenCode, Codex, Claude, Gemini CLI and Pi, each in a folder you choose, asking before they act (Pi does not ask)
-- A web page that draws each agent's graph or crew, and lights it up while it works
-- Prompts, tools and code of every agent, one click away
-- Nodes, crew members and agents that you add, connect and remove on the picture. You see the code before it is saved
-- New agents from a form, also in [seven architectures](docs/admin-page.md#architectures), from a tool loop to several agents, and an editor for their files
-- Tools of MCP servers for every agent, each off, allowed, or asking you first
-- A history of runs with steps, times and tokens, and a Stop button
-- Conversations that survive a restart, and agents that ask a question and wait for the answer
-- Files and pictures, sent to an agent and given back by it
-- Live steps, streamed replies, token counts and a choice of models
-- For your own apps: one JSON request, objects in and out, a chat for your web page, and a token for each app that opens only chosen agents
-- Safe retries: the same message sent twice runs once
 
 ## Documentation
 
