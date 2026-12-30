@@ -22,7 +22,7 @@ from starlette.requests import Request
 from starlette.responses import JSONResponse, Response
 from starlette.routing import Route
 
-from dock import attachments, cases, checks, data, files, folders, forms, judge, keys, kinds, knowledge, limits, makers, making, needs, newer, notebooks, packing, pages, past, practice, programs, routes, sandbox, signing, starters, system, team, tracing, variables, versions, web, waiting
+from dock import attachments, cases, checks, data, files, folders, forms, judge, keys, kinds, knowledge, limits, makers, making, needs, newer, notebooks, packing, pages, past, practice, programs, routes, sandbox, share, signing, starters, system, team, tracing, variables, versions, web, waiting
 from dock.agents import Agent, list_agents, load_agent
 from dock.apps import Apps
 from dock.bring import bring, bring_notebook, choices, found_folder
@@ -102,7 +102,8 @@ class Studio:
         needs.book.wake = self.services.wake
         self.loader = data.Loader(settings.state_dir, lambda agent, say, line, more: run_command(agent, settings.state_dir, say, line, LOAD_SECONDS, more), self.let_go, self.pool.retire)
         self.web = WebServers(settings.state_dir, self.services)
-        self.front = Front(settings, lambda place: self.services.port_of(place) if "." in place else self.web.port_of(place), self.web.folder_of, self.services.direct_of, self.web.pages_of)
+        self.front = Front(settings, lambda place: self.services.port_of(place) if "." in place else self.web.port_of(place), self.web.folder_of, self.services.direct_of, self.web.pages_of,
+                           lambda agent_id: load_agent(settings.agents_dir, agent_id))
         self.repositories = Repositories(settings.state_dir / "brought")
         self.mender = Mender(self.inspector, helper, ways, self.change)
         self.suggester = Suggester(self.mender, helper, self.change)
@@ -403,8 +404,56 @@ class Studio:
             raise FileProblem("Set DOCK_WEB_URL to the address of the port for apps", 409)
         return {"url": f"{address}?{TICKET}={self.front.doors.ticket(agent.id, request.headers.get('origin'))}"}
 
+    # ---------- its chat for other people ----------
+
+    async def share_state(self, request: Request, agent: Agent) -> dict:
+        shares = self.front.shares
+        shared = await asyncio.to_thread(shares.of, agent.id)
+        base = self.front.web_url or self.front.base(request)
+        return {"who": shared["who"] if shared else None, "visitor": shared["visitor"] if shared else share.VISITOR, "day": shared["day"] if shared else share.DAY,
+                "used": await asyncio.to_thread(shares.used, agent.id), "address": f"{base}/{agent.id}/chat/" if base else None, "base": self.front.web_url, "fixed": bool(self.settings.web_url),
+                "port": self.front.port or self.settings.web_port, "not_for": {who: share.hindrance(agent, who) for who in share.WAYS}}
+
+    async def start_share(self, request: Request, body: dict) -> dict:
+        agent, before = self.agent_of(request), self.front.shares.of(request.path_params["agent_id"])
+        who, password, visitor, day = body.get("who"), body.get("password"), body.get("visitor", share.VISITOR), body.get("day", share.DAY)
+        if who not in share.WAYS:
+            raise FileProblem("Send who as password or anyone")
+        if password is not None and (not isinstance(password, str) or not share.SHORTEST <= len(password) <= 200):
+            raise FileProblem(f"The password needs at least {share.SHORTEST} letters", 422)
+        if who == "password" and password is None and not (before and before["hash"]):
+            raise FileProblem("Choose a password", 422)
+        if any(isinstance(many, bool) or not isinstance(many, int) or not 1 <= many <= 1_000_000 for many in (visitor, day)):
+            raise FileProblem("Messages a day must be a whole number, 1 or more", 422)
+        if reason := share.hindrance(agent, who):
+            raise FileProblem(reason, 422)
+        await self.front.listen()
+        await asyncio.to_thread(self.front.shares.set, agent.id, who, password, visitor, day)
+        return await self.share_state(request, agent)
+
+    async def stop_share(self, request: Request, body: dict) -> dict:
+        agent = self.agent_of(request)
+        await asyncio.to_thread(self.front.shares.forget, agent.id)
+        return await self.share_state(request, agent)
+
+    async def set_share_address(self, request: Request, body: dict) -> dict:
+        """The address people reach the port at. One for all agents."""
+        if self.settings.web_url:
+            raise FileProblem("DOCK_WEB_URL says the address already", 409)
+        value = body.get("address")
+        value = value.strip().rstrip("/") if isinstance(value, str) else None
+        if value is None or value and not share.ADDRESS.fullmatch(value):
+            raise FileProblem("Write it like https://chat.example.com", 422)
+        await asyncio.to_thread(self.front.shares.set_address, value)
+        return {"base": value}
+
     async def start_chosen(self) -> None:
         """What agents need, and the apps, that were on when agent-dock ended."""
+        if self.front.shares.any():
+            try:
+                await self.front.listen()
+            except FileProblem as problem:
+                log.error("The shared chats could not open: %s", problem)
         await self.services.resume(list_agents(self.settings.agents_dir))
         for agent_id, one in self.front.choices.all().items():
             agent = load_agent(self.settings.agents_dir, agent_id) if one.get("on") is True else None
@@ -1300,6 +1349,7 @@ class Studio:
             self.trials.forget(agent.id)
             self.front.doors.shut(agent.id)
             self.front.choices.forget(agent.id)
+            self.front.shares.forget(agent.id)
             await self.helper.discard(agent)
             await self.pool.settled(agent.id)
             await self.servers.leave(agent.directory)
@@ -1372,6 +1422,10 @@ class Studio:
             Route(f"{one}/server/pages", self.writes(self.bring_pages), methods=["POST"]),
             Route(f"{one}/server/said", self.reads(self.pages_said), methods=["GET"]),
             Route(f"{one}/server/has", self.reads(self.server_has), methods=["GET"]),
+            Route(f"{one}/share", self.reads(self.share_state), methods=["GET"]),
+            Route(f"{one}/share", self.writes(self.start_share), methods=["PUT"]),
+            Route(f"{one}/share", self.writes(self.stop_share), methods=["DELETE"]),
+            Route("/share-address", self.writes(self.set_share_address), methods=["PUT"]),
             Route(f"{one}/server/share", self.writes(self.share_server), methods=["PUT"]),
             Route(f"{one}/server/open", self.reads(self.open_server), methods=["POST"]),
             Route("/recent", self.recent),

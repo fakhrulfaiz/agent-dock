@@ -11,6 +11,7 @@ export type Tab =
   | "versions"
   | "settings"
   | "publish"
+  | "share"
 
 /** The address of a part of the page. `rest` is a file with its line, or a run. */
 export const linkTo = (id: string, tab?: Tab, rest?: string) =>

@@ -153,7 +153,7 @@ It is there for every kind of agent, see [sandbox.md](sandbox.md). What is left:
 | Item | Size | Notes |
 |---|---|---|
 | **A question with a form** | M | An agent asks for several things at once, such as a date, an amount and a yes, and the chat shows a field for each. Today a question has buttons or a free text, and only the first message of an agent that `takes` an object has a form. The fields are written as in `takes`; AG-UI carries them in `responseSchema`, A2A and JSON need a field for them |
-| **Share chat** | M | A link, with a QR code, that opens only the chat with one agent: no code, runs, keys or other agents. Can be switched off. Also in a published image |
+| **[Share](share.md), further** | S each | A QR code. A form for agents that `take` fields. Starting the tunnel from the page. Try a real Cloudflare Tunnel, and Share from a published image. The agent's look: a picture, a greeting, questions to begin with. Asking for a password on the page of a web app too |
 | **Packages view** | M | Each agent's packages, their size, updates, and a clean-up of what no agent uses |
 | **Restart on change** | S | For people who edit in their own editor |
 

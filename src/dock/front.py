@@ -27,7 +27,8 @@ from starlette.requests import Request
 from starlette.responses import HTMLResponse, JSONResponse, RedirectResponse, Response, StreamingResponse
 from starlette.websockets import WebSocket, WebSocketDisconnect
 
-from dock import files, frontend
+from dock import files, frontend, share
+from dock.agents import Agent
 from dock.apps import PREFIX, Apps
 from dock.config import Settings
 from dock.files import FileProblem
@@ -37,6 +38,10 @@ log = logging.getLogger("dock")
 PLACE = re.compile(rb"/([a-z0-9][a-z0-9-]{0,62}(?:\.[a-z0-9-]{1,40}\.\d{1,5})?)/app(/.*)?")
 # How a page of the app talks with its agent, the same as an app with a token does.
 ASKED = re.compile(r"/([a-z0-9][a-z0-9-]{0,62})/app/\.dock/(invoke|ag-ui|stop|conversations/[^/]+/result|attachments/[^/]+/[^/]+)")
+# The chat for other people, and what its page may ask for: less than a page of the agent itself.
+CHAT = re.compile(r"/([a-z0-9][a-z0-9-]{0,62})/chat(/.*)?")
+CHAT_ASKS = re.compile(r"(ag-ui|stop|conversations/[^/]+/result|attachments/[^/]+/[^/]+)")
+MOST_PASSWORD = 4096  # bytes of a request to sign in
 DOOR = "dock_door"
 GUEST = "dock_guest"  # tells apart those who use an app that is open to all
 TICKET = "dock_ticket"
@@ -167,11 +172,14 @@ def _hash(secret: str) -> str:
 
 class Front:
     def __init__(self, settings: Settings, port_of: Callable[[str], int | None], folder_of: Callable[[str], tuple[Path, str] | None], direct_of: Callable[[str], int | None],
-                 pages_of: Callable[[str], tuple[int | None, frontend.Pages] | None] = lambda _: None) -> None:
+                 pages_of: Callable[[str], tuple[int | None, frontend.Pages] | None] = lambda _: None,
+                 agent_of: Callable[[str], Agent | None] = lambda _: None) -> None:
         """`port_of`: the port of an agent's server, when it answers. `folder_of`: its pages, when they are only files. `direct_of`: the port of the
         database behind a page that connects to it from the browser. `pages_of`: the port of the pages that run beside an agent's server."""
         self.settings, self.port_of, self.folder_of, self.direct_of = settings, port_of, folder_of, direct_of
-        self.pages_of = pages_of
+        self.pages_of, self.agent_of = pages_of, agent_of
+        self.shares = share.Shares(settings.state_dir)
+        self.page_file = None  # gives a file of agent-dock's own page, for the chat with other people
         self.sockets: Counter[str] = Counter()  # open connections, by place
         self.inner = None  # the service itself, for `ask`
         self.apps, self.choices, self.doors = Apps(settings.state_dir), Choices(settings.state_dir), Doors()
@@ -208,14 +216,18 @@ class Front:
         for way in (self.way, *self.narrow.values()):
             await way.aclose()
 
+    @property
+    def web_url(self) -> str:
+        return self.settings.web_url or self.shares.address()
+
     def base(self, request: Request) -> str | None:
         """Where the person who asks reaches the port: what DOCK_WEB_URL says, or the same host. Behind https nobody can know."""
         host = request.url.hostname or ""
         if not re.fullmatch(r"[A-Za-z0-9.:_-]+", host):  # it goes into a header too
             return None
         host = f"[{host}]" if ":" in host else host
-        if host not in LOCAL and self.settings.web_url:
-            return self.settings.web_url
+        if host not in LOCAL and self.web_url:
+            return self.web_url
         port = self.port or self.settings.web_port  # the page is told before the port opens
         return f"http://{host}:{port}" if request.url.scheme == "http" and port else None
 
@@ -229,6 +241,8 @@ class Front:
             request = Request(scope, receive)
             if (found := ASKED.fullmatch(scope["path"])) and self.may(request, found[1])[0]:
                 return await self.ask(request, found[1], found[2], send)
+            if found := CHAT.fullmatch(scope["path"]):
+                return await self.chat(request, found[1], found[2], send)
             answer = await self.answer(request)
             await answer(scope, receive, send)
         elif scope["type"] == "websocket":
@@ -237,6 +251,8 @@ class Front:
     async def answer(self, request: Request) -> Response:
         path = request.scope["raw_path"].partition(b"?")[0]
         found = PLACE.fullmatch(path)
+        if found is None and request.method == "GET" and (own := self.page_file(request.url.path)):  # what the chat's page is made of
+            return own
         if found is None:
             return self.back(request, path) or await self.at_root(request, path) or JSONResponse({"error": "There is nothing here"}, 404)
         agent_id, rest = found[1].decode(), found[2]
@@ -323,6 +339,63 @@ class Front:
             return await JSONResponse({"error": "Open the page of this app first"}, 401)(scope, request.receive, send)
         who = app["id"] if app else f"web-{_hash(secret)[:32]}"
         await self.inner({**scope, "path": path, "raw_path": path.encode(), "headers": kept, "app_id": who, "app_name": app["name"] if app else "Its app", "app_agents": [agent_id]}, request.receive, send)
+
+    # ---------- the chat for other people ----------
+
+    async def chat(self, request: Request, agent_id: str, rest: str | None, send) -> None:
+        scope, receive = request.scope, request.receive
+        if rest is None:
+            return await RedirectResponse(f"/{agent_id}/chat/", 307)(scope, receive, send)
+        shared, agent = self.shares.of(agent_id), self.agent_of(agent_id)
+        if shared is None or agent is None or share.hindrance(agent, shared["who"]):
+            answer = self.page_file("/page/chat.html", 404) if rest == "/" else JSONResponse({"error": "This chat is not open"}, 404)
+            return await answer(scope, receive, send)
+        way = rest.removeprefix("/.dock/")
+        origin = request.headers.get("origin")
+        if request.method != "GET" and (origin is None or urlsplit(origin).netloc != request.headers.get("host")):
+            return await JSONResponse({"error": "This request comes from another page"}, 403)(scope, receive, send)
+        visitor = self.shares.visitor(shared, request.cookies.get(share.COOKIE))
+        if rest == "/" and request.method == "GET":
+            answer = self.page_file("/page/chat.html")
+            if visitor is None and shared["who"] == "anyone":
+                self.known(request, answer, shared)
+            return await answer(scope, receive, send)
+        if rest == "/.dock/about" and request.method == "GET":
+            answer = JSONResponse({"name": agent.name, "inside": visitor is not None, "files": bool(agent.accepts) and visitor is not None}, headers={"cache-control": "no-store"})
+            return await answer(scope, receive, send)
+        if rest == "/.dock/enter" and request.method == "POST" and shared["who"] == "password":
+            return await (await self.with_password(request, shared))(scope, receive, send)
+        if not CHAT_ASKS.fullmatch(way) or way == rest:
+            return await JSONResponse({"error": "There is nothing here"}, 404)(scope, receive, send)
+        if visitor is None:
+            return await JSONResponse({"error": "Sign in first"}, 401)(scope, receive, send)
+        if way == "ag-ui" and request.method == "POST" and (full := await asyncio.to_thread(self.shares.count, shared, visitor)):
+            return await JSONResponse({"error": full}, 429)(scope, receive, send)
+        path = f"/agents/{agent_id}/{way}"
+        kept = [(name, value) for name, value in scope["headers"] if name not in (b"cookie", b"authorization", TOKEN.encode())]
+        await self.inner({**scope, "path": path, "raw_path": path.encode(), "headers": kept, "app_id": f"chat-{visitor}", "app_name": "Shared chat", "app_agents": [agent_id], "guest": True}, receive, send)
+
+    async def with_password(self, request: Request, shared: dict) -> Response:
+        data = bytearray()
+        async for part in request.stream():
+            data += part
+            if len(data) > MOST_PASSWORD:
+                return JSONResponse({"error": "The request is too large"}, 413)
+        try:
+            given = json.loads(data)["password"]
+        except (ValueError, KeyError, TypeError):
+            given = None
+        if not isinstance(given, str):
+            return JSONResponse({"error": "Send the password"}, 400)
+        admitted = await asyncio.to_thread(self.shares.admits, shared, given, request.client.host if request.client else "")
+        if not admitted:
+            return JSONResponse({"error": "Too many tries. Wait a quarter of an hour" if admitted is None else "This password is wrong"}, 429 if admitted is None else 401)
+        answer = JSONResponse({"inside": True})
+        self.known(request, answer, shared)
+        return answer
+
+    def known(self, request: Request, answer: Response, shared: dict) -> None:
+        answer.set_cookie(share.COOKIE, self.shares.pass_for(shared), max_age=share.COOKIE_SECONDS, path=f"/{shared['agent']}/chat", secure=request.url.scheme == "https", httponly=True, samesite="lax")
 
     def back(self, request: Request, path: bytes) -> Response | None:
         """An app that writes /login/ for its own page means the one under its address. Its page says in Referer which app it is."""

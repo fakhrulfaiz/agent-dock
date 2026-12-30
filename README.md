@@ -36,6 +36,7 @@ with them, and save them or not. [Tests](docs/tests.md) tell you when something 
 
 - Conversations that survive a restart, agents that ask you and wait for the answer, [files and pictures](docs/files.md) both ways
 - [One JSON request](docs/use-from-your-app.md) from your app, [a chat for your web page](docs/web-page.md), A2A, and a token for each app that opens only the agents you choose
+- [Share](docs/share.md) a chat with one agent, behind a password or open to anyone, at your own domain
 - The [pages and the API](docs/web-apps.md) that a project brings, and the [database](docs/needs.md) it needs, started for you
 - [Tools of MCP servers](docs/mcp-servers.md), each off, allowed, or asking you first, and [agents that ask other agents](docs/other-agents.md)
 
@@ -158,6 +159,7 @@ Read [what that allows](docs/security.md#editing-on-the-page) first.
 | [Connect a coding agent](docs/connect-a-coding-agent.md) | Claude Code, OpenCode or Agentry builds your agents: MCP, skills, commands |
 | [Agents that ask other agents](docs/other-agents.md) | One agent uses another as a tool or as a node of its graph |
 | [Files and pictures](docs/files.md) | What each kind of agent takes, and how to give a file back |
+| [Share an agent](docs/share.md) | A chat with one agent for other people: password or anyone, limits, your own domain |
 | [Web apps](docs/web-apps.md) | The pages and the API that an agent's code brings, and who may open them |
 | [What an agent answers from](docs/data.md) | Which texts it searches, where they come from, and how to load them |
 | [What an agent needs](docs/needs.md) | A database beside an agent, here and where you publish it |

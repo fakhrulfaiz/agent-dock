@@ -32,6 +32,9 @@ from dock.tells import Tells
 
 log = logging.getLogger("dock")
 
+GUEST_BODY = 256 * 1024  # bytes a visitor of a shared chat may send to an agent that takes no files
+NO_ANSWER = "No answer came. Try again"  # for them, as the real reason can name files and accounts
+
 SOON = 10  # seconds a message that is to be stopped may take to begin
 ENDS = {TaskState.TASK_STATE_COMPLETED: "completed", TaskState.TASK_STATE_INPUT_REQUIRED: "input_required", TaskState.TASK_STATE_FAILED: "failed",
         TaskState.TASK_STATE_REJECTED: "busy", TaskState.TASK_STATE_CANCELED: "cancelled"}
@@ -147,6 +150,8 @@ class Ways:
             if agent is None:
                 return JSONResponse({"error": "no such agent"}, 404)
             try:
+                if request.scope.get("guest") and not agent.accepts and request.method == "POST":
+                    await read_body(request, GUEST_BODY)
                 return await handler(request, agent, await self.host(agent))
             except Wrong as problem:
                 return JSONResponse({"error": str(problem)}, problem.status)
@@ -311,7 +316,10 @@ class Ways:
         """What became of the latest message of a conversation, for an app that lost its connection."""
         conversation = request.path_params["conversation"]
         self.own(request, entry, conversation)
-        return JSONResponse({"conversation": conversation, **self.became(agent, entry, conversation, base(request)[attachments.BASE])})
+        found = self.became(agent, entry, conversation, base(request)[attachments.BASE])
+        if request.scope.get("guest") and found["state"] == "failed":
+            found["problem"] = NO_ANSWER
+        return JSONResponse({"conversation": conversation, **found})
 
     def became(self, agent: Agent, entry, conversation: str, address: str, message: str | None = None) -> dict:
         """Of the latest message, or of the one that is asked for."""
@@ -382,7 +390,7 @@ class Ways:
         messages, resume, extra = body.get("messages") or [], body.get("resume") or [], body.get("forwardedProps") or {}
         if not isinstance(messages, list) or not all(isinstance(m, dict) for m in messages) or not isinstance(resume, list) or not isinstance(extra, dict):
             raise Wrong("messages and resume must be lists, and forwardedProps an object", 400)
-        model = self.text(extra.get("model"), "forwardedProps.model")
+        model = None if request.scope.get("guest") else self.text(extra.get("model"), "forwardedProps.model")
         self.own(request, entry, thread, begin=True)
         has = {**base(request, "ag-ui"), pages.OFFERS: {"tools": [tool["name"] for tool in body.get("tools") or [] if isinstance(tool, dict) and isinstance(tool.get("name"), str)], "failed": False, "state": {}}}
         problem, talk, history, left = None, None, None, []
@@ -439,7 +447,7 @@ class Ways:
                 if known is None and (before := [m for m in messages if m is not new and m.get("role") in ("user", "assistant") and words(m.get("content"))]):
                     history = "\n".join(f"{'Person' if m['role'] == 'user' else 'Agent'}: {words(m['content'])}" for m in before)
                 talk = self.talk(agent, entry, thread, identity, text if agent.takes else text + pages.about(body.get("context")), model, history, inside=has, files=files)
-        events = written(agent, entry, talk, problem, thread, run_id, messages, left)
+        events = written(agent, entry, talk, problem, thread, run_id, messages, left, bool(request.scope.get("guest")))
         return EventSourceResponse(({"data": json.dumps(event, ensure_ascii=False)} async for event in events), sep="\n", ping=15, headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"})
 
     def sent(self, content, agent: Agent) -> tuple[list[dict], list[dict]]:
@@ -513,7 +521,7 @@ def answered(payload) -> str | None:
     return payload if isinstance(payload, str) and payload.strip() else None
 
 
-async def written(agent: Agent, entry, talk: Talk | None, problem: str | None, thread: str, run_id: str, messages: list[dict], left: list[dict]) -> AsyncIterator[dict]:
+async def written(agent: Agent, entry, talk: Talk | None, problem: str | None, thread: str, run_id: str, messages: list[dict], left: list[dict], guest: bool = False) -> AsyncIterator[dict]:
     """The events of AG-UI 1.0 for one run."""
     reply, said, writing, steps, thinking = str(uuid.uuid4()), "", False, {}, None
     calls: dict[str, list[dict]] = {}  # the messages that uses of tools add to the conversation
@@ -601,7 +609,7 @@ async def written(agent: Agent, entry, talk: Talk | None, problem: str | None, t
     usage = {"usage": [{"inputTokens": u["input_tokens"], "outputTokens": u["output_tokens"], "totalTokens": u["input_tokens"] + u["output_tokens"],
                         **({"cachedInputTokens": u["cached_tokens"]} if "cached_tokens" in u else {})}]} if (u := found.get("usage")) else {}
     if one["state"] in ("failed", "busy"):
-        yield event("RUN_ERROR", message=found["problem"], **usage)
+        yield event("RUN_ERROR", message=NO_ANSWER if guest and one["state"] == "failed" else found["problem"], **usage)
         return
     more = {}
     if one["state"] == "input_required" and "page_tool" in found:

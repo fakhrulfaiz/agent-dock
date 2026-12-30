@@ -3,6 +3,7 @@ import {
   LoaderCircleIcon,
   MessageSquareIcon,
   RefreshCwIcon,
+  Share2Icon,
   SparklesIcon,
   UploadIcon,
 } from "lucide-react"
@@ -23,6 +24,7 @@ import { KeysPage } from "@/components/keys"
 import { NewAgentForm } from "@/components/new-agent-form"
 import { OtherParts } from "@/components/parts"
 import { Publish } from "@/components/publish"
+import { Share } from "@/components/share"
 import { RunsTab } from "@/components/runs-tab"
 import { DataTab } from "@/components/data-tab"
 import { BigDownloads, MissingValues, SetUp } from "@/components/set-up"
@@ -409,9 +411,11 @@ function Main(props: {
         ] as Part[])),
     ["settings", "Settings"],
   ]
-  const publishing = props.tab === "publish" && dock.canEdit
-  const tab: Tab = publishing
-    ? "publish"
+  // These two are in the header, not among the tabs.
+  const aside =
+    dock.canEdit && (["publish", "share"] as const).find((t) => t === props.tab)
+  const tab: Tab = aside
+    ? aside
     : (tabs.find(([name]) => name === props.tab)?.[0] ?? first[0])
   const state = dock.stateOf(agent)
   const look = dock.look(id)
@@ -507,6 +511,18 @@ function Main(props: {
                 onClick={() => (asking ? dock.stopAsking(id) : dock.ask(id))}
               >
                 <SparklesIcon /> Ask
+              </Button>
+            )}
+            {dock.canEdit && !isNew && (
+              <Button
+                variant={tab === "share" ? "secondary" : "ghost"}
+                size="icon-sm"
+                aria-label="Share"
+                title="Share"
+                render={<a href={linkTo(id, "share")} />}
+                nativeButton={false}
+              >
+                <Share2Icon />
               </Button>
             )}
             <Menu
@@ -655,6 +671,7 @@ function Main(props: {
           {tab === "versions" && <VersionsTab agent={agent} chosen={rest} />}
           {tab === "settings" && <SettingsTab agent={agent} part={rest} />}
           {tab === "publish" && <Publish agent={agent} />}
+          {tab === "share" && <Share key={id} agent={agent} />}
         </div>
         {asking && props.small && (
           <div className="absolute inset-0 z-10">

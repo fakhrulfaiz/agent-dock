@@ -116,6 +116,11 @@ conversation whose id they know. There are no separate users.
 
 These work without it: the page itself (`/` and `/page/`), which contains no data, and `/healthz`.
 
+### Shared chats
+
+A [shared chat](share.md) needs no token. It opens only talking to that agent, and each visitor has only their own conversations. Questions of the agent, also those before it does something,
+are answered by the visitor.
+
 ### Tokens of apps
 
 A token of an app opens only talking to the agents chosen for it: sending messages, stopping, and results of conversations the app began. It opens no code, runs, keys or settings, and only the files of its own conversations.

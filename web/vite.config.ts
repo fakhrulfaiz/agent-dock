@@ -17,8 +17,12 @@ export default defineConfig({
     license: { fileName: "licenses.md" },
     chunkSizeWarningLimit: 1500,
     rolldownOptions: {
+      input: {
+        page: resolve(import.meta.dirname, "index.html"),
+        chat: resolve(import.meta.dirname, "chat.html"), // for other people
+      },
       output: {
-        entryFileNames: "page.js",
+        entryFileNames: "[name].js",
         chunkFileNames: "[name].js",
         assetFileNames: "[name][extname]",
       },
@@ -31,6 +35,7 @@ export default defineConfig({
         "/runs",
         "/errors",
         "/keys",
+        "/share-address",
         "/programs",
         "/folders",
         "/bring",

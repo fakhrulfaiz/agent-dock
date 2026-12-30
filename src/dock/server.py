@@ -177,6 +177,15 @@ async def not_its_own(request: Request, ledger: Ledger, app: str) -> Response | 
     return None
 
 
+def chat_file(path: str, status: int = 200) -> Response | None:
+    """The page of a shared chat and what it is made of, for the port of the web apps. Never the page of agent-dock itself."""
+    if path not in PAGE_PATHS or path == "/" or (path.endswith(".html") and path != "/page/chat.html"):
+        return None
+    answer = page_file(PAGE_PATHS[path])
+    answer.status_code = status
+    return answer
+
+
 def page_file(path: Path, apps: str | None = None) -> Response:
     """Only the page's own files may run in it. `apps`: where the web apps of agents are, which it may show in a frame."""
     return Response(path.read_bytes(), media_type=TYPES[path.suffix], headers={
@@ -422,5 +431,5 @@ def create_app(settings: Settings, token: str):
         ],
         lifespan=lifespan,
     )
-    studio.front.inner = app
+    studio.front.inner, studio.front.page_file = app, chat_file
     return TokenAuth(app, token, Apps(settings.state_dir))

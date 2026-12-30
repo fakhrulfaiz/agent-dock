@@ -194,6 +194,10 @@ the address, the last lines of its log, and a switch that lets anyone with the a
 
 **MCP servers** gives the agent tools of other programs, and says for each whether it asks you first. See [MCP servers](mcp-servers.md).
 
+## Share
+
+With [editing](#editing) on, the **Share** button above an agent opens a chat with it to other people: see [Share an agent](share.md).
+
 ## Publish
 
 With [editing](#editing) on, **Publish**, under **⋯** above an agent, shows the commands that take it to a server: make an image, start it, and the three addresses it has there, for a chat on a web page (AG-UI),
