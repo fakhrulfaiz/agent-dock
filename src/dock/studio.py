@@ -18,12 +18,13 @@ from functools import partial
 from pathlib import Path
 from urllib.parse import quote, urlsplit
 
+import httpx
 import yaml
 from starlette.requests import Request
 from starlette.responses import JSONResponse, Response
 from starlette.routing import Route
 
-from dock import attachments, cases, checks, data, files, folders, forms, harness, judge, keys, kinds, knowledge, limits, linked, makers, making, needs, newer, notebooks, packing, pages, past, practice, product, programs, routes, sandbox, share, signing, starters, system, team, tracing, variables, versions, waiting, web
+from dock import attachments, cases, checks, data, files, folders, forms, harness, judge, keys, kinds, knowledge, limits, linked, makers, making, needs, newer, notebooks, packing, pages, past, practice, product, programs, routes, sandbox, share, signing, starters, swaps, system, team, tracing, variables, versions, waiting, web
 from dock.agents import Agent, list_agents, load_agent
 from dock.apps import Apps
 from dock.bring import bring, bring_linked, bring_notebook, choices, found_folder
@@ -55,9 +56,9 @@ MAX_BODY = 4 * 1024 * 1024
 ON_PAGE = "Changed on the page"
 RECENT = 50  # runs of all agents together
 SETTINGS = {"name": str, "description": str, "model": str, "models": list, "env": list, "input": str, "output": str,
-            "program": str, "folder": str, "account": str, "asks": str, "command": str, "build": str, "url": str, "token": str, "connection": str, "runs_in": str, "network": str | list, "shows": dict, "page_state": dict, "page_tools": dict, "limits": dict, "record": bool, "serve": dict, "needs": dict, "setup": str, "values": dict, "optional": list, "accepts": list, "takes": dict, "returns": dict, "judge": dict, "check": dict}
+            "program": str, "folder": str, "account": str, "asks": str, "command": str, "build": str, "url": str, "token": str, "connection": str, "swap": str | dict, "runs_in": str, "network": str | list, "shows": dict, "page_state": dict, "page_tools": dict, "limits": dict, "record": bool, "serve": dict, "needs": dict, "setup": str, "values": dict, "optional": list, "accepts": list, "takes": dict, "returns": dict, "judge": dict, "check": dict}
 CHECKS = {"limits": limits.read, "takes": lambda value: forms.read(value, "takes"), "returns": lambda value: forms.read(value, "returns"),
-          "network": sandbox.read_network, "serve": web.read, "needs": needs.read, "values": variables.read_values, "shows": pages.read, "page_state": lambda value: forms.read(value, "page_state"), "page_tools": pages.read_tools, "check": checks.read}
+          "network": sandbox.read_network, "swap": swaps.read, "serve": web.read, "needs": needs.read, "values": variables.read_values, "shows": pages.read, "page_state": lambda value: forms.read(value, "page_state"), "page_tools": pages.read_tools, "check": checks.read}
 HIDDEN = shutil.ignore_patterns(".*", "__pycache__", "node_modules")
 
 
@@ -224,7 +225,9 @@ class Studio:
         about = {
             "entry": agent.entry, "input_setting": agent.input, "output_setting": agent.output, "packages": packages,
             "env": [{"name": name, "key": agent.key_for(name), "set": bool(agent.value_of(agent.key_for(name)))} for name in agent.env],
-            "connection": {"id": agent.connection.id, "variable": agent.connection.variable, "key": agent.connection.key} if agent.connection else None, "record": agent.record, "accepts": agent.accepts,
+            "connection": {"id": agent.connection.id, "variable": agent.connection.variable, "key": agent.connection.key} if agent.connection else None,
+            "swap": {"to": agent.swap.written(), "held": list(agent.swap.held), "seen": swaps.seen(self.settings.state_dir, agent.id)} if agent.swap else None, "code_model": agent.code_model if agent.swap else agent.model,
+            "record": agent.record, "accepts": agent.accepts,
             "check": agent.check.written() if agent.check else None, "judge": agent.judge.for_page() if agent.judge else None,
             **{name: {"fields": forms.fields(schema), "short": forms.is_short(schema)} for name, schema in (("takes", agent.takes), ("returns", agent.returns), ("page_state", agent.page_state))},
             "missing": agent.missing(), "runs_in": agent.runs_in, "network": agent.network,
@@ -241,7 +244,7 @@ class Studio:
             return {**about, "ok": True}
         self.pool.refresh(agent)  # on Windows a build, or a change of its packages, waits until they are gone
         found = await self.inspector.look(agent, "fresh" in request.query_params, "settled" in request.query_params)
-        about["limits"]["checked"] = "call" if agent.connection else None if not found["ok"] else "message" if "usage" in found["abilities"] else "never"
+        about["limits"]["checked"] = "call" if agent.connection or agent.swap else None if not found["ok"] else "message" if "usage" in found["abilities"] else "never"
         return {**about, **await self.warned(agent, found)}
 
     async def warned(self, agent: Agent, found: dict) -> dict:
@@ -432,7 +435,7 @@ class Studio:
         shared, now = await asyncio.to_thread(self.front.shares.of, share.page_of(agent.id)), self.web.about(agent.id)
         base = self.front.web_url or self.front.base(request)
         return {"who": "anyone" if self.front.choices.of(agent.id)["public"] else shared["who"] if shared else None, "address": f"{base}/{agent.id}/app/" if base else None,
-                "ready": agent.serve is not None, "state": now["state"], "problem": now["problem"], "pages": now["pages"], "limited": agent.connection is not None,
+                "ready": agent.serve is not None, "state": now["state"], "problem": now["problem"], "pages": now["pages"], "limited": bool(agent.connection or agent.swap),
                 "not_for": {who: share.hindrance(agent, who, page=True) for who in share.WAYS}}
 
     async def share_page(self, request: Request, agent: Agent, who: str, password: str | None) -> None:
@@ -1023,6 +1026,35 @@ class Studio:
             raise FileProblem(str(problem)) from None
         return prices.listed()
 
+    # ---------- other models ----------
+
+    async def list_swaps(self, request: Request) -> JSONResponse:
+        return JSONResponse({"providers": swaps.listed(), "usual": swaps.usual(self.settings.state_dir)})
+
+    async def set_usual(self, request: Request, body: dict) -> dict:
+        if not isinstance(text := body.get("usual"), str):
+            raise FileProblem("Send usual")
+        try:
+            await self.change(swaps.set_usual, self.settings.state_dir, text)
+        except ValueError as problem:
+            raise FileProblem(str(problem)) from None
+        return {"providers": swaps.listed(), "usual": swaps.usual(self.settings.state_dir)}
+
+    async def models_of(self, request: Request) -> JSONResponse:
+        """What a provider has to choose from. Asked when a person opens the list."""
+        if (one := swaps.ANSWERS.get(request.path_params["provider"])) is None:
+            raise FileProblem("There is no such provider", 404)
+        key = keys.value(one.variable) if one.variable else "none"
+        if not key:
+            return JSONResponse({"models": []})
+        try:
+            async with httpx.AsyncClient(timeout=15) as client:
+                found = await client.get(f"{one.address(request.path_params['provider'])}/models", headers={"Authorization": f"Bearer {key}", "x-api-key": key, "anthropic-version": "2023-06-01"})
+            names = [str(m["id"]).removeprefix("models/") for m in found.json()["data"]]
+        except (httpx.HTTPError, ValueError, KeyError, TypeError):
+            raise FileProblem(f"{one.name} did not say which models it has", 502) from None
+        return JSONResponse({"models": sorted(names)[:1000]})
+
     # ---------- tokens for apps ----------
 
     async def list_skills(self, request: Request) -> JSONResponse:
@@ -1610,6 +1642,9 @@ class Studio:
             Route("/apps", self.list_apps, methods=["GET"]),
             Route("/apps", self.writes(self.add_app), methods=["POST"]),
             Route("/apps/{app}", self.writes(self.remove_app), methods=["DELETE"]),
+            Route("/swaps", self.list_swaps, methods=["GET"]),
+            Route("/swaps", self.writes(self.set_usual), methods=["PUT"]),
+            Route("/swaps/{provider}/models", self.models_of, methods=["GET"]),
             Route("/prices", self.list_prices, methods=["GET"]),
             Route("/prices", self.writes(self.set_price), methods=["PUT"]),
             Route("/prices", self.writes(self.remove_price), methods=["DELETE"]),

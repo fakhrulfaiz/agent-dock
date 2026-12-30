@@ -9,6 +9,7 @@ import { useCallback, useEffect, useState } from "react"
 import { AddKey } from "@/components/add-key"
 import { KeyChoice } from "@/components/key-choice"
 import { Card, Problem, Quiet } from "@/components/form"
+import { UsualModel } from "@/components/ai-model"
 import { Prices } from "@/components/prices"
 import { Programs } from "@/components/programs"
 import { Button } from "@/components/ui/button"
@@ -280,6 +281,7 @@ export function KeysPage() {
             <p className="text-sm text-muted-foreground">No keys yet</p>
           )}
         </Card>
+        <UsualModel />
         <Programs />
         <Prices />
       </div>

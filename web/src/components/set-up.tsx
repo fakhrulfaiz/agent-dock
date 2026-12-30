@@ -7,6 +7,7 @@ import {
 } from "lucide-react"
 import { useEffect, useState, type ReactNode } from "react"
 
+import { UseAnotherModel } from "@/components/ai-model"
 import { Problem } from "@/components/form"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -607,6 +608,7 @@ export function MissingValues(props: {
         >
           Fill in
         </Button>
+        {forModel && dock.kindOf(agent).connects && <UseAnotherModel id={id} />}
         {who && (forModel ? there.length > 0 : others.known) && (
           <>
             {forModel && (

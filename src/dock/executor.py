@@ -566,6 +566,7 @@ class DockExecutor(AgentExecutor):
         if model is not None and not agent.offers(model):
             choices = ", ".join(agent.models) or "none"
             raise AgentError(f"{agent.name} does not offer the model '{model[:100]}' (choices: {choices})")
+        agent = agent.choosing(model)
 
         if not agent.takes and any(part.WhichOneof("content") == "data" for part in message.parts):
             raise AgentError("This agent takes text only")
@@ -673,7 +674,7 @@ class DockExecutor(AgentExecutor):
                 work.asks.append(event)
                 continue
             if event["type"] == "fenced":
-                await self._fenced(run, reply, event["text"])
+                await self._fenced(run, reply, event["text"], event.get("fine") is True)
                 continue
             if event["type"] == "spent":
                 run.spend(event)
@@ -898,11 +899,12 @@ class DockExecutor(AgentExecutor):
         if run.source and run.source[0] == "page":
             await reply.status(TaskState.TASK_STATE_WORKING, metadata={"files": [attachments.shown(entry, run.id) for entry in kept]})
 
-    async def _fenced(self, run: Run, reply: Reply, text: str) -> None:
+    async def _fenced(self, run: Run, reply: Reply, text: str, fine: bool = False) -> None:
         """What the fence refused, as a step of the run."""
-        run.blocked.append(text)
+        if not fine:
+            run.blocked.append(text)
         key = f"fence-{uuid.uuid4().hex[:12]}"
-        step = run.steps[key] = {"id": key, "path": key, "name": text, "state": "failed", "started": time.time(), "seconds": 0}
+        step = run.steps[key] = {"id": key, "path": key, "name": text, "state": "done" if fine else "failed", "started": time.time(), "seconds": 0}
         await reply.status(TaskState.TASK_STATE_WORKING, metadata={"node": step})
 
     # ---------- tools of MCP servers ----------

@@ -184,6 +184,7 @@ async def attempt(agent: Agent, result: Result, place: Path, servers: Servers | 
         result.sent = await asyncio.to_thread(cases.opened, agent.directory, case, file_bytes())
     attachments.total(result.sent, file_bytes())
     attachments.check(agent, result.sent)
+    agent = agent.choosing(model)
     worker = Worker(agent, servers, result.answers if result.practice else None)
     try:
         await worker.start(place / "checkpoints.sqlite3")

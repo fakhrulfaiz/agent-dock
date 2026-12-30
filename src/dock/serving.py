@@ -58,7 +58,7 @@ async def run_command(agent: Agent, state_dir: Path, say: Callable[[str], None],
                       folder: Path | None = None) -> None:
     """Runs a command of agent.yaml in the folder of the agent, with its packages and variables. `say` gets each line of its output."""
     # A key of a model is not needed for tables, but the code may ask for it as it loads.
-    names = [*agent.unfilled(), *([agent.connection.provider.variable] if agent.connection else [])]
+    names = [*agent.unfilled(), *([agent.connection.provider.variable] if agent.connection else agent.swap.held if agent.swap else [])]
     env = (more or {}) if folder else {name: stand_in(name) for name in names} | await surroundings(agent, state_dir, say) | (more or {})
     command = words(line)
     if (found := shutil.which(command[0], path=env.get("PATH"))) is None:
@@ -179,8 +179,8 @@ class WebServers:
             if not (agent.requires and await self.services.ready(agent, one.lines.append)):
                 await set_up(agent, self.state_dir, one.lines.append)
             env = await surroundings(agent, self.state_dir, one.lines.append)
-            if agent.connection:  # the same as its agent: a token for its model, and its limits
-                access = await through.open(agent.connection, agent.budget)
+            if agent.connection or agent.swap:  # the same as its agent: a token for its model, and its limits
+                access = await (through.swapped(agent, self.state_dir) if agent.swap else through.open(agent.connection, agent.budget))
                 access.asked = deque(maxlen=1)  # there are no runs to count for
                 env = connected(access, env)
             env[agent.serve.port_variable] = str(one.port)
@@ -194,7 +194,7 @@ class WebServers:
                 command, env = around.command(command, agent.code), around.environment(env)
                 way = await asyncio.start_server(self._inwards(around), "127.0.0.1", one.port)
             secrets = [value for name in agent.env if may_be_secret(name) and name not in agent.values and len(value := agent.value_of(agent.key_for(name)) or "") >= 6]
-            secrets += [value for value in (access.key, access.token) if value] if access else []
+            secrets += [value for value in (*getattr(access, "secrets", [access.key]), access.token) if value] if access else []
             await self._hold(one, command, env, agent.code, secrets, around)
         except (AgentError, FileProblem, OSError) as error:
             log.error("The server of agent %s could not start: %s", agent.id, error)

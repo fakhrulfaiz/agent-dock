@@ -15,22 +15,26 @@ import os
 import re
 import secrets
 import socket
+import time
+from collections.abc import Callable
 from dataclasses import dataclass
-from urllib.parse import unquote
+from pathlib import Path
+from urllib.parse import quote, unquote
 
 import httpx
 import uvicorn
 
-from dock import keys
+from dock import keys, swaps
 from dock.config import allowed_variable
 from dock.limits import OUTPUT, Budget, OverBudget
+from dock.translating import NoTranslator, Translator
 
 log = logging.getLogger("dock")
 
 MAX_BODY = 64 * 1024 * 1024
 END = re.compile(rb"\r?\n\r?\n")  # of an event in a stream
 # What belongs to one of the two ways only, and what says who asks.
-NOT_SENT = {b"host", b"authorization", b"x-goog-api-key", b"cookie", b"accept-encoding", b"content-length", b"connection", b"transfer-encoding", b"expect"}
+NOT_SENT = {b"host", b"authorization", b"x-goog-api-key", b"x-api-key", b"cookie", b"accept-encoding", b"content-length", b"connection", b"transfer-encoding", b"expect"}
 NOT_RETURNED = {b"content-length", b"content-encoding", b"transfer-encoding", b"connection", b"keep-alive", b"set-cookie"}
 
 
@@ -143,6 +147,48 @@ class Access:
         return sum(one.cost for one in self.asked)
 
 
+class Swapped(Access):
+    """The same for an agent whose models others answer. Each provider that its code may ask is here, under an address of its own."""
+
+    def __init__(self, swap: swaps.Swap, port: int, budget: Budget | None, value_of: Callable[[str], str | None], keep: tuple[Path, str] | None = None) -> None:
+        self.budget, self.refused, self.swap, self.value_of, self.keep = budget, "", swap, value_of, keep
+        self.key = ""  # there may be several, see `ways`
+        self.token = f"dock-{secrets.token_urlsafe(32)}"
+        self.asked, self.port, self.total, self.told = [], port, 0, set()
+        self.note: Callable[..., None] | None = None  # for a word to the person
+        here = f"http://127.0.0.1:{port}/as"
+        self.env = {name: self.token for one in swaps.ASKS.values() for name in one.variables} | dict.fromkeys(swap.held, self.token)
+        self.env |= {name: f"{here}/{provider}" for provider, one in swaps.ASKS.items() for name in one.addresses}
+        if swap.every:
+            self.env["DOCK_SWAP"] = swap.every.model  # for code that names no model at all
+        self.env["OPENAI_AGENTS_DISABLE_TRACING"] = "1"  # it would send what is said to OpenAI
+
+    @property
+    def secrets(self) -> list[str]:
+        return [value for name in {*self.swap.keys, *swaps.KEYS} if (value := self.value_of(name))]
+
+    def say(self, text: str, fine: bool = False) -> None:
+        if text not in self.told and self.note is not None:
+            self.told.add(text)
+            self.note(text, fine)
+
+    def names(self, model: str | None) -> None:
+        self.total += 1
+        if model and self.keep and self.swap.of(model):
+            with contextlib.suppress(OSError):
+                swaps.note(*self.keep, model.removeprefix("models/"))
+
+
+@dataclass(frozen=True)
+class Way:
+    """Where a request goes, and with which key."""
+
+    name: str
+    address: str
+    key: str
+    header: str = "Authorization"
+
+
 class Quiet(uvicorn.Server):
     @contextlib.contextmanager
     def capture_signals(self):  # those are for the service
@@ -154,6 +200,8 @@ class PassThrough:
 
     def __init__(self) -> None:
         self.open_: dict[str, Access] = {}
+        self.inner: dict[str, tuple[Swapped, swaps.Target]] = {}  # a token for each request that is being translated
+        self.translator = Translator()
         self.server: Quiet | None = None
         self.port = 0
         self._starting = asyncio.Lock()
@@ -165,6 +213,22 @@ class PassThrough:
         access = Access(connection, self.port, budget)
         self.open_[access.token] = access
         return access
+
+    async def swapped(self, agent, state_dir: Path | None = None) -> Swapped:
+        async with self._starting:
+            if self.server is None:
+                await self._start()
+        access = Swapped(agent.swap, self.port, agent.budget, agent.value_of, (state_dir, agent.id) if state_dir else None)
+        self.open_[access.token] = access
+        if self.translator.installed:  # most agents need it, and it takes seconds to start
+            self._warming = asyncio.create_task(self._warm())
+        return access
+
+    async def _warm(self) -> None:
+        try:
+            await self.translator.ready()
+        except (NoTranslator, OSError) as problem:
+            log.warning("%s", problem)
 
     def shut(self, access: Access) -> None:
         self.open_.pop(access.token, None)
@@ -183,6 +247,7 @@ class PassThrough:
         self.server, self.port = server, listening.getsockname()[1]
 
     async def close(self) -> None:
+        await self.translator.close()
         if self.server is not None:
             self.server.should_exit = self.server.force_exit = True
             await self._serving
@@ -195,8 +260,8 @@ class PassThrough:
         if scope["type"] != "http":
             return
         headers = dict(scope["headers"])
-        token = headers.get(b"x-goog-api-key") or headers.get(b"authorization", b"").removeprefix(b"Bearer ")
-        access = self.open_.get(token.decode("latin-1"))
+        token = (headers.get(b"x-goog-api-key") or headers.get(b"x-api-key") or headers.get(b"authorization", b"").removeprefix(b"Bearer ")).decode("latin-1")
+        access, to = self.inner.get(token, (self.open_.get(token), None))
         path = scope["raw_path"].decode("latin-1")
         if access is None:
             return await refuse(send, 401, "This token is not one of a running agent")
@@ -220,7 +285,8 @@ class PassThrough:
                 pass
 
         # When the agent goes, as Stop makes it, the request to the provider ends too.
-        both = [asyncio.create_task(self._pass_on(access, scope, path, body, send)), asyncio.create_task(left())]
+        work = self._translated(access, to, body, send) if to else self._swap(access, scope, path, body, send) if isinstance(access, Swapped) else self._pass_on(access, scope, path, body, send)
+        both = [asyncio.create_task(work), asyncio.create_task(left())]
         try:
             await asyncio.wait(both, return_when=asyncio.FIRST_COMPLETED)
         finally:
@@ -230,8 +296,97 @@ class PassThrough:
         if not both[0].cancelled() and (error := both[0].exception()):
             raise error
 
-    async def _pass_on(self, access: Access, scope, path: str, body: bytes, send) -> None:
-        name = access.provider.name
+    # ---------- one whose model is another ----------
+
+    async def _swap(self, access: Swapped, scope, path: str, body: bytes, send) -> None:
+        """Finds out who is asked and who answers."""
+        _, _, provider, *rest = path.split("/", 3)
+        if (asks := swaps.ASKS.get(provider)) is None:
+            return await refuse(send, 404, "This path is not passed on")
+        path = "/" + "/".join(rest)
+        form, value = swaps.form_of(path), parsed(body) if body else None
+        model = swaps.model_in(path, value)
+        to = access.swap.of(model) if form and isinstance(value, dict) else None
+        if to is None:
+            return await self._as_asked(access, provider, asks, scope, path, body, model, send)
+        access.names(model)
+        same = to.provider == provider and form in (asks.form, "responses" if provider == "openai" else "")
+        if same and form != "chat":  # in its own form, with another name
+            path = re.sub(r"/models/[^/:?]+:", f"/models/{quote(to.model, safe='')}:", path)
+            body = body if form == "gemini" else json.dumps({**value, "model": to.model}).encode()
+            return await self._as_asked(access, provider, asks, scope, path, body, to.model, send)
+        value, gone = swaps.left_out(form, value)
+        for one in gone:
+            access.say(f"{one} was left out: only {swaps.ANSWERS[provider].name} has this tool, and {to} answers")
+        if form == "chat":
+            return await self._translated(access, to, json.dumps(value).encode(), send)
+        await self._translate(access, to, form, path, value, send)
+
+    async def _as_asked(self, access: Swapped, provider: str, asks: swaps.Asks, scope, path: str, body: bytes, model: str | None, send) -> None:
+        """To the provider that the code asks, for what has no swap, such as embeddings."""
+        name = swaps.ANSWERS[provider].name
+        key = next((value for one in asks.variables if (value := access.value_of(one))), None)
+        if key is None:
+            what = "embeddings" if "embed" in path.lower() else f"the model {model}" if model else path[:100]
+            text = f"This agent also asks {name} for {what}, which the model you chose does not replace. Set {asks.variables[0]}"
+            access.say(text)
+            return await refuse(send, 403, text)
+        if provider in PROVIDERS:
+            address = address_of(provider)
+        else:
+            address = (os.environ.get(f"DOCK_{provider.upper()}_URL") or swaps.ANSWERS[provider].base).rstrip("/")
+        for end in ("/openai/v1", "/v1"):  # some libraries say it too
+            if address.endswith(end) and path.startswith(f"{end}/"):
+                path = path.removeprefix(end)
+        await self._pass_on(access, scope, path, body, send, Way(name, address, key, asks.header))
+
+    async def _translated(self, access: Swapped, to: swaps.Target, body: bytes, send) -> None:
+        """A chat request to the provider that answers."""
+        answers, value = to.answers, parsed(body)
+        if not isinstance(value, dict):
+            return await refuse(send, 400, "This request cannot be read")
+        key = access.value_of(answers.variable) if answers.variable else "none"
+        if not key:
+            return await refuse(send, 403, f"{to} needs {answers.variable}")
+        scope = {"method": "POST", "headers": [(b"content-type", b"application/json")], "query_string": b""}
+        await self._pass_on(access, scope, "/chat/completions", json.dumps(swaps.fitted(value, to)).encode(), send, Way(answers.name, answers.address(to.provider), key))
+
+    async def _translate(self, access: Swapped, to: swaps.Target, form: str, path: str, value: dict, send) -> None:
+        """Through LiteLLM, which asks us with a token for this request only."""
+        translator, token = self.translator, f"dock-{secrets.token_urlsafe(32)}"
+        if not translator.installed:
+            access.say("Installing LiteLLM, which translates between model providers. This is done once", fine=True)
+        begun = False
+        try:
+            address = await translator.ready()
+        except (NoTranslator, OSError) as problem:
+            access.say(str(problem))
+            return await refuse(send, 502, str(problem))
+        stream = value.get("stream") is True or path.endswith(":streamGenerateContent")
+        wanted = {"form": form, "stream": stream, "model": to.model, "body": value, "to": {"address": f"http://127.0.0.1:{self.port}", "token": token}}
+        self.inner[token] = (access, to)
+        translator.open += 1
+        try:
+            async with self.client.stream("POST", address, headers={"authorization": f"Bearer {translator.token}"}, content=json.dumps(wanted).encode()) as answer:
+                begun = True
+                await send({"type": "http.response.start", "status": answer.status_code, "headers": [(b"content-type", answer.headers.get("content-type", "application/json").encode())]})
+                async for piece in answer.aiter_bytes():
+                    await send({"type": "http.response.body", "body": piece, "more_body": True})
+                await send({"type": "http.response.body", "body": b""})
+        except httpx.HTTPError as error:
+            log.warning("The translation failed: %s", type(error).__name__)
+            if not begun:
+                await refuse(send, 502, "The translation between model providers failed; see the service log")
+        finally:
+            translator.open -= 1
+            translator.used = time.monotonic()
+            del self.inner[token]
+
+    # ---------- to a provider ----------
+
+    async def _pass_on(self, access: Access, scope, path: str, body: bytes, send, way: Way | None = None) -> None:
+        way = way or Way(access.provider.name, access.address, access.key, access.provider.header)
+        name = way.name
         asked, reserved, guess = Asked(), None, 0
         if scope["method"] == "POST" and not path.endswith(":countTokens"):
             if access.budget is not None:
@@ -246,9 +401,9 @@ class PassThrough:
         run = access.asked
         body, added = with_count(path, body)
         headers = [(k, v) for k, v in scope["headers"] if k not in NOT_SENT]
-        key = access.key if access.provider.header != "Authorization" else f"Bearer {access.key}"
-        headers += [(access.provider.header.encode(), key.encode()), (b"accept-encoding", b"identity")]
-        address = access.address + path + (f"?{query}" if (query := scope["query_string"].decode("latin-1")) else "")
+        key = way.key if way.header != "Authorization" else f"Bearer {way.key}"
+        headers += [(way.header.encode(), key.encode()), (b"accept-encoding", b"identity")]
+        address = way.address + path + (f"?{query}" if (query := scope["query_string"].decode("latin-1")) else "")
         begun, received = False, 0
 
         def settle() -> None:
@@ -268,7 +423,7 @@ class PassThrough:
                     if answer.status_code >= 300:
                         forget(run, asked)
                         guess = received = 0
-                        whole = whole.replace(access.key.encode(), b"***") if access.key else whole
+                        whole = whole.replace(way.key.encode(), b"***") if way.key else whole
                     else:
                         asked.tokens = tokens_in(parsed(whole))
                     settle()

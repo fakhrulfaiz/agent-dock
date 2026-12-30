@@ -129,11 +129,12 @@ def export(agents_dir: Path, agent_id: str, target: Path) -> list[str]:
     copy(agent, target)
     for name, text in agent.kind.elsewhere(agent).items():
         (target / name).write_text(text, encoding="utf-8")
-    (target / ".env").write_text("".join(f"{name}=\n" for name in sorted(agent.env)), encoding="utf-8")
+    (target / ".env").write_text("".join(f"{name}=\n" for name in sorted([*agent.env, *(agent.swap.held if agent.swap else [])])), encoding="utf-8")
     ours = [one["path"] for one in files.listing(target) if one["path"].endswith(".py") and "dock_tools" in (target / one["path"]).read_text(encoding="utf-8", errors="replace")]
     return [
         *(f"{path} uses dock_tools, which is part of agent-dock. Take that out, or put something else in its place" for path in ours),
         *(["Its connection is not there: the other server needs the key itself, in .env"] if agent.connection else []),
+        *(["Its swap is not there: the models in its code answer again, and need their keys in .env"] if agent.swap else []),
         *(["takes and returns are not checked there"] if agent.takes or agent.returns else []),
     ]
 
@@ -206,7 +207,7 @@ def wants(agent: Agent) -> set[str]:
     """The names of the keys it needs. What agent.yaml or the code has comes along, unless a person gave another value here."""
     without = {name for name in {*agent.values, *agent.without()} if name not in agent.env or agent.value_of(agent.key_for(name)) in (None, agent.values.get(name))}
     found = {agent.key_for(name) for name in agent.env if name not in without} | {name for server in agent.mcp for name in server.variables}
-    return found | ({agent.connection.variable} if agent.connection else set())
+    return found | ({agent.connection.variable} if agent.connection else set(agent.swap.keys) if agent.swap else set())
 
 
 async def prepare(settings: Settings, programs: list[str]) -> None:

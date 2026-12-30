@@ -20,7 +20,7 @@ from pathlib import Path, PurePosixPath
 from dock import attachments, fence, forms, heavy, linked, needs, practice, system, team, variables, waiting
 from dock.agents import Agent, remember_load
 from dock.config import allowed_variable, base_env, file_bytes, number
-from dock.connections import Access, through
+from dock.connections import Access, Swapped, through
 from dock.files import COMPILED, FileProblem
 from dock.limits import Full, Gate, in_dollars, too_much
 from dock.messages import MAX_LINE, BadMessage, checked, explained
@@ -293,6 +293,7 @@ class Worker:
         self._reader: asyncio.Task | None = None
         self._secrets = [agent.value_of(agent.key_for(name)) or "" for name in agent.env if variables.may_be_secret(name) and name not in agent.values]  # as they are now; they can be set anew while it runs
         self.access: Access | None = None  # to its model, when that is asked through agent-dock
+        self._asked = False  # a model, as far as its framework tells
         self._words = ""  # the last of what a program that is not ours wrote to stderr
         self.fence: fence.Fence | None = None  # around it, when it runs behind one
         self.attended: dict[str, bool] = {}  # by run: whether a person can be asked
@@ -356,6 +357,11 @@ class Worker:
             if self.answers is not None:  # its code finds an address, and nobody answers there
                 through.shut(self.access)
                 self.access = None
+        elif self.agent.swap and self.answers is None:
+            self.access = await through.swapped(self.agent, state_dir)
+            self.access.note = self._note
+            self._secrets += [*self.access.secrets, self.access.token]
+            env = connected(self.access, env)
         if self.answers is not None:
             env = practice.environment(self.agent, env)
         try:
@@ -379,7 +385,7 @@ class Worker:
             "op": "load", "protocol": PROTOCOL, "framework": self.agent.framework, "adapter": self.agent.kind.adapter, "made_with": list(self.agent.kind.packages),
             "agent_dir": self.there.folder if self.there else str(self.agent.code),
             "name": self.agent.name, "env": self.agent.given, "entry": self.agent.entry,
-            "input": self.agent.input, "output": self.agent.output, "model": self.agent.model, "checkpoint": str(checkpoint),
+            "input": self.agent.input, "output": self.agent.output, "model": self.agent.code_model if self.agent.swap else self.agent.model, "checkpoint": str(checkpoint),
             **({"takes": forms.names(self.agent.takes)} if self.agent.takes else {}), **({"returns": forms.names(self.agent.returns)} if self.agent.returns else {}),
             **({"accepts": self.agent.accepts} if self.agent.accepts else {}), **self.agent.shows.for_process(),
             **({"page_state": forms.names(self.agent.page_state)} if self.agent.page_state else {}),
@@ -436,12 +442,12 @@ class Worker:
         finally:
             self._sites.pop(answered, None)
 
-    def _note(self, text: str) -> None:
+    def _note(self, text: str, fine: bool = False) -> None:
         """Something was refused: it is told to the runs that may have asked for it."""
         if not self._runs:
             self._blocked.append(text)
         for queue in self._runs.values():
-            queue.put_nowait({"type": "fenced", "text": text})
+            queue.put_nowait({"type": "fenced", "text": text, "fine": fine})
 
     async def _go_there(self, checkpoint: Path, state_dir: Path | None) -> list[str]:
         """Prepares its sandbox; returns the command that starts it there."""
@@ -552,6 +558,7 @@ class Worker:
                 elif event["type"] == "uncall":
                     self.given_up.add(event["id"])
                 elif queue := self._runs.get(event["run"]):
+                    self._unswapped(event)
                     queue.put_nowait(event)
         except ConnectionError:  # how Windows may say that the process has ended
             pass
@@ -573,6 +580,13 @@ class Worker:
             self._shut()
             await self.group.gone()
             LIVING.discard(self)
+
+    def _unswapped(self, event: dict) -> None:
+        """An address in the code itself goes past us, and a person should know who answered."""
+        if isinstance(self.access, Swapped):
+            self._asked = self._asked or event["type"] == "trace" and event.get("kind") == "model"
+            if event["type"] == "done" and self._asked and not self.access.total:
+                self.access.say("Its code asks a model at an address of its own, so the model you chose was not asked")
 
     def _shut(self) -> None:
         if self.access is not None:
@@ -606,6 +620,8 @@ class Worker:
         if self.fence is not None and not self._runs:
             self.fence.begin()
         self.attended[run_id] = attended
+        if self.agent.swap:  # the code knows its own names only
+            request["model"] = self.agent.code_model
         if self.answers is not None:
             request["practice"] = True
         elif self.agent.record:
@@ -882,6 +898,7 @@ class Pool:
                 if worker is None:
                     version = agent.fingerprint()
                     started, task = self._shared_start.get(agent.id, ("", None))
+                    version = f"{version} {agent.swap}"
                     if task is None or task.done() or started != version:
                         task = self._start(agent)
                         self._shared_start[agent.id] = (version, task)
@@ -912,7 +929,7 @@ class Pool:
         for worker in workers:
             worker.retired = worker.retired or worker.version != version
         self._sweep(agent.id)
-        return next((w for w in workers if not w.retired and (w.agent.kind.shared or w.users == 0)), None)
+        return next((w for w in workers if not w.retired and w.agent.swap == agent.swap and (w.agent.kind.shared or w.users == 0)), None)
 
     def refresh(self, agent: Agent) -> None:
         """Ends idle processes that have older files of the agent, also when it was changed outside of the page."""

@@ -11,7 +11,7 @@ from pathlib import Path
 
 import yaml
 
-from dock import attachments, checks, connections, data as data_of, fence, forms, judge, keys, limits, needs, pages, sandbox, team, variables, waiting
+from dock import attachments, checks, connections, data as data_of, fence, forms, judge, keys, limits, needs, pages, sandbox, swaps, team, variables, waiting
 from dock.config import allowed_variable, words
 from dock import files as agent_files
 from dock.files import TEST_FILES, TESTS, leads_out, made_by_tool
@@ -41,6 +41,8 @@ class Agent:
     env: list[str] = field(default_factory=list)
     other_keys: dict[str, str] = field(default_factory=dict)  # the variables of env that get a key with another name
     connection: connections.Connection | None = None  # its model is asked through agent-dock
+    swap: swaps.Swap | None = None  # other models answer than those in its code
+    code_model: str | None = None  # with a swap: `model` of agent.yaml, which its code gets
     program: str | None = None
     folder: str | None = None
     account: str | None = None
@@ -156,7 +158,7 @@ class Agent:
         """The keys it needs and does not have, by their names in dock.keys."""
         theirs = {name for server in self.mcp for name in server.variables}  # MCP servers get shared values only
         own, wanted = set(map(self.key_for, self.env)) - theirs, set(map(self.key_for, self.unfilled()))
-        return [v for v in self.variables if (v in wanted if v in own else not keys.value(v))]
+        return [v for v in self.variables if (v in wanted if v in own else not (self.value_of(v) if self.swap and v in self.swap.keys else keys.value(v)))]
 
     def missing_variable(self) -> str | None:
         return next(iter(self.missing()), None)
@@ -172,7 +174,7 @@ class Agent:
     @property
     def variables(self) -> list[str]:
         """The keys it needs, by their names in dock.keys, those of its MCP servers too."""
-        return list(dict.fromkeys((*map(self.key_for, self.env), *([self.connection.key] if self.connection else []), *(v for s in self.mcp for v in s.variables), *([sandbox.KEY] if self.in_sandbox else []))))
+        return list(dict.fromkeys((*map(self.key_for, self.env), *([self.connection.key] if self.connection else []), *(self.swap.keys if self.swap else []), *(v for s in self.mcp for v in s.variables), *([sandbox.KEY] if self.in_sandbox else []))))
 
     def variables_for(self, key: str) -> list[str]:
         """Where its libraries find this key, or what stands in for it."""
@@ -181,7 +183,13 @@ class Agent:
     @property
     def given(self) -> list[str]:
         """The variables with something secret that its process gets."""
-        return [*self.env, *([self.connection.variable] if self.connection else [])]
+        return [*self.env, *([self.connection.variable] if self.connection else self.swap.held if self.swap else [])]
+
+    def choosing(self, model: str | None) -> Agent:
+        """As it is for a conversation in which a person chose this model. Its processes are others when it has a swap."""
+        if model is None or self.swap is None or model == self.model:
+            return self
+        return replace(self, swap=self.swap.only(model), model=model)
 
     def offers(self, model: str) -> bool:
         """Whether a caller may choose it. When the agent's program knows its models, that says no to a wrong one itself."""
@@ -314,6 +322,17 @@ def load_agent(agents_dir: Path, agent_id: str) -> Agent | None:
             if connection.variable in agent.env:
                 raise ValueError(f"{connection.variable} comes from the connection. Remove it from env")
             agent.connection = connection
+        if (swap := swaps.read(data.get("swap"))) is not None:
+            if not agent.kind.connects:
+                raise ValueError("This kind of agent cannot have another model by swap. It chooses its models itself")
+            if agent.connection:
+                raise ValueError("swap in agent.yaml keeps the keys here too. Remove connection")
+            for one in agent.models:
+                swaps.target(one)
+            held = tuple(name for name in agent.env if swaps.is_key(name))
+            agent.env = [name for name in agent.env if name not in held]
+            agent.swap, agent.code_model = replace(swap, held=held), agent.model
+            agent.model = str(swap.every) if swap.every else agent.model
         agent.check = checks.read(data.get("check"))
         if data.get("judge") is not None and not agent.kind.code and not agent.check:
             raise ValueError("This kind of agent has no tests, and no check. Remove judge")

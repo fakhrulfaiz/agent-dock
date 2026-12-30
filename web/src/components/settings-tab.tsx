@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react"
 
 import { Card, Check, Field, Problem, Quiet } from "@/components/form"
+import { isWhole, ModelSwap, type SwapTo } from "@/components/ai-model"
 import { AgentKeys } from "@/components/keys"
 import { ModelPicker } from "@/components/model-picker"
 import { FolderField, Path } from "@/components/folder-field"
@@ -149,11 +150,12 @@ function Settings(loaded: Loaded) {
   const [before] = useState<Record<string, string>>(() => ({
     name: agent.name === agent.id ? "" : agent.name,
     description: agent.description,
-    model: agent.model ?? "",
+    model: inside.code_model ?? (inside.swap ? "" : (agent.model ?? "")),
+    swap: JSON.stringify(inside.swap?.to ?? ""),
     models: agent.models.join(", "),
     input: inside.input_setting ?? "",
     output: inside.output_setting ?? "",
-    env: inside.env.map(written).join(", "),
+    env: [...inside.env.map(written), ...(inside.swap?.held ?? [])].join(", "),
     connection: connectionOf(inside.connection),
     runs_in: inside.runs_in ?? "",
     network: !inside.network ? "" : inside.network.length ? "some" : "none",
@@ -313,6 +315,13 @@ function Settings(loaded: Loaded) {
                   rounds: Number(values.check_rounds),
                 }
               : {}
+          }
+          if (changed.includes("swap")) {
+            const to = JSON.parse(values.swap) as SwapTo
+            const named = typeof to === "string" ? [to] : Object.values(to)
+            if (to && !named.every(isWhole))
+              throw new Error("Choose the name of the model too")
+            wanted.swap = to
           }
           if (changed.some((k) => SHOWS.includes(k))) {
             const state = listOf(values.shows_state)
@@ -521,13 +530,25 @@ function Settings(loaded: Loaded) {
               )}
             </Field>
           ) : (
-            text("model", "Default model")
+            text("model", "Default model in its code")
           )}
           {text("models", "Models to choose from", {
             note: program ? "Empty: all" : "Commas in between",
           })}
           {text("env", "Variable names", { placeholder: "OPENAI_API_KEY" })}
           {kind.connects && (
+            <Field label="Model that answers" className="sm:col-span-2">
+              {() => (
+                <ModelSwap
+                  value={JSON.parse(values.swap) as SwapTo}
+                  seen={inside.swap?.seen ?? []}
+                  disabled={!canEdit || !!connected}
+                  onChange={(to) => set("swap", JSON.stringify(to))}
+                />
+              )}
+            </Field>
+          )}
+          {kind.connects && values.swap === '""' && (
             <Field label="Connection">
               {(id) => (
                 <NativeSelect

@@ -132,6 +132,8 @@ def environment(agent: Agent, env: dict[str, str]) -> dict[str, str]:
             changed[name] = f"{value.split('://')[0]}://practice.invalid/practice" if "://" in value else "sk-practice"
     if agent.connection:
         changed[agent.connection.variable] = "sk-practice"
+    if agent.swap:
+        changed |= dict.fromkeys(agent.swap.held, "sk-practice")
     return env | changed
 
 

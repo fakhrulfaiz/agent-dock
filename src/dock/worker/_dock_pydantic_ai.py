@@ -214,6 +214,10 @@ class Adapter:
             made = made(model=model) if self.takes_model() else made()
         if not isinstance(made, Agent):
             raise Problem(f"entry '{self.word}' must be a Pydantic AI Agent, or a function that returns one")
+        if made.model is None and (swapped := os.environ.get("DOCK_SWAP")):  # its code leaves the choice to others
+            with contextlib.suppress(ImportError):
+                from pydantic_ai.models.openai import OpenAIChatModel
+                made.model = OpenAIChatModel(swapped)
         return made
 
     def describe(self) -> dict:

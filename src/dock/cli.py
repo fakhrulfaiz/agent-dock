@@ -106,6 +106,7 @@ async def run(settings: Settings, agent: Agent, message: str, model: str | None,
         return 1
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as scratch:
         servers = Servers(settings.idle_seconds, lambda agent_id: load_agent(settings.agents_dir, agent_id))
+        agent = agent.choosing(model)
         worker = Worker(agent, servers)
 
         given: list[dict] = []  # by the agent, for the message it works on
@@ -276,6 +277,7 @@ async def test(settings: Settings, agent: Agent, compare: str | None = None, aga
     settings.prepare_state()
     limits.book.open(settings.state_dir)
     prices.open(settings.state_dir)
+    through.translator.home = settings.state_dir / "litellm"
     servers = Servers(settings.idle_seconds, lambda agent_id: load_agent(settings.agents_dir, agent_id))
     try:
         with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as scratch:
