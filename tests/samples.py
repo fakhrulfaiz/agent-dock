@@ -22,8 +22,15 @@ ACT = """
 import asyncio, os, sys, time
 
 def note(line):
+    while True:  # one at a time: on Windows two that write at once lose a line
+        try:
+            os.close(os.open("lines.lock", os.O_CREAT | os.O_EXCL))
+            break
+        except (FileExistsError, PermissionError):
+            time.sleep(0.01)
     with open("lines", "a") as f:
         f.write(line + "\\n")
+    os.unlink("lines.lock")
 
 def act(text, sleep=time.sleep):
     note(f"start {text}")
