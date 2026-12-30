@@ -36,6 +36,7 @@ class Starter:
     tools: Sequence[str] | None = None  # ticked at first in a template's form; None when it takes no tools
     icon: str = ""  # when it is not that of its kind
     group: str = ""  # what it stands under for a person; empty for the name of its kind
+    folder: bool = False  # its form can ask for the folder it works in
 
 
 @dataclass(frozen=True)
@@ -68,6 +69,8 @@ class Kind:
     waits: bool = False  # a question holds the process; the ability `waits` says the same
     own_models: bool = False  # its program knows the models: without `models` in agent.yaml, a caller may name any of them
     code: bool = True  # the agent's folder has its code and packages
+    harness: bool = False  # its parts are files that the page shows as cards, see dock.harness
+    apart: tuple[str, ...] = ()  # folders beside its code that it writes itself, so no part of a version
     state: bool = False  # it has values with names that a page can be shown, see dock.pages
     files: str = "message"  # how it gets files: text as part of the message and pictures shown to its model, or "path"
     sees: tuple[str, ...] = ("image/*", "application/pdf")  # what its model can be shown of a message, when `accepts` in agent.yaml has it

@@ -1,4 +1,4 @@
-"""A provider of models on a free port. It accepts only REAL-KEY, answers "Hello there", and notes what it was asked."""
+"""A provider of models on a free port. It accepts only REAL-KEY, answers "Hello there" or uses a tool, and notes what it was asked."""
 
 import json
 import threading
@@ -71,6 +71,13 @@ class Provider:
                                              "choices": [{"index": 0, "finish_reason": "stop", "message": {"role": "assistant", "content": "Hello there"}}]})
                 self.stream()
                 piece = lambda delta, end=None: self.piece({**base, "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": delta, "finish_reason": end}]})
+                if body["messages"][-1]["role"] == "user" and text.startswith("use "):  # such as: use read_file {"file_path": "/a"}
+                    _, name, arguments = text.split(" ", 2)
+                    piece({"role": "assistant", "content": "I look", "tool_calls": [{"index": 0, "id": f"c{len(provider.asked)}", "type": "function", "function": {"name": name, "arguments": arguments}}]})
+                    piece({}, "tool_calls")
+                    self.piece("[DONE]")
+                    self.wfile.write(b"0\r\n\r\n")
+                    return None
                 piece({"role": "assistant", "content": "Hello "})
                 if "hang" in text:
                     try:

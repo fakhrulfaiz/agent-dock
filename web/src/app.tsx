@@ -25,6 +25,7 @@ import { NewAgentForm } from "@/components/new-agent-form"
 import { OtherParts } from "@/components/parts"
 import { Publish } from "@/components/publish"
 import { Share } from "@/components/share"
+import { HarnessTab } from "@/components/harness-tab"
 import { RunsTab } from "@/components/runs-tab"
 import { DataTab } from "@/components/data-tab"
 import { BigDownloads, MissingValues, SetUp } from "@/components/set-up"
@@ -394,9 +395,11 @@ function Main(props: {
   const isNew = agent.state === "new"
   // Agents without a picture have their work in its place.
   type Part = [Tab, string]
-  const first: Part = dock.hasPicture(agent)
-    ? ["graph", "Graph"]
-    : ["work", "Work"]
+  const first: Part = dock.kindOf(agent).harness
+    ? ["harness", "Harness"]
+    : dock.hasPicture(agent)
+      ? ["graph", "Graph"]
+      : ["work", "Work"]
   const tabs: Part[] = [
     first,
     ["code", "Code"],
@@ -663,6 +666,7 @@ function Main(props: {
               {tab === "work" && <WorkView agent={agent} />}
             </>
           )}
+          {tab === "harness" && <HarnessTab key={id} agent={agent} />}
           {tab === "code" && <CodeTab agent={agent} rest={rest} />}
           {tab === "app" && <AppTab key={id} id={id} name={agent.name} />}
           {tab === "data" && <DataTab key={id} agent={agent} />}

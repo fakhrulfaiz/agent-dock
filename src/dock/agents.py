@@ -196,12 +196,13 @@ class Agent:
             except OSError:
                 return "0:0"
         code = self.kind.sources if self.framework in KINDS else (".yaml",)
+        apart = (TEST_FILES, *(self.kind.apart if self.framework in KINDS else ()))
         top = self.code
         if top != self.directory:
             with contextlib.suppress(OSError):
                 newest, count = os.stat(self.directory / "agent.yaml").st_mtime_ns, 1
         for root, directories, files in os.walk(top):
-            directories[:] = [d for d in directories if (d != TEST_FILES or root != str(top)) and d not in SKIPPED and d[0] != "." and not made_by_tool(os.path.join(root, d)) and not leads_out(os.path.join(root, d))]
+            directories[:] = [d for d in directories if (d not in apart or root != str(top)) and d not in SKIPPED and d[0] != "." and not made_by_tool(os.path.join(root, d)) and not leads_out(os.path.join(root, d))]
             for name in files:
                 if not name.endswith(code) or (name == TESTS or name == "agent.yaml" and top != self.directory) and root == str(top):
                     continue

@@ -254,6 +254,25 @@ def folder_of(agent) -> Path:
     return (agent.directory / Path(agent.folder).expanduser()).resolve()
 
 
+def check_folder(agent) -> None:
+    """Whether it may work there."""
+    folder, own, agents, state = folder_of(agent), agent.directory.resolve(), agent.directory.parent.resolve(), state_dir()
+    if agent.folder is not None:
+        if not folder.is_dir():
+            raise ValueError(f"There is no folder {folder}")
+        inside_own = folder != own and folder.is_relative_to(own)
+        if any(one.is_relative_to(folder) for one in (agents, state)) or folder.is_relative_to(state) or (
+            folder.is_relative_to(agents) and not inside_own
+        ):
+            raise ValueError("folder in agent.yaml holds agents or saved conversations of agent-dock. Choose another one")
+    if agent.fenced:
+        # The agent can write its own folder, so a link there must not say what else it gets.
+        if Path(os.path.abspath(own / (agent.folder or "work"))).is_relative_to(own) and not folder.is_relative_to(own):
+            raise ValueError("The folder it works in is a link that leads out of the agent's folder, which a fenced agent does not follow")
+        if Path.home().resolve().is_relative_to(folder):
+            raise ValueError("folder in agent.yaml holds your home folder, so a fence would protect nothing. Choose another one")
+
+
 COMMANDS = "commands"  # it changes files in its folder without asking
 
 
@@ -282,21 +301,7 @@ def check(agent) -> None:
             raise ValueError(f"The agent has both an account and {program.key}. Remove one of them in agent.yaml")
         if not signed_in(program, agent.account):
             raise ValueError(f"Nobody is signed in to {program.account or program.name} as {agent.account} yet: {how_to_sign_in(agent.program, agent.account)}")
-    folder, own, agents, state = folder_of(agent), agent.directory.resolve(), agent.directory.parent.resolve(), state_dir()
-    if agent.folder is not None:
-        if not folder.is_dir():
-            raise ValueError(f"There is no folder {folder}")
-        inside_own = folder != own and folder.is_relative_to(own)
-        if any(one.is_relative_to(folder) for one in (agents, state)) or folder.is_relative_to(state) or (
-            folder.is_relative_to(agents) and not inside_own
-        ):
-            raise ValueError("folder in agent.yaml holds agents or saved conversations of agent-dock. Choose another one")
-    if agent.fenced:
-        # The agent can write its own folder, so a link there must not say what else it gets.
-        if Path(os.path.abspath(own / (agent.folder or "work"))).is_relative_to(own) and not folder.is_relative_to(own):
-            raise ValueError("The folder it works in is a link that leads out of the agent's folder, which a fenced agent does not follow")
-        if Path.home().resolve().is_relative_to(folder):
-            raise ValueError("folder in agent.yaml holds your home folder, so a fence would protect nothing. Choose another one")
+    check_folder(agent)
     for needed, install in program.needs:
         if found(needed, agent.program) is None:
             raise ValueError(f"{needed} is not installed. Install it with: {install}. Or choose {program.name} under New agent, Coding agent, which can install it")

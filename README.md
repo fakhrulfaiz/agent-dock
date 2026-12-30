@@ -4,7 +4,7 @@
 
 A workbench for your AI agents. See an agent as a picture, change it there or in its code, watch every step while it works, repair it with a coding agent, and use it from your apps.
 
-It works with LangGraph, CrewAI, Google ADK, Pydantic AI, the OpenAI Agents SDK, plain Python and other languages, and with coding agents such as Claude and OpenCode.
+It works with LangGraph, Deep Agents, CrewAI, Google ADK, Pydantic AI, the OpenAI Agents SDK, plain Python and other languages, and with coding agents such as Claude and OpenCode.
 Your agents stay ordinary code in ordinary folders. Each has its own packages, so two agents that need different versions do not break each other.
 
 ![An agent at work on the agent-dock page: its graph in the middle, the chat on the right](docs/images/graph.png)
@@ -152,6 +152,7 @@ Read [what that allows](docs/security.md#editing-on-the-page) first.
 | [Google ADK agents](docs/adk-agents.md) | Hand-overs, flows, questions, models |
 | [Pydantic AI agents](docs/pydantic-ai-agents.md) | Tools that need a yes, history, models |
 | [OpenAI Agents SDK](docs/openai-agents.md) | Hand-overs, tools that need a yes, other models |
+| [Harness](docs/harness.md) | An agent for long work with files, commands, skills, memory and subagents |
 | [Python functions](docs/python-agents.md) | An agent without a framework: history, steps, streaming |
 | [Agents in any language](docs/any-language.md) | JavaScript, Go, Rust, Java and others |
 | [Coding agents](docs/coding-agents.md) | OpenCode, Codex, Claude, Gemini CLI and Pi in a folder of yours |

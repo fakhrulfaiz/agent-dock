@@ -235,10 +235,11 @@ Read [Security](security.md#editing-on-the-page) first. Whoever has the token ca
 
 ![The form for a new agent](images/new-agent.png)
 
-Choose what it is made with. LangGraph, CrewAI, Google ADK, Pydantic AI and the OpenAI Agents SDK can start from a form or from a little code:
+Choose what it is made with. LangGraph, Deep Agents, CrewAI, Google ADK, Pydantic AI and the OpenAI Agents SDK can start from a form or from a little code:
 
 - **LangGraph**, **Google ADK**, **Pydantic AI** and **OpenAI Agents SDK**: a prompt, a model and tools.
   For LangGraph you choose the **architecture**, the way the agent works: one of seven [architectures](#architectures).
+- [**Deep Agents**](harness.md): a harness, with the same form and the folder it works in.
 - **CrewAI**: members and tasks. Write `{message}` where the person's message belongs.
 - **Coding agent**: a [program](coding-agents.md) such as OpenCode, and the folder it works in.
 - [**Python**](python-agents.md): one small function that opens in Code.

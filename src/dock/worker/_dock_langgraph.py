@@ -370,6 +370,16 @@ async def graph_of(entry: str) -> CompiledStateGraph:
 
 class Adapter:
     FILES_IN_MESSAGE = True
+    CHOICES = True  # which way a run went is a step too
+    SEVERAL = False  # words before a tool are shown too, until the reply takes their place
+
+    def told(self, name: str, given) -> dict | None:
+        """How a step is told: its `node`, and `about`. None for one that a person need not see."""
+        return None if name.startswith("__") else {"node": name}
+
+    def is_reply(self, node: str, working: list[str]) -> bool:
+        """Whether what a model writes in this node can be shown while it writes."""
+        return node in self.final and working == [node]
 
     async def load(self, config: dict) -> dict:
         if config.get("accepts"):
@@ -571,9 +581,11 @@ class Adapter:
             graph_input = {**self.set_by_page(request, state.values), **self.more(request), **graph_input}
         before = {m.id for m in state.values.get("messages", [])} if self.output == "messages" else set()
 
-        _dock_routes.telling.set(emit)
+        if self.CHOICES:
+            _dock_routes.telling.set(emit)
         active: dict[str, str] = {}  # task id -> node, of the graph itself
         inside: set[str] = set()  # the same for graphs inside it
+        hidden: set[str] = set()  # steps that nobody is told
         ended: dict[str, list[str]] = {}  # steps since the state was last told, by the step their graph is in
         streamed, streamed_id = "", None
         wrote: dict = {}  # by the one node that runs, when only that is asked for
@@ -604,13 +616,18 @@ class Adapter:
                         inside.add(key)
                     else:
                         active[key] = name
-                    if not name.startswith("__"):
+                    if step := self.told(name, data["input"]):
                         # The path a node has in the picture: the graphs it is in, then its name.
                         path = ":".join([*(part.rsplit(":", 1)[0] for part in space), name])
                         about = short(data["input"]) if "__pregel_push" in data.get("triggers", ()) else ""
-                        emit({"type": "node" if space else "step", "node": name, "id": key, "path": path, "state": "running", "got": data["input"],
-                              **({"about": about} if about else {}),
+                        emit({"type": "node" if space else "step", **step, "id": key, "path": path, "state": "running", "got": data["input"],
+                              **({"about": about} if about and "about" not in step else {}),
                               **({"parent": within} if space else {})})
+                    else:
+                        hidden.add(key)
+                elif key in hidden:
+                    active.pop(key, None)
+                    inside.discard(key)
                 else:
                     active.pop(key, None)
                     inside.discard(key)
@@ -630,15 +647,16 @@ class Adapter:
             if isinstance(message, (AIMessage, AIMessageChunk)) and message.id not in before and (thought := thoughts_of(message)):
                 emit({"type": "thought", "text": thought})
             if (
-                node in self.final
+                self.is_reply(node, list(active.values()))
                 and not only
-                and list(active.values()) == [node]
                 and "|" not in meta.get("langgraph_checkpoint_ns", "")
                 and isinstance(message, (AIMessage, AIMessageChunk))
                 and message.id not in before
-                and streamed_id in (None, message.id)
+                and (streamed_id in (None, message.id) or self.SEVERAL)
                 and (text := text_of(message))
             ):
+                if streamed and streamed_id != message.id:
+                    text = f"\n\n{text}"
                 streamed_id = message.id
                 streamed += text
                 emit({"type": "token", "text": text})

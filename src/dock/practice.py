@@ -29,7 +29,10 @@ def answers_of(agent: Agent, steps: list[dict], calls: list[dict]) -> list[dict]
     asked = [(one["started"], one) for one in calls if one["state"] in ("done", "failed") and one.get("gave") is not None]
     # Some frameworks have their tools as steps.
     asked += [(step["started"], {**step, "kind": "tool"}) for step in steps if str(step.get("path")).endswith(" tools") and step["state"] in ("done", "failed")]
-    found = [model(one) if one["kind"] == "model" else tool(one) for _, one in sorted(asked, key=lambda pair: pair[0])]
+    made = [(started, model(one) if one["kind"] == "model" else tool(one)) for started, one in asked]
+    # Windows can give several the same time: first the model that asked for a tool, then the tool, then the model that heard of it.
+    turn = lambda one: 1 if one["kind"] == "tool" else 0 if one["gave"].get("calls") else 2
+    found = [one for _, one in sorted(made, key=lambda pair: (pair[0], turn(pair[1])))]
     # Those of tools alone are from a run whose model was not listened to. Only a function may have none.
     if not found or agent.framework != "python" and all(one["kind"] == "tool" for one in found):
         raise FileProblem("Nothing was kept of what models and tools answered in this run, so there is nothing to practice with")

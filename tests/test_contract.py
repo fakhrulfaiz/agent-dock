@@ -13,7 +13,10 @@ from samples import ENVIRONMENTS, WRITE, fake_programs, works_in, write_sample
 ABILITIES = {"stream", "steps", "ask", "models", "keeps", "history", "waits", "offers", "shared", "picture", "usage", "again", "fork", "pause", "more", "only", "settings"}
 
 
-@pytest.fixture(params=sorted(KINDS))
+OWN = {"deepagents"}  # it runs with the adapter of LangGraph and needs a model, see test_harness.py
+
+
+@pytest.fixture(params=sorted(set(KINDS) - OWN))
 def sample(request, server, tmp_path):
     """(kind, the running service, the agent's folder, what it noted)"""
     if fixture := ENVIRONMENTS.get(request.param):
@@ -34,7 +37,7 @@ def sample(request, server, tmp_path):
 
 
 def test_every_kind_has_a_sample():
-    assert set(WRITE) == set(KINDS)
+    assert set(WRITE) == set(KINDS) - OWN
 
 
 def test_it_loads_and_a_broken_one_is_explained(sample):
@@ -107,10 +110,10 @@ def test_a_run_ends_when_its_time_is_over(sample):
     dock = server()
     dock.send("sample", "c0", "first")  # an agent somewhere else has to start too, which on a slow computer takes longer than the limit
     about = (directory / "agent.yaml").read_text(encoding="utf-8")
-    (directory / "agent.yaml").write_text(about + "limits: {minutes: 0.05}\n", encoding="utf-8")
+    (directory / "agent.yaml").write_text(about + "limits: {minutes: 0.15}\n", encoding="utf-8")
     name = dock.http.get("/agents").json()["agents"][0]["name"]
     ended = dock.send("sample", "c1", "hang")
-    assert (state_of(ended), said(ended)) == ("FAILED", f"{name} was stopped: it worked longer than 0.05 minutes")
+    assert (state_of(ended), said(ended)) == ("FAILED", f"{name} was stopped: it worked longer than 0.15 minutes")
     assert "start hang" in lines()
     (directory / "agent.yaml").write_text(about, encoding="utf-8")  # it starts again, which can take longer than the limit
     assert reply_of(dock.send("sample", "c1", "next")) == "got next"

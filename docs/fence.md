@@ -22,7 +22,7 @@ A fenced agent **does not start** where no fence can be made. It never runs with
 
 | The agent can | What |
 |---|---|
-| Write | Its own folder, the folder a coding agent works in, a home folder and a `/tmp` of its own |
+| Write | Its own folder (a [harness](harness.md) only `work` and `memory` in it), the folder a coding agent works in, a home folder and a `/tmp` of its own |
 | Only read | The system (`/usr`, `/etc`, `/opt`), Python and the programs it starts. In its folder also `agent.yaml`, `tests.yaml`, `.git/config`, `.git/hooks`, `.claude`, `.vscode`, `.idea`, `.mcp.json`, `.envrc` and `.venv`, when they are there |
 | Not see | Everything else: your home folder, other agents, the folders of agent-dock, the Docker socket and other sockets. `.env` files are empty to it |
 

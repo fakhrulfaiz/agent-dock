@@ -1,6 +1,6 @@
 # A harness of your own
 
-Status: planned. Tried on 2026-12-30 with Deep Agents 0.7.58 and a stand-in for the model, on Linux.
+Status: steps 1 and 2 are done on 2026-12-30 with Deep Agents 0.7.58, see [harness.md](../harness.md). Steps 3 and 4 are planned.
 
 A harness is the loop of a model and its tools with what long work needs around it: files, commands, skills, memory, subagents, approvals, and a summary when the conversation gets
 long. **New agent** gets one beside the graphs. It is built on [Deep Agents](https://docs.langchain.com/oss/python/deepagents.md) (MIT), which runs on LangGraph.
@@ -13,13 +13,13 @@ long. **New agent** gets one beside the graphs. It is built on [Deep Agents](htt
 | Fixed | Its approvals came as JSON and no answer worked. They are **Allow** and **Do not allow** now, also inside a subagent; other words are the reason it hears. True for every LangGraph agent with `HumanInTheLoopMiddleware` |
 | Several actions at once | One question for all of them |
 | Tokens | About 4,800 go with every message: tools 3,000, the rest instructions with one skill and a short memory. `grep`, `task` and `glob` are the longest tools |
-| The picture | Shows the inside of the library (`SkillsMiddleware.before_model`), not what a person made |
+| The picture | Showed the inside of the library (`SkillsMiddleware.before_model`), not what a person made |
 | The steps of a run | The same names, between the model and its tools |
-| The reply | Comes whole at the end, not word by word |
+| The reply | Came whole at the end, not word by word |
 | Size | 115 MB of packages, as it brings those of Anthropic and Google |
 | `delete` | Is a tool of its own, and asks only when it is listed |
 
-Not tried: a real model, Windows, a practice run, a summary of a long conversation, a fence.
+Of these, the steps, the reply and the picture are solved by an adapter and a page of its own. Not tried: a real model, a sandbox, a summary of a long conversation.
 
 ## Its parts are files
 

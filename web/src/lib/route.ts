@@ -2,6 +2,7 @@ import { useSyncExternalStore } from "react"
 
 export type Tab =
   | "graph"
+  | "harness"
   | "work"
   | "code"
   | "app"

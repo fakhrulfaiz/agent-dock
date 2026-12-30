@@ -5,7 +5,7 @@ from functools import partial
 from dock import fence, templates
 from dock.connections import PROVIDERS as CONNECTIONS
 from dock.files import FileProblem
-from dock.kinds import a2a, acp, adk, crewai, langgraph, openai_agents, program, pydantic_ai, python
+from dock.kinds import a2a, acp, adk, crewai, deepagents, langgraph, openai_agents, program, pydantic_ai, python
 from dock.kinds.acp import boxes, helper, helper_kind, helpers  # noqa: F401 - coding agents that change other agents
 from dock.kinds.kind import Kind, Starter
 from dock.sandbox import PLACES
@@ -13,7 +13,7 @@ from dock.starters import FIRST_MODELS, PROVIDER_NAMES
 
 # By `framework` in agent.yaml.
 KINDS: dict[str, Kind] = {
-    "langgraph": langgraph.KIND, "crewai": crewai.KIND, "adk": adk.KIND, "pydantic-ai": pydantic_ai.KIND, "openai-agents": openai_agents.KIND, "python": python.KIND, "program": program.KIND, "acp": acp.KIND, "a2a": a2a.KIND,
+    "langgraph": langgraph.KIND, "crewai": crewai.KIND, "adk": adk.KIND, "pydantic-ai": pydantic_ai.KIND, "openai-agents": openai_agents.KIND, "deepagents": deepagents.KIND, "python": python.KIND, "program": program.KIND, "acp": acp.KIND, "a2a": a2a.KIND,
 }
 DEFAULT = "langgraph"
 
@@ -42,11 +42,11 @@ def for_page() -> dict:
         "places": [{"id": fence.PLACE, "name": fence.NAME, "off": fence.unavailable()}, *({"id": key, "name": name} for key, (name, _) in PLACES.items())],
         "connections": [{"id": key, "name": p.name, "variable": p.variable} for key, p in CONNECTIONS.items()],
         "kinds": {
-            key: {"name": k.name, "file": k.file, "input_label": k.input_label, "output": k.output, "code": k.code, "icon": k.icon, "picture": k.picture, "edits": k.editor is not None, "connects": k.connects, "here": k.here, "again": k.again, "state": k.state, "sees": list(k.sees) if k.files == "message" else [], "tools_note": k.tools_note, "asks_note": k.asks_note,
+            key: {"name": k.name, "file": k.file, "input_label": k.input_label, "output": k.output, "code": k.code, "icon": k.icon, "picture": k.picture, "harness": k.harness, "edits": k.editor is not None, "connects": k.connects, "here": k.here, "again": k.again, "state": k.state, "sees": list(k.sees) if k.files == "message" else [], "tools_note": k.tools_note, "asks_note": k.asks_note,
                   "settings": [{"name": s.name, "label": s.label, "hint": s.hint, "choices": s.choices, "folder": s.folder} for s in k.settings]} for key, k in KINDS.items()
         },
         "starters": [
-            {"id": s.id, "name": s.name, "architecture": s.architecture, "picture": s.picture, "prompt": s.prompt, "fields": list(s.fields), "tools": s.tools, "blank": s.blank, "form": s.form, "checks": s.checks, "choices": s.choices, "about": s.about, "icon": s.icon or k.icon, "group": s.group or k.name,
+            {"id": s.id, "name": s.name, "architecture": s.architecture, "picture": s.picture, "prompt": s.prompt, "fields": list(s.fields), "tools": s.tools, "blank": s.blank, "form": s.form, "folder": s.folder, "checks": s.checks, "choices": s.choices, "about": s.about, "icon": s.icon or k.icon, "group": s.group or k.name,
              "providers": [{"id": p, "name": PROVIDER_NAMES[p], "model": FIRST_MODELS[p][0], "key": FIRST_MODELS[p][1]} for p in s.providers]} for s, k in STARTERS
         ],
     }

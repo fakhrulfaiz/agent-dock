@@ -1,0 +1,173 @@
+"""The parts of a harness: what is in its folder, what each adds to every message, and changing them. harness.py in the agent's folder uses them."""
+
+from __future__ import annotations
+
+import ast
+import re
+from pathlib import Path
+
+import yaml
+
+from dock import files, starters
+from dock.files import FileProblem
+
+FILE = "harness.yaml"
+LEVELS = ("allow", "ask", "off")
+USUAL = {"read": "allow", "change": "ask", "commands": "off"}
+NAMES = {"read": "Read files", "change": "Change files", "commands": "Run commands"}
+FIRST = """# allow, ask or "off"
+may:
+  read: allow
+  change: ask
+  commands: "off"
+"""
+MEMORY = "# What to remember\n"
+GENERAL = "subagents/general-purpose"  # the one that Deep Agents brings
+# What Deep Agents 0.7.58 itself sends with every message, measured in characters. Four are about one token.
+BUILT_IN = {"read": 6330, "change": 2450, "commands": 1020, "skills": 1850, "memory": 5030, "subagents": 1560, GENERAL: 370}
+NAME = re.compile(r"[a-z0-9]+(-[a-z0-9]+)*")
+NEW = {
+    "skills": ("skills/{name}/SKILL.md", "---\nname: {name}\ndescription: {about}\n---\n\n# {title}\n"),
+    "subagents": ("subagents/{name}.md", "---\ndescription: {about}\n---\n\nYou help with one task. Answer with the result only.\n"),
+}
+
+
+def tokens(characters: int) -> int:
+    return round(characters / 4)
+
+
+def settings(root: Path) -> dict:
+    """harness.yaml, checked. Raises ValueError with one sentence."""
+    try:
+        found = yaml.safe_load((root / FILE).read_text(encoding="utf-8")) or {}
+    except FileNotFoundError:
+        raise ValueError(f"{FILE} is not there") from None
+    except (yaml.YAMLError, UnicodeDecodeError) as problem:
+        raise ValueError(f"{FILE} cannot be read: {str(problem).splitlines()[0]}") from None
+    if not isinstance(found, dict):
+        raise ValueError(f"{FILE} must be a list of settings")
+    levels = {}
+    for kind in ("may", "tools"):
+        given = found.get(kind) or {}
+        if not isinstance(given, dict):
+            raise ValueError(f"{kind} in {FILE} must have a line for each")
+        levels[kind] = {str(name): "off" if level is False else level for name, level in given.items()}
+        if wrong := next((name for name, level in levels[kind].items() if level not in LEVELS), None):
+            raise ValueError(f"{wrong} in {FILE} must be allow, ask or off")
+    without = found.get("without") or []
+    if not isinstance(without, list) or not all(isinstance(one, str) for one in without):
+        raise ValueError(f"without in {FILE} must be a list of parts, such as skills/invoice")
+    return {"may": USUAL | levels["may"], "tools": levels["tools"], "without": without}
+
+
+def head(text: str) -> tuple[dict, str]:
+    """What stands between the lines of --- at the top of a file, and the rest."""
+    parts = text.split("---", 2)
+    if text.startswith("---") and len(parts) == 3:
+        try:
+            if isinstance(found := yaml.safe_load(parts[1]), dict):
+                return found, parts[2]
+        except yaml.YAMLError:
+            pass
+    return {}, text
+
+
+def own_tools(text: str) -> list[dict]:
+    """The tools in tools.py, read and not run."""
+    try:
+        nodes = ast.parse(text).body
+    except SyntaxError:
+        return []
+    marked = lambda one: "tool" in (getattr(one, "id", None), getattr(getattr(one, "func", None), "id", None))
+    found = [node for node in nodes if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and any(map(marked, node.decorator_list))]
+    return [{"name": node.name, "about": ast.get_docstring(node) or "", "line": node.lineno, "size": 120 + len(ast.get_docstring(node) or "") + len(ast.unparse(node.args))} for node in found]
+
+
+def parts(agent) -> dict:
+    """For the page. A problem with the settings is told, and the parts are there all the same."""
+    root = agent.directory
+    there = [one["path"] for one in files.listing(root) if one["path"].split("/")[0] in ("skills", "subagents", "memory") or "/" not in one["path"]]
+    texts = lambda path: files.read(root, path)["text"] if path in there else ""
+    problem = None
+    try:
+        now = settings(agent.code)
+    except ValueError as wrong:
+        now, problem = {"may": USUAL, "tools": {}, "without": []}, str(wrong)
+    boxed, off, found = bool(agent.runs_in), set(now["without"]), []
+
+    def add(key: str, group: str, name: str, about: str, path: str | None, size: int, level: str | None = None, **more) -> None:
+        on = level != "off" if level else key not in off
+        found.append({"key": key, "group": group, "name": name, "about": about, "path": path, "tokens": tokens(size), "on": on, "level": level, **more})
+
+    add("instructions", "instructions", "Instructions", "", "instructions.md", len(texts("instructions.md")))
+    add("memory", "memory", "Memory", "", "memory/MEMORY.md", BUILT_IN["memory"] + len(texts("memory/MEMORY.md")))
+    for key, name in NAMES.items():
+        level = now["may"][key]
+        add(key, "may", name, "", None, BUILT_IN[key], "ask" if key == "commands" and level == "allow" and not boxed else level)
+    for path in there:
+        folder, *rest = path.split("/")
+        if folder == "skills" and len(rest) == 2 and rest[1] == "SKILL.md":
+            about = str(head(texts(path))[0].get("description") or "")
+            add(f"skills/{rest[0]}", "skills", rest[0], about, path, len(rest[0]) + len(about) + 60, files=sum(one.startswith(f"skills/{rest[0]}/") for one in there))
+        elif folder == "subagents" and len(rest) == 1 and rest[0].endswith(".md"):
+            about = str(head(texts(path))[0].get("description") or "")
+            add(f"subagents/{rest[0][:-3]}", "subagents", rest[0][:-3], about, path, len(rest[0]) + len(about))
+    add(GENERAL, "subagents", "general-purpose", "A copy of the agent itself, for a side task", None, BUILT_IN[GENERAL])
+    for one in own_tools(texts("tools.py")):
+        add(f"tools/{one['name']}", "tools", one["name"], one["about"].split("\n\n")[0], "tools.py", one["size"], now["tools"].get(one["name"], "allow"), line=one["line"])
+    on = [one for one in found if one["on"]]
+    # What comes with the first of a group.
+    shared = sum(BUILT_IN[group] for group in ("skills", "subagents") if any(one["group"] == group for one in on))
+    ready = [{"id": key, "name": name} for key, name in starters.TOOL_NAMES.items() if f"tools/{key}" not in {one["key"] for one in found}]
+    return {"parts": found, "tokens": sum(one["tokens"] for one in on) + tokens(shared), "boxed": boxed, "folder": agent.folder or "work", "ready": ready, "problem": problem}
+
+
+def changed(agent, key: str, on: bool | None, level: str | None) -> str:
+    """The text of harness.yaml with one part switched, or with another level."""
+    one = next((one for one in parts(agent)["parts"] if one["key"] == key), None)
+    if one is None or key == "instructions":
+        raise FileProblem("There is no such part", 404)
+    try:
+        now, text = settings(agent.code), files.read(agent.directory, FILE)["text"]
+    except ValueError as problem:
+        raise FileProblem(str(problem)) from None
+    if one["level"] is None:
+        if not isinstance(on, bool):
+            raise FileProblem("Send on, true or false")
+        return starters.with_setting(text, "without", [*(k for k in now["without"] if k != key), *([] if on else [key])])
+    if level not in LEVELS:
+        raise FileProblem("Send level: allow, ask or off")
+    if key == "commands" and level == "allow" and not agent.runs_in:
+        raise FileProblem("Commands can reach all that you can. Give the agent a fence or a sandbox first, under Settings")
+    kind, name = ("tools", one["name"]) if one["group"] == "tools" else ("may", key)
+    return starters.with_setting(text, kind, now[kind] | {name: level})
+
+
+def new(agent, group: str, name, about) -> tuple[str, str]:
+    """The path and the text of a new skill or subagent."""
+    if group not in NEW:
+        raise FileProblem("There is no such part", 404)
+    if not isinstance(name, str) or not NAME.fullmatch(name) or len(name) > 64:
+        raise FileProblem("The name takes small letters, digits and hyphens")
+    if any(one["key"] == f"{group}/{name}" for one in parts(agent)["parts"]):
+        raise FileProblem(f"There is already a {group[:-1]} {name}", 409)
+    about = starters.text_field({"about": about}, "about", "When to use it", one_line=True)
+    path, text = NEW[group]
+    return path.format(name=name), text.format(name=name, title=name.replace("-", " ").capitalize(), about=starters.setting("d", about)[3:].strip())
+
+
+def without(agent, key: str) -> list[dict]:
+    """The changes that take a skill or a subagent away, for `files.apply`."""
+    one = next((one for one in parts(agent)["parts"] if one["key"] == key and one["path"] and one["group"] in NEW), None)
+    if one is None:
+        raise FileProblem("There is no such part", 404)
+    gone = [f["path"] for f in files.listing(agent.directory) if f["path"].startswith(f"{key}/")] if one["group"] == "skills" else [one["path"]]
+    changes = [{"path": path, "after": None, "version": files.read(agent.directory, path)["version"]} for path in gone]
+    try:
+        off = settings(agent.code)["without"]
+    except ValueError:
+        return changes
+    if key in off:
+        now = files.read(agent.directory, FILE)
+        changes.append({"path": FILE, "after": starters.with_setting(now["text"], "without", [k for k in off if k != key]), "version": now["version"]})
+    return changes

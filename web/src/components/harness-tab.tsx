@@ -1,0 +1,461 @@
+// The parts of a harness: what each adds to every message, whether it is on, and its text.
+import { PencilIcon, Trash2 } from "lucide-react"
+import { useEffect, useState } from "react"
+
+import { Check, Field, Problem } from "@/components/form"
+import { Button } from "@/components/ui/button"
+import { Input } from "@/components/ui/input"
+import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select"
+import { Textarea } from "@/components/ui/textarea"
+import { filePath, get, messageOf, of, send } from "@/lib/api"
+import { dock } from "@/lib/dock"
+import { linkTo } from "@/lib/route"
+import type { Agent } from "@/lib/types"
+import { cn } from "@/lib/utils"
+import { useWatched } from "@/lib/watched"
+
+type Level = "allow" | "ask" | "off"
+type Part = {
+  key: string
+  group: "instructions" | "memory" | "may" | "skills" | "subagents" | "tools"
+  name: string
+  about: string
+  path: string | null
+  tokens: number
+  on: boolean
+  level: Level | null // null: it is only on or off
+  files?: number // of a skill
+  line?: number // of a tool in tools.py
+}
+type Found = {
+  parts: Part[]
+  tokens: number
+  boxed: boolean // it runs in a fence or a sandbox
+  folder: string
+  ready: { id: string; name: string }[]
+  problem: string | null
+}
+type Change = (
+  method: "PUT" | "POST" | "DELETE",
+  body: object
+) => Promise<boolean>
+
+const GROUPS: {
+  title: string
+  has: Part["group"][]
+  adds?: "skills" | "subagents" | "tools"
+  one?: string
+}[] = [
+  { title: "Instructions and memory", has: ["instructions", "memory"] },
+  { title: "Files and commands", has: ["may"] },
+  { title: "Skills", has: ["skills"], adds: "skills", one: "skill" },
+  {
+    title: "Subagents",
+    has: ["subagents"],
+    adds: "subagents",
+    one: "subagent",
+  },
+  { title: "Tools", has: ["tools"], adds: "tools", one: "tool" },
+]
+const LEVELS: [Level, string][] = [
+  ["allow", "Allow"],
+  ["ask", "Ask me"],
+  ["off", "Off"],
+]
+const number = new Intl.NumberFormat("en")
+const cost = (tokens: number) => `≈ ${number.format(tokens)} tokens`
+
+export function HarnessTab({ agent }: { agent: Agent }) {
+  useWatched(dock)
+  const { id, version } = agent
+  const [found, setFound] = useState<Found | null>(null)
+  const [problem, setProblem] = useState("")
+  const [busy, setBusy] = useState(false)
+  useEffect(() => {
+    let current = true
+    get<Found>(of(id, "/harness")).then(
+      (next) => {
+        if (!current) return
+        setFound(next)
+        setProblem("")
+      },
+      (error) => current && setProblem(messageOf(error))
+    )
+    return () => {
+      current = false
+    }
+  }, [id, version])
+
+  const change: Change = async (method, body) => {
+    setBusy(true)
+    let done = false
+    try {
+      setFound(await send<Found>(method, of(id, "/harness"), body))
+      setProblem("")
+      done = true
+      await dock.refresh()
+    } catch (error) {
+      setProblem(messageOf(error))
+    }
+    setBusy(false)
+    return done
+  }
+  return (
+    <div className="h-full overflow-y-auto">
+      <div className="mx-auto grid max-w-3xl gap-6 p-4 sm:p-6">
+        <header className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
+          <h2 className="text-base font-semibold">Harness</h2>
+          {found && (
+            <p className="text-sm text-muted-foreground tabular-nums">
+              {cost(found.tokens)} with every message
+            </p>
+          )}
+        </header>
+        <Problem>{problem || found?.problem}</Problem>
+        {!found && !problem && (
+          <p className="text-sm text-muted-foreground">Loading…</p>
+        )}
+        {found &&
+          GROUPS.map((group) => {
+            const parts = found.parts.filter((p) => group.has.includes(p.group))
+            return (
+              <section key={group.title} aria-label={group.title}>
+                <h3 className="mb-2 text-sm font-semibold">{group.title}</h3>
+                <ul className="divide-y rounded-lg border">
+                  {parts.map((part) => (
+                    <PartRow
+                      key={part.key}
+                      agent={agent}
+                      part={part}
+                      boxed={found.boxed}
+                      busy={busy}
+                      change={change}
+                    />
+                  ))}
+                  {!parts.length && (
+                    <li className="p-3 text-sm text-muted-foreground">None</li>
+                  )}
+                </ul>
+                {dock.canEdit && group.adds && (
+                  <Adding
+                    group={group.adds}
+                    one={group.one!}
+                    ready={found.ready}
+                    busy={busy}
+                    change={change}
+                  />
+                )}
+              </section>
+            )
+          })}
+      </div>
+    </div>
+  )
+}
+
+function PartRow(props: {
+  agent: Agent
+  part: Part
+  boxed: boolean
+  busy: boolean
+  change: Change
+}) {
+  const { agent, part, busy, change } = props
+  const [open, setOpen] = useState(false)
+  const [sure, setSure] = useState(false)
+  const locked = !dock.canEdit || busy
+  const removable = part.path && ["skills", "subagents"].includes(part.group)
+  return (
+    <li className="grid gap-3 p-3">
+      <div className="flex items-center gap-x-3">
+        <div className="flex min-w-0 flex-1 flex-col gap-x-3 sm:flex-row sm:items-center">
+          <div className={cn("min-w-0 flex-1", !part.on && "opacity-60")}>
+            <h4 className="text-sm font-medium break-words">{part.name}</h4>
+            {part.about && (
+              <p className="line-clamp-2 text-xs text-muted-foreground">
+                {part.about}
+              </p>
+            )}
+          </div>
+          <span
+            className={cn(
+              "text-xs text-muted-foreground tabular-nums",
+              !part.on && "line-through"
+            )}
+          >
+            {cost(part.tokens)}
+          </span>
+        </div>
+        {part.level ? (
+          <NativeSelect
+            aria-label={part.name}
+            className="w-28"
+            value={part.level}
+            disabled={locked}
+            onChange={(e) =>
+              void change("PUT", { part: part.key, level: e.target.value })
+            }
+          >
+            {LEVELS.map(([level, label]) => (
+              <NativeSelectOption
+                key={level}
+                value={level}
+                disabled={
+                  level === "allow" && part.key === "commands" && !props.boxed
+                }
+              >
+                {label}
+              </NativeSelectOption>
+            ))}
+          </NativeSelect>
+        ) : (
+          part.group !== "instructions" && (
+            <Check
+              checked={part.on}
+              disabled={locked}
+              onChange={(on) => void change("PUT", { part: part.key, on })}
+            >
+              <span className="sr-only">{part.name}</span>
+              On
+            </Check>
+          )
+        )}
+        {part.path && part.group !== "tools" && (
+          <Button
+            variant="ghost"
+            size="icon"
+            aria-label={`${dock.canEdit ? "Edit" : "Read"} ${part.name}`}
+            aria-expanded={open}
+            title={dock.canEdit ? "Edit" : "Read"}
+            onClick={() => setOpen(!open)}
+          >
+            <PencilIcon />
+          </Button>
+        )}
+        {part.group === "tools" && (
+          <a
+            className="text-sm text-primary hover:underline"
+            href={linkTo(agent.id, "code", `${part.path}:${part.line}`)}
+          >
+            Code
+          </a>
+        )}
+        {removable && dock.canEdit && (
+          <Button
+            variant="ghost"
+            size="icon"
+            aria-label={`Remove ${part.name}`}
+            title="Remove"
+            disabled={busy}
+            onClick={() => setSure(true)}
+          >
+            <Trash2 />
+          </Button>
+        )}
+      </div>
+      {part.key === "commands" && !props.boxed && part.on && (
+        <p className="text-xs text-muted-foreground">
+          Commands can reach all that you can. To allow them without asking,
+          give the agent a fence or a sandbox under{" "}
+          <a className="underline" href={linkTo(agent.id, "settings")}>
+            Settings
+          </a>
+        </p>
+      )}
+      {sure && (
+        <div className="flex flex-wrap items-center gap-2">
+          <p className="mr-auto text-sm">
+            Remove {part.name}
+            {(part.files ?? 0) > 1 && ` and its ${part.files} files`}?
+          </p>
+          <Button variant="ghost" onClick={() => setSure(false)}>
+            Cancel
+          </Button>
+          <Button
+            variant="destructive"
+            disabled={busy}
+            onClick={() => void change("DELETE", { part: part.key })}
+          >
+            Remove
+          </Button>
+        </div>
+      )}
+      {open && part.path && (
+        <Editor
+          key={part.path}
+          agent={agent}
+          name={part.name}
+          path={part.path}
+          onClose={() => setOpen(false)}
+        />
+      )}
+    </li>
+  )
+}
+
+/** The text of a part. What is typed stays when the page shows something else. */
+function Editor(props: {
+  agent: Agent
+  name: string
+  path: string
+  onClose: () => void
+}) {
+  const { agent, path } = props
+  const key = `${agent.id} harness ${path}`
+  const typed = dock.typing.get(key) as string | undefined
+  const [saved, setSaved] = useState<{ text: string; version: string }>()
+  const [problem, setProblem] = useState("")
+  const [busy, setBusy] = useState(false)
+  useEffect(() => {
+    let current = true
+    get<{ text: string; version: string }>(filePath(agent.id, path)).then(
+      (file) => current && setSaved(file),
+      (error) => current && setProblem(messageOf(error))
+    )
+    return () => {
+      current = false
+    }
+  }, [agent.id, path])
+  const save = async () => {
+    setBusy(true)
+    try {
+      await send("PUT", filePath(agent.id, path), {
+        text: typed,
+        version: saved!.version,
+      })
+      dock.keepTyping(key, null)
+      await dock.refresh()
+      props.onClose()
+    } catch (error) {
+      setProblem(messageOf(error))
+      setBusy(false)
+    }
+  }
+  return (
+    <div className="grid gap-2">
+      {saved && (
+        <Textarea
+          aria-label={`Text of ${props.name}`}
+          className="font-mono text-sm"
+          rows={12}
+          readOnly={!dock.canEdit}
+          value={typed ?? saved.text}
+          onChange={(e) =>
+            dock.keepTyping(
+              key,
+              e.target.value === saved.text ? null : e.target.value
+            )
+          }
+        />
+      )}
+      <Problem>{problem}</Problem>
+      <div className="flex flex-wrap items-center justify-end gap-2">
+        <a
+          className="mr-auto text-sm text-primary hover:underline"
+          href={linkTo(agent.id, "code", path)}
+        >
+          {path}
+        </a>
+        <Button
+          variant="ghost"
+          onClick={() => {
+            dock.keepTyping(key, null)
+            props.onClose()
+          }}
+        >
+          {typed === undefined ? "Close" : "Discard"}
+        </Button>
+        {dock.canEdit && (
+          <Button
+            disabled={busy || typed === undefined}
+            onClick={() => void save()}
+          >
+            {busy ? "Saving…" : "Save"}
+          </Button>
+        )}
+      </div>
+    </div>
+  )
+}
+
+function Adding(props: {
+  group: "skills" | "subagents" | "tools"
+  one: string
+  ready: Found["ready"]
+  busy: boolean
+  change: Change
+}) {
+  const { group, one, ready, busy, change } = props
+  const [open, setOpen] = useState(false)
+  const [name, setName] = useState("")
+  const [when, setWhen] = useState("")
+  if (group === "tools")
+    return ready.length ? (
+      <NativeSelect
+        aria-label="Add a tool"
+        className="mt-2 w-full max-w-xs"
+        value=""
+        disabled={busy}
+        onChange={(e) =>
+          void change("POST", { group, tools: [e.target.value] })
+        }
+      >
+        <NativeSelectOption value="">Add a tool…</NativeSelectOption>
+        {ready.map((tool) => (
+          <NativeSelectOption key={tool.id} value={tool.id}>
+            {tool.name}
+          </NativeSelectOption>
+        ))}
+      </NativeSelect>
+    ) : null
+  if (!open)
+    return (
+      <Button variant="outline" className="mt-2" onClick={() => setOpen(true)}>
+        Add a {one}
+      </Button>
+    )
+  return (
+    <form
+      className="mt-2 grid gap-3 rounded-lg bg-well p-3"
+      onSubmit={async (e) => {
+        e.preventDefault()
+        if (!(await change("POST", { group, name, about: when }))) return
+        setOpen(false)
+        setName("")
+        setWhen("")
+      }}
+    >
+      <Field label="Name" note="Small letters, digits and hyphens">
+        {(id) => (
+          <Input
+            id={id}
+            required
+            autoFocus
+            maxLength={64}
+            pattern="[a-z0-9]+(-[a-z0-9]+)*"
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+          />
+        )}
+      </Field>
+      <Field label="When to use it">
+        {(id) => (
+          <Input
+            id={id}
+            required
+            value={when}
+            onChange={(e) => setWhen(e.target.value)}
+          />
+        )}
+      </Field>
+      <div className="flex justify-end gap-2">
+        <Button type="button" variant="ghost" onClick={() => setOpen(false)}>
+          Cancel
+        </Button>
+        <Button type="submit" disabled={busy}>
+          Add
+        </Button>
+      </div>
+    </form>
+  )
+}

@@ -22,12 +22,13 @@ from starlette.requests import Request
 from starlette.responses import JSONResponse, Response
 from starlette.routing import Route
 
-from dock import attachments, cases, checks, data, files, folders, forms, judge, keys, kinds, knowledge, limits, linked, makers, making, needs, newer, notebooks, packing, pages, past, practice, programs, routes, sandbox, share, signing, starters, system, team, tracing, variables, versions, waiting, web
+from dock import attachments, cases, checks, data, files, folders, forms, harness, judge, keys, kinds, knowledge, limits, linked, makers, making, needs, newer, notebooks, packing, pages, past, practice, programs, routes, sandbox, share, signing, starters, system, team, tracing, variables, versions, waiting, web
 from dock.agents import Agent, list_agents, load_agent
 from dock.apps import Apps
 from dock.bring import bring, bring_linked, bring_notebook, choices, found_folder
 from dock.config import Settings
 from dock.edit import Project
+from dock.edit.langgraph import TOOL
 from dock.files import FileProblem
 from dock.front import TICKET, Front
 from dock.needs import Services
@@ -657,6 +658,44 @@ class Studio:
                     raise FileProblem(str(problem)) from None
             text = starters.with_setting(text, name, None if name == "record" and value else value)  # kept is what it is without the line
         return await self.rewrite(agent, ON_PAGE, files.write, agent.directory, "agent.yaml", text, version)
+
+    # ---------- a harness ----------
+
+    async def harness(self, request: Request, agent: Agent) -> dict:
+        if not agent.kind.harness:
+            raise FileProblem("This agent is no harness", 404)
+        return await asyncio.to_thread(harness.parts, agent)
+
+    async def switch_part(self, request: Request, body: dict) -> dict:
+        """Turns a part on or off, or says whether it asks first."""
+        agent = self.agent_of(request)
+        text = await self.change(harness.changed, agent, str(body.get("part")), body.get("on"), body.get("level"))
+        now = await self.change(files.read, agent.directory, harness.FILE)
+        await self.rewrite(agent, ON_PAGE, files.write, agent.directory, harness.FILE, text, now["version"])
+        return await self.harness(request, agent)
+
+    async def add_to_harness(self, request: Request, body: dict) -> dict:
+        """A new skill or subagent, or more of the ready tools."""
+        agent = self.agent_of(request)
+        if body.get("group") == "tools":
+            names = starters.tools_field(body)
+            if not names:
+                raise FileProblem("Choose a tool")
+            there = any(one["path"] == "tools.py" for one in await self.change(files.listing, agent.directory))
+            now = await self.change(files.read, agent.directory, "tools.py") if there else None
+            text = starters.more_tools(now["text"], names, TOOL) if now else starters.tools_file(names, TOOL)
+            await self.rewrite(agent, ON_PAGE, files.write, agent.directory, "tools.py", text, now and now["version"])
+        else:
+            path, text = await self.change(harness.new, agent, body.get("group"), body.get("name"), body.get("about"))
+            await self.rewrite(agent, ON_PAGE, files.write, agent.directory, path, text, None)
+        return await self.harness(request, agent)
+
+    async def take_from_harness(self, request: Request, body: dict) -> dict:
+        """A skill with all its files, or a subagent, goes to the trash."""
+        agent = self.agent_of(request)
+        changes = await self.change(harness.without, agent, str(body.get("part")))
+        await self.rewrite(agent, ON_PAGE, files.apply, agent.directory, changes, self.trash(agent.id))
+        return await self.harness(request, agent)
 
     async def list_parts(self, request: Request, agent: Agent) -> dict:
         """The agents in its code, as one of them may lead the others. Nothing is run."""
@@ -1442,6 +1481,10 @@ class Studio:
         one = "/agents/{agent_id}"
         return [
             Route("/agents", self.writes(self.create), methods=["POST"]),
+            Route(f"{one}/harness", self.reads(self.harness), methods=["GET"]),
+            Route(f"{one}/harness", self.writes(self.switch_part), methods=["PUT"]),
+            Route(f"{one}/harness", self.writes(self.add_to_harness), methods=["POST"]),
+            Route(f"{one}/harness", self.writes(self.take_from_harness), methods=["DELETE"]),
             Route(f"{one}/parts", self.reads(self.list_parts), methods=["GET"]),
             Route(f"{one}/parts", self.writes(self.choose_part), methods=["PUT"]),
             Route(f"{one}/needs", self.reads(self.list_needs), methods=["GET"]),

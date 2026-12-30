@@ -43,7 +43,7 @@ def code_of(agent: Agent) -> dict[str, str]:
     names = [f["path"] for f in files.listing(agent.directory)] if agent.kind.code else ["agent.yaml"]
     found = {}
     for path in names:
-        if path == "agent.yaml" or path.endswith(agent.kind.sources) and path != TESTS and not path.startswith(f"{TEST_FILES}/"):
+        if path == "agent.yaml" or path.endswith(agent.kind.sources) and path != TESTS and path.split("/")[0] not in (TEST_FILES, *agent.kind.apart):
             try:
                 found[path] = files.read(agent.directory, path)["text"]
             except FileProblem:  # not text, or gone by now

@@ -12,10 +12,10 @@ import pytest
 from dock.kinds import KINDS
 from dock.process import uv_path
 from helpers import EXAMPLES, reply_of, wait_until, write_agent
-from samples import ENVIRONMENTS, write_sample
+from samples import ENVIRONMENTS, WRITE, write_sample
 
 MODELS = ("crewai", "adk", "pydantic-ai", "openai-agents")  # whose sample asks a model
-CODE = sorted(name for name, kind in KINDS.items() if kind.code)
+CODE = sorted(name for name, kind in KINDS.items() if kind.code and name in WRITE)
 
 
 @pytest.mark.parametrize("kind", CODE)

@@ -10,7 +10,7 @@ The order of the core, and what each part means, is in [design/core.md](design/c
 | Item | Size | Done when |
 |---|---|---|
 | **Windows, on a real computer** | S | Tried on 2026-12-30: install, run, questions, sharing, linked folders, a crash, and the app. Left: a coding agent, agents with a model, and a person using it for a while |
-| **A harness of your own** | L | A new agent on Deep Agents with its parts as files and cards, then comparing two of them, then improving one. See [design/harness.md](design/harness.md) |
+| **A harness of your own** | L | A new one with its parts as files and cards is there. Next: comparing two of them, then improving one. See [design/harness.md](design/harness.md) |
 | **Add-on for the Agentry desktop app** | L | A switch in the app downloads, starts, watches and stops agent-dock |
 | **A finished image to download** | S | `docker compose up` fetches it from a registry instead of building it. It needs a decision where, and a release for each version |
 
@@ -21,6 +21,7 @@ Things that work for one and not yet for the others. A line goes away when it wo
 | What | Works for | Still to do | Size |
 |---|---|---|---|
 | **Code that stays in its folder** | Python agents and programs, on this computer | Choosing another folder when it was moved. A fence, a sandbox and an image for such an agent, which has to be copied first | M |
+| **A harness** | On this computer and behind a fence, with a stand-in for the model | A real model. A sandbox, where commands could change the copy of its settings. Scripts of a skill, which its commands cannot reach. Tokens of MCP tools. The files of its work on the page. `allow` for commands on Windows, which has no fence | M |
 | **The app** | Windows, built on Linux | A signature, updates by themselves, a release on GitHub, Linux and macOS. Moving agents from another computer into it, which `dock restore` can do | M |
 | **An agent from a notebook** | Python notebooks, from a folder or a Git address: one file, made without a model | A notebook in a subfolder that imports the files beside it. A file of `%%writefile` is taken as it is, also when it runs the agent at its top. Packages that no `pip` line names are found by **Set up** only. Lines that call a model in another way than running the agent, such as making embeddings, stay. Tried with notebooks written for the tests, not yet with many public ones | S each |
 | **Commands, effort, plans, questions and subagents in the chat with a coding agent** | Claude and OpenCode, tried with the real programs on Linux and a stand-in for the model. The rest with a stand-in program, on Windows too | The real programs on Windows. Codex (its subagents are off in Ask), Gemini CLI and Pi: nobody could try what they send. OpenCode asks its questions in the reply, as its question tool is off. Choices of `/` in chats of apps | M |

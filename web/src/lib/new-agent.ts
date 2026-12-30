@@ -168,6 +168,7 @@ export function requestOf(
       ...engine,
       prompt: form.prompt,
       tools: form.tools,
+      ...(starter.folder && { folder: form.folder }),
       ...(starter.checks && { check: form.check, rounds: +form.rounds }),
     }
   if (starter?.form === "template") {

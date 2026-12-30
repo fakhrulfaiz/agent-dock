@@ -303,6 +303,7 @@ export type Limits = Most & {
 export type Kind = {
   name: string
   picture?: boolean
+  harness?: boolean // its parts are shown as cards
   file?: string
   code?: boolean
   icon?: string
@@ -385,6 +386,7 @@ export type Starter = {
   picture: [string, string][] // of an architecture: the lines of its graph
   prompt: string // what a template has as its prompt
   fields: TemplateField[] // of a template
+  folder: boolean // its form asks for the folder it works in
   tools: string[] | null // ticked at first in a template's form; null when it takes none
   checks: boolean // it can check its answers and write them again
   providers: { id: string; name: string; model: string; key: string }[]

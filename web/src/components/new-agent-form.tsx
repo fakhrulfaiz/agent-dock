@@ -791,6 +791,7 @@ function Rounds({ form, set }: Pick<Part, "form" | "set">) {
 const RIGHT = "At most five sentences"
 
 function ChatPart({ form, starter, set }: Part) {
+  const own = inFolder(dock.agentsDir, form.id || "…")
   return (
     <>
       <Examples templates={CHATS} form={form} set={set} />
@@ -807,6 +808,24 @@ function ChatPart({ form, starter, set }: Part) {
       </Field>
       <Engine form={form} starter={starter} set={set} />
       <Tools value={form.tools} onChange={(tools) => set({ tools })} />
+      {starter.folder && (
+        <Field label="Folder it works in">
+          {(id) => (
+            <FolderField
+              id={id}
+              value={form.folder}
+              onChange={(folder) => set({ folder })}
+              base={own}
+              empty={
+                <>
+                  If you leave this empty, it gets a new folder:{" "}
+                  <Path>{inFolder(own, "work")}</Path>
+                </>
+              }
+            />
+          )}
+        </Field>
+      )}
       {starter.checks && (
         <Field
           label="What must be right (optional)"

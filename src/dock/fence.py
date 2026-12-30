@@ -87,6 +87,7 @@ class Needs:
     read: list[Path] = field(default_factory=list)
     files: list[tuple[Path, Path]] = field(default_factory=list)  # a file of this computer, and where it is inside, to write
     tools: list[str] = field(default_factory=list)  # programs that it starts
+    kept: bool = False  # its own folder is only to read while it runs, but for `write`: its rules are in there
 
 
 def sentence(host: str, port_: int, why: str = "which is not on its list of sites") -> str:
@@ -136,6 +137,7 @@ class Fence:
         self.inbound = inbound  # a port that a server inside listens on; `way_in` leads to it
         self.ask, self.note = ask, note
         self.sites = tuple(walls.network or ())
+        self.installs = installs
         if installs:
             named = [urlsplit(os.environ.get(name, "").split(",")[0]).hostname for name in INDEXES]
             self.sites += (*REGISTRIES, *filter(None, named))
@@ -239,13 +241,17 @@ class Fence:
         writable = [self.walls.directory, *self.needs.write]
         for folder in writable:
             add("--bind", folder)
+        kept = self.needs.kept and not self.installs
+        if kept:
+            (self.walls.directory / ".venv").mkdir(exist_ok=True)  # covered below, which needs a place to be
+            add("--ro-bind", self.walls.directory)
         # What is secret and lies in one of the system folders.
         for secret in (state_dir(), self.walls.directory.parent):
             if any(secret.is_relative_to(place) for place, (how, _) in made.items() if how == "--ro-bind"):
                 add("--tmpfs", secret)
                 for folder in (self.walls.home, *writable):
                     if folder.is_relative_to(secret):
-                        add("--bind", folder)
+                        add("--ro-bind" if kept and folder == self.walls.directory else "--bind", folder)
         for folder in writable:
             self._protect(folder, add)
         own = self.walls.directory

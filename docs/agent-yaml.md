@@ -18,7 +18,7 @@ env: [DEEPSEEK_API_KEY]
 |---|---|---|
 | `name` | the folder name | The name people see |
 | `description` | empty | One line about what the agent does. Other programs use it to decide when to call the agent |
-| `framework` | `langgraph` | `langgraph`, `crewai`, `adk`, `pydantic-ai`, `openai-agents`, `python`, `program`, `acp` or `a2a` |
+| `framework` | `langgraph` | `langgraph`, `deepagents`, `crewai`, `adk`, `pydantic-ai`, `openai-agents`, `python`, `program`, `acp` or `a2a` |
 | `entry` | none | Where the code is, as `file:variable`. `graph:builder` is `builder` in `graph.py`. For a file in a subfolder, write `folder.file:variable` |
 | `input` | found by itself | The field, or for a crew the placeholder, that receives the message. Not for a Python function |
 | `output` | found by itself | The field shown as the reply. LangGraph only |
@@ -49,7 +49,7 @@ env: [DEEPSEEK_API_KEY]
 | `build` | none | The same: what builds it, when its code changes |
 | `url`, `token` | none | Only for an [agent that runs somewhere else](agents-elsewhere.md): its address, and the name of the key with its token |
 | `program` | none | Coding agent only, and required there: `opencode`, `codex`, `claude`, `gemini` or `pi` |
-| `folder` | `work` in the agent's folder | Coding agent only. [Where it works](coding-agents.md#the-folder) |
+| `folder` | `work` in the agent's folder | Coding agent and [harness](harness.md) only. [Where it works](coding-agents.md#the-folder) |
 | `account` | your usual one | Coding agent only. [Which of your accounts](coding-agents.md#several-accounts) of Claude or Codex it uses, such as `work` |
 | `asks` | before each change and command | Coding agent only. [`commands`](coding-agents.md#fewer-questions): it changes files in its folder without asking. Pi needs [`never`](coding-agents.md#pi-does-not-ask) |
 

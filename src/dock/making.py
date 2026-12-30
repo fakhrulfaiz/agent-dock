@@ -48,6 +48,7 @@ def create(agents_dir: Path, agent_id: str, starter: str, data: dict) -> dict:
 
     def fill(folder: Path) -> None:
         for name, text in made.items():
+            (folder / name).parent.mkdir(parents=True, exist_ok=True)
             (folder / name).write_bytes(files.encode(text))
 
     return put_in_place(agents_dir, agent_id, fill)
