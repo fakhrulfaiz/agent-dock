@@ -312,23 +312,29 @@ class Usage(BaseCallbackHandler):
 
     run_inline = True
 
-    def __init__(self) -> None:
+    def __init__(self, tell=None) -> None:
         self.seen: dict[str, dict] = {}
+        self.models: dict[str, str] = {}
+        self.tell = tell  # after each answer of a model, for somebody who watches the money
 
     def add(self, message) -> None:
         usage = getattr(message, "usage_metadata", None)
         if usage:
-            self.seen[message.id or str(id(message))] = usage
+            key = message.id or str(id(message))
+            self.seen[key], self.models[key] = usage, str((getattr(message, "response_metadata", None) or {}).get("model_name") or "")
 
     def on_llm_end(self, response, **kwargs) -> None:
         for generations in response.generations:
             for generation in generations:
                 self.add(getattr(generation, "message", None))
+        if self.tell and self.seen:
+            self.tell({"type": "tally", "by": {model: self.total(model) for model in set(self.models.values())}})
 
-    def total(self) -> dict | None:
-        if not self.seen:
+    def total(self, model: str | None = None) -> dict | None:
+        """`model`: only what that one used."""
+        values = [one for key, one in self.seen.items() if model is None or self.models[key] == model]
+        if not values:
             return None
-        values = self.seen.values()
         return {
             "input_tokens": sum(u.get("input_tokens", 0) for u in values),
             "output_tokens": sum(u.get("output_tokens", 0) for u in values),
@@ -542,7 +548,7 @@ class Adapter:
         return found
 
     async def run(self, request: dict, emit) -> None:
-        usage, tries, calls, states = Usage(), Tries(), Calls(emit, request), States(emit, request)
+        usage, tries, calls, states = Usage(emit if os.environ.get("DOCK_TALLY") else None), Tries(), Calls(emit, request), States(emit, request)
         configurable = {"thread_id": request["context"]}
         if request.get("model"):
             configurable["model"] = request["model"]

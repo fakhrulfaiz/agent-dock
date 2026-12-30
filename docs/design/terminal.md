@@ -15,8 +15,13 @@ Agent dock is where a harness is made. What comes out is a command with its name
 - **A home of its own** on that computer. `settle` puts the files of a new version there and keeps memory, keys, chats, and a `harness.yaml` that the person changed.
 - **The address to install from holds a secret** and works for 30 minutes, as `uv` has no token. It is kept in memory only.
 - Files named like secrets are refused in the two functions of `FilesystemBackend` through which every path goes, so lists and searches leave them out too.
+- **Undo stands around the file functions of Deep Agents** (`worker/_dock_undo.py`), not in `harness.py`, so it holds for harnesses that were made before. A copy is made before each change, and the
+  hash afterwards says whether somebody else changed the file since. `git` was no choice: many folders have none, and it would mix with the person's own work.
+- **Money is counted in the program** (`spending.py`): the worker tells the tokens after each answer of a model (`tally`, only with `DOCK_TALLY`), so a run can be ended in the middle.
+- **Updates come from the agent-dock that made it** (`clis.py`): the file is made anew when asked, and a mark over its content says whether anything changed. The key is kept there as a hash. A place
+  such as PyPI would make private harnesses public.
 - `HARNESS_HOME` is for tests.
 
 ## Later
 
-See [the backlog](../backlog.md): limits in money, these chats under **Runs**, taking back what it changed, webhooks and a gateway.
+See [the backlog](../backlog.md): these chats under **Runs**, webhooks and a gateway.

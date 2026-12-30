@@ -19,15 +19,18 @@ from textual.screen import ModalScreen
 from textual.widgets import Input, Label, Markdown, OptionList, Select, Static, TextArea
 from textual.widgets.option_list import Option
 
-from dock import files, harness
+from dock import files, harness, spending
 from dock.files import FileProblem
 from dock.keys import keys
 from dock.process import AgentError
-from dock.terminal import CHANGES, WORDS, Chat, Session, Trusted, changed_text
+from dock.limits import dollars
+from dock.prices import prices
+from dock.terminal import CHANGES, WORDS, Chat, Session, Trusted, changed_text, told
 
 MARKS = {"completed": "✓", "in_progress": "▸", "pending": "·"}
 COMMANDS = {
-    "new": "Start a new chat", "resume": "Go on with an earlier chat of this folder", "model": "Choose the model", "parts": "What is on, and what asks first",
+    "new": "Start a new chat", "resume": "Go on with an earlier chat of this folder", "undo": "Put back the files that the last message changed", "model": "Choose the model",
+    "limit": "What a chat may cost: /limit 2, or /limit off", "price": "What the model costs: /price 0.3 0.5", "parts": "What is on, and what asks first",
     "key": "Set a key again", "side": "Show or hide the plan", "help": "Keys and commands", "exit": "Leave",
 }
 HELP = """**Enter** sends, **Ctrl+J** makes a new line, **Up** brings back what you wrote.
@@ -237,6 +240,7 @@ class Program(App):
         self.asking: Ask | None = None
         self.since: float | None = None
         self.doing, self.used = "", {"input_tokens": 0, "output_tokens": 0}
+        self.running = 0.0  # US dollars of the run that goes on
         self.changed: list[str] = []
         self.todos: list[dict] = []
         self.wanted_side: bool | None = None  # what the person chose; None: as there is room
@@ -276,6 +280,9 @@ class Program(App):
 
     def show_status(self) -> None:
         used = f"{self.used['input_tokens']:,} in, {self.used['output_tokens']:,} out" if self.used["input_tokens"] else "/ for commands"
+        limit, paid = self.session.purse.limit, self.session.chat.paid + self.running
+        if paid or limit:
+            used += f" · {'<$0.01' if 0 < paid < 0.01 else f'${paid:.2f}'}{f' of ${dollars(limit)}' if limit else ''}"
         if self.asking:
             words = "Waits for your answer"
         elif self.since is not None:
@@ -394,12 +401,16 @@ class Program(App):
                     self.stream = Markdown.get_stream(self.reply)
                 self.doing = "Writing"
                 await self.stream.write(event["text"])
+            elif kind == "tally":
+                self.running = event["paid"] - self.session.chat.paid
+                self.show_status()
             elif kind in ("step", "node"):
                 await self.step(event)
             elif kind == "fenced":
                 await self.note(event["text"], True)
             elif kind in ("done", "interrupt", "error", "stopped"):
                 await self.end_reply()
+                self.running = 0.0
                 self.count(event.get("usage"))
                 if kind == "done" and self.reply is None and event["reply"]:
                     await self.put(Markdown(event["reply"]))
@@ -580,6 +591,27 @@ class Program(App):
             elif chosen:
                 self.session.model = chosen
                 self.notify(f"Model: {chosen}")
+        elif name == "undo":
+            if (turn := self.session.last_changes()) is None:
+                self.notify("No message in this chat changed a file")
+            elif await self.ask(Ask("Put these files back as they were?", [("yes", "Yes"), ("no", "No")], Label("\n".join(self.session.shown(one) for one in turn.files), markup=False))) == "yes":
+                done, left = self.session.put_back(turn)
+                self.changed = [one for one in self.changed if one not in done]
+                self.show_side()
+                await self.note(told(done, left), bool(left))
+        elif name in ("limit", "price"):
+            model = self.session.model or agent.model
+            try:
+                if name == "price" and rest:
+                    prices.put(model, spending.price(rest))
+                elif rest:
+                    self.session.purse.set(spending.amount(rest))
+            except ValueError as problem:
+                await self.note(str(problem), True)
+                return
+            limit, known = self.session.purse.limit, prices.of(model)
+            about = f"{known.input:g} in, {known.output:g} out" if known else "not known"
+            await self.note(f"Limit of each chat: {f'${dollars(limit)}' if limit else 'none'}. Price of {model}: {about}{', US dollars for a million tokens' if known else '. /price sets it'}", bool(limit and not known))
         elif name == "key":
             for one in agent.variables:
                 if await self.key(one) and self.session.worker:

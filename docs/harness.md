@@ -63,7 +63,7 @@ In a test a harness may change files without a yes when it works in its own fold
 **Get as CLI** on the **Harness** tab makes your harness a CLI of its own. Choose its name, such as `reviewer`, and run the line it shows on the computer where you want it:
 
 ```bash
-uv tool install "https://…/agent_dock_harness_reviewer-….whl"
+uv tool install --python 3.12 "https://…/agent_dock_harness_reviewer-….whl"
 cd my-project
 reviewer
 ```
@@ -78,7 +78,10 @@ If the command is not found, run `uv tool update-shell` and open a new terminal.
 | `reviewer -c` | Goes on with the last chat of this folder |
 | `reviewer -p "How many tests?"` | One answer, for scripts. What asks first is refused when nobody is there |
 | `reviewer acp` | For a program that starts it: [an editor or another host](#in-an-editor-or-another-host) |
-| `/` | Commands and skills: `/new`, `/resume`, `/model`, `/parts` for the switches, `/key`, `/help` |
+| `reviewer update` | Installs the newest version from your Agent dock |
+| `/undo` | Puts back the files that the last message changed |
+| `/limit 2` | Stops a chat at 2 US dollars. `/limit off` ends it |
+| `/` | Commands and skills: `/new`, `/resume`, `/model`, `/parts` for the switches, `/key`, `/price`, `/help` |
 | **Esc** | Stops the work. **Ctrl+C** on an empty line leaves |
 
 - **It works on your files.** It shows each change as a difference and asks, unless `change` is `allow`. You can answer with a choice, or write what to do instead.
@@ -86,9 +89,35 @@ If the command is not found, run `uv tool update-shell` and open a new terminal.
 - Its file tools do not open files that are named like secrets, such as `.env`. A command could, so commands ask each time.
 - Its settings, memory, chats and keys are in `~/.local/share/agent-dock-harness/<name>` (Windows: `%LOCALAPPDATA%\agent-dock-harness`). An update keeps them, also the switches you changed there.
 - What it remembers here goes along only when you tick it. Keys never do.
-- To update it, make it again and run the new line. `uv tool uninstall agent-dock-harness-reviewer` removes it.
+- `uv tool uninstall agent-dock-harness-reviewer` removes it.
 - A name that another program has is up to your `PATH`: the first one found starts.
-- `limits` of agent.yaml do not hold there yet. A harness that asks other agents or runs in a sandbox cannot become a program.
+- A harness that asks other agents or runs in a sandbox cannot become a program.
+
+### Undo
+
+`/undo` shows the files and asks. Again takes back the message before that one. The harness hears of it with your next message.
+
+- It covers what its file tools wrote, changed and deleted. **What a command changed cannot be put back.**
+- A file that was changed again since stays as it is, and is named. So does one over 20 MB.
+- The copies are kept for 30 days, with its chats.
+
+### What it may cost
+
+The line at the bottom shows what the chat has cost, when the model has a [price](limits.md). Prices go along from Agent dock; `/price 0.3 0.5 0.03` sets one there, in US dollars for a million tokens
+of input, output and cached input.
+
+- `/limit` holds for each chat, also with `-p` and `acp`, and is remembered. It is checked after each answer of the model, so the last one can go a little over it.
+- With a limit and no price it does not start, and says so.
+- `limits` of agent.yaml for a day and a month hold as well, counted on that computer.
+
+### Updates
+
+With **Updates from this Agent dock** ticked, `reviewer update` asks the address of the page where you made it. Its settings, memory, keys and chats stay. It never updates by itself.
+
+- That computer has to reach the address. The desktop app only answers on its own computer, so there it is for a CLI on the same one.
+- When Agent dock is off, the command says so and `reviewer` works as before.
+- On Windows a program that runs cannot be replaced: `update` fetches the new version and shows the line that installs it.
+- The CLI holds a key that opens its own updates and nothing else. **End updates** in the same dialog ends it for all that have this name.
 
 ### In an editor or another host
 

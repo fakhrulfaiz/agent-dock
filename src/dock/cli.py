@@ -90,7 +90,7 @@ def saved(file: dict) -> str:
     raise attachments.Refused(f"There are too many files with the name {name} here")
 
 
-async def run(settings: Settings, agent: Agent, message: str, model: str | None, paths: list[str] = (), env: dict | None = None) -> int:
+async def run(settings: Settings, agent: Agent, message: str, model: str | None, paths: list[str] = ()) -> int:
     if model is not None and not agent.offers(model):
         print(f"{agent.name} does not offer the model '{model}'", file=sys.stderr)
         return 1
@@ -121,7 +121,7 @@ async def run(settings: Settings, agent: Agent, message: str, model: str | None,
             return str(yes).strip().lower() in ("y", "yes")
 
         try:
-            await worker.start(Path(scratch) / "checkpoints.sqlite3", extra_env=env)
+            await worker.start(Path(scratch) / "checkpoints.sqlite3")
             resume = False
             try:
                 data = forms.taken(agent, message)

@@ -7,6 +7,7 @@ import contextlib
 import json
 import logging
 import os
+import re
 import secrets
 import shutil
 import time
@@ -40,6 +41,7 @@ from dock.repositories import Repositories
 from dock.servers import OWN_SCREEN, Server, ServerProblem, Servers
 from dock.servers import read as read_servers
 from dock.serving import LOAD_SECONDS, WebServers, run_command, set_up
+from dock.clis import Clis
 from dock.trials import Job, Side, Trials, earlier, report, side_by_side, times_of, two_sides
 from dock.improving import MOST_MONEY, RUNNING, Improver
 from dock.improving import WORKING as IMPROVING
@@ -98,6 +100,7 @@ class Studio:
         self.helper, self.servers = helper, servers
         self.settings, self.pool, self.hosted, self.host = settings, pool, hosted, host
         self.inspector = Inspector(settings.state_dir, servers)
+        self.clis = Clis(settings.state_dir)
         self.made: dict[str, tuple[str, bytes, float]] = {}  # programs to install, by the secret in their address, and until when
         self.one_at_a_time = asyncio.Lock()
         self.sign_ins = signing.SignIns()
@@ -710,8 +713,13 @@ class Studio:
 
     async def make_program(self, request: Request, body: dict) -> dict:
         """A file that installs the harness as a command. Its address works for a while without a token, as the program that installs it has none."""
-        agent, command = self.agent_of(request), str(body.get("command") or "").strip()
-        name, data = await asyncio.to_thread(product.made, agent, command, body.get("memory") is True)
+        agent, command, memory, update = self.agent_of(request), str(body.get("command") or "").strip(), body.get("memory") is True, None
+        if (address := body.get("updates")) is not None:
+            if not isinstance(address, str) or not re.fullmatch(r"https?://[^\s/?#@]+(/[^\s?#@]*)?", address) or len(address) > 300:
+                raise FileProblem("updates is the address of agent-dock, such as https://dock.example")
+            await asyncio.to_thread(product.made, agent, command, memory)  # says what is wrong before a key is kept
+            update = {"address": f"{address.rstrip('/')}/programs/latest", "key": await self.change(self.clis.key, agent.id, command, memory)}
+        name, data, _ = await asyncio.to_thread(product.made, agent, command, memory, update)
         now = time.monotonic()
         self.made = {secret: one for secret, one in self.made.items() if one[2] > now}
         while len(self.made) >= 10:
@@ -719,6 +727,30 @@ class Studio:
         secret = secrets.token_urlsafe(24)
         self.made[secret] = (name, data, now + PROGRAM_SECONDS)
         return {"path": f"/programs/{secret}/{name}", "name": name, "size": len(data), "minutes": PROGRAM_SECONDS // 60}
+
+    async def clis_of(self, request: Request, agent: Agent) -> dict:
+        return {"clis": self.clis.of(agent.id)}
+
+    async def end_updates(self, request: Request, body: dict) -> dict:
+        """A CLI that is installed goes on working, but gets nothing new from here."""
+        agent = self.agent_of(request)
+        await self.change(self.clis.remove, agent.id, str(body.get("command")))
+        return {"clis": self.clis.of(agent.id)}
+
+    async def give_latest(self, request: Request):
+        """What an installed CLI gets when it asks for a newer one, with its own key."""
+        key = request.headers.get("authorization", "").removeprefix("Bearer ")
+        one = await self.change(self.clis.who, key) if key.startswith("cli_") else None
+        agent = load_agent(self.settings.agents_dir, one["agent"]) if one else None
+        if agent is None:
+            return JSONResponse({"error": "agent-dock gives no updates for it any more"}, 404)
+        try:
+            name, data, mark = await asyncio.to_thread(product.made, agent, one["command"], one["memory"], {"address": str(request.query_params.get("from") or ""), "key": key})
+        except FileProblem as problem:
+            return JSONResponse({"error": str(problem)}, 409)
+        if mark == request.query_params.get("mark"):
+            return Response(status_code=204)
+        return Response(data, media_type="application/octet-stream", headers={"X-Name": name, "Cache-Control": "no-store"})
 
     async def give_program(self, request: Request):
         name, data, until = self.made.get(request.path_params["secret"], ("", b"", 0))
@@ -1498,6 +1530,7 @@ class Studio:
             # First its processes: Windows does not move a folder that is in use.
             await self.mender.stop(agent.id)
             self.mender.forget(agent.id)
+            await self.change(self.clis.remove, agent.id)
             for one in (self.suggester, self.improver):
                 await one.stop(agent.id)
                 one.forget(agent.id)
@@ -1552,6 +1585,9 @@ class Studio:
             Route("/agents", self.writes(self.create), methods=["POST"]),
             Route(f"{one}/offered", self.writes(self.offered), methods=["POST"]),
             Route(f"{one}/program", self.writes(self.make_program), methods=["POST"]),
+            Route(f"{one}/program", self.reads(self.clis_of), methods=["GET"]),
+            Route(f"{one}/program", self.writes(self.end_updates), methods=["DELETE"]),
+            Route("/programs/latest", self.give_latest, methods=["GET"]),
             Route("/programs/{secret}/{name}", self.give_program, methods=["GET"]),
             Route(f"{one}/harness", self.reads(self.harness), methods=["GET"]),
             Route(f"{one}/harness", self.writes(self.switch_parts), methods=["PUT"]),

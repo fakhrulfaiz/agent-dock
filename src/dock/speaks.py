@@ -15,7 +15,7 @@ from pathlib import Path
 
 from dock import harness
 from dock.process import AgentError
-from dock.terminal import CHANGES, WORDS, Chat, Session, changed_text, hindrance
+from dock.terminal import CHANGES, WORDS, Chat, Session, changed_text, hindrance, told
 
 log = logging.getLogger("dock")
 
@@ -85,8 +85,7 @@ class Talk:
 
     def skills(self) -> None:
         found = [one for one in harness.parts(self.session.agent())["parts"] if one["group"] == "skills" and one["on"]]
-        if found:
-            self.tell("available_commands_update", availableCommands=[{"name": one["name"], "description": one["about"], "input": {"hint": ""}} for one in found])
+        self.tell("available_commands_update", availableCommands=[{"name": "undo", "description": "Put back the files that the last message changed"}, *({"name": one["name"], "description": one["about"], "input": {"hint": ""}} for one in found)])
 
     def began(self) -> dict:
         """What a session has from its start."""
@@ -95,6 +94,9 @@ class Talk:
 
     async def prompt(self, text: str) -> str:
         """Why it ended."""
+        if text.strip() == "/undo":
+            self.say(self.take_back())
+            return "end_turn"
         if text.startswith("/"):
             name, _, rest = text[1:].partition(" ")
             if any(one["key"] == f"skills/{name}" and one["on"] for one in harness.parts(self.session.agent())["parts"]):
@@ -105,6 +107,11 @@ class Talk:
         while message is not None:
             message, reason = await self.turn(message)
         return reason
+
+    def take_back(self) -> str:
+        if (turn := self.session.last_changes()) is None:
+            return "No message in this chat changed a file"
+        return told(*self.session.put_back(turn))
 
     async def turn(self, message: str) -> tuple[str | None, str]:
         """One run: the answer to its question, when it has one, and why it ended."""

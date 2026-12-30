@@ -18,13 +18,15 @@ import sys
 import tempfile
 import time
 import zipfile
-from dataclasses import replace
+from dataclasses import asdict
 from importlib import metadata
 from pathlib import Path
 
-from dock import files, packing, system
+from dock import limits, packing, system
 from dock.agents import Agent
 from dock.files import FileProblem
+from dock.process import AgentError
+from dock.prices import prices, read as read_price
 
 COMMAND = re.compile(r"[a-z][a-z0-9]*(-[a-z0-9]+)*")
 LEFT_OUT = {"page", "skills", "__pycache__"}  # of agent-dock: the web page, and what coding agents read
@@ -62,8 +64,9 @@ def requirements() -> list[str]:
     return found
 
 
-def made(agent: Agent, command: str, memory: bool = False) -> tuple[str, bytes]:
-    """The name and the content of the file. `memory`: with what it remembers, which may be private."""
+def made(agent: Agent, command: str, memory: bool = False, update: dict | None = None) -> tuple[str, bytes, str]:
+    """The name and the content of the file, and a mark that is the same as long as nothing in it changes. `memory`: with what it remembers, which may be private.
+    `update`: the `address` where `<command> update` asks for a newer one, and its `key`."""
     if why := hindrance(agent):
         raise FileProblem(why)
     from dock.helper import of_tests
@@ -87,14 +90,16 @@ def made(agent: Agent, command: str, memory: bool = False) -> tuple[str, bytes]:
             contents[f"{module}/files/{path}"] = data
     if not memory and (agent.directory / "memory/MEMORY.md").is_file():
         contents[f"{module}/files/memory/MEMORY.md"] = b"# What to remember\n"
-    about = {"id": agent.id, "command": command, "name": agent.name, "version": version}
-    contents[f"{module}/about.json"] = json.dumps(about, ensure_ascii=False).encode()
     contents[f"{module}/__init__.py"] = b"from pathlib import Path\n\n\ndef main():\n    from dock.product import main\n\n    main(Path(__file__).parent)\n"
     ours = Path(__file__).parent
     for file in sorted(ours.rglob("*")):
         inside = file.relative_to(ours)
         if file.is_file() and inside.parts[0] not in LEFT_OUT and "__pycache__" not in inside.parts:
             contents[f"dock/{inside.as_posix()}"] = file.read_bytes()
+    costs = {name: asdict(price) for name in filter(None, (agent.model, *agent.models)) if (price := prices.of(name))}
+    about = {"id": agent.id, "command": command, "name": agent.name, "prices": costs}
+    mark = hashlib.sha256(json.dumps([about, requirements(), sorted((path, hashlib.sha256(data).hexdigest()) for path, data in contents.items())]).encode()).hexdigest()
+    contents[f"{module}/about.json"] = json.dumps({**about, "version": version, "mark": mark, "update": update}, ensure_ascii=False).encode()
     info = f"{project.replace('-', '_')}-{version}.dist-info"
     summary = " ".join((agent.description or agent.name).split())
     contents[f"{info}/METADATA"] = "\n".join([
@@ -109,7 +114,7 @@ def made(agent: Agent, command: str, memory: bool = False) -> tuple[str, bytes]:
             for path, data in (*contents.items(), (f"{info}/RECORD", record.encode())):
                 wheel.writestr(path, data)
         out.seek(0)
-        return f"{project.replace('-', '_')}-{version}-py3-none-any.whl", out.read()
+        return f"{project.replace('-', '_')}-{version}-py3-none-any.whl", out.read(), mark
 
 
 # ---------- the program ----------
@@ -167,13 +172,93 @@ def unlock(home: Path) -> None:
     keys.open(home / "state", file.read_text(encoding="utf-8").strip())
 
 
+def update(about: dict, home: Path) -> None:
+    """Asks the agent-dock it comes from for a newer one, and has uv install that. Ends the program."""
+    import subprocess
+
+    import httpx
+
+    command = about["command"]
+    if not (where := about.get("update")):
+        raise SystemExit(f"This {command} was made without updates. Get it again in agent-dock, with updates on")
+    try:
+        got = httpx.get(where["address"], params={"mark": about["mark"], "from": where["address"]}, headers={"Authorization": f"Bearer {where['key']}"}, timeout=120)
+    except httpx.HTTPError as problem:
+        raise SystemExit(f"agent-dock at {httpx.URL(where['address']).host} does not answer: {str(problem) or type(problem).__name__}. {command} stays as it is") from None
+    if got.status_code == 204:
+        raise SystemExit(f"{command} is up to date")
+    name = got.headers.get("x-name", "")
+    if got.status_code != 200 or not re.fullmatch(r"[a-z0-9_.-]+\.whl", name):
+        try:
+            why = got.json()["error"]
+        except (ValueError, KeyError, TypeError):
+            why = f"It answered with {got.status_code}"
+        raise SystemExit(f"{why}. {command} stays as it is")
+    place = home / "update"
+    shutil.rmtree(place, ignore_errors=True)
+    place.mkdir(parents=True, mode=0o700)
+    (place / name).write_bytes(got.content)
+    install = ["uv", "tool", "install", "--python", "3.12", "--force", str(place / name)]
+    if os.name == "nt":  # a program that runs cannot be replaced there
+        raise SystemExit(f"The new version is here. Install it with:\n{subprocess.list2cmdline(install)}")
+    if (uv := shutil.which("uv")) is None:
+        raise SystemExit(f"uv is not found. Install the new version with:\n{' '.join(install)}")
+    sys.stdout.flush()
+    os.execv(uv, install)  # takes the place of this program, whose files it replaces
+
+
+async def once(about: dict, settings, folder: Path, message: str, model: str | None) -> int:
+    """One answer on standard output, everything else beside it. In a terminal it asks, otherwise what asks is refused."""
+    from dock.terminal import Session
+
+    there, say = sys.stdin.isatty(), lambda text: print(text, file=sys.stderr, flush=True)
+
+    async def yes(question: str) -> bool:
+        return there and (await asyncio.to_thread(input, f"\n{question} (yes or no) > ")).strip().lower() in ("y", "yes")
+
+    session = Session(settings.agents_dir, about["id"], folder, settings.state_dir,
+                      lambda tool, arguments: yes(f"Use {tool.original} of {tool.server.name}: {json.dumps(arguments, ensure_ascii=False)}?"), lambda host, port: yes(f"Reach {host}:{port}?"))
+    session.model = model
+    try:
+        if model and not session.agent().offers(model):
+            say(f"{about['name']} does not offer the model {model}")
+            return 1
+        while True:
+            shown, asked = "", None
+            async for event in session.say(message):
+                if event["type"] == "token":
+                    shown += event["text"]
+                    print(event["text"], end="", flush=True)
+                elif event["type"] in ("step", "node") and event.get("tool") and event["state"] == "running":
+                    say(f"[{event['tool']} {event.get('about') or ''}]".replace(" ]", "]"))
+                elif event["type"] == "fenced":
+                    say(event["text"])
+                elif event["type"] == "error":
+                    say(event["message"])
+                    return 1
+                elif event["type"] == "done":
+                    print("" if shown.endswith(event["reply"]) and shown else ("\n" if shown else "") + event["reply"])
+                    return 0
+                elif event["type"] == "interrupt":
+                    asked = (event.get("ask") or {}).get("text") or event["question"]
+            if not there:
+                print(f"\n{asked}" if shown else asked)
+                return 0
+            message = await asyncio.to_thread(input, f"\n{asked}\n> ")
+    except AgentError as problem:
+        say(str(problem))
+        return 1
+    finally:
+        await session.close()
+
+
 def main(package: Path) -> None:
     about = json.loads((package / "about.json").read_text(encoding="utf-8"))
     for stream in (sys.stdout, sys.stderr):
         if hasattr(stream, "reconfigure"):
             stream.reconfigure(encoding="utf-8", errors="backslashreplace")
     parser = argparse.ArgumentParser(prog=about["command"], description=about["name"])
-    parser.add_argument("message", nargs="?", default="", help="the first message, or acp: an editor or another host starts it and talks to it")
+    parser.add_argument("message", nargs="?", default="", help="the first message. Or update, for the newest version. Or acp: an editor or another host starts it and talks to it")
     parser.add_argument("-p", "--print", action="store_true", help="answer the message and leave, for scripts. What asks first is refused when nobody is there")
     parser.add_argument("-c", "--continue", dest="goes_on", action="store_true", help="go on with the last chat of this folder")
     parser.add_argument("--model")
@@ -185,6 +270,8 @@ def main(package: Path) -> None:
     from dock.terminal import Trusted, hindrance as unfit
 
     folder, home = Path.cwd().resolve(), home_of(about["command"])
+    if options.message == "update" and not options.print:
+        update(about, home)
     if options.message != "acp" and (why := unfit(folder)):  # a host names the folder of each session
         raise SystemExit(why)
     home.mkdir(parents=True, exist_ok=True, mode=0o700)
@@ -193,6 +280,9 @@ def main(package: Path) -> None:
     settings = Settings.from_env()
     settings.prepare_state()
     unlock(home)
+    limits.book.open(settings.state_dir)
+    prices.open(settings.state_dir)
+    prices.given |= {name: read_price(price) for name, price in about["prices"].items()}  # one that is set here counts first
     trusted = Trusted(settings.state_dir / "trusted.json")
     if options.message == "acp":
         import logging
@@ -208,10 +298,7 @@ def main(package: Path) -> None:
             parser.error("--print needs a message")
         if folder not in trusted:
             raise SystemExit(f"{folder} is not trusted yet. Start {about['command']} there once, or use --trust")
-        from dock.cli import find, run
-
-        agent = replace(find(settings, about["id"]), folder=str(folder))
-        raise SystemExit(asyncio.run(run(settings, agent, options.message, options.model, env={"DOCK_FOLDER": str(folder)})))
+        raise SystemExit(asyncio.run(once(about, settings, folder, options.message, options.model)))
     if not (sys.stdin.isatty() and sys.stdout.isatty()):
         parser.error("Without a terminal, use --print")
     import logging

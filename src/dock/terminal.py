@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import contextlib
 import json
 import os
@@ -12,7 +13,7 @@ from collections.abc import AsyncIterator, Awaitable, Callable
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 
-from dock import system
+from dock import limits, spending, system
 from dock.agents import Agent, load_agent
 from dock.cases import Case
 from dock.files import MAX_SIZE
@@ -21,6 +22,7 @@ from dock.process import AgentError, Worker
 from dock.servers import Servers
 from dock.team import TEAM
 from dock.trials import Result, ask_agent
+from dock.undo import Turn, Undo
 
 WORDS = {"read_file": "Read", "write_file": "Write", "edit_file": "Edit", "delete": "Delete", "execute": "Run", "ls": "List", "glob": "Find", "grep": "Search", "write_todos": "Plan"}
 CHANGES = {"write_file", "edit_file"}  # that a person may allow for a whole chat
@@ -46,6 +48,12 @@ def changed_text(folder: Path, name: str, args: dict) -> tuple[str, str] | None:
     return old, str(args.get("content") or "")
 
 
+def told(done: list[str], left: list[str]) -> str:
+    """What became of taking back a change."""
+    parts = [f"As before: {', '.join(done)}" if done else "", f"Not put back, as it was changed again since or is too big: {', '.join(left)}" if left else ""]
+    return "\n\n".join(filter(None, parts))
+
+
 async def use_tool(worker: Worker, servers: Servers, run_id: str, event: dict, allowed: Callable, message: str, scratch: Path, given: list[dict] = (), sent: list[dict] = ()) -> list[dict]:
     """Uses a tool of an MCP server or asks another agent, after a yes when it needs one. Returns the files that came with it."""
     wanted = worker.tools.get(event["name"])
@@ -69,6 +77,7 @@ class Chat:
     title: str = ""
     at: float = 0
     said: list[dict] = field(default_factory=list)  # {"who": "you" or "agent", "text"}
+    paid: float = 0  # US dollars, of what has a price
 
 
 class Chats:
@@ -87,6 +96,11 @@ class Chats:
             for one in (*lines, chat.said[-1]):
                 out.write(json.dumps(one, ensure_ascii=False) + "\n")
 
+    def pay(self, chat: Chat, amount: float) -> None:
+        chat.paid += amount
+        with (self.place / f"{chat.id}.jsonl").open("a", encoding="utf-8", newline="\n") as out:
+            out.write(json.dumps({"paid": round(amount, 9)}) + "\n")
+
     def of(self, folder: Path) -> list[Chat]:
         """Those of this folder, the latest first."""
         found = []
@@ -94,7 +108,7 @@ class Chats:
             try:
                 about, *said = [json.loads(line) for line in file.read_text(encoding="utf-8").splitlines()]
                 if about["folder"] == str(folder):
-                    found.append(Chat(file.stem, about["folder"], about["title"], file.stat().st_mtime, said))
+                    found.append(Chat(file.stem, about["folder"], about["title"], file.stat().st_mtime, [one for one in said if "who" in one], sum(one.get("paid", 0) for one in said)))
             except (OSError, ValueError, KeyError):
                 continue
         return sorted(found, key=lambda one: -one.at)
@@ -114,6 +128,9 @@ class Session:
         self.run_id: str | None = None  # while it works
         self.stopped = False
         self.waits = False  # for an answer of the person
+        self.purse = spending.Purse(state / "limit.json")
+        self.undo = Undo(state / "undo")
+        self.taken: list[str] = []  # files that were put back, of which the agent does not know yet
 
     def agent(self) -> Agent:
         """As its files are now, working in the folder of the person."""
@@ -138,7 +155,7 @@ class Session:
             await self.worker.stop()
         self.worker = Worker(agent, self.servers)
         self.state.mkdir(parents=True, exist_ok=True, mode=0o700)
-        await self.worker.start(self.state / f"{agent.id}.sqlite3", extra_env={"DOCK_FOLDER": str(self.folder)})
+        await self.worker.start(self.state / f"{agent.id}.sqlite3", extra_env={"DOCK_FOLDER": str(self.folder), "DOCK_UNDO": str(self.undo.pointer), "DOCK_TALLY": "1"})
         return self.worker
 
     def begin(self, chat: Chat | None = None) -> None:
@@ -146,24 +163,32 @@ class Session:
 
     async def say(self, message: str) -> AsyncIterator[dict]:
         """The events of a run, the last of which is done, interrupt, error or stopped. After an interrupt the next message is the answer."""
-        resume, self.waits, self.stopped = self.waits, False, False
-        if not resume:
-            self.chats.add(self.chat, "you", message)
         try:
+            agent = self.agent()
+            model = self.model or agent.model
+            if problem := self.purse.problem(self.chat.paid, model) or agent.budget.problem():
+                raise AgentError(problem)
             worker = await self.ready()
         except AgentError as problem:
             yield {"type": "error", "message": str(problem)}
             return
+        resume, self.waits, self.stopped = self.waits, False, False
+        if not resume:
+            self.chats.add(self.chat, "you", message)
+            self.undo.begin(self.chat.id)
+        if self.taken:
+            message, self.taken = f"{message}\n\n(I took back what you did last, so these files are as they were before: {', '.join(self.taken)})", []
+        paid, month, tokens, full = 0.0, limits.book.paid(agent.id), 0, None  # of this run, and why it was ended
         run_id = self.run_id = str(uuid.uuid4())
         last: dict | None = None
         with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as scratch:
             try:
-                events = worker.run(run_id, context=self.chat.id, messages=[{"id": run_id, "text": message}], model=self.model or worker.agent.model, resume=resume, history=None, attended=True)
+                events = worker.run(run_id, context=self.chat.id, messages=[{"id": run_id, "text": message}], model=model, resume=resume, history=None, attended=True)
                 given: list[dict] = []
                 while True:
                     event = await events.get()
                     if self.stopped:
-                        event = {"type": "stopped"}
+                        event = {"type": "error", "message": full} if full else {"type": "stopped"}
                     if event["type"] == "site":
                         yes = await self.reach(event["host"], event["port"])
                         if not event["answered"].done():
@@ -173,6 +198,14 @@ class Session:
                     elif event["type"] == "file":
                         if file := await worker.take(run_id, event, len(given)):
                             given.append(file)
+                    elif event["type"] == "tally":
+                        paid = spending.cost(event["by"], model) or paid
+                        tokens = sum(limits.tokens_of(one) for one in event["by"].values() if one)
+                        most = agent.limits.effective()
+                        full = self.purse.problem(self.chat.paid + paid, model) or (f"{agent.name} has used its ${limits.dollars(most.money)} for this month" if most.money and month + paid >= most.money else None)
+                        event |= {"paid": self.chat.paid + paid}
+                        if full:
+                            self.stopping = asyncio.create_task(self.stop())  # it goes on reading until that is done
                     if event["type"] == "interrupt":
                         self.waits = True
                     elif event["type"] == "done":
@@ -182,13 +215,17 @@ class Session:
                         break
                     yield event
             except AgentError as problem:
-                last = {"type": "stopped"} if self.stopped else {"type": "error", "message": str(problem)}
+                last = {"type": "error", "message": full} if full else {"type": "stopped"} if self.stopped else {"type": "error", "message": str(problem)}
             finally:
                 if last is None and worker.alive:  # nobody listens any more
                     with contextlib.suppress(AgentError):
                         await worker.cancel(run_id)
                 worker.forget(run_id)
                 self.run_id = None
+                if paid:
+                    self.chats.pay(self.chat, paid)
+                    limits.book.pay(agent.id, paid)
+                limits.book.add(agent.id, tokens)
         yield last  # when all is put away, as the next message can follow at once
 
     async def stop(self) -> None:
@@ -200,7 +237,20 @@ class Session:
         if queue is not None:
             queue.put_nowait({"type": "stopped"})
 
+    def last_changes(self) -> Turn | None:
+        return self.undo.last(self.chat.id)
+
+    def put_back(self, turn: Turn) -> tuple[list[str], list[str]]:
+        """Takes back what a message changed. Returns the files that are as before, and those that had to stay."""
+        done, left = ([self.shown(one) for one in some] for some in self.undo.back(self.chat.id, turn))
+        self.taken += done
+        return done, left
+
+    def shown(self, path: str) -> str:
+        return Path(path).relative_to(self.folder).as_posix()
+
     async def close(self) -> None:
+        self.undo.close()
         if self.worker:
             await self.worker.stop()
         await self.servers.close()

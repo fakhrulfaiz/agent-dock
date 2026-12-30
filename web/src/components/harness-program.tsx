@@ -13,23 +13,49 @@ import {
   DialogTrigger,
 } from "@/components/ui/dialog"
 import { Input } from "@/components/ui/input"
-import { messageOf, of, send } from "@/lib/api"
+import { get, messageOf, of, send } from "@/lib/api"
 import type { Agent } from "@/lib/types"
+
+/** An installed one that may ask here for a newer version. */
+type Installed = { command: string; made: number; asked: number | null }
 
 type Made = { path: string; name: string; size: number; minutes: number }
 
 export function HarnessProgram({ agent }: { agent: Agent }) {
   const [command, setCommand] = useState(agent.id)
   const [memory, setMemory] = useState(false)
+  const [updates, setUpdates] = useState(true)
+  const [installed, setInstalled] = useState<Installed[]>([])
   const [made, setMade] = useState<Made | null>(null)
   const [problem, setProblem] = useState("")
   const [busy, setBusy] = useState(false)
+  const base = new URL(".", location.href.split("#")[0]).href.replace(/\/$/, "")
+  const url = of(agent.id, "/program")
+  const look = () =>
+    get<{ clis: Installed[] }>(url).then(
+      ({ clis }) => setInstalled(clis),
+      (error) => setProblem(messageOf(error))
+    )
+  const end = async (one: string) => {
+    try {
+      const body = { command: one }
+      setInstalled(
+        (await send<{ clis: Installed[] }>("DELETE", url, body)).clis
+      )
+    } catch (error) {
+      setProblem(messageOf(error))
+    }
+  }
   const make = async () => {
     setBusy(true)
     setProblem("")
     try {
       setMade(
-        await send<Made>("POST", of(agent.id, "/program"), { command, memory })
+        await send<Made>("POST", url, {
+          command,
+          memory,
+          ...(updates && { updates: base }),
+        })
       )
     } catch (error) {
       setProblem(messageOf(error))
@@ -38,7 +64,12 @@ export function HarnessProgram({ agent }: { agent: Agent }) {
   }
   const address = made && new URL(made.path, location.href).href
   return (
-    <Dialog onOpenChange={() => setMade(null)}>
+    <Dialog
+      onOpenChange={(open) => {
+        setMade(null)
+        if (open) void look()
+      }}
+    >
       <DialogTrigger
         render={
           <Button variant="outline">
@@ -54,11 +85,18 @@ export function HarnessProgram({ agent }: { agent: Agent }) {
         {made ? (
           <div className="grid min-w-0 gap-4">
             <Field label="Install">
-              {() => <Line text={`uv tool install "${address}"`} />}
+              {() => (
+                <Line text={`uv tool install --python 3.12 "${address}"`} />
+              )}
             </Field>
             <Field label="Then, in the folder of a project">
               {() => <Line text={command} />}
             </Field>
+            {updates && (
+              <Field label="Newest version, later">
+                {() => <Line text={`${command} update`} />}
+              </Field>
+            )}
             <Field label="In an editor or another host, over ACP">
               {() => <Line text={`${command} acp`} />}
             </Field>
@@ -113,10 +151,40 @@ export function HarnessProgram({ agent }: { agent: Agent }) {
             <Check checked={memory} onChange={setMemory}>
               With what it remembers
             </Check>
+            <Check checked={updates} onChange={setUpdates}>
+              <span className="grid">
+                Updates from this Agent dock
+                <span className="text-xs break-all text-muted-foreground">
+                  {base}
+                </span>
+              </span>
+            </Check>
             <Problem>{problem}</Problem>
             <Button type="submit" className="justify-self-end" disabled={busy}>
               {busy ? "Making…" : "Make"}
             </Button>
+            {installed.length > 0 && (
+              <ul className="grid gap-1 border-t pt-3 text-sm">
+                {installed.map((one) => (
+                  <li key={one.command} className="flex items-center gap-3">
+                    <span className="font-mono">{one.command}</span>
+                    <span className="flex-1 text-xs text-muted-foreground">
+                      {one.asked
+                        ? `Asked for updates ${new Date(one.asked * 1000).toLocaleDateString()}`
+                        : "Has not asked for updates yet"}
+                    </span>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      onClick={() => void end(one.command)}
+                    >
+                      End updates
+                    </Button>
+                  </li>
+                ))}
+              </ul>
+            )}
           </form>
         )}
       </DialogContent>

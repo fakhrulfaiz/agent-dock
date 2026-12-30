@@ -11,10 +11,11 @@ from pathlib import Path
 
 import pytest
 
-from dock import harness, kinds, product, speaks, terminal
+from dock import harness, kinds, limits, product, speaks, spending, terminal
 from dock.agents import load_agent
 from dock.files import FileProblem
 from dock.keys import keys
+from dock.prices import prices
 from dock.screen import Ask, Program, Prompt
 from fake_provider import KEY, Provider
 
@@ -48,7 +49,7 @@ def test_the_file_holds_the_harness_and_no_memory(made, tmp_path):
     (folder / "tests.yaml").write_text("- message: hi\n", encoding="utf-8")
     (folder / "lessons.md").write_text("Tried", encoding="utf-8")
     (folder / "agent.yaml").write_text((folder / "agent.yaml").read_text(encoding="utf-8") + f"folder: {json.dumps(str(tmp_path / 'project'))}\n", encoding="utf-8")
-    name, data = product.made(made.agent(), "my-reviewer")
+    name, data, _ = product.made(made.agent(), "my-reviewer")
     (tmp_path / name).write_bytes(data)
     wheel = zipfile.ZipFile(tmp_path / name)
     inside = {one.removeprefix("harness_my_reviewer/files/"): wheel.read(one).decode() for one in wheel.namelist() if one.startswith("harness_my_reviewer/files/")}
@@ -159,6 +160,68 @@ def test_its_screen(made, tmp_path):
     assert terminal.Chats(tmp_path / "state/chats").of(tmp_path) == []  # of another folder
 
 
+def test_undo_and_a_limit(made, tmp_path):
+    """What a message changed can be put back, but not over what came later. A chat stops at its limit, also in the middle of a run."""
+    project = tmp_path / "project"
+    (tmp_path / "state").mkdir()
+    prices.open(tmp_path / "state")
+    limits.book.open(tmp_path / "state")
+
+    async def play() -> None:
+        async def yes(*_) -> bool:
+            return True
+
+        session = terminal.Session(tmp_path / "agents", "helper", project, tmp_path / "state", yes, yes)
+        opened.append(session)
+
+        async def say(text: str) -> dict:
+            message = text
+            while message is not None:
+                last = [event async for event in session.say(message)][-1]
+                message = "yes" if last["type"] == "interrupt" else None
+            return last
+
+        write = lambda name, text: f'use write_file {json.dumps({"file_path": f"/{name}", "content": text})}'  # noqa: E731
+        assert (await say(write("list.txt", "tea")))["type"] == "done" and (project / "list.txt").read_text() == "tea"
+        await say(write("sub/new.txt", "x"))
+        await say("hello")  # it does nothing, so the message before it counts
+        assert session.put_back(session.last_changes()) == (["sub/new.txt"], []) and not (project / "sub/new.txt").exists()
+        await say("what now")
+        assert "took back what you did last" in made.told() and "sub/new.txt" in made.told()
+        (project / "list.txt").write_text("mine", encoding="utf-8")
+        assert session.put_back(session.last_changes()) == ([], ["list.txt"]) and (project / "list.txt").read_text() == "mine"
+        assert session.last_changes() is None
+        await say(write("list.txt", "again"))
+        assert session.put_back(session.last_changes()) == (["list.txt"], []) and (project / "list.txt").read_text() == "mine"
+
+        assert session.chat.paid == 0
+        session.purse.set(0.5)
+        assert "no price for small" in (await say("hi"))["message"]
+        prices.put("small", {"input": 100_000, "output": 0})  # each answer is far over the limit
+        before = len(made.asked)
+        ended = await say("hi")
+        assert ended["type"] == "error" and "reached its limit of $0.50" in ended["message"] and session.chat.paid > 0.5
+        assert "reached its limit" in (await say("hi"))["message"] and len(made.asked) == before + 1  # it is not asked any more
+        [kept, *_] = session.chats.of(project)
+        assert kept.paid == pytest.approx(session.chat.paid) and limits.book.paid("helper") == pytest.approx(kept.paid)
+        session.begin()
+        assert session.chat.paid == 0
+
+    async def played() -> None:
+        try:
+            await play()
+        finally:
+            await opened[0].close()
+
+    opened: list[terminal.Session] = []
+    asyncio.run(played())
+    limits.book.close()
+    prices.__init__()
+    assert (spending.amount("$2,5"), spending.amount("off"), spending.price("0.3/0.5")) == (2.5, None, {"input": 0.3, "output": 0.5})
+    with pytest.raises(ValueError):
+        spending.amount("much")
+
+
 def test_a_host_talks_to_it_over_acp(made, tmp_path):
     """Its answer, a tool, a change that asks, a stop, and an earlier chat. Without a terminal."""
     project, said, choice = tmp_path / "project", asyncio.Queue(), ["yes"]
@@ -220,7 +283,7 @@ def test_a_host_talks_to_it_over_acp(made, tmp_path):
 
 @pytest.mark.skipif(not os.environ.get("CI") and not os.environ.get("INSTALLS"), reason="installs packages; set INSTALLS=1")
 def test_it_installs_a_command(made, tmp_path):
-    name, data = product.made(made.agent(), "my-reviewer")
+    name, data, _ = product.made(made.agent(), "my-reviewer")
     (tmp_path / name).write_bytes(data)
     env = os.environ | {"UV_TOOL_DIR": str(tmp_path / "tools"), "UV_TOOL_BIN_DIR": str(tmp_path / "bin"), "HARNESS_HOME": str(tmp_path / "home")}
     subprocess.run(["uv", "tool", "install", "--python", sys.executable, str(tmp_path / name)], env=env, check=True)

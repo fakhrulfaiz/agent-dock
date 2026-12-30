@@ -1,7 +1,9 @@
 """A harness: its parts are files, what is off or asks first, and what it cannot reach."""
 
+import io
 import json
 import os
+import zipfile
 from types import SimpleNamespace
 
 import httpx
@@ -139,6 +141,25 @@ def test_what_it_may_do(dock, tmp_path):
     assert dock.http.post("/agents/helper/trial", json={"practice": True, "run": run}).status_code == 200
     [found] = wait_until(lambda: (job := dock.http.get("/agents/helper/trial").json()["trial"]) and not job["running"] and job, 90)["results"]
     assert found["passed"] and found["played"]["used"] == found["played"]["of"] == 3 and len(dock.provider.asked) == asked, found
+
+
+def test_an_installed_cli_gets_updates(dock, tmp_path):
+    make = lambda **more: dock.http.post("/agents/helper/program", json={"command": "helper", **more})  # noqa: E731
+    assert make(updates="ftp://x").status_code == 400
+    made = make(updates=str(dock.http.base_url)).json()
+    wheel = lambda data: zipfile.ZipFile(io.BytesIO(data))  # noqa: E731
+    inside = lambda data: json.loads(wheel(data).read("harness_helper/about.json"))  # noqa: E731
+    about = inside(dock.http.get(made["path"]).content)
+    assert about["update"]["address"].endswith("/programs/latest")
+    ask = lambda key=about["update"]["key"], mark=about["mark"]: httpx.get(about["update"]["address"], params={"mark": mark, "from": about["update"]["address"]}, headers={"Authorization": f"Bearer {key}"})  # noqa: E731
+    assert ask().status_code == 204 and ask(key="cli_x").status_code == 404
+    assert httpx.get(f"{dock.http.base_url}/agents", headers={"Authorization": f"Bearer {about['update']['key']}"}).status_code == 401
+    (tmp_path / "agents/helper/instructions.md").write_text("You help more.", encoding="utf-8")
+    newer = ask()
+    assert newer.status_code == 200 and newer.headers["x-name"].endswith(".whl") and wheel(newer.content).read("harness_helper/files/instructions.md") == b"You help more."
+    assert inside(newer.content)["update"] == about["update"] and ask(mark=inside(newer.content)["mark"]).status_code == 204
+    assert [one["command"] for one in dock.http.get("/agents/helper/program").json()["clis"]] == ["helper"]
+    assert dock.http.request("DELETE", "/agents/helper/program", json={"command": "helper"}).json() == {"clis": []} and ask().status_code == 404
 
 
 def test_it_is_made_into_a_program(dock):

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import _dock_undo
 from _dock_langgraph import Adapter as LangGraph
 
 SAYS = ("file_path", "path", "pattern", "command", "description")  # what tells one use of a tool from another, the first that is there
@@ -11,6 +12,7 @@ class Adapter(LangGraph):
     SEVERAL, CHOICES = True, False
 
     async def load(self, config: dict) -> dict:
+        _dock_undo.start()
         loaded = await super().load(config)
         return {**loaded, "abilities": [*(one for one in loaded["abilities"] if one not in ("picture", "only", "pause", "more", "stream")), "stream"]}
 
