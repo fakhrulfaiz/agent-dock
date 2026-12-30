@@ -241,7 +241,7 @@ export function NodeDetails(props: {
             {node.title ?? node.id}
           </h3>
           <p className="text-xs text-muted-foreground">
-            {KINDS[node.kind] ?? node.kind}
+            {node.chooses ? "Router" : (KINDS[node.kind] ?? node.kind)}
             {node.kind === "agent" && node.sub && ` on ${node.sub}`}
             {place && " in "}
             {place && (

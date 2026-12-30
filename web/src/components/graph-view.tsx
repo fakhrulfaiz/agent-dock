@@ -58,6 +58,7 @@ import {
   crewPicture,
   graphPicture,
   isEnd,
+  isRouter,
   type Line,
   type Picture,
   type Placed,
@@ -177,7 +178,25 @@ function Box({ data, selected }: NodeProps<BoxNode>) {
       ? ""
       : about(node)
   const title = node.title ?? node.id
-  if (node.kind === "router")
+  const marks = (["before", "after"] as const).map(
+    (when) =>
+      waits[when].includes(path) && (
+        <span
+          key={when}
+          role="img"
+          aria-label={`Runs wait ${when} it`}
+          title={`Runs wait ${when} it`}
+          className={cn(
+            "from-below absolute left-5 z-10 grid size-5 place-items-center rounded-full bg-warn text-background shadow-node",
+            isRouter(node) && "-left-2.5",
+            when === "before" ? "-top-2.5" : "-bottom-2.5"
+          )}
+        >
+          <PauseIcon className="size-3 fill-current" />
+        </span>
+      )
+  )
+  if (isRouter(node))
     return (
       <div
         data-path={path}
@@ -191,6 +210,7 @@ function Box({ data, selected }: NodeProps<BoxNode>) {
         )}
       >
         <Ends path={path} />
+        {marks}
         <SplitIcon aria-hidden className="size-3.5" />
         <span aria-hidden className="named">
           {title}
@@ -215,23 +235,7 @@ function Box({ data, selected }: NodeProps<BoxNode>) {
       )}
     >
       <Ends path={path} />
-      {(["before", "after"] as const).map(
-        (when) =>
-          waits[when].includes(path) && (
-            <span
-              key={when}
-              role="img"
-              aria-label={`Runs wait ${when} it`}
-              title={`Runs wait ${when} it`}
-              className={cn(
-                "from-below absolute left-5 z-10 grid size-5 place-items-center rounded-full bg-warn text-background shadow-node",
-                when === "before" ? "-top-2.5" : "-bottom-2.5"
-              )}
-            >
-              <PauseIcon className="size-3 fill-current" />
-            </span>
-          )
-      )}
+      {marks}
       <span
         aria-hidden
         className={cn(
@@ -827,7 +831,11 @@ function Board({ agent, inside }: { agent: Agent; inside: Inside }) {
             onAction={(action) =>
               start(open.node.kind === "router" ? routed : open.path, action)
             }
-            ways={picture.lines.filter((l) => l.by === open.path)}
+            ways={picture.lines.filter(
+              (l) =>
+                l.by === open.path ||
+                (open.node.chooses && l.from === open.path)
+            )}
             pausing={
               canWait && open.node.kind !== "router" && !open.path.includes(":")
                 ? {

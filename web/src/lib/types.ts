@@ -182,6 +182,7 @@ export type GraphNode = {
   source?: string
   asks?: boolean
   decides?: boolean // it chooses what comes next
+  chooses?: boolean // and does nothing else
   takes?: StateField[] // of the state, when it can run alone
   about?: string
   prompts?: { name: string; text: string }[]

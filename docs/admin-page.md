@@ -446,7 +446,7 @@ that code before anything is saved.
 - **Add agent as a tool** (Google ADK, OpenAI Agents SDK, on an agent): it asks the new agent and goes on with the answer. With **Add agent** it hands the whole conversation over instead.
 - **State** (LangGraph): the [fields that the nodes share](langgraph-agents.md#the-state), and who reads and writes each one.
 - **New tool**: a function that a model can call. The first line between three quotes tells the model what it does.
-- The function of a conditional edge that you wrote by hand (LangGraph) is a **router**: the small sign after its node. Point at it for its name, click it for its code, where each answer goes and what it chose in the run.
+- The function of a conditional edge that you wrote by hand (LangGraph) is a **router**: the small sign after its node. So is a node that only chooses, with nothing but `Command(goto=...)` in what it returns: it can still be changed and paused at. One that also saves something, or asks a person, is a box. Point at it for its name, click it for its code, where each answer goes and what it chose in the run.
 - The **+** on a line puts a node or a router there, or removes the line.
 - To connect two nodes, drag from the point under one node to the other. With the keyboard, open the node and choose **Connections**.
 - Click a node to change its prompt, code, ways, instructions or tools, or to remove it. For a long prompt or code, **Open large** gives it a window.

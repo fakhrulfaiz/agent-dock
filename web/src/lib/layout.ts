@@ -77,6 +77,10 @@ export function about(n: GraphNode) {
   return n.file ? `${n.file}:${n.line}` : (n.from ?? "")
 }
 
+/** Drawn as a small sign: all it does is to choose what comes next. */
+export const isRouter = (n: GraphNode) =>
+  n.kind === "router" || Boolean(n.chooses)
+
 export const isEnd = (n: GraphNode) => n.kind === "start" || n.kind === "end"
 
 function cellOf(node: GraphNode): Cell {
@@ -131,7 +135,7 @@ function arrange(whole: Graph): Part {
 
   // A router is only as wide as its ways out; its name shows when it is pointed at.
   for (const c of cells.values())
-    if (c.node!.kind === "router") {
+    if (isRouter(c.node!)) {
       const ways = edges.filter((e) => e.from === c.id).length
       c.w = Math.max(36, ways * PORT + 6)
       c.h = 26
@@ -318,7 +322,7 @@ function arrange(whole: Graph): Part {
   }
   for (const { cell, list } of ends.values()) {
     list.sort((a, b) => a.x - b.x || a.back - b.back)
-    const room = cell.node?.kind === "router" ? 0 : 24
+    const room = cell.node && isRouter(cell.node) ? 0 : 24
     const step = Math.min(PORT, (cell.w - room) / list.length)
     list.forEach((p, i) => p.set(cell.x + (i - (list.length - 1) / 2) * step))
   }

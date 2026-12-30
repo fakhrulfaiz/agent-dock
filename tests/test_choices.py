@@ -55,3 +55,37 @@ def test_a_router_is_on_the_picture(server, tmp_path):
     assert {(e["by"], e["to"], e["label"]) for e in graph["edges"] if e.get("by")} == {
         ("__start__ →", "search", "vectors"), ("__start__ →", "web", ""), ("answer →", "answer", "again"), ("answer →", "__end__", "good"),
     }
+
+
+NODES = """
+from typing import Literal
+from langgraph.graph import START, MessagesState, StateGraph
+from langgraph.types import Command, interrupt
+
+def only(state) -> Command[Literal["saves", "asks"]]:
+    def inner():
+        return 1
+    if inner():
+        return Command(goto="saves")
+    return Command(goto="asks") if state else Command(goto="saves")
+
+def saves(state) -> Command[Literal["asks"]]:
+    if not state:
+        return Command(goto="asks")
+    return Command(goto="asks", update={"messages": []})
+
+def asks(state) -> Command[Literal["__end__"]]:
+    interrupt("Go on?")
+    return Command(goto="__end__")
+
+builder = StateGraph(MessagesState)
+for one in (only, saves, asks):
+    builder.add_node(one.__name__, one)
+builder.add_edge(START, "only")
+"""
+
+
+def test_a_node_that_only_chooses_is_told_from_one_that_works(server, tmp_path):
+    write_agent(tmp_path / "agents", "talk", NODES)
+    nodes = server().http.get("/agents/talk/inside").json()["graph"]["nodes"]
+    assert [n["id"] for n in nodes if n.get("chooses")] == ["only"] and [n["id"] for n in nodes if n.get("decides")] == ["only", "saves", "asks"]

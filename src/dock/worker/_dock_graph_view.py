@@ -37,7 +37,8 @@ def describe_graph(builder: StateGraph, directory: Path, depth: int = 0) -> dict
         if name in (START, END):
             nodes.append({"id": name, "kind": "start" if name == START else "end"})
         elif name in builder.nodes:
-            nodes.append({"id": name, "decides": bool(builder.nodes[name].ends), **describe_node(builder.nodes[name].runnable, directory, depth)})
+            node = {"id": name, "decides": bool(builder.nodes[name].ends), **describe_node(builder.nodes[name].runnable, directory, depth)}
+            nodes.append({**node, "chooses": True} if node["decides"] and only_chooses(node) else node)
         else:
             nodes.append({"id": name, "kind": "step"})
     routers = routers_of(builder, directory)
@@ -72,6 +73,34 @@ def routers_of(builder: StateGraph, directory: Path) -> list[tuple[dict, Callabl
 
 def router_id(source: str, number: int = 0) -> str:
     return f"{source} → {number}" if number else f"{source} →"
+
+
+def only_chooses(node: dict) -> bool:
+    """Whether a node saves nothing and asks nobody: all that it returns is Command(goto=...), as its code says."""
+    if node["kind"] != "function" or node.get("asks") or not node.get("source"):
+        return False
+    try:
+        function = ast.parse(node["source"]).body[0]
+    except (SyntaxError, IndexError):
+        return False
+    if not isinstance(function, ast.FunctionDef | ast.AsyncFunctionDef):
+        return False
+    given, left = [], list(function.body)
+    while left:
+        one = left.pop()
+        if isinstance(one, ast.Yield | ast.YieldFrom):
+            return False
+        if isinstance(one, ast.Return):
+            given.append(one.value)
+        if not isinstance(one, ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef | ast.Lambda):  # what these return is not the node's
+            left += ast.iter_child_nodes(one)
+
+    def goes(value) -> bool:
+        if isinstance(value, ast.IfExp):
+            return goes(value.body) and goes(value.orelse)
+        return isinstance(value, ast.Call) and getattr(value.func, "id", getattr(value.func, "attr", "")) == "Command" and not value.args and [k.arg for k in value.keywords] == ["goto"]
+
+    return bool(given) and all(map(goes, given))
 
 
 def choices_of(builder: StateGraph, source: str) -> set[str] | None:
