@@ -267,9 +267,9 @@ class Connection:
         await self.ask("POST", self.of(agent, "/trial"), {"tests": True})
         return await self.test_results(agent)
 
-    async def compare_tests(self, agent: AgentId, first: SideOf, second: SideOf) -> dict:
+    async def compare_tests(self, agent: AgentId, first: SideOf, second: SideOf, times: Annotated[int | None, Field(description="Send each test at least so often, as one try can be chance")] = None) -> dict:
         """Sends an agent all its tests on two sides, one after the other, to see which does better. That is twice the messages, so ask the person first. Then as run_tests."""
-        await self.ask("POST", self.of(agent, "/trial"), {"tests": True, "sides": [first, second]})
+        await self.ask("POST", self.of(agent, "/trial"), {"tests": True, "sides": [first, second], "times": times})
         return await self.test_results(agent)
 
     async def compare_agents(self, agent: AgentId, others: Annotated[list[str], Field(description="ids of the agents that get the tests of the first one too")]) -> dict:
@@ -286,7 +286,7 @@ class Connection:
             raise ToolError("The tests of this agent were not run lately. Use run_tests")
         state, failed = "running" if job["running"] else "done", lambda found: [{"message": "(kept back from coding agents. Only the person can see it, on the page)"} if r.get("kept_back") else {"message": r["message"], "why": r["why"], "reply": r["output"]} for r in found if r["passed"] is False]
         if job["sides"]:
-            return {"state": state, "sides": [{**{k: v for k, v in side.items() if k != "results"}, "failed": failed(side["results"])} for side in job["sides"]]}
+            return {"state": state, "chance": job["chance"], "sides": [{**{k: v for k, v in side.items() if k != "results"}, "failed": failed(side["results"])} for side in job["sides"]]}
         return {"state": state, "passed": sum(r["passed"] is True for r in job["results"]), "of": len(job["results"]), "failed": failed(job["results"])}
 
     # ---------- talking ----------

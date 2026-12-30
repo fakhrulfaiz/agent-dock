@@ -161,6 +161,26 @@ model is wrong. A better instruction to a model shows no effect there, so turn i
 When the coding agent asks for a yes, the round waits for you. Keep the page open: when it is closed, no other round begins.
 More passing tests can also be chance. Set `times` for a test that does not always go the same way, so a round counts how often it passed.
 
+### Improve a harness
+
+For a [harness](harness.md), **Improve** works in another way. It takes the idea from [harness2](https://github.com/google-research/harness2): what helps is found by trying, one change at a time.
+
+1. The tests run on the harness as it is, each as often as you choose. One try proves little.
+2. The coding agent makes one change to **how it works** (`harness.py`, `harness.yaml`, `tools.py`, `subagents/`), and, without that one, one change to **what it knows** (`instructions.md`, `skills/`). For
+   each it says at which moment in a run it helps. No change is an answer too.
+3. The same tests run with each change alone, and with both together.
+4. The one with the most tries that passed waits as a change that is not saved, when that is more than now and no fewer tests pass. **Look at the changes**, then save it or not.
+
+- It goes on when the page is closed.
+- **The limit in US dollars** counts the tests and the coding agent. When it is reached, it ends with what is known by then. Of a model without a price, or a coding agent on a subscription, nobody knows the cost: then the page says
+  what the limit does not count. The button says how many messages it sends at most.
+- **"This difference can be chance"** shows when harnesses that are equally good would differ this much in more than 1 of 20 cases.
+- Tests that are kept back run at the end, before and with the best change. The coding agent never hears of them.
+- It cannot let the harness do more without asking, and changes to `agent.yaml`, packages, memory and `work` are taken back.
+- `lessons.md` in the harness keeps what was tried and whether it helped, and the coding agent reads it the next time. It is one of the changes, so it stays when you save.
+
+The tests run code of the coding agent before you have read it, in a copy, but with your rights. A harness that works in a folder of yours and changes files there without asking is refused.
+
 ### Tests that are kept back
 
 A coding agent that knows a test can write code that fits only this test. Turn on **Keep it back from coding agents** for some of them, or write it in the file:
@@ -188,7 +208,7 @@ same for both. An earlier version that needs a key the agent no longer has canno
 
 A side can also be the agent [without the check of its answers](check-answers.md), so you see what the check gives and what it costs.
 
-A small difference can be chance. Set `times` before you decide between two models.
+A small difference can be chance, and then the page says so. Choose more **Tries of each test** before you decide between two models. The share of tries that must pass stays that of the test.
 
 ## Compare several agents
 
@@ -212,7 +232,7 @@ It ends with 0 when all passed and with 1 when not.
 
 ```sh
 uv run dock test expenses --compare 12
-uv run dock test expenses --compare now --with now@deepseek-v4-pro
+uv run dock test expenses --compare now --with now@deepseek-v4-pro --times 5
 uv run dock test expenses --compare now-unchecked
 ```
 
@@ -233,8 +253,9 @@ These need `DOCK_EDIT=1` and the token of agent-dock. Tokens of apps cannot use 
 | `GET /agents/<id>/tests` | The tests, and which model judges |
 | `POST /agents/<id>/tests` | Keeps one more test, with the fields above |
 | `POST /agents/<id>/trial` with `{"tests": true}` | Runs them. `"kept_back": true` runs only those that are kept back, `false` only the others |
-| `POST /agents/<id>/trial` with `{"tests": true, "sides": [{"version": 12}, {"model": "deepseek-v4-pro"}]}` | Compares. A side has `version`, or `"changed": true` for the change that is not saved, and `model`. `{}` is the agent as it is, and `"unchecked": true` leaves out its check |
+| `POST /agents/<id>/trial` with `{"tests": true, "sides": [{"version": 12}, {"model": "deepseek-v4-pro"}]}` | Compares. `times` sends each test at least so often. A side has `version`, or `"changed": true` for the change that is not saved, and `model`. `{}` is the agent as it is, and `"unchecked": true` leaves out its check |
 | `POST /agents/<id>/trial` with `{"tests": true, "agents": ["writer", "planner"]}` | Compares it with these agents |
+| `POST /agents/<id>/improve` with `{"money": 1, "times": 3}` | Improves a harness. `GET` says how it goes, `DELETE` stops it, or forgets it when it is over |
 | `GET /agents/<id>/trial` | How it goes, and the results. `sides` has both when it compares |
 | `DELETE /agents/<id>/trial` | Stops it |
 

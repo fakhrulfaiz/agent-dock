@@ -23,6 +23,7 @@ import {
   TestResults,
   useTrial,
 } from "@/components/trial"
+import { HarnessImprove } from "@/components/harness-improve"
 import { ChooseSides, SideResults } from "@/components/two-sides"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -164,6 +165,7 @@ export function TestsTab(props: { agent: Agent; chosen: string }) {
       </Quiet>
     )
   const { canEdit } = dock
+  const comparing = chosen && chosen !== "improve"
   const shown = typed ?? kept.tests.map(typedOf)
   const { messages } = askedBy(kept.tests)
   const change = (at: number, some: Partial<Typed>) =>
@@ -202,6 +204,8 @@ export function TestsTab(props: { agent: Agent; chosen: string }) {
                 variant="outline"
                 title="A coding agent changes a copy until the tests pass"
                 onClick={() => {
+                  if (agent.framework === "deepagents")
+                    return go(linkTo(id, "tests", "improve"))
                   dock.improve(id).show(true)
                   dock.ask(id)
                 }}
@@ -209,7 +213,7 @@ export function TestsTab(props: { agent: Agent; chosen: string }) {
                 <SparklesIcon /> Improve
               </Button>
             )}
-            {!chosen && (
+            {!comparing && (
               <Button
                 variant="outline"
                 onClick={() => go(linkTo(id, "tests", "compare"))}
@@ -219,15 +223,27 @@ export function TestsTab(props: { agent: Agent; chosen: string }) {
             )}
           </div>
         )}
-        {canEdit && chosen && shown.length > 0 && !typed && (
+        {canEdit && agent.framework === "deepagents" && !typed && (
+          <HarnessImprove
+            key={id}
+            agent={agent}
+            tests={kept.tests}
+            open={chosen === "improve"}
+          />
+        )}
+        {canEdit && comparing && shown.length > 0 && !typed && (
           <ChooseSides
             key={`${id} ${chosen}`}
             agent={agent}
             tests={kept.tests}
             begin={chosen}
             busy={!!trial?.running}
-            onStart={(sides) => void start({ tests: true, sides })}
-            onAgents={(agents) => void start({ tests: true, agents })}
+            onStart={(sides, times) =>
+              void start({ tests: true, sides, times })
+            }
+            onAgents={(agents, times) =>
+              void start({ tests: true, agents, times })
+            }
             onClose={() => go(linkTo(id, "tests"))}
           />
         )}

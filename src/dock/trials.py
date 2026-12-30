@@ -10,6 +10,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import logging
+import math
 import secrets
 import shutil
 import time
@@ -26,6 +27,7 @@ from dock.checks import Checking
 from dock.config import file_bytes
 from dock.executor import Run
 from dock.files import FileProblem
+from dock.kinds.acp import folder_of
 from dock.limits import cost_of, in_dollars, tokens_of, too_long
 from dock.prices import prices
 from dock.process import AgentError, Worker, forget_packages
@@ -36,8 +38,15 @@ log = logging.getLogger("dock")
 
 MINUTES = 10  # for one message, when the agent has no limit
 HELD = "This tool was not used, because this is only a try. Go on as if you could not use it"
+LIKELY = 0.05  # a difference that is more likely than this without a reason can be chance
 SHOWN = 50 * 1024 * 1024  # bytes of files that the tries of one job keep, so that a person can look at them
 SKIPPED = shutil.ignore_patterns(".*", "__pycache__", "node_modules")
+
+
+def only_in_copy(agent: Agent, event: dict) -> bool:
+    """Whether a question is about files of a harness in the copied folder, which is thrown away. Then a try needs nobody to say yes."""
+    asked = event.get("actions")
+    return bool(asked) and agent.framework == "deepagents" and folder_of(agent).resolve().is_relative_to(agent.directory.resolve()) and all(one["name"] in ("write_file", "edit_file") for one in asked)
 
 
 @dataclass(frozen=True)
@@ -209,6 +218,13 @@ async def attempt(agent: Agent, result: Result, place: Path, servers: Servers | 
                         run.close(None, None)
                     else:
                         count(worker, run, event, model)
+                    if only_in_copy(agent, event):
+                        asked_before += len(worker.access.asked) if worker.access else 0
+                        run.closed = False
+                        worker.forget(answering)
+                        answering = str(uuid.uuid4())
+                        events = worker.run(answering, context=run.context_id, messages=[{"id": answering, "text": "yes"}], model=model, resume=True, history=None)
+                        continue
                     if checking is None or event["type"] == "interrupt" or event["type"] == "error" and checking.answer is None:
                         break
                     if event["type"] == "error":
@@ -381,6 +397,10 @@ class Tested:
     case: Case
     tries: list[Result]
 
+    @classmethod
+    def of(cls, case: Case, side: Side, practice: bool = False) -> Tested:
+        return cls(case, [Result(case, side, practice=practice) for _ in range(case.times)])
+
     @property
     def passed(self) -> bool | None:
         return None if any(one.wrong is None for one in self.tries) else self.good >= self.case.needed
@@ -416,13 +436,37 @@ def totals(tests: list[Tested]) -> dict:
     """What one side did in all. A number that nobody knows for one of its tries is None, rather than too low."""
     over = [one for test in tests for one in test.tries if one.wrong is not None and one.state != "cancelled"]
     add = lambda values: sum(values) if values and None not in values else None  # noqa: E731
-    return {"passed": sum(test.passed is True for test in tests), "of": len(tests), "seconds": add([one.seconds for one in over]), "tokens": add([tokens_of(one.usage) if one.usage else None for one in over]),
+    return {"passed": sum(test.passed is True for test in tests), "of": len(tests), "good": sum(test.good for test in tests), "tries": sum(len(test.tries) for test in tests), "seconds": add([one.seconds for one in over]), "tokens": add([tokens_of(one.usage) if one.usage else None for one in over]),
             "requests": add([one.requests for one in over]), "cost": in_dollars(money) if (money := add([one.cost["amount"] if one.cost and one.cost["currency"] == "USD" else None for one in over])) is not None else None}
+
+
+def repeated(case: Case, times: int | None) -> Case:
+    """The same test, sent at least so often, with the same share of tries that must pass."""
+    if times is None or times <= case.times:
+        return case
+    return replace(case, times=times, passes=None if case.passes is None else math.ceil(case.passes * times / case.times))
+
+
+def chance(one: list[Tested], other: list[Tested]) -> float:
+    """How likely tries differ at least this much in all when both sides are equally good: within each test, which side a try that passed belongs to is left to chance."""
+    likely, middle = {0: 1.0}, 0.0
+    for a, b in zip(one, other):
+        mine, theirs, good = len(a.tries), len(b.tries), a.good + b.good
+        middle += mine * good / (mine + theirs)
+        ways = {n: math.comb(mine, n) * math.comb(theirs, good - n) / math.comb(mine + theirs, good) for n in range(max(0, good - theirs), min(mine, good) + 1)}
+        likely = {total: sum(p * ways.get(total - before, 0) for before, p in likely.items()) for total in range(max(likely) + max(ways) + 1)}
+    apart = abs(sum(test.good for test in one) - middle) - 1e-9
+    return min(1.0, sum(p for total, p in likely.items() if abs(total - middle) >= apart))
 
 
 def turns(tests: tuple[Tested, ...]) -> list[Result]:
     """The tries of one test on all sides, one of each side after the other."""
     return [one for turn in zip(*(test.tries for test in tests)) for one in turn]
+
+
+def in_turns(sides: list[list[Tested]]) -> list[Result]:
+    """All tries of all sides. They take turns, so that a job that is stopped has the same of each."""
+    return [one for tests in zip(*sides) for one in turns(tests)]
 
 
 @dataclass
@@ -435,15 +479,16 @@ class Job:
     task: asyncio.Task | None = None
 
     @classmethod
-    def of(cls, found: list[Case], sides: list[Side], practice: bool = False, **more) -> Job:
+    def of(cls, found: list[Case], sides: list[Side], practice: bool = False, times: int | None = None, **more) -> Job:
+        found = [repeated(one, times) for one in found]
         if practice:  # it always goes the same way, and neither a judge nor what it used can be asked
             found = [replace(one, times=1, passes=None, judge="", within={"seconds": most} if (most := (one.within or {}).get("seconds")) else None) for one in found]
-        return cls(sides, [[Tested(one, [Result(one, side, practice=practice) for _ in range(one.times)]) for one in found] for side in sides], **more)
+        return cls(sides, [[Tested.of(one, side, practice) for one in found] for side in sides], **more)
 
     @property
     def results(self) -> list[Result]:
-        """In the order in which they are tried: the two sides take turns, so that a job that is stopped has the same of both."""
-        return [one for tests in zip(*self.tested) for one in turns(tests)]
+        """In the order in which they are tried."""
+        return in_turns(self.tested)
 
     @property
     def compares(self) -> bool:
@@ -456,11 +501,16 @@ class Job:
     def running(self) -> bool:
         return self.task is not None and not self.task.done()
 
+    @property
+    def chance(self) -> float | None:
+        """Of two sides, once they are over."""
+        return chance(*self.tested) if len(self.tested) == 2 and all(one.wrong is not None and one.state != "cancelled" for one in self.results) else None
+
     def for_page(self) -> dict:
         [side, *_], results = self.sides, self.results
         found = [[test.for_page() for test in tests] for tests in self.tested]
         return {"running": self.running, "changed": side.changed and not self.compares, "tests": self.tests and not self.compares, "version": None if self.compares else side.version, "run": self.run, "started": self.started,
-                "messages": len(results), "sent": sum(one.wrong is not None for one in results), "results": [] if self.compares else found[0],
+                "chance": self.chance, "messages": len(results), "sent": sum(one.wrong is not None for one in results), "results": [] if self.compares else found[0],
                 "sides": [{**side.for_page(), **totals(tests), "results": shown} for side, tests, shown in zip(self.sides, self.tested, found)] if self.compares else None}
 
 
@@ -531,6 +581,12 @@ def two_sides(state_dir: Path, agent: Agent, asked, unsaved: Callable[[Agent], l
 
 
 MOST_AGENTS = 10  # in one comparison
+
+
+def times_of(value) -> int | None:
+    if value is not None and (type(value) is not int or not 1 <= value <= cases.MOST_TIMES):
+        raise FileProblem(f"times is a whole number from 1 to {cases.MOST_TIMES}")
+    return value
 
 
 def side_by_side(agents_dir: Path, agent: Agent, asked) -> list[Side]:

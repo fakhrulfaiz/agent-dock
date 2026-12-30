@@ -40,7 +40,9 @@ from dock.repositories import Repositories
 from dock.servers import OWN_SCREEN, Server, ServerProblem, Servers
 from dock.servers import read as read_servers
 from dock.serving import LOAD_SECONDS, WebServers, run_command, set_up
-from dock.trials import Job, Side, Trials, earlier, report, side_by_side, two_sides
+from dock.trials import Job, Side, Trials, earlier, report, side_by_side, times_of, two_sides
+from dock.improving import MOST_MONEY, RUNNING, Improver
+from dock.improving import WORKING as IMPROVING
 from dock.suggesting import WISH, WORKING, Suggester
 from dock.ways import Ways, Wrong, read_body
 
@@ -110,6 +112,7 @@ class Studio:
         self.repositories = Repositories(settings.state_dir / "brought")
         self.mender = Mender(self.inspector, helper, ways, self.change)
         self.suggester = Suggester(self.mender, helper, self.change)
+        self.improver = Improver(self.mender, helper, self.change, settings.state_dir, servers)
 
     # ---------- what every route does ----------
 
@@ -828,6 +831,8 @@ class Studio:
         """Tries the message of a run, or all kept tests, with the agent as it is or with the change that is not saved yet. With `sides`, the tests on both of them."""
         agent, changed, run, practices, answers = self.agent_of(request), body.get("changed") is True, None, body.get("practice") is True, None
         self.helper.must_have_code(agent)
+        if self.improver.running(agent.id):
+            raise FileProblem(IMPROVING, 409)
         if practices and (why := practice.lacks(agent)):
             raise FileProblem(why)
         if body.get("tests") is True:
@@ -843,10 +848,10 @@ class Studio:
                     raise FileProblem("No test has answers to practice with. Open a run and press Keep as test")
             if body.get("agents") is not None:
                 sides = await self.change(side_by_side, self.settings.agents_dir, agent, body["agents"])
-                return {"trial": self.trials.start(agent, Job.of(found, sides, tests=True)).for_page()}
+                return {"trial": self.trials.start(agent, Job.of(found, sides, times=times_of(body.get("times")), tests=True)).for_page()}
             if body.get("sides") is not None:
                 sides = await self.change(two_sides, self.settings.state_dir, agent, body["sides"], self.unsaved, self.helper.packages_of(agent), self.trials.root)
-                return {"trial": self.trials.start(agent, Job.of(found, sides, tests=True)).for_page()}
+                return {"trial": self.trials.start(agent, Job.of(found, sides, times=times_of(body.get("times")), tests=True)).for_page()}
         else:
             run, before = await self.run_of(agent, body.get("run"))
             found, sent = [cases.Case(run["message"], before=before)], await self.files_of(agent, run)
@@ -929,7 +934,32 @@ class Studio:
             raise FileProblem(f"wish is a text of at most {WISH} characters")
         if agent.id in self.pool.leaving:
             raise FileProblem("The agent is being deleted", 409)
+        self.not_reading(agent)
         return {"job": self.suggester.start(agent, wish.strip())}
+
+    async def improvement(self, request: Request, agent: Agent) -> dict:
+        return {"job": self.improver.state(agent.id)}
+
+    async def improve(self, request: Request, body: dict) -> dict:
+        """Has the coding agent change a harness in two ways, and tries each on its tests. The best one waits in the copy for a person."""
+        agent, money = self.agent_of(request), body.get("money")
+        if isinstance(money, bool) or not isinstance(money, int | float) or not 0 < money <= MOST_MONEY:
+            raise FileProblem(f"money is an amount in US dollars, up to {MOST_MONEY:.0f}")
+        if agent.id in self.pool.leaving:
+            raise FileProblem("The agent is being deleted", 409)
+        self.not_reading(agent)
+        if (last := self.trials.jobs.get(agent.id)) and last.running:
+            raise FileProblem(RUNNING, 409)
+        return {"job": self.improver.start(agent, float(money), times_of(body.get("times")))}
+
+    async def stop_improving(self, request: Request, body: dict) -> dict:
+        """Ends it, or forgets how it went. What waits in the copy stays."""
+        agent = self.agent_of(request)
+        if self.improver.running(agent.id):
+            await self.improver.stop(agent.id)
+        else:
+            self.improver.forget(agent.id)
+        return {"job": self.improver.state(agent.id)}
 
     async def stop_suggesting(self, request: Request, body: dict) -> dict:
         """Ends it, or forgets what was suggested."""
@@ -1317,8 +1347,8 @@ class Studio:
             raise FileProblem("Send use as the name of a model's key that has a value")
         if agent.id in self.pool.leaving:
             raise FileProblem("The agent is being deleted", 409)
-        if repair and self.suggester.running(agent.id):
-            raise FileProblem(WORKING, 409)
+        if repair:
+            self.not_reading(agent)
         self.pool.refresh(agent)  # on Windows its packages cannot change while idle processes have them
         return {"job": self.mender.start(agent, money, repair, whole, values, use)}
 
@@ -1328,11 +1358,16 @@ class Studio:
         return {"job": self.mender.state(agent.id)}
 
     def not_repairing(self, agent: Agent) -> None:
-        """While Set up works in the copy, or a coding agent reads it to suggest tests, nobody else does."""
+        """While Set up works in the copy, or a coding agent is in it by itself, nobody else is."""
         if self.mender.repairing(agent.id):
             raise FileProblem(LOCKED, 409)
+        self.not_reading(agent)
+
+    def not_reading(self, agent: Agent) -> None:
         if self.suggester.running(agent.id):
             raise FileProblem(WORKING, 409)
+        if self.improver.running(agent.id):
+            raise FileProblem(IMPROVING, 409)
 
     # ---------- asking a coding agent ----------
 
@@ -1463,8 +1498,9 @@ class Studio:
             # First its processes: Windows does not move a folder that is in use.
             await self.mender.stop(agent.id)
             self.mender.forget(agent.id)
-            await self.suggester.stop(agent.id)
-            self.suggester.forget(agent.id)
+            for one in (self.suggester, self.improver):
+                await one.stop(agent.id)
+                one.forget(agent.id)
             await self.inspector.close(agent.id)
             if entry is not None:
                 await entry.executor.close_questions("The agent was deleted")
@@ -1608,6 +1644,9 @@ class Studio:
             Route(f"{one}/trial", self.writes(self.stop_trial), methods=["DELETE"]),
             Route(f"{one}/tests", self.reads(self.tests), methods=["GET"]),
             Route(f"{one}/tests", self.writes(self.keep_test), methods=["POST"]),
+            Route(f"{one}/improve", self.reads(self.improvement), methods=["GET"]),
+            Route(f"{one}/improve", self.writes(self.improve), methods=["POST"]),
+            Route(f"{one}/improve", self.writes(self.stop_improving), methods=["DELETE"]),
             Route(f"{one}/tests/suggested", self.reads(self.suggested_tests), methods=["GET"]),
             Route(f"{one}/tests/suggested", self.writes(self.suggest_tests), methods=["POST"]),
             Route(f"{one}/tests/suggested", self.writes(self.stop_suggesting), methods=["DELETE"]),

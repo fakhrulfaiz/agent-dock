@@ -225,7 +225,7 @@ def test_comparing_in_a_terminal(dock, tmp_path):
     worse = command("--compare", "1")
     lines = worse.stdout.splitlines()
     assert worse.returncode == 1 and lines[0].startswith("This sends 6 messages, and asks a model to judge up to 2 replies"), worse.stderr + worse.stdout
-    assert lines[1] == "worse   hi" and 'failed' in lines[3] and lines[3].endswith('The reply does not have "hi"') and lines[4] == "same    x" and lines[-1].startswith("version 2: 1 of 2 passed")
+    assert lines[1] == "worse   hi" and 'failed' in lines[3] and lines[3].endswith('The reply does not have "hi"') and lines[4] == "same    x" and lines[-2].startswith("version 2: 1 of 2 passed, 2 of 3 tries") and "can be chance" in lines[-1]
     better = command("--compare", "now@big", "--with", "1")
     assert better.returncode == 0 and "better  hi" in better.stdout and "version 2 with big: 1 of 2 passed" in better.stdout, better.stderr
     assert "is no side" in command("--compare", "last").stderr and "There is no such version" in command("--compare", "7").stderr

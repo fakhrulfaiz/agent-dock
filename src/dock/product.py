@@ -66,6 +66,9 @@ def made(agent: Agent, command: str, memory: bool = False) -> tuple[str, bytes]:
     """The name and the content of the file. `memory`: with what it remembers, which may be private."""
     if why := hindrance(agent):
         raise FileProblem(why)
+    from dock.helper import of_tests
+    from dock.improving import LESSONS
+
     if not COMMAND.fullmatch(command) or len(command) > 40:
         raise FileProblem("The command must be small letters, digits and single hyphens, and begin with a letter")
     module, project = f"harness_{command.replace('-', '_')}", f"agent-dock-harness-{command}"
@@ -77,7 +80,7 @@ def made(agent: Agent, command: str, memory: bool = False) -> tuple[str, bytes]:
         packing.copy(agent, target)
         for file in sorted(one for one in target.rglob("*") if one.is_file()):
             path, data = file.relative_to(target).as_posix(), file.read_bytes()
-            if path.split("/")[0] == "work" or path.startswith("memory/") and not memory:
+            if path.split("/")[0] == "work" or path.startswith("memory/") and not memory or path == LESSONS or of_tests(path):
                 continue
             if path == "agent.yaml":  # it works in the folder where it is started
                 data = re.sub(rb"(?m)^folder:.*\n?", b"", data)

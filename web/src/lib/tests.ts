@@ -85,9 +85,13 @@ export async function caseOf(t: Typed) {
   }
 }
 
-/** What running these tests on so many sides asks for. */
-export function askedBy(tests: Case[], sides = 1) {
+/** A difference that is more likely than this without a reason can be chance. */
+export const LIKELY = 0.05
+export const TIMES = [1, 3, 5, 10, 20]
+
+/** What running these tests on so many sides asks for, each at least so often. */
+export function askedBy(tests: Case[], sides = 1, times = 1) {
   const count = (some: Case[]) =>
-    some.reduce((sum, t) => sum + (t.times ?? 1), 0) * sides
+    some.reduce((sum, t) => sum + Math.max(t.times ?? 1, times), 0) * sides
   return { messages: count(tests), judged: count(tests.filter((t) => t.judge)) }
 }

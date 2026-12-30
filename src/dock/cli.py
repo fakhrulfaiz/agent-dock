@@ -25,7 +25,7 @@ from dock.connections import through
 from dock.process import AgentError, Worker
 from dock.servers import Servers
 from dock.terminal import use_tool
-from dock.trials import Job, Side, Tested, attempt_all, packages_for, side_by_side, turns, two_sides
+from dock.trials import LIKELY, Job, Side, Tested, attempt_all, packages_for, side_by_side, turns, two_sides
 
 
 def find(settings: Settings, agent_id: str) -> Agent:
@@ -260,7 +260,7 @@ def send(agent_id: str, message: str, conversation: str | None, paths: list[str]
     return fail(said or "The run did not finish")
 
 
-async def test(settings: Settings, agent: Agent, compare: str | None = None, against: str | None = None, agents: str | None = None, practices: bool = False) -> int:
+async def test(settings: Settings, agent: Agent, compare: str | None = None, against: str | None = None, agents: str | None = None, practices: bool = False, times: int | None = None) -> int:
     """Its kept tests, each as a message of its own. With `compare`, on that side and on `against`. With `practices`, those that have answers, and nobody is asked."""
     from dock import cases, limits, practice
     from dock.prices import prices
@@ -281,10 +281,10 @@ async def test(settings: Settings, agent: Agent, compare: str | None = None, aga
         with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as scratch:
             if agents:
                 others = [one.strip() for one in agents.split(",") if one.strip()]
-                return await beside(agent, Job.of(found, side_by_side(settings.agents_dir, agent, others), tests=True), servers, Path(scratch))
+                return await beside(agent, Job.of(found, side_by_side(settings.agents_dir, agent, others), times=times, tests=True), servers, Path(scratch))
             if compare:
-                return await compared(agent, Job.of(found, sides_of(settings, agent, servers, Path(scratch), compare, against or "now"), tests=True), servers, Path(scratch))
-            [tests] = Job.of(found, [Side()], practices, tests=True).tested
+                return await compared(agent, Job.of(found, sides_of(settings, agent, servers, Path(scratch), compare, against or "now"), times=times, tests=True), servers, Path(scratch))
+            [tests] = Job.of(found, [Side()], practices, times, tests=True).tested
             for one in tests:
                 await attempt_all(agent, one.tries, Path(scratch), servers)
                 print("\n".join(lines_of(one)), flush=True)
@@ -346,7 +346,9 @@ async def compared(agent: Agent, job: Job, servers: Servers, scratch: Path) -> i
     [one, other] = job.for_page()["sides"]
     for side, found in ((first, one), (second, other)):
         known = [f"{found[name]:,.1f} seconds" if name == "seconds" else f"{found[name]:,} tokens" for name in ("seconds", "tokens") if found[name] is not None]
-        print(f"{side}: {found['passed']} of {found['of']} passed{''.join(f', {text}' for text in known)}{', $' + dollars(found['cost']['amount']) if found['cost'] else ''}")
+        print(f"{side}: {found['passed']} of {found['of']} passed{f", {found['good']} of {found['tries']} tries" if found['tries'] > found['of'] else ''}{''.join(f', {text}' for text in known)}{', $' + dollars(found['cost']['amount']) if found['cost'] else ''}")
+    if one["good"] != other["good"] and job.chance > LIKELY:
+        print("This difference can be chance. --times sends each test more often")
     return 1 if other["passed"] < one["passed"] else 0
 
 
@@ -542,6 +544,7 @@ def command() -> None:
     testing.add_argument("id")
     testing.add_argument("--compare", metavar="SIDE", help="run them on two sides: this one, and the agent as it is now. A side is the number of a version, now, or change for the one that is not saved, "
                          "and may have a model after it, such as 3 or now@deepseek-v4-pro. now-unchecked is without the check of its answers. Ends with 1 when the second side passes fewer tests")
+    testing.add_argument("--times", type=int, choices=range(1, 21), metavar="1-20", help="send each test at least so often")
     testing.add_argument("--practice", action="store_true", help="with the kept answers of models and tools: free, without keys, and no tool runs. Only tests that have them")
     testing.add_argument("--agents", metavar="IDS", help="send the same tests to these agents too, such as writer,planner, and show all side by side")
     testing.add_argument("--with", dest="against", metavar="SIDE", help="with --compare: the second side, when it is not the agent as it is now")
@@ -644,7 +647,7 @@ def command() -> None:
         if options.practice and (options.agents or options.compare):
             parser.error("--practice does not compare")
         try:
-            raise SystemExit(asyncio.run(test(settings, agent, options.compare, options.against, options.agents, options.practice)))
+            raise SystemExit(asyncio.run(test(settings, agent, options.compare, options.against, options.agents, options.practice, options.times)))
         except KeyboardInterrupt:
             raise SystemExit(130) from None
     if options.command == "check":

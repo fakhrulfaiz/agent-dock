@@ -18,7 +18,7 @@ import { get, messageOf, of } from "@/lib/api"
 import { dock } from "@/lib/dock"
 import { duration, money, short } from "@/lib/format"
 import { lineOf } from "@/lib/objects"
-import { askedBy } from "@/lib/tests"
+import { askedBy, LIKELY, TIMES } from "@/lib/tests"
 import type { Agent, Case, Side, Trial, TrialSide } from "@/lib/types"
 import { cn } from "@/lib/utils"
 
@@ -35,14 +35,37 @@ const sideOf = ({ code, model, unchecked }: Chosen): Partial<Side> => ({
   ...(unchecked ? { unchecked } : {}),
 })
 
+export function TimesField(props: {
+  value: number
+  onChange: (times: number) => void
+}) {
+  return (
+    <Field label="Tries of each test">
+      {(id) => (
+        <NativeSelect
+          id={id}
+          value={props.value}
+          onChange={(e) => props.onChange(Number(e.target.value))}
+        >
+          {TIMES.map((n) => (
+            <NativeSelectOption key={n} value={n}>
+              {n}
+            </NativeSelectOption>
+          ))}
+        </NativeSelect>
+      )}
+    </Field>
+  )
+}
+
 /** `begin`: the version to look at, or "change" for the one that is not saved. */
 export function ChooseSides(props: {
   agent: Agent
   tests: Case[]
   begin: string
   busy: boolean
-  onStart: (sides: Partial<Side>[]) => void
-  onAgents: (others: string[]) => void
+  onStart: (sides: Partial<Side>[], times: number) => void
+  onAgents: (others: string[], times: number) => void
   onClose: () => void
 }) {
   const { agent, tests, begin } = props
@@ -52,6 +75,7 @@ export function ChooseSides(props: {
   const [problem, setProblem] = useState("")
   const [checked, setChecked] = useState(false)
   const [others, setOthers] = useState<string[]>([])
+  const [times, setTimes] = useState(1)
   const [sides, setSides] = useState<[Chosen, Chosen] | null>(null)
   useEffect(() => {
     let current = true
@@ -106,7 +130,8 @@ export function ChooseSides(props: {
     (one.model || agent.model) === (other.model || agent.model)
   const { messages, judged } = askedBy(
     tests,
-    others.length ? others.length + 1 : 2
+    others.length ? others.length + 1 : 2,
+    times
   )
   const mates = dock.agents.filter(
     (one) => one.id !== id && dock.kindOf(one).code !== false
@@ -222,13 +247,14 @@ export function ChooseSides(props: {
               {choose("Second", other, (to) => setSides([one, to]))}
             </div>
           )}
+          <TimesField value={times} onChange={setTimes} />
           <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
             <Button
               disabled={(same && !others.length) || props.busy}
               onClick={() =>
                 others.length
-                  ? props.onAgents(others)
-                  : props.onStart([sideOf(one), sideOf(other)])
+                  ? props.onAgents(others, times)
+                  : props.onStart([sideOf(one), sideOf(other)], times)
               }
             >
               Send {messages} messages
@@ -293,7 +319,7 @@ function sums(result: TrialSide["results"][number]) {
 
 /** Several agents with the same tests, a line for each. */
 function Totals({ sides }: { sides: TrialSide[] }) {
-  const most = Math.max(...sides.map((s) => s.passed))
+  const most = Math.max(...sides.map((s) => s.good))
   const known = (value: string | null | undefined) => value ?? "?"
   return (
     <Table>
@@ -314,10 +340,12 @@ function Totals({ sides }: { sides: TrialSide[] }) {
             <TableCell
               className={cn(
                 "text-right",
-                side.passed === most && most > 0 && "font-semibold text-ok"
+                side.good === most && most > 0 && "font-semibold text-ok"
               )}
             >
-              {side.passed} of {side.of}
+              {side.tries > side.of
+                ? `${side.good} of ${side.tries}`
+                : `${side.passed} of ${side.of}`}
             </TableCell>
             <TableCell className="text-right">
               {known(side.requests?.toString())}
@@ -376,6 +404,7 @@ export function SideResults(props: { agent: string; trial: Trial }) {
             </p>
             <p className="text-sm font-semibold tabular-nums">
               {side.passed} of {side.of} passed
+              {side.tries > side.of && `, ${side.good} of ${side.tries} tries`}
             </p>
             <p className="text-xs text-muted-foreground tabular-nums">
               {numbersOf(side).join(", ")}
@@ -383,6 +412,13 @@ export function SideResults(props: { agent: string; trial: Trial }) {
           </div>
         ))}
       </div>
+      {trial.chance !== null &&
+        sides[0].good !== sides[1].good &&
+        trial.chance > LIKELY && (
+          <p className="text-sm text-warn">
+            This difference can be chance. More tries of each test show more.
+          </p>
+        )}
       <ul className="grid gap-3">
         {(sides[0]?.results ?? []).map((_, row) => {
           const pair = sides.map((s) => s.results[row])

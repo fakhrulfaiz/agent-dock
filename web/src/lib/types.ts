@@ -473,6 +473,8 @@ export type Side = {
 export type TrialSide = Side & {
   passed: number
   of: number
+  good: number // tries that passed
+  tries: number
   // Of all tries together. Null: not known for one of them.
   seconds: number | null
   tokens: number | null
@@ -491,6 +493,7 @@ export type Trial = {
   sent: number // and those that are over
   results: TrialResult[]
   sides: TrialSide[] | null // two, when it compares
+  chance: number | null // how likely they differ this much without a reason
 }
 export type PastRun = {
   version: number | null // of the agent

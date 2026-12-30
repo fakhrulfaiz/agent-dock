@@ -88,7 +88,8 @@ class Provider:
                         provider.gone.set()
                     self.close_connection = True
                     return None
-                piece({"content": "there"})
+                # Its instructions and its tools show in the reply.
+                piece({"content": ("Bonjour" if "Speak French" in str(body["messages"][0]["content"]) else "there") + (" lookup" if "'lookup'" in str(body.get("tools")) else "")})
                 piece({}, "stop")
                 if (body.get("stream_options") or {}).get("include_usage"):
                     self.piece({**base, "object": "chat.completion.chunk", "choices": [], "usage": USAGE})

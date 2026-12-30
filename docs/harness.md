@@ -51,6 +51,13 @@ Each takes `allow`, `ask` or `off`. What is off is not sent to the model either.
 - Behind a fence, commands can write in the folder it works in and in `memory` only, so an agent cannot give itself more.
 - A subagent asks for the same things as the agent.
 
+## Is it any good?
+
+Write [tests](tests.md) for it. **Compare** under **Tests** runs them on two versions or two models, each test several times, with passed, cost and time. **Improve** has a coding agent
+[change one thing at a time](tests.md#improve-a-harness), and keeps what the tests say is better.
+
+In a test a harness may change files without a yes when it works in its own folder, as the test has a copy that is thrown away. In a folder of yours the question stays, and the test ends with it. Commands that ask end a test too.
+
 ## As a program of its own
 
 **Get as program** on the **Harness** tab makes your harness into a command. Choose its name, such as `reviewer`, and run the line it shows on the computer where you want it:

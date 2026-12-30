@@ -1,6 +1,6 @@
 # A harness of your own
 
-Status: steps 1 and 2 are done on 2026-12-30 with Deep Agents 0.7.58, see [harness.md](../harness.md). Steps 3 and 4 are planned.
+Status: done on 2026-12-30 with Deep Agents 0.7.58, see [harness.md](../harness.md) and [tests.md](../tests.md#improve-a-harness). What is left is in the [backlog](../backlog.md).
 
 A harness is the loop of a model and its tools with what long work needs around it: files, commands, skills, memory, subagents, approvals, and a summary when the conversation gets
 long. **New agent** gets one beside the graphs. It is built on [Deep Agents](https://docs.langchain.com/oss/python/deepagents.md) (MIT), which runs on LangGraph.
@@ -51,8 +51,8 @@ tools there. The steps of a run show the model, its tools and its subagents, and
 
 1. The starter, its files, the settings above, and the reply word by word. The model can be chosen for each message.
 2. The page.
-3. Compare: two versions on the same tests, with passed, cost and time, or the same version with two models. One conversation at a time proves little, so each test can run several times.
-4. Improve as [harness2](https://github.com/google-research/harness2) does: one change to how it works and one to what it knows, each on the same tests, then both together. Each
+3. Done 2026-12-30. Compare: two versions on the same tests, with passed, cost and time, or the same version with two models. One conversation at a time proves little, so each test can run several times.
+4. Done 2026-12-30 (`improving.py`). Improve as [harness2](https://github.com/google-research/harness2) does: one change to how it works and one to what it knows, each on the same tests, then both together. Each
    change names the moment in a run that it is for, and no change is an answer too. The lesson is kept with the agent. It has a limit in money, and a person saves the result.
 
 From harness2 we take the ideas. Its code is for benchmarks, with its own judge and OpenCode or Codex.

@@ -114,6 +114,8 @@ class Job:
 class Suggester:
     """The latest suggestions for each agent, in memory."""
 
+    failed = "No tests could be suggested for agent %s"
+
     def __init__(self, mender: Mender, helper: Helper, change: Callable[..., Awaitable]) -> None:
         self.mender, self.helper, self.change = mender, helper, change
         self.jobs: dict[str, Job] = {}
@@ -127,16 +129,20 @@ class Suggester:
         return job.for_page() if job else None
 
     def start(self, agent: Agent, wish: str) -> dict:
+        return self.begin(agent, Job(), lambda job: self._suggest(job, agent, wish), WORKING)
+
+    def begin(self, agent: Agent, job, work: Callable, working: str) -> dict:
+        """`work` returns why it came to nothing, or nothing."""
         if self.mender.closed:
             raise FileProblem("agent-dock is ending", 503)
         if self.running(agent.id):
-            raise FileProblem("It is thinking of tests already", 409)
+            raise FileProblem(working, 409)
         if self.mender.running(agent.id) or self.helper.busy(agent):
             raise FileProblem(BUSY, 409)
         if self.helper.state(agent)["choice"] is None:
             raise FileProblem("There is no coding agent on this computer. Add one under New agent first")
-        job = self.jobs[agent.id] = Job()
-        job.task = asyncio.create_task(self._work(job, agent, wish))
+        self.jobs[agent.id] = job
+        job.task = asyncio.create_task(self._work(job, agent, work))
         return job.for_page()
 
     async def stop(self, agent_id: str) -> None:
@@ -153,15 +159,15 @@ class Suggester:
     async def close(self) -> None:
         await asyncio.gather(*(self.stop(agent_id) for agent_id in list(self.jobs)))
 
-    async def _work(self, job: Job, agent: Agent, wish: str) -> None:
+    async def _work(self, job, agent: Agent, work: Callable) -> None:
         try:
-            job.why = await self._suggest(job, agent, wish)
+            job.why = await work(job)
         except asyncio.CancelledError:
             job.why = "Stopped"
         except (FileProblem, AgentError, Wrong) as problem:
             job.why = str(problem)
         except Exception:
-            log.exception("No tests could be suggested for agent %s", agent.id)
+            log.exception(self.failed, agent.id)
             job.why = "agent-dock could not go on. Its log says why"
         finally:
             job.running = False

@@ -45,12 +45,14 @@ def test_the_file_holds_the_harness_and_no_memory(made, tmp_path):
     folder = made.agent().directory
     (folder / "memory/MEMORY.md").write_text("Private", encoding="utf-8")
     (folder / ".env").write_text("MODEL_KEY=x", encoding="utf-8")
+    (folder / "tests.yaml").write_text("- message: hi\n", encoding="utf-8")
+    (folder / "lessons.md").write_text("Tried", encoding="utf-8")
     (folder / "agent.yaml").write_text((folder / "agent.yaml").read_text(encoding="utf-8") + f"folder: {json.dumps(str(tmp_path / 'project'))}\n", encoding="utf-8")
     name, data = product.made(made.agent(), "my-reviewer")
     (tmp_path / name).write_bytes(data)
     wheel = zipfile.ZipFile(tmp_path / name)
     inside = {one.removeprefix("harness_my_reviewer/files/"): wheel.read(one).decode() for one in wheel.namelist() if one.startswith("harness_my_reviewer/files/")}
-    assert {"harness.py", "agent.yaml", "instructions.md", "tools.py"} <= set(inside) and ".env" not in inside
+    assert {"harness.py", "agent.yaml", "instructions.md", "tools.py"} <= set(inside) and not {".env", "tests.yaml", "lessons.md"} & set(inside)
     assert "Private" not in inside["memory/MEMORY.md"] and "folder:" not in inside["agent.yaml"]
     with pytest.raises(FileProblem, match="small letters"):
         product.made(made.agent(), "My Reviewer")

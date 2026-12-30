@@ -446,8 +446,8 @@ class Program(App):
     # ---------- questions ----------
 
     async def ask(self, question: Ask) -> str:
-        self.asking = question
         await self.put(question)
+        self.asking = question  # only now do keys reach its choices
         self.show_status()
         try:
             return await question.answered

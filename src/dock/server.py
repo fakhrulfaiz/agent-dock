@@ -220,7 +220,7 @@ class Hosted:
     def __init__(self, settings: Settings, pool: Pool, agent: Agent, on_error: Callable[[str, dict], None], load: Callable = load_agent, traces: Traces | None = None) -> None:
         state = settings.state_dir
         self.ledger = Ledger(state / f"{agent.id}.dock.sqlite3", traces.of(agent.id, lambda: (load(settings.agents_dir, agent.id) or agent).name) if traces else None)
-        self.engine = create_async_engine(URL.create("sqlite+aiosqlite", database=str(state / f"{agent.id}.tasks.sqlite3")))
+        self.engine = create_async_engine(URL.create("sqlite+aiosqlite", database=str(state / f"{agent.id}.tasks.sqlite3")), connect_args={"timeout": 30})  # a slow computer with several runs needs more than 5 s
         self.store = DatabaseTaskStore(self.engine)
         note = (lambda agent: versions.note(state, agent)) if load is load_agent else (lambda agent: None)  # a copy has no versions of its own
         self.executor = DockExecutor(agent.id, settings, pool, self.ledger, on_error, self.fail_task, load, note)
@@ -395,6 +395,7 @@ def create_app(settings: Settings, token: str):
                 reaper.cancel()
             await studio.mender.close()  # first, as it stops its own messages
             await studio.suggester.close()
+            await studio.improver.close()
             await ways.close()
             tells.close()
             await helper.close()
