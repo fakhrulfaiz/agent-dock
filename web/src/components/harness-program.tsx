@@ -43,13 +43,13 @@ export function HarnessProgram({ agent }: { agent: Agent }) {
         render={
           <Button variant="outline">
             <SquareTerminalIcon />
-            Get as program
+            Get as CLI
           </Button>
         }
       />
       <DialogContent>
         <DialogHeader>
-          <DialogTitle>Get as program</DialogTitle>
+          <DialogTitle>Get as CLI</DialogTitle>
         </DialogHeader>
         {made ? (
           <div className="grid min-w-0 gap-4">

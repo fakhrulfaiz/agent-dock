@@ -1,6 +1,6 @@
 # A harness as a program
 
-Status: done on 2026-12-30. The guide is [harness.md](../harness.md#as-a-program-of-its-own).
+Status: done on 2026-12-30. The guide is [harness.md](../harness.md#as-a-cli).
 
 Agent dock is where a harness is made. What comes out is a command with its name, which works in the folder where it is started and does not need agent-dock.
 

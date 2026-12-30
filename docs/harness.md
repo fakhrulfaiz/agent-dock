@@ -58,9 +58,9 @@ Write [tests](tests.md) for it. **Compare** under **Tests** runs them on two ver
 
 In a test a harness may change files without a yes when it works in its own folder, as the test has a copy that is thrown away. In a folder of yours the question stays, and the test ends with it. Commands that ask end a test too.
 
-## As a program of its own
+## As a CLI
 
-**Get as program** on the **Harness** tab makes your harness into a command. Choose its name, such as `reviewer`, and run the line it shows on the computer where you want it:
+**Get as CLI** on the **Harness** tab makes your harness a CLI of its own. Choose its name, such as `reviewer`, and run the line it shows on the computer where you want it:
 
 ```bash
 uv tool install "https://…/agent_dock_harness_reviewer-….whl"
