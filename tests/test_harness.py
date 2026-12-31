@@ -286,3 +286,103 @@ def test_cli_scaffold_and_commands_endpoints(dock, tmp_path):
     )
     assert removed.status_code == 200, removed.text
     assert removed.json()["cli"]["commands"] == {}
+
+
+def test_skill_scripts_discovery_and_parts(agent, tmp_path):
+    outside = tmp_path / "outside.py"
+    outside.write_text("print('secret')\n", encoding="utf-8")
+
+    # Bundled skill with scripts, __pycache__, and an escaping symlink
+    write(agent, "skills/lint/SKILL.md", "---\nname: lint\ndescription: Lint code\n---\n")
+    write(agent, "skills/lint/scripts/check.py", "print('ok')\n")
+    write(agent, "skills/lint/scripts/sub/helper.sh", "echo ok\n")
+    write(agent, "skills/lint/scripts/__pycache__/check.cpython-312.pyc", "x")
+    (agent().directory / "skills/lint/scripts/escape.py").symlink_to(outside)
+
+    # Extra skill dir overriding 'lint' and adding 'deploy'
+    extra = tmp_path / "extra_skills"
+    (extra / "deploy/scripts").mkdir(parents=True)
+    (extra / "deploy/SKILL.md").write_text("---\nname: deploy\ndescription: Deploy\n---\n", encoding="utf-8")
+    (extra / "deploy/scripts/push.sh").write_text("echo push\n", encoding="utf-8")
+    (extra / "deploy/scripts/__pycache__").mkdir()
+    (extra / "deploy/scripts/__pycache__/ignored.pyc").write_text("x", encoding="utf-8")
+
+    bundled_only = harness.skill_scripts(agent().directory)
+    assert list(bundled_only) == ["lint"]
+    assert [os.path.basename(p) for p in bundled_only["lint"]] == ["check.py", "helper.sh"]
+    assert all(os.path.isabs(p) for p in bundled_only["lint"])
+
+    with_extra = harness.skill_scripts(agent().directory, [extra])
+    assert set(with_extra) == {"lint", "deploy"}
+    assert [os.path.basename(p) for p in with_extra["deploy"]] == ["push.sh"]
+
+    # parts(agent) includes relative script paths on skills that have scripts
+    write(agent, "skills/plain/SKILL.md", "---\nname: plain\ndescription: Plain\n---\n")
+    by_key = {one["key"]: one for one in harness.parts(agent())["parts"]}
+    assert by_key["skills/lint"]["scripts"] == ["skills/lint/scripts/check.py", "skills/lint/scripts/sub/helper.sh"]
+    assert "scripts" not in by_key["skills/plain"]
+
+
+def test_skill_scripts_env_and_prompt_injection(dock, tmp_path):
+    from dock import process
+    from dock.agents import load_agent
+
+    folder = tmp_path / "agents/helper"
+    skills_dir = folder / "skills"
+    (skills_dir / "audit/scripts").mkdir(parents=True)
+    (skills_dir / "audit/SKILL.md").write_text("---\nname: audit\ndescription: Audit files\n---\n", encoding="utf-8")
+    script_path = skills_dir / "audit/scripts/check.py"
+    script_path.write_text("print('audit-ok')\n", encoding="utf-8")
+
+    loaded = load_agent(tmp_path / "agents", "helper")
+    env = process.agent_env(loaded, tmp_path / "state")
+    assert env["DOCK_SKILLS_DIR"] == str(skills_dir.resolve())
+
+    # Allow commands (ask) and invoke execute using $DOCK_SKILLS_DIR
+    assert dock.http.put("/agents/helper/harness", json={"changes": [{"part": "commands", "level": "ask"}]}).status_code == 200
+    cmd = 'python -c "import os; print(os.environ.get(\'DOCK_SKILLS_DIR\', \'\'))"'
+    got = dock.http.post("/agents/helper/invoke", json={"input": f"use execute {json.dumps({'command': cmd})}"}, timeout=280).json()
+    if got.get("question"):
+        got = dock.http.post("/agents/helper/invoke", json={"input": "yes", "conversation": got["conversation"]}, timeout=280).json()
+    assert got.get("output") == "Hello there", got
+
+    system_msg = str(dock.provider.asked[-1]["body"]["messages"][0])
+    assert "## Skill scripts" in system_msg
+    assert str(script_path.resolve()) in system_msg
+    tool_result = str(dock.provider.asked[-1]["body"]["messages"][-1]["content"])
+    assert str(skills_dir.resolve()) in tool_result
+
+
+@pytest.mark.anyio
+async def test_session_ready_passes_dock_skills_dir(tmp_path, monkeypatch):
+    from dock import terminal
+
+    agent_dir = tmp_path / "agents/helper"
+    for name, text in kinds.files_for("harness", "helper", FORM).items():
+        (agent_dir / name).parent.mkdir(parents=True, exist_ok=True)
+        (agent_dir / name).write_text(text, encoding="utf-8")
+    skills_dir = agent_dir / "skills"
+    (skills_dir / "audit/scripts").mkdir(parents=True)
+    (skills_dir / "audit/SKILL.md").write_text("---\nname: audit\ndescription: Audit\n---\n", encoding="utf-8")
+
+    captured = {}
+
+    class FakeWorker:
+        alive = True
+        version = ""
+
+        def __init__(self, agent, servers):
+            self.agent = agent
+
+        async def start(self, checkpoint, extra_env=None):
+            captured["extra_env"] = dict(extra_env or {})
+
+    async def yes(*_) -> bool:
+        return True
+
+    monkeypatch.setattr(terminal, "Worker", FakeWorker)
+    work = tmp_path / "work"
+    work.mkdir()
+    session = terminal.Session(tmp_path / "agents", "helper", work, tmp_path / "state", yes, yes)
+    await session.ready()
+    assert captured["extra_env"]["DOCK_SKILLS_DIR"] == str(skills_dir.resolve())

@@ -230,11 +230,57 @@ def _skill_sources() -> list[str] | None:
     return sources or None
 
 
+def _skill_scripts() -> dict[str, list[str]]:
+    """Absolute paths to scripts in enabled bundled skills and extra skill dirs."""
+    found: dict[str, list[str]] = {}
+    roots = [(HERE / "skills", True), *((d, False) for d in _extra_skill_dirs())]
+    for root, check_off in roots:
+        if not root.is_dir():
+            continue
+        for skill_dir in sorted(root.iterdir()):
+            if skill_dir.name.startswith(".") or not skill_dir.is_dir():
+                continue
+            if check_off and f"skills/{skill_dir.name}" in OFF:
+                continue
+            scripts_dir = skill_dir / "scripts"
+            if not scripts_dir.is_dir():
+                continue
+            skill_resolved = skill_dir.resolve()
+            if not scripts_dir.resolve().is_relative_to(skill_resolved):
+                continue
+            scripts: list[str] = []
+            for base, dirs, names in os.walk(scripts_dir):
+                dirs[:] = sorted(d for d in dirs if d != "__pycache__" and not d.startswith("."))
+                for name in sorted(names):
+                    if name.startswith("."):
+                        continue
+                    candidate = Path(base) / name
+                    try:
+                        resolved = candidate.resolve()
+                    except OSError:
+                        continue
+                    if resolved.is_relative_to(skill_resolved) and resolved.is_file():
+                        scripts.append(str(resolved))
+            if scripts:
+                found[skill_dir.name] = scripts
+    return found
+
+
+def _system_prompt() -> str:
+    base = (HERE / "instructions.md").read_text(encoding="utf-8").strip()
+    scripts = _skill_scripts()
+    if not scripts:
+        return base
+    lines = [f"- {name}: {', '.join(paths)}" for name, paths in sorted(scripts.items())]
+    note = "## Skill scripts\nRun skill scripts via `execute` using their exact path:\n" + "\n".join(lines)
+    return f"{base}\n\n{note}" if base else note
+
+
 ASKS = [tool for group, tools in GROUPS.items() if LEVELS[group] == "ask" for tool in tools] + [name for name in TOOLS if may(name, "tools", "allow") == "ask"]
 agent = create_deep_agent(
     limited(chat_model(MODEL)),
     [*TOOLS.values(), *_bg_tools(), *mcp_tools()],
-    system_prompt=(HERE / "instructions.md").read_text(encoding="utf-8").strip(),
+    system_prompt=_system_prompt(),
     middleware=[ChosenModel()],
     subagents=subagents(),
     skills=_skill_sources(),

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from pathlib import Path
+
 from dock import fence, harness, starters
 from dock.edit.langgraph import TOOL
 from dock.kinds.acp import check_folder, folder_of
@@ -47,8 +49,15 @@ def made(agent_id: str, data: dict) -> dict[str, str]:
     return files
 
 
+def environment(agent, state: Path) -> dict[str, str]:
+    if agent.there:
+        return {}
+    skills_dir = agent.directory.resolve() / "skills"
+    return {"DOCK_SKILLS_DIR": str(skills_dir)} if skills_dir.is_dir() else {}
+
+
 KIND = Kind(
-    name="Deep Agents", icon="langgraph", adapter="_dock_deepagents", file="harness.py", shared=True, again=True, harness=True, check=check, needs=needs, packages=tuple(PACKAGES),
+    name="Deep Agents", icon="langgraph", adapter="_dock_deepagents", file="harness.py", shared=True, again=True, harness=True, check=check, needs=needs, packages=tuple(PACKAGES), environment=environment,
     apart=("work", "memory"), sources=(".py", ".yaml", ".yml", ".toml", ".md"), docs="https://docs.langchain.com/_llms/agent-runtime/build/python.txt",
     tools_note="It gets them by itself.", settings=(Setting("folder", "Folder it works in", "work", folder=True),),
     starters=(Starter("harness", "Harness", made, form="prompt", architecture="Harness", picture=(("start", "model"), ("model", "tools"), ("model", "subagents"), ("tools", "model"), ("subagents", "model"), ("model", "end")),

@@ -137,7 +137,17 @@ def parts(agent, mcp_tools: dict | None = None) -> dict:
         folder, *rest = path.split("/")
         if folder == "skills" and len(rest) == 2 and rest[1] == "SKILL.md":
             about = str(head(texts(path))[0].get("description") or "")
-            add(f"skills/{rest[0]}", "skills", rest[0], about, path, len(rest[0]) + len(about) + 60, files=sum(one.startswith(f"skills/{rest[0]}/") for one in there))
+            scripts = sorted(one for one in there if one.startswith(f"skills/{rest[0]}/scripts/"))
+            add(
+                f"skills/{rest[0]}",
+                "skills",
+                rest[0],
+                about,
+                path,
+                len(rest[0]) + len(about) + 60,
+                files=sum(one.startswith(f"skills/{rest[0]}/") for one in there),
+                **({"scripts": scripts} if scripts else {}),
+            )
         elif folder == "subagents" and len(rest) == 1 and rest[0].endswith(".md"):
             about = str(head(texts(path))[0].get("description") or "")
             add(f"subagents/{rest[0][:-3]}", "subagents", rest[0][:-3], about, path, len(rest[0]) + len(about))
@@ -307,6 +317,44 @@ def extra_skill_dirs(state_dir: Path | None, folder: Path | None = None, command
         if proj_skills.is_dir():
             dirs.append(proj_skills)
     return dirs
+
+
+def skill_scripts(agent_dir: Path, extra_dirs: list[Path] | None = None) -> dict[str, list[str]]:
+    """Discover runnable script files under skills/<name>/scripts/ and extra skill dirs.
+
+    Skips `__pycache__`, hidden entries, and symlinks that resolve outside the skill directory.
+    Later layers override earlier ones by skill name.
+    """
+    found: dict[str, list[str]] = {}
+    roots = [Path(agent_dir) / "skills", *(Path(d) for d in (extra_dirs or ()))]
+    for root in roots:
+        if not root.is_dir():
+            continue
+        for skill_dir in sorted(root.iterdir()):
+            if skill_dir.name.startswith(".") or not skill_dir.is_dir():
+                continue
+            scripts_dir = skill_dir / "scripts"
+            if not scripts_dir.is_dir():
+                continue
+            skill_resolved = skill_dir.resolve()
+            if not scripts_dir.resolve().is_relative_to(skill_resolved):
+                continue
+            scripts: list[str] = []
+            for base, dirs, names in os.walk(scripts_dir):
+                dirs[:] = sorted(d for d in dirs if d != "__pycache__" and not d.startswith("."))
+                for name in sorted(names):
+                    if name.startswith("."):
+                        continue
+                    candidate = Path(base) / name
+                    try:
+                        resolved = candidate.resolve()
+                    except OSError:
+                        continue
+                    if resolved.is_relative_to(skill_resolved) and resolved.is_file():
+                        scripts.append(str(resolved))
+            if scripts:
+                found[skill_dir.name] = scripts
+    return found
 
 
 def list_runtime_skills(agent_dir: Path, state_dir: Path | None, folder: Path | None = None, command: str | None = None) -> list[dict]:

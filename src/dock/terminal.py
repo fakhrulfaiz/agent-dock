@@ -485,6 +485,8 @@ class Session:
         }
         if extra_skills_env:
             extra_env["DOCK_EXTRA_SKILLS"] = extra_skills_env
+        if agent.kind.harness and (skills_dir := agent.directory.resolve() / "skills").is_dir():
+            extra_env["DOCK_SKILLS_DIR"] = str(skills_dir)
         if self.plan_mode:
             extra_env["DOCK_PLAN_MODE"] = "1"
         self._extra_skills_env = extra_skills_env
