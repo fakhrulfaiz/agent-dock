@@ -18,6 +18,7 @@ import sys
 import tempfile
 import time
 import zipfile
+from collections.abc import Callable
 from dataclasses import asdict
 from importlib import metadata
 from pathlib import Path
@@ -32,6 +33,9 @@ COMMAND = re.compile(r"[a-z][a-z0-9]*(-[a-z0-9]+)*")
 LEFT_OUT = {"page", "skills", "__pycache__"}  # of agent-dock: the web page, and what coding agents read
 STAMP = "stamp.json"
 SETTINGS = "harness.yaml"
+UPDATE_CHECK_FILE = "update-check.json"
+UPDATE_CHECK_TTL = 24 * 3600
+UPDATE_CHECK_TIMEOUT = 1.5
 
 
 # ---------- making the file ----------
@@ -225,6 +229,88 @@ def update(about: dict, home: Path) -> None:
     os.execv(uv, install)  # takes the place of this program, whose files it replaces
 
 
+def _update_target(stamp: dict) -> tuple[str, str | None] | None:
+    raw = stamp.get("updates") or stamp.get("update")
+    if isinstance(raw, dict):
+        url, key = raw.get("address"), raw.get("key")
+    elif isinstance(raw, str):
+        url, key = raw, None
+    else:
+        return None
+    if not isinstance(url, str) or not url:
+        return None
+    return url, key if isinstance(key, str) and key else None
+
+
+def _fetch_update(url: str, stamp: dict, key: str | None) -> dict | None:
+    import httpx
+
+    headers = {"Authorization": f"Bearer {key}"} if key else {}
+    params = {"mark": stamp["mark"], "from": url} if stamp.get("mark") else {}
+    response = httpx.get(url, params=params or None, headers=headers or None, timeout=UPDATE_CHECK_TIMEOUT)
+    if response.status_code == 204:
+        return {"version": stamp.get("version")}
+    if response.status_code != 200:
+        return None
+    if response.headers.get("content-type", "").startswith("application/json"):
+        data = response.json()
+        return data if isinstance(data, dict) else None
+    name = response.headers.get("x-name", "")
+    if name.endswith(".whl"):
+        parts = name[:-4].split("-")
+        return {"version": parts[1] if len(parts) >= 3 and parts[1] else name}
+    try:
+        data = response.json()
+        return data if isinstance(data, dict) else None
+    except ValueError:
+        return None
+
+
+def check_update(
+    stamp: dict,
+    state_dir: Path,
+    fetch: Callable[[str], dict] | None = None,
+    now: float | None = None,
+) -> str | None:
+    """Checks for a newer CLI version once every 24 hours and returns a notice line if one exists."""
+    command, current, target = stamp.get("command"), stamp.get("version"), _update_target(stamp)
+    if not isinstance(command, str) or not command or not isinstance(current, str) or not current or target is None:
+        return None
+    now_ts = time.time() if now is None else float(now)
+    cache_file = Path(state_dir) / UPDATE_CHECK_FILE
+    latest: str | None = None
+    try:
+        cached = json.loads(cache_file.read_text(encoding="utf-8"))
+        if isinstance(cached, dict):
+            checked_at, cached_latest = cached.get("checked_at"), cached.get("latest")
+            if isinstance(checked_at, (int, float)) and isinstance(cached_latest, str) and cached_latest and 0 <= (now_ts - checked_at) < UPDATE_CHECK_TTL:
+                latest = cached_latest
+    except (OSError, ValueError, TypeError):
+        pass
+    if latest is None:
+        url, key = target
+        try:
+            result = fetch(url) if fetch is not None else _fetch_update(url, stamp, key)
+        except Exception:
+            return None
+        if not isinstance(result, dict):
+            return None
+        candidate = result.get("version")
+        if not isinstance(candidate, str) or not candidate:
+            return None
+        latest = candidate
+        try:
+            cache_file.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+            partial = cache_file.with_suffix(".new")
+            partial.write_text(json.dumps({"checked_at": now_ts, "latest": latest}), encoding="utf-8")
+            system.retry(os.replace, partial, cache_file)
+        except OSError:
+            pass
+    if latest != current:
+        return f"Update available \u2014 run {command} update"
+    return None
+
+
 def uninstall(about: dict, home: Path) -> None:
     """Takes the command away, and its data when the person says so. Ends the program."""
     import subprocess
@@ -354,5 +440,7 @@ def main(package: Path) -> None:
 
     logging.basicConfig(filename=home / "log.txt", level=logging.WARNING)
     from dock.screen import Program
+    from dock.terminal import start_update_check
 
+    start_update_check(about, settings.state_dir)
     Program(about["name"], settings.agents_dir, about["id"], folder, settings.state_dir, options.message, options.model, options.goes_on, look=about.get("look"), runs=about.get("runs")).run()

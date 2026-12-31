@@ -11,7 +11,9 @@ import logging
 import os
 import re
 import secrets
+import sys
 import tempfile
+import threading
 import time
 import uuid
 from collections.abc import AsyncIterator, Awaitable, Callable
@@ -555,3 +557,25 @@ class Trusted:
         partial = self.file.with_suffix(f".{time.time_ns()}")
         partial.write_text(json.dumps(sorted({*self._read(), str(folder.resolve())})), encoding="utf-8")
         system.retry(os.replace, partial, self.file)
+
+
+def start_update_check(
+    stamp: dict,
+    state_dir: Path,
+    emit: Callable[[str], None] | None = None,
+    fetch: Callable[[str], dict] | None = None,
+) -> threading.Thread:
+    """Checks for a CLI update on a daemon thread and prints the notice line once if available."""
+    printed = False
+
+    def _run() -> None:
+        nonlocal printed
+        from dock.product import check_update
+
+        if (notice := check_update(stamp, state_dir, fetch=fetch)) and not printed:
+            printed = True
+            (emit or (lambda text: print(text, file=sys.stderr, flush=True)))(notice)
+
+    thread = threading.Thread(target=_run, daemon=True)
+    thread.start()
+    return thread

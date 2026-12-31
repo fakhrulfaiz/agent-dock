@@ -499,3 +499,70 @@ def test_hooks_and_multi_turn_rewind(tmp_path):
     assert done == [str(target)] and left == [] and target.read_text(encoding="utf-8") == "v0"
     assert undo.turns("c1") == []
     undo.close()
+
+
+def test_check_update_caches_and_reports_newer(tmp_path):
+    calls = []
+
+    def fake_fetch(url):
+        calls.append(url)
+        return {"version": "v2"}
+
+    stamp = {"command": "helper", "updates": "http://127.0.0.1:8790", "version": "v1"}
+    notice = product.check_update(stamp, tmp_path, fetch=fake_fetch, now=1000.0)
+    assert notice == "Update available — run helper update"
+    assert len(calls) == 1
+    # Cached within 24h: no second network call
+    assert product.check_update(stamp, tmp_path, fetch=fake_fetch, now=2000.0) == notice
+    assert len(calls) == 1
+    # Returns None when already up to date
+    same = product.check_update({**stamp, "version": "v2"}, tmp_path, fetch=fake_fetch, now=100_000.0)
+    assert same is None
+    # Swallows network errors cleanly
+    def broken(_url):
+        raise OSError("network down")
+
+    assert product.check_update(stamp, tmp_path / "err", fetch=broken, now=1000.0) is None
+    # Returns None when updates not configured
+    assert product.check_update({"command": "helper", "version": "v1"}, tmp_path / "none") is None
+
+
+def test_start_update_check_runs_on_daemon_thread(tmp_path, capsys):
+    stamp = {"command": "helper", "updates": "http://127.0.0.1:8790", "version": "v1"}
+    thread = terminal.start_update_check(stamp, tmp_path, fetch=lambda _url: {"version": "v2"})
+    assert thread.daemon is True
+    thread.join(timeout=2)
+    assert capsys.readouterr().err.strip() == "Update available — run helper update"
+
+
+def test_check_update_http_timeout_and_about_format(tmp_path, monkeypatch):
+    import httpx
+
+    seen = {}
+
+    class FakeResponse:
+        def __init__(self, status_code, headers=None, data=None):
+            self.status_code = status_code
+            self.headers = headers or {}
+            self._data = data
+
+        def json(self):
+            return self._data
+
+    def fake_get(url, params=None, headers=None, timeout=None):
+        seen["url"], seen["params"], seen["headers"], seen["timeout"] = url, params, headers, timeout
+        return FakeResponse(200, {"content-type": "application/octet-stream", "x-name": "agent_dock_harness_helper-2026.12.31.999-py3-none-any.whl"})
+
+    monkeypatch.setattr(httpx, "get", fake_get)
+    (tmp_path / "update-check.json").write_text("{corrupt", encoding="utf-8")
+    about = {"command": "helper", "version": "2026.12.30.1", "mark": "m1", "update": {"address": "http://127.0.0.1:8790/programs/latest", "key": "cli_secret"}}
+    assert product.check_update(about, tmp_path, now=1000.0) == "Update available — run helper update"
+    assert seen["timeout"] == 1.5
+    assert seen["headers"] == {"Authorization": "Bearer cli_secret"}
+    assert seen["params"] == {"mark": "m1", "from": "http://127.0.0.1:8790/programs/latest"}
+
+    # HTTP timeout or 204 returns None cleanly
+    monkeypatch.setattr(httpx, "get", lambda *a, **kw: (_ for _ in ()).throw(httpx.TimeoutException("slow")))
+    assert product.check_update(about, tmp_path / "timeout", now=1000.0) is None
+    monkeypatch.setattr(httpx, "get", lambda *a, **kw: FakeResponse(204))
+    assert product.check_update(about, tmp_path / "uptodate", now=1000.0) is None
