@@ -6,8 +6,10 @@ what it says is not trusted: only packages that many use are added, and never a 
 
 from __future__ import annotations
 
+import ast
 import json
 import re
+import sys
 import tomllib
 from collections.abc import Callable
 from functools import cache
@@ -52,7 +54,7 @@ def modules() -> dict[str, str]:
 
 def fix(project: Project, problem: str, has_value: Callable[[str], bool]) -> str | None:
     """Changes the files for this problem. Gives what was done, in a few words, or None when it knows nothing to do."""
-    for one in (_module, _asked, _built, _clash):
+    for one in (_module, _asked, _built, _clash, _wrap_entry):
         if done := one(project, problem):
             return done
     return _variables(project, problem, has_value)
@@ -76,14 +78,28 @@ def listed(project: Project) -> list[str] | None:
     return [one for one in found if isinstance(one, str)] if isinstance(found, list) else None
 
 
+def _gcp_package(module: str) -> str | None:
+    if not module.startswith("google.cloud."):
+        return None
+    sub = module.split(".")[2]
+    base = re.sub(r"_v[0-9]\w*$", "", sub)
+    for name in (f"google.cloud.{sub}", f"google.cloud.{base}"):
+        if (mapped := modules().get(name)) and mapped in known():
+            return mapped
+    candidate = f"google-cloud-{plain(base)}"
+    return candidate if candidate in known() else None
+
+
 def _module(project: Project, problem: str) -> str | None:
     if not (said := MODULE.search(problem)) or said[1].split(".")[0] in USUAL or own(project, said[1]):
         return None
     if said[1] == "google.cloud":  # each part of it is a package, such as google-cloud-storage
         text = "\n".join(project.read(one["path"]) or "" for one in files.listing(project.root) if one["path"].endswith(".py"))
-        found = [f"google-cloud-{plain(re.sub(r'_v[0-9]\w*$', '', a or b))}" for a, b in re.findall(r"^\s*(?:from google\.cloud import (\w+)|(?:from|import) google\.cloud\.(\w+))", text, re.MULTILINE)]
-        package = next((one for one in dict.fromkeys(found) if one in known()), None)
+        found = [pkg for a, b in re.findall(r"^\s*(?:from google\.cloud import (\w+)|(?:from|import) google\.cloud\.(\w+))", text, re.MULTILINE) if (pkg := _gcp_package(f"google.cloud.{a or b}"))]
+        package = next(iter(dict.fromkeys(found)), None)
         return add(project, elsewhere(project, package) or package) if package else None
+    if said[1].startswith("google.cloud.") and (package := _gcp_package(said[1])):
+        return add(project, elsewhere(project, package) or package)
     parts = said[1].split(".")
     for many in range(len(parts), 0, -1):  # google.genai is google-genai
         name = ".".join(parts[:many])
@@ -180,8 +196,12 @@ def _built(project: Project, problem: str) -> str | None:
 
 def _clash(project: Project, problem: str) -> str | None:
     """Versions that do not go together: those the message names may be newer than the project says."""
+    if CLASHES not in problem:
+        return None
+    if project.read("pyproject.toml") is None:
+        return _relax_freeze(project, problem)
     have = listed(project)
-    if CLASHES not in problem or not have or project.read("pyproject.toml") is None:
+    if not have:
         return None
     named = {plain(one) for one in re.findall(r"([A-Za-z0-9][\w.-]*?)(?:\[[^\]]*\])?(?:[=<>~!]=|[<>])", problem)}
     if any(one.startswith(FAMILY) for one in named):  # each release of one asks for a near one of the others
@@ -193,6 +213,63 @@ def _clash(project: Project, problem: str) -> str | None:
     return f"Lets {', '.join(freed[:6])}{f' and {len(freed) - 6} more' if len(freed) > 6 else ''} be newer" if freed and _set(project, lines) else None
 
 
+def _resolve_import(name: str, mod_map: dict[str, str], pkg_set: frozenset[str], existing: set[str]) -> str | None:
+    if pkg := _gcp_package(name):
+        return pkg
+    parts = name.split(".")
+    for many in range(len(parts), 0, -1):
+        sub = ".".join(parts[:many])
+        pkg = mod_map.get(sub) or plain(sub)
+        if pkg in pkg_set or pkg in existing:
+            return pkg
+    return None
+
+
+def _imported_packages(project: Project, existing: set[str]) -> list[str]:
+    mod_map, pkg_set = modules(), known()
+    found: list[str] = []
+    for one in files.listing(project.root):
+        if not one["path"].endswith(".py"):
+            continue
+        try:
+            tree = ast.parse(project.read(one["path"]) or "")
+        except (FileProblem, SyntaxError):
+            continue
+        for node in ast.walk(tree):
+            names: list[str] = []
+            if isinstance(node, ast.Import):
+                names = [alias.name for alias in node.names]
+            elif isinstance(node, ast.ImportFrom) and node.level == 0 and node.module:
+                names = [f"{node.module}.{alias.name}" if node.module == "google.cloud" else node.module for alias in node.names]
+            for name in names:
+                top = name.split(".")[0]
+                if top in sys.stdlib_module_names or own(project, top):
+                    continue
+                if pkg := _resolve_import(name, mod_map, pkg_set, existing):
+                    found.append(pkg)
+    return list(dict.fromkeys(found))
+
+
+def _relax_freeze(project: Project, problem: str) -> str | None:
+    """An old pip-freeze requirements.txt (>60% == pins) is replaced by unpinned top-level imports."""
+    if CLASHES not in problem or (req := project.read("requirements.txt")) is None:
+        return None
+    req_lines = [s for line in req.splitlines() if (s := line.split("#", 1)[0].strip()) and not s.startswith("-")]
+    if not req_lines:
+        return None
+    pinned = sum(1 for line in req_lines if "==" in line.split(";", 1)[0])
+    if pinned / len(req_lines) <= 0.6:
+        return None
+    packages = _imported_packages(project, {package_of(line) for line in req_lines})
+    if not packages:
+        return None
+    changed = "\n".join(packages) + "\n"
+    if changed == req:
+        return None
+    project.write("requirements.txt", changed)
+    return f"Unpinned {', '.join(packages[:6])}{f' and {len(packages) - 6} more' if len(packages) > 6 else ''} in requirements.txt"
+
+
 def loosened(line: str) -> str:
     """`gradio==5.4.0` as `gradio>=5.4.0`, without what is ruled out above it."""
     line = re.sub(r"\s*\(([^)]*)\)", r"\1", line)
@@ -201,6 +278,65 @@ def loosened(line: str) -> str:
         return line
     oldest = [re.sub(r"\.\*$", "", version) for sign, version in re.findall(r"(===?|~=|>=|>)\s*([\w.*+-]+)", said[2])]
     return f"{said[1].strip()}{f'>={oldest[0]}' if oldest else ''}{said[3] or ''}" if re.search(r"==|~=|<", said[2]) else line
+
+
+# ---------- entry ----------
+
+_ENTRY_PROBLEM = re.compile(r"\b(not a runnable|not runnable|is a class|is a function|is a factory|not callable|cannot be run)\b", re.IGNORECASE)
+
+
+def _takes_zero_args(args: ast.arguments, *, is_method: bool = False) -> bool:
+    positional = len(args.posonlyargs) + len(args.args)
+    required_pos = positional - len(args.defaults)
+    if is_method:
+        if positional == 0:
+            return False
+        required_pos = max(0, required_pos - 1)
+    return required_pos == 0 and not any(d is None for d in args.kw_defaults)
+
+
+def _is_dataclass(dec: ast.expr) -> bool:
+    target = dec.func if isinstance(dec, ast.Call) else dec
+    return (isinstance(target, ast.Name) and target.id == "dataclass") or (isinstance(target, ast.Attribute) and target.attr == "dataclass")
+
+
+def _can_instantiate(node: ast.stmt) -> bool:
+    if isinstance(node, ast.FunctionDef):
+        return _takes_zero_args(node.args)
+    if isinstance(node, ast.ClassDef):
+        init = next((s for s in node.body if isinstance(s, ast.FunctionDef) and s.name == "__init__"), None)
+        if init is not None:
+            return _takes_zero_args(init.args, is_method=True)
+        if any(_is_dataclass(d) for d in node.decorator_list):
+            return all(s.value is not None for s in node.body if isinstance(s, ast.AnnAssign) and isinstance(s.target, ast.Name))
+        return True
+    return False
+
+
+def _wrap_entry(project: Project, problem: str) -> str | None:
+    """Wraps a zero-arg class or factory entry in dock_entry.py without an LLM."""
+    if not _ENTRY_PROBLEM.search(problem) or (yaml_text := project.read("agent.yaml")) is None:
+        return None
+    try:
+        cfg = yaml.safe_load(yaml_text)
+    except (yaml.YAMLError, AttributeError):
+        return None
+    entry = cfg.get("entry") if isinstance(cfg, dict) else None
+    if not isinstance(entry, str) or ":" not in entry or entry == "dock_entry:agent":
+        return None
+    module_name, _, target_name = entry.partition(":")
+    if not (module_file := project.module(module_name)) or (src := project.read(module_file)) is None:
+        return None
+    try:
+        tree = ast.parse(src)
+    except SyntaxError:
+        return None
+    node = next((s for s in tree.body if isinstance(s, (ast.ClassDef, ast.FunctionDef)) and s.name == target_name), None)
+    if node is None or not _can_instantiate(node):
+        return None
+    project.write("dock_entry.py", f"from {module_name} import {target_name}\n\nagent = {target_name}()\n")
+    project.write("agent.yaml", starters.with_setting(yaml_text, "entry", "dock_entry:agent"))
+    return f"Wrapped {entry} in dock_entry.py"
 
 
 # ---------- variables ----------

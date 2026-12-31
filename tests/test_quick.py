@@ -7,12 +7,20 @@ from types import SimpleNamespace
 
 import pytest
 
+from dock import quick
 from dock.edit import Project
 from dock.helper import Helper
 from dock.mending import Job, Mender
 from dock.quick import choice, fix, loosened
 from test_mending import asked, ended, new, press, state  # noqa: F401
 from test_connect import TALK
+
+
+def make_project(tmp_path, files):
+    for path, text in files.items():
+        (tmp_path / path).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / path).write_text(text, encoding="utf-8")
+    return Project(tmp_path)
 
 
 def after(folder, problem, packages=("rich",), more="", files=None, has=()):
@@ -125,3 +133,63 @@ def test_coding_agent_is_told_what_free_repairs_already_tried(new):  # noqa: F81
     assert done["end"] == "repaired" and done["did"] == ["Asks for SIGN_SECRET"], done
     [prompt] = asked(place)
     assert "Already repaired without a coding agent" in prompt and "Asks for SIGN_SECRET" in prompt and "nothing_like_this" in prompt
+
+
+def test_quick_maps_google_cloud_submodules(tmp_path):
+    proj = make_project(tmp_path, {"pyproject.toml": '[project]\nname="a"\nversion="0.1"\ndependencies=[]\n'})
+    done = quick.fix(proj, "No module named 'google.cloud.bigquery'", lambda _: False)
+    assert done and "google-cloud-bigquery" in proj.read("pyproject.toml")
+    proj2 = make_project(tmp_path / "b", {"pyproject.toml": '[project]\nname="b"\nversion="0.1"\ndependencies=[]\n'})
+    assert quick.fix(proj2, "No module named 'google.cloud.secretmanager'", lambda _: False)
+    assert "google-cloud-secret-manager" in proj2.read("pyproject.toml")
+    assert quick._gcp_package("google.cloud.pubsub_v1") == "google-cloud-pubsub"
+
+
+def test_quick_relaxes_unresolvable_pip_freeze(tmp_path):
+    proj = make_project(tmp_path, {
+        "agent.py": "import httpx\n",
+        "requirements.txt": "httpx==0.1.0\nold-broken-transitive==9.9.9\nanother-pin==1.2.3\n",
+    })
+    done = quick.fix(proj, quick.CLASHES + ": old-broken-transitive==9.9.9", lambda _: False)
+    assert done
+    deps = proj.read("requirements.txt")
+    assert "httpx" in deps and "old-broken-transitive" not in deps
+    # <= 60% pinned is left untouched
+    proj2 = make_project(tmp_path / "b", {
+        "agent.py": "import httpx\n",
+        "requirements.txt": "httpx\nrich\nold-broken-transitive==9.9.9\n",
+    })
+    assert quick.fix(proj2, quick.CLASHES + ": old-broken-transitive==9.9.9", lambda _: False) is None
+
+
+def test_quick_wraps_class_entry_without_llm(tmp_path):
+    proj = make_project(tmp_path, {
+        "agent.yaml": "name: a\nframework: langgraph\nentry: app:MyAgent\n",
+        "app.py": "class MyAgent:\n    def __init__(self):\n        pass\n    def invoke(self, x):\n        return x\n",
+    })
+    done = quick.fix(proj, "app:MyAgent is a class, not a runnable agent", lambda _: False)
+    assert done and "dock_entry:agent" in proj.read("agent.yaml")
+    assert "MyAgent()" in (proj.read("dock_entry.py") or "")
+
+    # Zero-arg factory function
+    proj_fn = make_project(tmp_path / "fn", {
+        "agent.yaml": "name: a\nframework: langgraph\nentry: app:build_agent\n",
+        "app.py": "def build_agent(mode='fast'):\n    return object()\n",
+    })
+    assert quick.fix(proj_fn, "app:build_agent is a function, not a runnable agent", lambda _: False)
+    assert "dock_entry:agent" in proj_fn.read("agent.yaml") and "build_agent()" in (proj_fn.read("dock_entry.py") or "")
+
+    # @dataclass with defaults
+    proj_dc = make_project(tmp_path / "dc", {
+        "agent.yaml": "name: a\nframework: langgraph\nentry: app:CfgAgent\n",
+        "app.py": "from dataclasses import dataclass\n@dataclass\nclass CfgAgent:\n    name: str = 'x'\n",
+    })
+    assert quick.fix(proj_dc, "app:CfgAgent is a class, not a runnable agent", lambda _: False)
+    assert "CfgAgent()" in (proj_dc.read("dock_entry.py") or "")
+
+    # Required args -> not wrapped
+    proj_req = make_project(tmp_path / "req", {
+        "agent.yaml": "name: a\nframework: langgraph\nentry: app:NeedArg\n",
+        "app.py": "class NeedArg:\n    def __init__(self, key):\n        self.key = key\n",
+    })
+    assert quick.fix(proj_req, "app:NeedArg is a class, not a runnable agent", lambda _: False) is None
