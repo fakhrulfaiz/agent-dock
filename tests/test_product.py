@@ -566,3 +566,109 @@ def test_check_update_http_timeout_and_about_format(tmp_path, monkeypatch):
     assert product.check_update(about, tmp_path / "timeout", now=1000.0) is None
     monkeypatch.setattr(httpx, "get", lambda *a, **kw: FakeResponse(204))
     assert product.check_update(about, tmp_path / "uptodate", now=1000.0) is None
+
+
+def test_program_queues_messages_while_starting_and_busy(made, tmp_path):
+    """Messages typed during 'Getting ready' or while busy are queued and sent automatically; Esc and /new clear the queue."""
+    project = tmp_path / "project"
+    state = tmp_path / "state"
+    terminal.Trusted(state / "trusted.json").add(project)
+
+    async def until(pilot, found, seconds=10):
+        end = time.monotonic() + seconds
+        while not (value := found()):
+            assert time.monotonic() < end
+            await pilot.pause(0.02)
+        return value
+
+    async def play() -> None:
+        app = Program("Reviewer", tmp_path / "agents", "helper", project, state)
+        ready_gate = asyncio.Event()
+        turn_gates: dict[str, asyncio.Event] = {}
+        turn_started: dict[str, asyncio.Event] = {}
+        sent_messages: list[str] = []
+
+        async def fake_ready():
+            await ready_gate.wait()
+            return None
+
+        async def fake_say(message: str, files: list[dict] | None = None):
+            sent_messages.append(message)
+            app.session.run_id = f"run-{len(sent_messages)}"
+            if ev := turn_started.get(message):
+                ev.set()
+            try:
+                if gate := turn_gates.get(message):
+                    await gate.wait()
+                if app.session.stopped:
+                    app.session.stopped = False
+                    yield {"type": "stopped"}
+                else:
+                    yield {"type": "done", "reply": f"ok: {message}"}
+            finally:
+                app.session.run_id = None
+
+        async def fake_stop():
+            app.session.stopped = True
+            for gate in turn_gates.values():
+                gate.set()
+
+        app.session.ready = fake_ready
+        app.session.say = fake_say
+        app.session.stop = fake_stop
+
+        async with app.run_test(size=(100, 30)) as pilot:
+            async def say(text: str) -> None:
+                app.query_one(Prompt).text = text
+                app.query_one(Prompt).focus()
+                await pilot.press("enter")
+
+            idle = lambda: app.since is None and app.asking is None
+
+            # 1. Queue while "Getting ready"
+            await until(pilot, lambda: app.doing == "Getting ready")
+            await say("first queued")
+            assert app.query_one(Prompt).text == ""
+            assert app.queued == [("first queued", [])]
+            assert any("Queued: first queued" in str(one.render()) for one in app.query("#talk Label"))
+
+            ready_gate.set()
+            await until(pilot, lambda: idle() and "first queued" in sent_messages)
+            assert app.queued == []
+
+            # 2. Queue follow-up while busy
+            turn_started["turn one"] = asyncio.Event()
+            turn_gates["turn one"] = asyncio.Event()
+            await say("turn one")
+            await until(pilot, turn_started["turn one"].is_set)
+
+            await say("follow up")
+            assert app.query_one(Prompt).text == ""
+            assert app.queued == [("follow up", [])]
+            assert any("Queued: follow up" in str(one.render()) for one in app.query("#talk Label"))
+
+            turn_gates["turn one"].set()
+            await until(pilot, lambda: idle() and "follow up" in sent_messages)
+            assert sent_messages == ["first queued", "turn one", "follow up"]
+            assert app.queued == []
+
+            # 3. Esc clears the queue and does not dispatch stale messages
+            turn_started["will stop"] = asyncio.Event()
+            turn_gates["will stop"] = asyncio.Event()
+            await say("will stop")
+            await until(pilot, turn_started["will stop"].is_set)
+
+            await say("stale after esc")
+            assert app.queued == [("stale after esc", [])]
+
+            await pilot.press("escape")
+            await until(pilot, idle)
+            assert app.queued == []
+            assert "stale after esc" not in sent_messages
+
+            # 4. /new clears the queue
+            app.queued.append(("stale before new", []))
+            await say("/new")
+            await until(pilot, lambda: app.queued == [] and not app.session.chat.said)
+
+    asyncio.run(play())

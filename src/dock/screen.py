@@ -253,6 +253,7 @@ class Program(App):
         self.asking: Ask | None = None
         self.since: float | None = None
         self.doing, self.used = "", {"input_tokens": 0, "output_tokens": 0}
+        self.queued: list[tuple[str, list[dict]]] = []
         self.running = 0.0  # US dollars of the run that goes on
         self.changed: list[str] = []
         self.todos: list[dict] = []
@@ -300,6 +301,8 @@ class Program(App):
             used += f" · {'<$0.01' if 0 < paid < 0.01 else f'${paid:.2f}'}{f' of ${dollars(limit)}' if limit else ''}"
         if running := self.session.jobs.running_count():
             used += f" · {running} running"
+        if self.queued:
+            used += f" · {len(self.queued)} queued"
         if self.asking:
             words = "Waits for your answer"
         elif self.since is not None:
@@ -359,6 +362,7 @@ class Program(App):
         try:
             await self.session.ready()
         except AgentError as problem:
+            self.queued.clear()
             await self.note(str(problem), True)
             return
         finally:
@@ -371,6 +375,9 @@ class Program(App):
             await self.note(self.greeting)
         if self.first:
             self.send(self.first)
+        elif self.queued:
+            text, files = self.queued.pop(0)
+            self.send(text, files)
 
     async def key(self, name: str) -> bool:
         given = await self.push_screen_wait(Secret(name))
@@ -384,6 +391,13 @@ class Program(App):
 
     # ---------- a message ----------
 
+    async def enqueue(self, text: str, files: list[dict] | None = None) -> None:
+        self.queued.append((text, list(files or [])))
+        one_line = " ".join(text.split())
+        preview = one_line if len(one_line) <= 60 else one_line[:57] + "…"
+        await self.note(f"Queued: {preview} (sending as soon as ready…)")
+        self.show_status()
+
     @on(Prompt.Sent)
     async def sent(self, event: Prompt.Sent) -> None:
         prompt = self.query_one(Prompt)
@@ -393,27 +407,41 @@ class Program(App):
         elif event.text.startswith("/") and await self.command(event.text[1:]):
             prompt.text = ""
         elif self.since is not None:
-            self.notify("It still works. Esc stops it")
+            prompt.text = ""
+            await self.enqueue(event.text)
         else:
             prompt.text = ""
             self.send(event.text)
 
     @work(exclusive=True, group="work")
-    async def send(self, text: str) -> None:
-        await self.put(Static(Text(text), classes="you"))
-        self.since, self.doing = time.monotonic(), ""
-        try:
-            message: str | None = text
-            while message is not None:
-                message = await self.turn(message)
-        finally:
-            self.since, self.doing = None, ""
-            self.show_status()
+    async def send(self, text: str, files: list[dict] | None = None) -> None:
+        pending: tuple[str, list[dict] | None] | None = (text, files)
+        while pending is not None:
+            cur_text, cur_files = pending
+            pending = None
+            await self.put(Static(Text(cur_text), classes="you"))
+            self.since, self.doing = time.monotonic(), ""
+            clean = False
+            try:
+                message: str | None = cur_text
+                turn_files = cur_files
+                while message is not None:
+                    message, clean = await self.turn(message, files=turn_files)
+                    turn_files = None
+            finally:
+                self.since, self.doing = None, ""
+                self.show_status()
+            if clean and self.queued:
+                next_text, next_files = self.queued.pop(0)
+                pending = (next_text, next_files)
+            elif not clean:
+                self.queued.clear()
+                self.show_status()
 
-    async def turn(self, message: str) -> str | None:
-        """One run. Returns the answer of the person, when it asked."""
+    async def turn(self, message: str, files: list[dict] | None = None) -> tuple[str | None, bool]:
+        """One run. Returns (answer_when_interrupted, finished_cleanly)."""
         self.reply = self.stream = None
-        async for event in self.session.say(message):
+        async for event in self.session.say(message, files=files):
             kind = event["type"]
             if kind == "token":
                 if self.stream is None:
@@ -445,8 +473,9 @@ class Program(App):
                 elif kind == "stopped":
                     await self.note("Stopped")
                 elif kind == "interrupt":
-                    return await self.answer(event)
-        return None
+                    return await self.answer(event), False
+                return None, kind == "done"
+        return None, False
 
     async def end_reply(self) -> None:
         if self.stream is not None:
@@ -605,9 +634,14 @@ class Program(App):
             self.run_own(name, own[name], rest.strip())
             return True
         if name in self.skills():
-            if self.since is None:
-                self.send(f"Use the skill {name}. {rest}".strip())
-            return self.since is None
+            msg = f"Use the skill {name}. {rest}".strip()
+            if self.since is not None:
+                await self.enqueue(msg)
+            else:
+                self.send(msg)
+            return True
+        if name == "clear":
+            name = "new"
         if name not in COMMANDS:
             await self.note(f"There is no command /{name}", True)
             return True
@@ -632,6 +666,9 @@ class Program(App):
         finally:
             self.since, self.doing = None, ""
             self.show_status()
+        if self.queued:
+            next_text, next_files = self.queued.pop(0)
+            self.send(next_text, next_files)
 
     @work(exclusive=True, group="work")
     async def change(self, name: str, rest: str) -> None:
@@ -641,6 +678,7 @@ class Program(App):
             await self.note(str(problem), True)
             return
         if name == "new":
+            self.queued.clear()
             self.session.begin()
             self.free, self.used = set(), dict.fromkeys(self.used, 0)
             await self.redraw(self.session.chat)
@@ -784,7 +822,13 @@ class Program(App):
         elif self.asking:
             self.asking.answer("no")
         else:
-            await self.session.stop()
+            had_queued = bool(self.queued)
+            self.queued.clear()
+            if self.session.run_id is not None:
+                await self.session.stop()
+            elif had_queued:
+                await self.note("Cleared queued messages")
+            self.show_status()
 
     async def action_interrupt(self) -> None:
         prompt = self.query_one(Prompt)
@@ -793,7 +837,9 @@ class Program(App):
         elif self.asking:
             self.asking.answer("no")
         elif self.session.run_id is not None:
+            self.queued.clear()
             await self.session.stop()
+            self.show_status()
         elif prompt.text:
             prompt.text = ""
         else:
