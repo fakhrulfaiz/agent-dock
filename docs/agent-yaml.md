@@ -49,7 +49,7 @@ env: [DEEPSEEK_API_KEY]
 | `command` | none | Only for a [program in any language](any-language.md#agentyaml), and required there: what starts it |
 | `build` | none | The same: what builds it, when its code changes |
 | `url`, `token` | none | Only for an [agent that runs somewhere else](agents-elsewhere.md): its address, and the name of the key with its token |
-| `program` | none | Coding agent only, and required there: `opencode`, `codex`, `claude`, `gemini` or `pi` |
+| `program` | none | Coding agent only, and required there: `opencode`, `codex`, `claude`, `antigravity` or `pi` |
 | `folder` | `work` in the agent's folder | Coding agent and [harness](harness.md) only. [Where it works](coding-agents.md#the-folder) |
 | `account` | your usual one | Coding agent only. [Which of your accounts](coding-agents.md#several-accounts) of Claude or Codex it uses, such as `work` |
 | `asks` | before each change and command | Coding agent only. [`commands`](coding-agents.md#fewer-questions): it changes files in its folder without asking. Pi needs [`never`](coding-agents.md#pi-does-not-ask) |

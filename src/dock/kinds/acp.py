@@ -115,7 +115,7 @@ CLAUDE_ASKS = ["Bash(sudo:*)", "Bash(git push:*)", "Bash(npm publish:*)", "Bash(
                "Read(~/.ssh/**)", "Read(~/.aws/**)", "Read(~/.gnupg/**)", "Read(**/.env)", "Read(**/.env.local)"]
 # Where keys and sign-ins are, below the home folder. Its commands must not read them.
 SECRET_PLACES = (".ssh", ".aws", ".azure", ".gnupg", ".netrc", ".npmrc", ".pypirc", ".git-credentials", ".docker", ".kube", ".config/agent-dock",
-                 ".config/gh", ".claude/.credentials.json", ".codex/auth.json", ".gemini/oauth_creds.json", ".pi/agent/auth.json")
+                 ".config/gh", ".claude/.credentials.json", ".codex/auth.json", ".gemini/oauth_creds.json", ".gemini/antigravity-cli/antigravity-oauth-token-unified", ".pi/agent/auth.json")
 
 
 def claude_walls(scratch: Path, hidden: list[Path]) -> dict:
@@ -149,9 +149,10 @@ PROGRAMS = {
                       # A run ends with the reply. What a subagent did in the background after it would reach nobody.
                       always={"CLAUDE_CODE_DISABLE_BACKGROUND_TASKS": "1"},
                       signin=(".credentials.json", ".claude/.credentials.json"), home_variables=(("CLAUDE_CONFIG_DIR", ".claude"),)),
-    "gemini": Program("Gemini CLI", ("gemini", "--acp"), (("gemini", "npm install -g @google/gemini-cli"),), "gemini", "default", editing_mode="autoEdit", trusting=("--skip-trust",), trim=trimming.gemini,
-                      packages=("@google/gemini-cli@0.74.1",), key="GEMINI_API_KEY", key_page="https://aistudio.google.com/apikey",
-                      signin=("oauth_creds.json", ".gemini/oauth_creds.json")),
+    "antigravity": Program("Antigravity CLI", ("agy", "acp"), (("agy", "curl -fsSL https://antigravity.google/cli/install.sh | bash"),), "agy login", "default",
+                           editing_mode="accept-edits", judging="auto", trim=trimming.antigravity,
+                           key="GEMINI_API_KEY", key_page="https://aistudio.google.com/apikey",
+                           signin=("antigravity-oauth-token-unified", ".gemini/antigravity-cli/antigravity-oauth-token-unified")),
     "pi": Program("Pi", ("pi-acp",), (("pi", PI), ("pi-acp", "npm install -g pi-acp")), "pi", None,
                   packages=("@earendil-works/pi-coding-agent@1.11.0", "pi-acp@0.0.36"), mcp=False, then="and type /login",
                   signin=("auth.json", ".pi/agent/auth.json")),
@@ -396,7 +397,7 @@ def signin_file(agent) -> Path:
         return account_folder(program, agent.account) / program.signin[0]
     if agent.program == "opencode":
         return Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local/share") / program.signin[0]
-    return Path.home() / {"gemini": ".gemini", "pi": ".pi/agent"}[agent.program] / program.signin[0]
+    return Path.home() / {"antigravity": ".gemini/antigravity-cli", "pi": ".pi/agent"}[agent.program] / program.signin[0]
 
 
 def needs(agent) -> fence.Needs:

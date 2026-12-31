@@ -44,12 +44,12 @@ const APPS: App[] = [
     skills: "~/.claude/skills",
   },
   {
-    id: "gemini",
-    name: "Gemini CLI",
+    id: "antigravity",
+    name: "Antigravity CLI",
     note: TERMINAL,
     line: (to) =>
-      `gemini mcp add --scope user --transport http agent-dock ${to} --header "Authorization: Bearer $DOCK_TOKEN"`,
-    skills: "~/.agents/skills",
+      `agy mcp add --header "Authorization: Bearer $DOCK_TOKEN" agent-dock ${to}`,
+    skills: "~/.gemini/antigravity/skills",
   },
   {
     id: "other",

@@ -233,7 +233,7 @@ def test_it_starts_without_what_a_person_added(server, tmp_path):
         (home / path).parent.mkdir(parents=True, exist_ok=True)
         (home / path).write_text(text, encoding="utf-8")
     write_agent(tmp_path / "agents", "talk", TALK)
-    names = {"claude": "claude-agent-acp", "codex": "codex-acp", "opencode": "opencode", "gemini": "gemini"}
+    names = {"claude": "claude-agent-acp", "codex": "codex-acp", "opencode": "opencode", "antigravity": "agy"}
     dock = server(fake_programs(tmp_path / "bin", *names.values()) | {"DOCK_EDIT": "1", "HOME": str(home), "USERPROFILE": str(home), "XDG_CONFIG_HOME": str(home / ".config")})
 
     def started(program, own_setup):
@@ -251,9 +251,9 @@ def test_it_starts_without_what_a_person_added(server, tmp_path):
     assert config["mcp_servers"] == {"notes": {"enabled": False}} and config["features"]["plugins"] is False
     config = json.loads(less["opencode"]["env"]["OPENCODE_CONFIG_CONTENT"])
     assert config["model"] == "a/b" and "a" in config["provider"] and "plugins" not in config and config["permissions"]
-    assert "none" in less["gemini"]["args"] and "--skip-trust" in less["gemini"]["args"]
-    # It decides itself: Claude and Codex in their own careful mode, the others edit the copy and agent-dock answers what is harmless.
-    assert {name: one["mode"] for name, one in less.items()} == {"claude": "auto", "codex": "agent", "opencode": "build", "gemini": "autoEdit"}
+    assert "--include-default-customizations=false" in less["antigravity"]["args"]
+    # It decides itself: Claude, Codex and Antigravity in their own careful mode; OpenCode edits the copy and agent-dock answers what is harmless.
+    assert {name: one["mode"] for name, one in less.items()} == {"claude": "auto", "codex": "agent", "opencode": "build", "antigravity": "auto"}
     # OpenCode cannot judge, so it gets a fence, with a home of its own.
     if fence.unavailable() is None:
         assert "/box/home/" in less["opencode"]["env"]["OPENCODE_CONFIG_DIR"]
@@ -262,14 +262,14 @@ def test_it_starts_without_what_a_person_added(server, tmp_path):
     assert "bypassPermissions" not in json.dumps(less) and "yolo" not in json.dumps(less)
     dock.http.post("/agents/talk/ask", json={"asks_me": True})
     asking = {name: started(name, False) for name in names}
-    assert {name: one["mode"] for name, one in asking.items()} == {"claude": "acceptEdits", "codex": "workspace-write", "opencode": "build", "gemini": "autoEdit"}
+    assert {name: one["mode"] for name, one in asking.items()} == {"claude": "acceptEdits", "codex": "workspace-write", "opencode": "build", "antigravity": "accept-edits"}
     assert "/box/" not in asking["opencode"]["env"]["OPENCODE_CONFIG_DIR"]
     assert "sandbox" not in asking["claude"]["meta"]["claudeCode"]["options"]
     dock.http.post("/agents/talk/ask", json={"asks_me": False})
 
     full = {name: started(name, True) for name in names}
     assert "settingSources" not in full["claude"]["meta"]["claudeCode"]["options"]
-    assert not any("CODEX_CONFIG" in one["env"] or "OPENCODE_CONFIG_DIR" in one["env"] or "none" in one["args"] for one in full.values())
+    assert not any("CODEX_CONFIG" in one["env"] or "OPENCODE_CONFIG_DIR" in one["env"] or "--include-default-customizations=false" in one["args"] for one in full.values())
     assert full["claude"]["mode"] == "auto"
 
 
@@ -342,11 +342,11 @@ def test_it_checks_its_work_with_the_installed_packages(tmp_path):
 @pytest.mark.parametrize("own_setup", [False, True])
 def test_the_skills_reach_each_program(server, tmp_path, own_setup):
     write_agent(tmp_path / "agents", "talk", TALK)
-    names = ["claude-agent-acp", "codex-acp", "opencode", "gemini"]
+    names = ["claude-agent-acp", "codex-acp", "opencode", "agy"]
     env = fake_programs(tmp_path / "bin", *names) | {"DOCK_EDIT": "1", "HOME": str(tmp_path / "home"), "USERPROFILE": str(tmp_path / "home")}
     (tmp_path / "home").mkdir()
     dock = server(env)
-    for program in ("claude", "codex", "opencode", "gemini"):
+    for program in ("claude", "codex", "opencode", "antigravity"):
         dock.http.post("/agents/talk/ask", json={"choice": f"program:{program}", "own_setup": own_setup})
         dock.http.post("/agents/talk/ask/a2a", json=dock.body("SendMessage", dock.params(program, f"told {program}")))
         said = (tmp_path / "state/ask/talk/told").read_text(encoding="utf-8")

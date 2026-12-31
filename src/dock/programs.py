@@ -25,7 +25,8 @@ def listed() -> list[dict]:
         "id": key, "name": p.name, "account": p.account or p.name, "missing": missing(p), "key": p.key, "key_from": keys.keys.origin(p.key) if p.key else None, "key_page": p.key_page,
         "sign_in": sign_in(key), "signed_in": signed_in(p) if p.place else None,
         "accounts": accounts(p), "sign_in_as": sign_in_as(key, "ACCOUNT") if p.place else None,
-        "can_install": shutil.which("npm") is not None,
+        "can_install": bool(p.packages) and shutil.which("npm") is not None,
+        "install": "" if p.packages else " && ".join(dict.fromkeys(cmd for _, cmd in p.needs)),
     } for key, p in PROGRAMS.items()]
 
 
@@ -38,6 +39,8 @@ async def install(key: str) -> None:
     program = PROGRAMS.get(key)
     if program is None:
         raise FileProblem("There is no such program", 404)
+    if not program.packages:
+        raise FileProblem(f"{program.name} cannot be installed here. Install it with: {program.needs[0][1]}", 422)
     async with working.setdefault(key, asyncio.Lock()):
         if not missing(program):  # a second click waited here for the first
             return

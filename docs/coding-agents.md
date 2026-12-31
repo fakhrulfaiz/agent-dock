@@ -22,7 +22,7 @@ npm, in a version it was written for, and keeps it in `programs` in its state fo
 | `program` | Sign in | To install it yourself |
 |---|---|---|
 | `claude` | **Sign in** on the page (`claude auth login`), or an API key in the form | `npm install -g @agentclientprotocol/claude-agent-acp` |
-| `gemini` | Start `gemini` once, or paste an API key in the form | `npm install -g @google/gemini-cli` |
+| `antigravity` | `agy login`, or paste an API key in the form | `curl -fsSL https://antigravity.google/cli/install.sh \| bash` (Windows: `irm https://antigravity.google/cli/install.ps1 \| iex`) |
 | `opencode` | `opencode auth login` | `curl -fsSL https://opencode.ai/install \| bash` |
 | `codex` | **Sign in** on the page (`codex login`) | `npm install -g @agentclientprotocol/codex-acp`, and [Codex](https://developers.openai.com/codex) to sign in |
 | `pi` | Start `pi` and type `/login` | `npm install -g @earendil-works/pi-coding-agent pi-acp` |
@@ -95,8 +95,6 @@ If nobody answers within 30 minutes, nothing happens and the message ends with "
 Choose **Change files in this folder without asking me** when you make the agent, or **Only before commands** in **Settings**. In `agent.yaml` it is
 `asks: commands`. Files outside the folder are still asked for. Codex then also runs commands without asking when they stay in its sandbox: they can
 write only in the folder and in temporary folders, and have no network. Look at what changed under **Work**, or with git.
-Gemini CLI does this only in a folder that you trust: start `gemini` there once in a terminal and say yes.
-
 **Always allow** in a question allows the same kind of action for the rest of that conversation.
 
 ### Pi does not ask
@@ -144,7 +142,6 @@ The chat has a list of the models the program knows, with a search. Until you ch
 - A subagent is one step, with its own steps inside. The reply has only what the main agent says.
 - Claude waits for its subagents and commands: work in the background is off, as nobody would see what comes after the reply.
 - Another app can send `metadata.settings` with a message: `{"effort": "high", "plan": true}`. With `plan` it asks with its plan first.
-- Gemini CLI does not tell its models, so there is no list for it, and its model is chosen in its own settings.
 
 ## Cost
 
@@ -160,4 +157,4 @@ is nearly full, start a new one. A conversation from before agent-dock knew cost
 ## What is not supported
 
 - **Giving files back** with Pi, which does not use the tools of agent-dock. What it writes is in its folder.
-- **Updating** the programs, or signing in on the page to OpenCode, Gemini CLI and Pi. Gemini CLI also takes an API key there.
+- **Updating** the programs, or signing in on the page to OpenCode, Antigravity CLI and Pi. Antigravity CLI also takes an API key there.

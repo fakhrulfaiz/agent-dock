@@ -466,7 +466,7 @@ export function AskPanel({ agent }: { agent: Agent }) {
             {who && !who.choices.length ? (
               <p className="text-sm text-muted-foreground">
                 There is no coding agent on this computer. Install OpenCode,
-                Codex, Claude Agent or Gemini CLI, or{" "}
+                Codex, Claude Agent or Antigravity CLI, or{" "}
                 <a
                   className="text-primary underline underline-offset-3"
                   href="#/connect"

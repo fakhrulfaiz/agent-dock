@@ -382,6 +382,7 @@ export type Program = {
   signing_in: string | null // the account somebody signs in to now; empty for the usual one
   sign_in_as: string | null // the command for another account, with ACCOUNT for its name
   can_install: boolean
+  install?: string // shell command when not installed from npm
 }
 /** A field of a template: it names a constant of the code, which begins as `value`. */
 export type TemplateField = {

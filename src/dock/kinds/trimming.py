@@ -85,8 +85,8 @@ def opencode(home: Path, spare: Path) -> Trimmed:
     return Trimmed(env={"OPENCODE_CONFIG_DIR": str(spare), "OPENCODE_DISABLE_CLAUDE_CODE": "1"} | ({CONTENT: json.dumps(kept)} if kept else {}))
 
 
-def gemini(home: Path, spare: Path) -> Trimmed:
-    return Trimmed(args=("--extensions", "none", "--allowed-mcp-server-names", "agent-dock"))
+def antigravity(home: Path, spare: Path) -> Trimmed:
+    return Trimmed(args=("--include-default-customizations=false",))
 
 
 def opencode_home() -> Path:

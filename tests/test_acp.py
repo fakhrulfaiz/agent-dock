@@ -273,12 +273,15 @@ def test_a_long_command_is_asked_about_once(monkeypatch):
 
 
 def test_a_coding_agent_that_asks_only_before_commands(server, tmp_path):
-    dock = server(fake_programs(tmp_path / "bin", "gemini") | {"DOCK_EDIT": "1"})
-    form = {"kind": "coding", "name": "Helper", "program": "gemini"}
+    dock = server(fake_programs(tmp_path / "bin", "agy") | {"DOCK_EDIT": "1"})
+    form = {"kind": "coding", "name": "Helper", "program": "antigravity"}
     for name, edits in (("careful", False), ("quick", True)):
         assert dock.http.post("/agents", json={**form, "id": name, "edits": edits}).status_code == 200
     assert '"mode": "default"' in reply_of(dock.send("careful", "c", "started"))
-    assert '"mode": "autoEdit"' in reply_of(dock.send("quick", "c", "started"))
+    assert '"mode": "accept-edits"' in reply_of(dock.send("quick", "c", "started"))
+    program = next(one for one in dock.http.get("/programs").json()["programs"] if one["id"] == "antigravity")
+    assert program["can_install"] is False and "antigravity.google/cli/install.sh" in program["install"]
+    assert dock.http.post("/programs/antigravity/install", json={}).status_code == 422
 
 
 def test_it_gives_files_of_its_folder(coding):

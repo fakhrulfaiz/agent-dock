@@ -122,6 +122,30 @@ const LOGOS: Record<string, Drawing> = {
       </>
     ),
   },
+  antigravity: {
+    draw: (id) => (
+      <>
+        <path
+          d="M12 2.2c1.4 0 2.5.9 3.2 2.4l6 13.7c.7 1.6-.6 3.2-2.2 2.6-2-.8-3.8-2.8-7-2.8s-5 2-7 2.8c-1.6.6-2.9-1-2.2-2.6l6-13.7C9.5 3.1 10.6 2.2 12 2.2Z"
+          fill={`url(#${id}0)`}
+        />
+        <defs>
+          <linearGradient
+            gradientUnits="userSpaceOnUse"
+            id={`${id}0`}
+            x1="4"
+            x2="20"
+            y1="4"
+            y2="20"
+          >
+            <stop stopColor="#4285F4" />
+            <stop offset=".55" stopColor="#7B61FF" />
+            <stop offset="1" stopColor="#EA4335" />
+          </linearGradient>
+        </defs>
+      </>
+    ),
+  },
   gemini: {
     draw: (id) => (
       <>

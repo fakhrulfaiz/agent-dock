@@ -415,7 +415,7 @@ It changes files in the copy without asking, because you look at them before you
 
 - **Decides itself** (the usual): it reads, searches, reads web pages and checks its work without asking. It still asks for what matters, such as
   writing outside its copy, keys and passwords, `sudo`, `git push` or sending something out. What it may do by itself is not the same for every
-  program: Claude and Codex judge each action themselves; OpenCode works in a box on Linux and asks nothing; Gemini CLI asks before every command. What went by itself shows as steps in the chat.
+  program: Claude, Codex and Antigravity CLI judge each action themselves; OpenCode works in a box on Linux and asks nothing. What went by itself shows as steps in the chat.
 - **Asks me**: it asks before each command and web page.
 - **Plans first**: it changes nothing before you accept its plan. This is there when the program has it (Claude, OpenCode).
 

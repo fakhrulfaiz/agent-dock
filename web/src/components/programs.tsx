@@ -21,9 +21,17 @@ export function Install(props: {
   program: Program
   onInstalled: (programs: Program[]) => void
 }) {
-  const { id, name, can_install } = props.program
+  const { id, name, can_install, install } = props.program
   const [busy, setBusy] = useState(false)
   const [problem, setProblem] = useState("")
+  if (install && !can_install) {
+    return (
+      <div className="grid gap-2 rounded-lg bg-well p-3">
+        <p className="text-sm font-medium">{name} is not installed yet</p>
+        <Line text={install} />
+      </div>
+    )
+  }
   return (
     <div className="grid gap-3 rounded-lg bg-well p-3">
       <div>
