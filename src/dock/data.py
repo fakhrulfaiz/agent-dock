@@ -31,7 +31,7 @@ STORES = {
     "Milvus": r"pymilvus|langchain_milvus|MilvusClient", "Chroma": r"chromadb|langchain_chroma|\bChroma\b", "Qdrant": r"qdrant_client|langchain_qdrant",
     "FAISS": r"\bfaiss\b|\bFAISS\b", "LanceDB": r"lancedb", "Weaviate": r"\bweaviate\b", "Pinecone": r"\bpinecone\b|langchain_pinecone",
     "Neo4j": r"\bneo4j\b|Neo4jGraph|langchain_neo4j", "pgvector": r"pgvector|PGVector", "Elasticsearch": r"elasticsearch", "Memory": r"InMemoryVectorStore|DocArrayInMemorySearch",
-    "Memory store": r"\b(?:runtime\.store|BaseStore|AsyncSqliteStore|InMemoryStore)\b",
+    "Memory store": r"\b(?:runtime\.store|BaseStore|AsyncSqliteStore|InMemoryStore|BaseMemoryService|InMemoryMemoryService|load_memory|preload_memory|memory_service)\b|memory\s*=\s*True",
 }
 SOURCES = {
     "arXiv": r"\barxiv\b|ArxivLoader", "Wikipedia": r"\bwikipedia\b|WikipediaLoader", "Web pages": r"WebBaseLoader|RecursiveUrlLoader|FireCrawlLoader|trafilatura",
@@ -83,57 +83,224 @@ def found(agent) -> dict:
     return result
 
 
+STORE_SCHEMA = """
+CREATE TABLE IF NOT EXISTS store (
+    prefix TEXT NOT NULL,
+    key TEXT NOT NULL,
+    value BLOB NOT NULL,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (prefix, key)
+)
+"""
+
+
 def store_file(state_dir: Path, agent) -> Path:
     """Where an agent's persistent key-value memory store lives (SQLite)."""
     base = agent.walls.data / "data" if getattr(agent, "fenced", False) and getattr(agent, "walls", None) else state_dir
     return base / f"{agent.id}.store.sqlite3"
 
 
-def memory(state_dir: Path, agent, limit: int = 200) -> list[dict]:
-    """Saved items from an agent's SQLite store, newest first."""
-    path = store_file(state_dir, agent)
-    if not path.is_file():
+def crewai_dir(state_dir: Path, agent) -> Path:
+    base = agent.walls.data / "data" if getattr(agent, "fenced", False) and getattr(agent, "walls", None) else state_dir
+    return base / f"{agent.id}.crewai"
+
+
+def harness_memory_file(agent) -> Path | None:
+    if getattr(agent, "framework", "") != "deepagents":
+        return None
+    return agent.code / "memory" / "MEMORY.md"
+
+
+def _crewai_memories(state_dir: Path, agent, limit: int) -> list[dict]:
+    folder = crewai_dir(state_dir, agent)
+    if not folder.is_dir():
         return []
-    try:
-        conn = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
+    items: list[dict] = []
+    for db in sorted(folder.rglob("*.db")) + sorted(folder.rglob("*.sqlite*")):
+        if not db.is_file() or db.name.endswith(("-wal", "-shm")):
+            continue
+        rel = db.relative_to(folder).as_posix()
         try:
-            rows = conn.execute("SELECT prefix, key, value, updated_at FROM store ORDER BY updated_at DESC LIMIT ?", (limit,)).fetchall()
-        finally:
-            conn.close()
-    except sqlite3.Error:
-        return []
-    items = []
-    for prefix, key, raw, updated in rows:
-        text = raw.decode("utf-8", "replace") if isinstance(raw, bytes) else str(raw)
-        try:
-            value = json.loads(text)
-        except ValueError:
-            value = text
-        items.append({"namespace": prefix, "key": key, "value": value, "updated": updated})
+            conn = sqlite3.connect(f"file:{db}?mode=ro", uri=True)
+            try:
+                tables = [r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'").fetchall()]
+                for table in tables:
+                    cols = [r[1] for r in conn.execute(f'PRAGMA table_info("{table}")').fetchall()]
+                    if not cols:
+                        continue
+                    rows = conn.execute(f'SELECT rowid, * FROM "{table}" ORDER BY rowid DESC LIMIT ?', (max(1, limit - len(items)),)).fetchall()
+                    for row in rows:
+                        rowid, vals = row[0], dict(zip(cols, row[1:]))
+                        updated = str(vals.get("datetime") or vals.get("updated_at") or vals.get("created_at") or "") or None
+                        items.append({
+                            "source": "crewai", "namespace": f"{rel}:{table}", "key": str(rowid),
+                            "value": vals, "updated": updated, "editable": False, "deletable": True,
+                        })
+                        if len(items) >= limit:
+                            return items
+            finally:
+                conn.close()
+        except sqlite3.Error:
+            continue
     return items
 
 
-def forget(state_dir: Path, agent, namespace: str | None = None, key: str | None = None) -> None:
-    """Deletes one item from the store, or all of them when neither namespace nor key is given."""
+def memory(state_dir: Path, agent, limit: int = 200) -> list[dict]:
+    """Saved items from an agent's memory (SQLite store, CrewAI storage, and harness MEMORY.md), newest first."""
+    items: list[dict] = []
+    if (md := harness_memory_file(agent)) is not None and md.is_file():
+        text = md.read_text(encoding="utf-8", errors="replace").strip()
+        if text:
+            items.append({
+                "source": "harness", "namespace": "harness", "key": "MEMORY.md",
+                "value": text, "updated": time.strftime("%Y-%m-%d %H:%M:%S", time.gmtime(md.stat().st_mtime)),
+                "editable": True, "deletable": True,
+            })
     path = store_file(state_dir, agent)
-    if not path.is_file():
+    if path.is_file():
+        try:
+            conn = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
+            try:
+                rows = conn.execute("SELECT prefix, key, value, updated_at FROM store ORDER BY updated_at DESC LIMIT ?", (limit,)).fetchall()
+            finally:
+                conn.close()
+        except sqlite3.Error:
+            rows = []
+        for prefix, key, raw, updated in rows:
+            text = raw.decode("utf-8", "replace") if isinstance(raw, bytes) else str(raw)
+            try:
+                value = json.loads(text)
+            except ValueError:
+                value = text
+            items.append({
+                "source": "store", "namespace": prefix, "key": key, "value": value,
+                "updated": str(updated) if updated is not None else None, "editable": True, "deletable": True,
+            })
+    if len(items) < limit:
+        items.extend(_crewai_memories(state_dir, agent, limit - len(items)))
+    return items[:limit]
+
+
+def put_memory(state_dir: Path, agent, namespace: str, key: str, value, source: str = "store") -> None:
+    """Adds or updates one memory entry (plain text or JSON)."""
+    if source == "harness":
+        md = harness_memory_file(agent)
+        if md is None:
+            raise FileProblem("Only Deep Agents harnesses have MEMORY.md")
+        md.parent.mkdir(parents=True, exist_ok=True)
+        text = value if isinstance(value, str) else json.dumps(value, ensure_ascii=False, indent=2)
+        md.write_text(text, encoding="utf-8")
         return
+    if source != "store":
+        raise FileProblem("Only store and harness memory entries can be edited")
+    ns = (namespace or "default").strip() or "default"
+    k = (key or "").strip()
+    if not k:
+        raise FileProblem("Key is required")
+    if isinstance(value, str):
+        stripped = value.strip()
+        try:
+            parsed = json.loads(stripped)
+            raw = json.dumps(parsed, ensure_ascii=False).encode("utf-8")
+        except ValueError:
+            raw = json.dumps(value, ensure_ascii=False).encode("utf-8")
+    else:
+        raw = json.dumps(value, ensure_ascii=False).encode("utf-8")
+    path = store_file(state_dir, agent)
+    path.parent.mkdir(parents=True, exist_ok=True)
     try:
         conn = sqlite3.connect(path)
         try:
-            if namespace is not None and key is not None:
-                conn.execute("DELETE FROM store WHERE prefix = ? AND key = ?", (namespace, key))
-            else:
-                conn.execute("DELETE FROM store")
+            conn.executescript(STORE_SCHEMA)
+            conn.execute(
+                "INSERT INTO store (prefix, key, value, created_at, updated_at) VALUES (?, ?, ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP) "
+                "ON CONFLICT(prefix, key) DO UPDATE SET value = excluded.value, updated_at = CURRENT_TIMESTAMP",
+                (ns, k, raw),
+            )
             conn.commit()
         finally:
             conn.close()
     except sqlite3.Error as error:
-        raise FileProblem(f"Could not update the store: {error}") from None
+        raise FileProblem(f"Could not save memory: {error}") from None
+
+
+def forget(state_dir: Path, agent, namespace: str | None = None, key: str | None = None, source: str | None = None) -> None:
+    """Deletes one item from memory, or clears all memory when neither namespace nor key is given."""
+    if namespace is not None and key is not None:
+        if source == "harness":
+            if (md := harness_memory_file(agent)) is not None and md.is_file():
+                md.write_text("", encoding="utf-8")
+            return
+        if source == "crewai":
+            rel, _, table = namespace.rpartition(":")
+            folder = crewai_dir(state_dir, agent)
+            db = (folder / rel).resolve()
+            if not rel or not table or not db.is_relative_to(folder.resolve()) or not db.is_file():
+                return
+            try:
+                conn = sqlite3.connect(db)
+                try:
+                    conn.execute(f'DELETE FROM "{table}" WHERE rowid = ?', (int(key),))
+                    conn.commit()
+                finally:
+                    conn.close()
+            except (sqlite3.Error, ValueError) as error:
+                raise FileProblem(f"Could not update CrewAI memory: {error}") from None
+            return
+        path = store_file(state_dir, agent)
+        if not path.is_file():
+            return
+        try:
+            conn = sqlite3.connect(path)
+            try:
+                conn.execute("DELETE FROM store WHERE prefix = ? AND key = ?", (namespace, key))
+                conn.commit()
+            finally:
+                conn.close()
+        except sqlite3.Error as error:
+            raise FileProblem(f"Could not update the store: {error}") from None
+        return
+
+    # Clear all memory for this agent.
+    path = store_file(state_dir, agent)
+    if path.is_file():
+        try:
+            conn = sqlite3.connect(path)
+            try:
+                conn.execute("DELETE FROM store")
+                conn.commit()
+            finally:
+                conn.close()
+        except sqlite3.Error as error:
+            raise FileProblem(f"Could not clear the store: {error}") from None
+    if (md := harness_memory_file(agent)) is not None and md.is_file():
+        md.write_text("", encoding="utf-8")
+    folder = crewai_dir(state_dir, agent)
+    if folder.is_dir():
+        for db in list(folder.rglob("*.db")) + list(folder.rglob("*.sqlite*")):
+            if not db.is_file() or db.name.endswith(("-wal", "-shm")):
+                continue
+            try:
+                conn = sqlite3.connect(db)
+                try:
+                    for (table,) in conn.execute("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'").fetchall():
+                        conn.execute(f'DELETE FROM "{table}"')
+                    conn.commit()
+                finally:
+                    conn.close()
+            except sqlite3.Error:
+                continue
 
 
 def has(agent, state_dir: Path | None = None) -> bool:
-    return agent.data is not None or (agent.kind.code and bool(found(agent)["stores"])) or (state_dir is not None and bool(memory(state_dir, agent, limit=1)))
+    return (
+        agent.data is not None
+        or getattr(agent, "memory", False)
+        or getattr(agent, "framework", "") == "deepagents"
+        or (agent.kind.code and bool(found(agent)["stores"]))
+        or (state_dir is not None and bool(memory(state_dir, agent, limit=1)))
+    )
 
 
 def kept(directory: Path) -> list[dict]:
@@ -183,7 +350,8 @@ class Loader:
             **found(agent), "about": said.about, "load": said.load, "takes_files": said.files, "kept": kept(agent.code), "last": last,
             "files": [{"name": one.name, "size": one.stat().st_size} for one in sorted(folder.iterdir()) if one.is_file()] if folder.is_dir() else [],
             "job": {"state": job.state, "problem": job.problem, "log": list(job.lines)} if job else None,
-            "memory": memory(self.state_dir, agent), "has_store": store_file(self.state_dir, agent).is_file(),
+            "memory": memory(self.state_dir, agent), "has_store": bool(getattr(agent, "memory", False) or getattr(agent, "framework", "") == "deepagents" or store_file(self.state_dir, agent).is_file()),
+            "memory_enabled": bool(getattr(agent, "memory", False)), "framework": getattr(agent, "framework", ""),
         }
 
     def busy(self, agent_id: str) -> bool:

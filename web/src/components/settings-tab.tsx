@@ -171,6 +171,7 @@ function Settings(loaded: Loaded) {
     at_once: String(inside.limits.at_once ?? ""),
     waiting: String(inside.limits.waiting ?? ""),
     record: inside.record ? "yes" : "",
+    memory: inside.memory ? "yes" : "",
     check_on: inside.check ? "yes" : "",
     check_judge: inside.check?.judge ?? "",
     check_rounds: String(inside.check?.rounds ?? 3),
@@ -348,7 +349,7 @@ function Settings(loaded: Loaded) {
               k,
               LISTS.includes(k)
                 ? listOf(values[k])
-                : k === "record"
+                : k === "record" || k === "memory"
                   ? !!values[k]
                   : values[k],
             ])
@@ -771,6 +772,22 @@ function Settings(loaded: Loaded) {
                 <NativeSelectOption value="">Not kept</NativeSelectOption>
                 <NativeSelectOption value="yes">
                   Kept for some days
+                </NativeSelectOption>
+              </NativeSelect>
+            )}
+          </Field>
+          <Field label="Memory">
+            {(id) => (
+              <NativeSelect
+                id={id}
+                className="w-full"
+                value={values.memory}
+                disabled={!canEdit}
+                onChange={(e) => set("memory", e.target.value)}
+              >
+                <NativeSelectOption value="">Off</NativeSelectOption>
+                <NativeSelectOption value="yes">
+                  On (SQLite store)
                 </NativeSelectOption>
               </NativeSelect>
             )}

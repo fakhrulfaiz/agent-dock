@@ -386,6 +386,7 @@ class Worker:
             "agent_dir": self.there.folder if self.there else str(self.agent.code),
             "name": self.agent.name, "env": self.agent.given, "entry": self.agent.entry,
             "input": self.agent.input, "output": self.agent.output, "model": self.agent.code_model if self.agent.swap else self.agent.model, "checkpoint": str(checkpoint),
+            "store": str(checkpoint.with_name(f"{self.agent.id}.store.sqlite3")), "memory": self.agent.memory,
             **({"takes": forms.names(self.agent.takes)} if self.agent.takes else {}), **({"returns": forms.names(self.agent.returns)} if self.agent.returns else {}),
             **({"accepts": self.agent.accepts} if self.agent.accepts else {}), **self.agent.shows.for_process(),
             **({"page_state": forms.names(self.agent.page_state)} if self.agent.page_state else {}),

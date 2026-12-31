@@ -11,6 +11,7 @@ import sys
 import _dock_way_out
 import dock_tools
 from _dock_calls import CHANGES, Calls, Latest
+from _dock_memory import Store
 
 
 class Problem(Exception):
@@ -20,7 +21,7 @@ class Problem(Exception):
 class Context:
     """What a function gets beside the message."""
 
-    def __init__(self, request: dict, emit) -> None:
+    def __init__(self, request: dict, emit, memory: Store | None = None) -> None:
         self.history: list[dict] = request.get("earlier") or []  # {"role": "user" or "assistant", "content": text}
         self.conversation_id: str = request["context"]
         self.model: str | None = request.get("model")
@@ -28,6 +29,7 @@ class Context:
         self.page: dict = request.get("page") or {}  # with `page_state` in agent.yaml: what a web page has set
         self.files: list[dict] = dock_tools.files()  # that came with the message: `name`, `type`, `size` and `path`
         self.tools: list[dict] = dock_tools.offered  # of its MCP servers: `name`, `server`, `description` and `schema`
+        self.memory: Store | None = memory  # persistent per-agent key-value memory (Data -> Memory)
         self._emit = emit
         self._steps, self._gave = 0, None
         self._shown, self._used, self._given = dict(self.page), 0, False
@@ -111,6 +113,7 @@ class Adapter:
     async def load(self, config: dict) -> dict:
         sys.path.insert(0, config["agent_dir"])  # already the working directory
         self.returns = bool(config.get("returns"))
+        self.memory = Store(config["store"]) if config.get("store") else None
         _dock_way_out.change(CHANGES)  # before its code imports them
         module, _, name = config["entry"].partition(":")
         self.function = getattr(importlib.import_module(module), name, None)
@@ -126,7 +129,7 @@ class Adapter:
         }
 
     async def run(self, request: dict, emit) -> None:
-        context, pieces = Context(request, emit), []
+        context, pieces = Context(request, emit, self.memory), []
         Latest.calls, Latest.step = Calls(emit, request), None
 
         def piece(value) -> None:

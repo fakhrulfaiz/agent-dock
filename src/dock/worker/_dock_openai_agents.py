@@ -11,6 +11,7 @@ import sys
 
 import dock_tools
 from _dock_calls import Calls, chat, said
+from _dock_memory import Store, tools as memory_tools
 from _dock_points import Gone, Points, packed, unpacked
 from agents import Agent, FunctionTool, Handoff, Model, ModelResponse, ModelSettings, RunConfig, RunHooks, Runner, RunState, Usage
 from agents.run_config import ModelInputData
@@ -245,6 +246,7 @@ class Adapter:
         sys.path.insert(0, directory)
         module, _, name = config["entry"].partition(":")
         self.word, self.entry = config["entry"], getattr(importlib.import_module(module), name, None)
+        self.memory_store = Store(config["store"]) if config.get("memory") and config.get("store") else None
         self.first = self.build(config.get("model"))
         self.kept, self.points = Kept(config["checkpoint"]), Points(config["checkpoint"])
         return {
@@ -262,6 +264,9 @@ class Adapter:
         if not isinstance(made, Agent):
             raise Problem(f"entry '{self.word}' must be an Agent of the OpenAI Agents SDK, or a function that returns one")
         more = from_servers()
+        if self.memory_store is not None:
+            from agents import function_tool
+            more = [*more, *(function_tool(fn) for fn in memory_tools(self.memory_store))]
         for agent in everyone(made).values():
             have = {getattr(tool, "name", None) for tool in agent.tools}
             if new := [tool for tool in more if tool.name not in have]:

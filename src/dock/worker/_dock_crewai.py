@@ -355,6 +355,7 @@ class Adapter:
             project = self.entry
             self.entry = lambda: project().crew()
         self.first: Crew | None = None
+        self.memory_on = bool(config.get("memory"))
         self.tools = from_servers()
         if self.tools or config.get("accepts"):
             from crewai.hooks import register_after_llm_call_hook, register_before_llm_call_hook
@@ -401,6 +402,8 @@ class Adapter:
             raise Problem("A task has human_input=True, which waits for a terminal. Remove it")
         if self.tools:
             give(crew, self.tools)
+        if getattr(self, "memory_on", False) and not crew.memory:
+            crew.memory = True
         # Code can turn these on whatever the environment says. They send the run to CrewAI.
         crew.tracing = crew.share_crew = False
         set_tracing_enabled(False)

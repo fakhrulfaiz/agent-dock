@@ -3,15 +3,20 @@ import {
   PlayIcon,
   DownloadIcon,
   FilePlusIcon,
+  PencilIcon,
+  PlusIcon,
+  SearchIcon,
   SquareIcon,
   WrenchIcon,
   XIcon,
 } from "lucide-react"
 import { useCallback, useEffect, useRef, useState } from "react"
 
-import { Card, Problem } from "@/components/form"
+import { Card, Field, Problem } from "@/components/form"
 import { NeedPages, type NeedPage } from "@/components/need-pages"
 import { Button } from "@/components/ui/button"
+import { Input } from "@/components/ui/input"
+import { Textarea } from "@/components/ui/textarea"
 import { get, messageOf, of, send } from "@/lib/api"
 import { inBase64, sizeOf } from "@/lib/attachments"
 import { dock } from "@/lib/dock"
@@ -40,12 +45,17 @@ type Data = {
   }[]
   pages: NeedPage[]
   memory?: {
+    source?: "store" | "crewai" | "harness"
     namespace: string
     key: string
     value: unknown
     updated: string | null
+    editable?: boolean
+    deletable?: boolean
   }[]
   has_store?: boolean
+  memory_enabled?: boolean
+  framework?: string
 }
 
 const WRITE =
@@ -64,6 +74,14 @@ export function DataTab({ agent }: { agent: Agent }) {
   const [problem, setProblem] = useState("")
   const [busy, setBusy] = useState(false)
   const [clearing, setClearing] = useState(false)
+  const [query, setQuery] = useState("")
+  const [editing, setEditing] = useState<{
+    source: "store" | "harness"
+    namespace: string
+    key: string
+    value: string
+    isNew: boolean
+  } | null>(null)
   const picker = useRef<HTMLInputElement>(null)
   const load = useCallback(
     () =>
@@ -143,7 +161,7 @@ export function DataTab({ agent }: { agent: Agent }) {
         <Problem>{problem}</Problem>
         {hasKnowledge && (
           <>
-            <Card title="What it answers from">
+            <Card title="Knowledge base">
               {data.about && <p className="text-sm">{data.about}</p>}
               <dl className="grid grid-cols-[auto_1fr] gap-x-6 gap-y-2 text-sm">
                 <Row name="From">{data.sources.join(", ")}</Row>
@@ -291,54 +309,211 @@ export function DataTab({ agent }: { agent: Agent }) {
 
         {hasMemory && (
           <Card title="Memory">
+            <div className="flex flex-wrap items-center gap-2">
+              {memories.length > 0 && (
+                <div className="relative min-w-0 flex-1">
+                  <SearchIcon className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground" />
+                  <Input
+                    className="h-8 pl-8 text-xs"
+                    placeholder="Filter memory…"
+                    value={query}
+                    onChange={(e) => setQuery(e.target.value)}
+                  />
+                </div>
+              )}
+              {dock.canEdit && !editing && (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  disabled={busy}
+                  onClick={() =>
+                    setEditing({
+                      source: data.framework === "deepagents" ? "harness" : "store",
+                      namespace: data.framework === "deepagents" ? "harness" : "default",
+                      key: data.framework === "deepagents" ? "MEMORY.md" : "",
+                      value: "",
+                      isNew: true,
+                    })
+                  }
+                >
+                  <PlusIcon /> Add
+                </Button>
+              )}
+            </div>
+
+            {editing && (
+              <form
+                className="grid gap-3 rounded-lg border bg-well p-3"
+                onSubmit={(e) => {
+                  e.preventDefault()
+                  void act(async () => {
+                    const found = await send<Data>("PUT", of(id, "/data/memory"), {
+                      source: editing.source,
+                      namespace: editing.namespace,
+                      key: editing.key,
+                      value: editing.value,
+                    })
+                    setEditing(null)
+                    return found
+                  })
+                }}
+              >
+                {editing.source === "store" && (
+                  <div className="grid gap-2 sm:grid-cols-2">
+                    <Field label="Namespace">
+                      {(field) => (
+                        <Input
+                          id={field}
+                          className="font-mono text-xs"
+                          value={editing.namespace}
+                          placeholder="default"
+                          disabled={!editing.isNew}
+                          onChange={(e) =>
+                            setEditing({ ...editing, namespace: e.target.value })
+                          }
+                        />
+                      )}
+                    </Field>
+                    <Field label="Key">
+                      {(field) => (
+                        <Input
+                          id={field}
+                          required
+                          className="font-mono text-xs"
+                          value={editing.key}
+                          placeholder="user_language"
+                          disabled={!editing.isNew}
+                          onChange={(e) =>
+                            setEditing({ ...editing, key: e.target.value })
+                          }
+                        />
+                      )}
+                    </Field>
+                  </div>
+                )}
+                <Field label={editing.source === "harness" ? "MEMORY.md" : "Value (text or JSON)"}>
+                  {(field) => (
+                    <Textarea
+                      id={field}
+                      required
+                      rows={4}
+                      className="font-mono text-xs"
+                      value={editing.value}
+                      onChange={(e) =>
+                        setEditing({ ...editing, value: e.target.value })
+                      }
+                    />
+                  )}
+                </Field>
+                <div className="flex gap-2">
+                  <Button type="submit" size="sm" disabled={busy}>
+                    Save
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    disabled={busy}
+                    onClick={() => setEditing(null)}
+                  >
+                    Cancel
+                  </Button>
+                </div>
+              </form>
+            )}
+
             {memories.length === 0 ? (
               <p className="text-sm text-muted-foreground">Nothing yet</p>
             ) : (
               <>
                 <ul className="divide-y rounded-lg bg-well">
-                  {memories.map((item) => (
-                    <li
-                      key={`${item.namespace}\0${item.key}`}
-                      className="grid gap-1 px-3 py-2.5"
-                    >
-                      <div className="flex items-center gap-2">
-                        <span className="min-w-0 flex-1 font-mono text-xs font-medium wrap-anywhere">
-                          {item.namespace ? `${item.namespace} / ` : ""}
-                          {item.key}
-                        </span>
-                        {item.updated && (
-                          <span className="shrink-0 text-xs text-muted-foreground tabular-nums">
-                            {item.updated}
-                          </span>
-                        )}
-                        {dock.canEdit && (
-                          <Button
-                            variant="ghost"
-                            size="icon"
-                            className="size-7 shrink-0"
-                            title="Remove"
-                            aria-label={`Remove ${item.key}`}
-                            disabled={busy}
-                            onClick={() =>
-                              void act(() =>
-                                send<Data>("DELETE", of(id, "/data/memory"), {
-                                  namespace: item.namespace,
-                                  key: item.key,
-                                })
-                              )
-                            }
-                          >
-                            <XIcon />
-                          </Button>
-                        )}
-                      </div>
-                      <pre className="max-h-40 overflow-auto rounded bg-field px-2 py-1 font-mono text-xs break-all whitespace-pre-wrap">
-                        {typeof item.value === "string"
+                  {memories
+                    .filter((item) => {
+                      const needle = query.trim().toLowerCase()
+                      if (!needle) return true
+                      const blob = `${item.source ?? "store"} ${item.namespace} ${item.key} ${
+                        typeof item.value === "string"
                           ? item.value
-                          : JSON.stringify(item.value, null, 2)}
-                      </pre>
-                    </li>
-                  ))}
+                          : JSON.stringify(item.value)
+                      }`.toLowerCase()
+                      return blob.includes(needle)
+                    })
+                    .map((item) => {
+                      const src = item.source ?? "store"
+                      return (
+                        <li
+                          key={`${src}\0${item.namespace}\0${item.key}`}
+                          className="grid gap-1 px-3 py-2.5"
+                        >
+                          <div className="flex items-center gap-2">
+                            <span className="min-w-0 flex-1 font-mono text-xs font-medium wrap-anywhere">
+                              {item.namespace ? `${item.namespace} / ` : ""}
+                              {item.key}
+                            </span>
+                            {src !== "store" && (
+                              <span className="shrink-0 rounded bg-muted px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground">
+                                {src}
+                              </span>
+                            )}
+                            {item.updated && (
+                              <span className="shrink-0 text-xs text-muted-foreground tabular-nums">
+                                {item.updated}
+                              </span>
+                            )}
+                            {dock.canEdit && item.editable !== false && (src === "store" || src === "harness") && (
+                              <Button
+                                variant="ghost"
+                                size="icon"
+                                className="size-7 shrink-0"
+                                title="Edit"
+                                aria-label={`Edit ${item.key}`}
+                                disabled={busy}
+                                onClick={() =>
+                                  setEditing({
+                                    source: src,
+                                    namespace: item.namespace,
+                                    key: item.key,
+                                    value:
+                                      typeof item.value === "string"
+                                        ? item.value
+                                        : JSON.stringify(item.value, null, 2),
+                                    isNew: false,
+                                  })
+                                }
+                              >
+                                <PencilIcon className="size-3.5" />
+                              </Button>
+                            )}
+                            {dock.canEdit && item.deletable !== false && (
+                              <Button
+                                variant="ghost"
+                                size="icon"
+                                className="size-7 shrink-0"
+                                title="Remove"
+                                aria-label={`Remove ${item.key}`}
+                                disabled={busy}
+                                onClick={() =>
+                                  void act(() =>
+                                    send<Data>("DELETE", of(id, "/data/memory"), {
+                                      source: src,
+                                      namespace: item.namespace,
+                                      key: item.key,
+                                    })
+                                  )
+                                }
+                              >
+                                <XIcon />
+                              </Button>
+                            )}
+                          </div>
+                          <pre className="max-h-40 overflow-auto rounded bg-field px-2 py-1 font-mono text-xs break-all whitespace-pre-wrap">
+                            {typeof item.value === "string"
+                              ? item.value
+                              : JSON.stringify(item.value, null, 2)}
+                          </pre>
+                        </li>
+                      )
+                    })}
                 </ul>
                 {dock.canEdit &&
                   (clearing ? (

@@ -3,7 +3,17 @@
 An agent that searches its own texts keeps them in a store, such as Milvus, Chroma, Qdrant, FAISS or Neo4j. **Data** shows what its code uses for that: where the texts come from, where they are kept,
 how large the files are, and how much is in a Neo4j or Postgres that agent-dock started. The tab is there only for an agent that has a store or saved memories.
 
-LangGraph agents also get a persistent SQLite memory store (`runtime.store` / `BaseStore`) automatically when they do not bring their own. When it has saved items, **Data** shows them under **Memory**, where you can remove one or clear all.
+The **Data** tab separates **Knowledge base** (documents, vector stores, external databases, and the **Load data** command) from **Memory** (what the agent remembers across conversations).
+
+- Every agent keeps its own isolated memory store (`<agent>.store.sqlite3` in state, plus CrewAI's storage folder and a Deep Agents harness's `memory/MEMORY.md`), so it stays portable for backup and export.
+- Turn on **Memory** in **Settings** (`memory: true` in `agent.yaml`) to enable persistent memory across frameworks:
+  - **LangGraph:** automatically attaches `AsyncSqliteStore` when `compiled.store` is not set.
+  - **Google ADK:** attaches a persistent SQLite `MemoryService` whenever code references memory or `memory: true` (plus `remember`/`recall`/`forget` tools when `memory: true` and no memory tools exist).
+  - **Pydantic AI & OpenAI Agents SDK:** attaches `remember`, `recall`, and `forget` tools when `memory: true`.
+  - **CrewAI:** enables `memory=True` when `memory: true`, and surfaces its SQLite memory in **Data → Memory**.
+  - **Plain Python:** `context.memory` (`get`, `set`, `delete`, `list`, `search`) is always available.
+  - **Deep Agents:** `memory/MEMORY.md` is also shown and editable in **Data → Memory**.
+- In **Data → Memory**, you can filter memories, add or edit entries (plain text or JSON), remove one item, or clear all.
 
 **Load data** fills the store. **Add files** adds your own first, when the agent can read them. A file can have 20 MB. The agent has to be idle, as some stores can be open only once.
 

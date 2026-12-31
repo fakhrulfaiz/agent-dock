@@ -19,6 +19,7 @@ warnings.filterwarnings("ignore", module=r"google\.adk")  # that parts of it are
 
 import dock_tools
 from _dock_calls import Calls, States, said
+from _dock_memory import Store, tools as memory_tools
 from _dock_points import Gone
 from google.adk.agents import BaseAgent, LlmAgent, LoopAgent, ParallelAgent, SequentialAgent
 from google.adk.agents.run_config import RunConfig, StreamingMode
@@ -41,6 +42,43 @@ try:
     from google.adk.apps import ResumabilityConfig
 except ImportError:  # an older version, which cannot go on in the middle of a run
     ResumabilityConfig = None
+
+try:
+    from google.adk.memory import BaseMemoryService
+    from google.adk.memory.base_memory_service import SearchMemoryResponse
+    from google.adk.memory.memory_entry import MemoryEntry
+except ImportError:
+    BaseMemoryService = None
+
+
+class SqliteMemoryService(BaseMemoryService if BaseMemoryService is not None else object):
+    """Persistent SQLite MemoryService backed by the agent's isolated store.sqlite3."""
+
+    def __init__(self, store: Store) -> None:
+        self.store = store
+
+    async def add_session_to_memory(self, session) -> None:
+        ns = f"adk:{getattr(session, 'user_id', USER)}"
+        for idx, event in enumerate(getattr(session, "events", ()) or ()):
+            content = getattr(event, "content", None)
+            parts = getattr(content, "parts", None) or ()
+            text = " ".join(p.text for p in parts if getattr(p, "text", None) and not getattr(p, "thought", False)).strip()
+            if not text:
+                continue
+            key = f"{getattr(session, 'id', 'session')}:{idx}"
+            self.store.set(key, {"author": getattr(event, "author", ""), "text": text}, namespace=ns)
+
+    async def search_memory(self, *, app_name: str, user_id: str, query: str):
+        ns = f"adk:{user_id}"
+        items = self.store.search(query=query, namespace=ns) + self.store.search(query=query, namespace="default")
+        entries = []
+        for item in items[:20]:
+            val = item["value"]
+            text = val.get("text") if isinstance(val, dict) and "text" in val else as_text(val)
+            author = val.get("author", "") if isinstance(val, dict) else ""
+            entries.append(MemoryEntry(content=types.Content(role="user", parts=[types.Part(text=text)]), author=author or None))
+        return SearchMemoryResponse(memories=entries)
+
 
 USER, APP = "person", "dock"
 ASKS = {"adk_request_input", "adk_request_confirmation"}
@@ -457,7 +495,11 @@ class Adapter:
         sys.path.insert(0, directory)
         module, _, name = config["entry"].partition(":")
         self.entry, self.word = getattr(importlib.import_module(module), name, None), config["entry"]
+        self.memory_on = bool(config.get("memory"))
+        self.memory_store = Store(config["store"]) if config.get("store") else None
         root = self.build(config.get("model")).root_agent
+        uses_memory = any(getattr(t, "name", "") in ("load_memory", "preload_memory") for a in everyone(root) for t in getattr(a, "tools", ()))
+        self.memory_service = SqliteMemoryService(self.memory_store) if BaseMemoryService is not None and self.memory_store is not None and (self.memory_on or uses_memory) else None
         self.picture = Picture(root, Path(directory))
         self.sessions = SqliteSessionService(config["checkpoint"])
         return {
@@ -475,6 +517,12 @@ class Adapter:
         for agent in everyone(made.root_agent if isinstance(made, App) else made) if dock_tools.offered else ():
             if not any(isinstance(tool, ServerTool) for tool in agent.tools):
                 agent.tools = [*agent.tools, *map(ServerTool, dock_tools.offered)]
+        if getattr(self, "memory_on", False) and getattr(self, "memory_store", None) is not None:
+            mem_tools = [FunctionTool(fn) for fn in memory_tools(self.memory_store)]
+            for agent in everyone(made.root_agent if isinstance(made, App) else made):
+                have = {getattr(t, "name", "") for t in agent.tools}
+                if not (have & {"load_memory", "preload_memory", "remember"}):
+                    agent.tools = [*agent.tools, *mem_tools]
         if isinstance(made, App):
             return made
         if not isinstance(made, (BaseAgent, Workflow)):
@@ -510,7 +558,7 @@ class Adapter:
                 known = {e.node_info.path for e in copied if e.invocation_id == copied[-1].invocation_id and e.node_info.path}
         steps = Steps(emit, self.picture.places, app.root_agent, Calls(emit, request), begins if again else None)
         app = app.model_copy(update={"plugins": [*app.plugins, steps], **({"resumability_config": ResumabilityConfig(is_resumable=True)} if again else {})})
-        runner = Runner(app=app, session_service=self.sessions, auto_create_session=True)
+        runner = Runner(app=app, session_service=self.sessions, memory_service=self.memory_service, auto_create_session=True)
         text = "\n\n".join(m["text"] for m in request["messages"])
         session = await self.sessions.get_session(app_name=runner.app_name, **who)
         waiting = await self.pending(session)

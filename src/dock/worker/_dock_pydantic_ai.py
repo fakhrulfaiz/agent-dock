@@ -15,6 +15,7 @@ from dataclasses import replace
 
 import dock_tools
 from _dock_calls import Calls, said
+from _dock_memory import Store, tools as memory_tools
 from _dock_points import Gone, Points
 from pydantic_ai import Agent, DeferredToolRequests, DeferredToolResults, FunctionToolset, Tool, capture_run_messages
 from pydantic_ai.messages import (
@@ -198,6 +199,8 @@ class Adapter:
         self.agent = self.build(config.get("model"))
         self.name = self.agent.name or self.variable
         self.more = from_servers()
+        if config.get("memory") and config.get("store"):
+            self.more = [*self.more, FunctionToolset(tools=list(memory_tools(Store(config["store"]))))]
         self.pictures = pictures() if self.more or config.get("accepts") else {}
         self.kept, self.points = Kept(config["checkpoint"]), Points(config["checkpoint"])
         return {

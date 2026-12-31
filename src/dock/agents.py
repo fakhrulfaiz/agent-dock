@@ -64,6 +64,7 @@ class Agent:
     returns: dict | None = None
     accepts: list[str] = field(default_factory=list)  # types of files, see dock.attachments
     record: bool = False  # what goes in and out of its steps, models and tools is kept with its runs, unless agent.yaml says no
+    memory: bool = False  # persistent cross-conversation memory store (Data -> Memory)
     shows: pages.Shows = pages.Shows()  # what a page may see beside the reply
     page_state: dict | None = None  # the fields of the state that a page may change, as a JSON Schema
     page_tools: dict[str, Tool] = field(default_factory=dict)  # tools that a page carries out
@@ -275,6 +276,9 @@ def load_agent(agents_dir: Path, agent_id: str) -> Agent | None:
         if not isinstance(data.get("record"), bool | None):
             raise ValueError("record in agent.yaml must be true or false")
         agent.record = agent.kind.code and data.get("record") is not False
+        if not isinstance(data.get("memory"), bool | None):
+            raise ValueError("memory in agent.yaml must be true or false")
+        agent.memory = bool(data.get("memory"))
         if data.get("record") and not agent.kind.code:
             raise ValueError("What this kind of agent tells of its steps is always kept. Remove record")
         agent.shows, agent.page_tools = pages.read(data.get("shows")), pages.read_tools(data.get("page_tools"))

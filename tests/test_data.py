@@ -105,3 +105,56 @@ def test_langgraph_store_persists_and_shows_in_data(server, tmp_path):
     cleared = dock.http.request("DELETE", "/agents/mem/data/memory", json={}).json()
     assert cleared["memory"] == []
     assert reply_of(dock.send("mem", "c4", "list")) == ""
+
+
+def test_python_context_memory_add_edit_crewai_and_harness(server, tmp_path):
+    import sqlite3
+    from samples import write_python
+
+    folder = write_python(tmp_path / "agents")
+    (folder / "agent.yaml").write_text("name: Sample\nframework: python\nentry: agent:run\nmemory: true\n", encoding="utf-8")
+    (folder / "agent.py").write_text(
+        "def run(message, context):\n"
+        "    if message.startswith('set '):\n"
+        "        k, _, v = message[4:].partition('=')\n"
+        "        context.memory.set(k.strip(), v.strip())\n"
+        "        return 'ok'\n"
+        "    return str(context.memory.get(message.strip()))\n",
+        encoding="utf-8",
+    )
+    dock = server({"DOCK_EDIT": "1"})
+    assert dock.http.get("/agents/sample/inside").json()["memory"] is True
+    assert reply_of(dock.send("sample", "c1", "set lang=ms")) == "ok"
+    assert reply_of(dock.send("sample", "c2", "lang")) == "ms"
+
+    # Add and edit via PUT /data/memory (plain text and JSON).
+    added = dock.http.put("/agents/sample/data/memory", json={"namespace": "default", "key": "prefs", "value": '{"theme": "dark"}'}).json()
+    by_key = {one["key"]: one for one in added["memory"]}
+    assert by_key["lang"]["value"] == "ms" and by_key["prefs"]["value"] == {"theme": "dark"}
+    edited = dock.http.put("/agents/sample/data/memory", json={"namespace": "default", "key": "lang", "value": "en"}).json()
+    assert next(one for one in edited["memory"] if one["key"] == "lang")["value"] == "en"
+    assert reply_of(dock.send("sample", "c3", "lang")) == "en"
+
+    # CrewAI native SQLite storage in CREWAI_STORAGE_DIR shows up and supports per-item delete.
+    crew_db = tmp_path / "state/sample.crewai/long_term_memory_storage.db"
+    crew_db.parent.mkdir(parents=True, exist_ok=True)
+    conn = sqlite3.connect(crew_db)
+    conn.execute("CREATE TABLE ltm (task_description TEXT, score REAL)")
+    conn.execute("INSERT INTO ltm VALUES ('summarize', 9.5)")
+    conn.commit()
+    conn.close()
+    seen = dock.http.get("/agents/sample/data").json()
+    crew_items = [one for one in seen["memory"] if one.get("source") == "crewai"]
+    assert len(crew_items) == 1 and crew_items[0]["value"]["task_description"] == "summarize"
+    after = dock.http.request("DELETE", "/agents/sample/data/memory", json={"source": "crewai", "namespace": crew_items[0]["namespace"], "key": crew_items[0]["key"]}).json()
+    assert not [one for one in after["memory"] if one.get("source") == "crewai"]
+
+    # Deep Agents harness MEMORY.md is surfaced and editable in Data -> Memory.
+    harness = tmp_path / "agents/h"
+    (harness / "memory").mkdir(parents=True)
+    (harness / "agent.yaml").write_text("name: H\nframework: deepagents\nentry: harness:agent\n", encoding="utf-8")
+    (harness / "memory/MEMORY.md").write_text("- likes concise replies\n", encoding="utf-8")
+    h_data = dock.http.get("/agents/h/data").json()
+    assert any(one["source"] == "harness" and "concise" in one["value"] for one in h_data["memory"])
+    dock.http.put("/agents/h/data/memory", json={"source": "harness", "namespace": "harness", "key": "MEMORY.md", "value": "- updated\n"}).raise_for_status()
+    assert (harness / "memory/MEMORY.md").read_text(encoding="utf-8") == "- updated\n"

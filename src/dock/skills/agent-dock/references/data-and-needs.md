@@ -13,7 +13,15 @@ data:
 - Never run `load.py` yourself if it calls a paid model; the person presses **Load data**.
 
 ## Memory store (**Data → Memory**)
-- LangGraph agents automatically receive a persistent SQLite `runtime.store` (`BaseStore`) when they do not compile their own store. Saved items appear under **Data → Memory**, where the person can inspect, remove one, or clear all.
+- **Data** separates **Knowledge base** (RAG/vector stores via `data:`) from **Memory** (per-agent isolated `<agent>.store.sqlite3`, CrewAI storage, and Deep Agents `memory/MEMORY.md`).
+- Set `memory: true` in `agent.yaml` (or toggle **Memory** in **Settings**) for built-in persistent memory across frameworks:
+  - **LangGraph:** automatic `AsyncSqliteStore` when `compiled.store is None`.
+  - **Google ADK:** automatic SQLite `MemoryService` when code uses memory or `memory: true` (+ `remember`/`recall`/`forget` tools when `memory: true`).
+  - **Pydantic AI & OpenAI Agents SDK:** built-in `remember`/`recall`/`forget` tools when `memory: true`.
+  - **CrewAI:** enables `memory=True` and surfaces its SQLite storage in **Data → Memory**.
+  - **Plain Python:** `context.memory` (`get`, `set`, `delete`, `list`, `search`) is always available.
+  - **Deep Agents:** `memory/MEMORY.md` is synced in both **Harness** and **Data → Memory**.
+- Users can search, add, edit, delete, and clear memories right from **Data → Memory**. Do not build a custom SQLite memory store when Agent dock's built-in memory fits.
 
 ## Databases & services (`needs:` and `setup:`)
 ```yaml
