@@ -16,7 +16,7 @@ export function Glider({ to, className }: { to: string; className?: string }) {
       const a = box.getBoundingClientRect()
       const b = on.getBoundingClientRect()
       me.style.transitionProperty = moves ? "" : "none"
-      me.style.transform = `translate(${b.left - a.left}px, ${b.top - a.top}px)`
+      me.style.transform = `translate(${b.left - a.left + box.scrollLeft - box.clientLeft}px, ${b.top - a.top + box.scrollTop - box.clientTop}px)`
       me.style.width = `${b.width}px`
       me.style.height = `${b.height}px`
     }
@@ -28,6 +28,8 @@ export function Glider({ to, className }: { to: string; className?: string }) {
       first = false
     })
     watch.observe(box)
+    const on = box.querySelector<HTMLElement>('[aria-current="page"]')
+    if (on) watch.observe(on)
     return () => watch.disconnect()
   }, [to])
   return (
