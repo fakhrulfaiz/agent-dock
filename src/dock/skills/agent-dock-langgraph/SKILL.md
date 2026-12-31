@@ -56,6 +56,7 @@ builder.add_edge("answer", END)
 - **Tools of MCP servers in agent.yaml:** `from dock_tools import mcp_tools`, then `TOOLS = [*mcp_tools("github")]`. The file is part of agent-dock; install nothing. With `runs_in: desktop`, `mcp_tools("screen")` are the tools of its screen. LangChain models see the pictures in their answers.
 - **Files:** Text files of the person are part of the message; pictures and PDF only with `accepts` in agent.yaml. A node or tool gives a file with `await give_file(path)` from `dock_tools`, and `files()` there lists what came.
 - **The same work for each item:** return `[Send("node", {...}) for one in items]` from the function of a conditional edge.
+- **Memory store across chats:** Agent dock automatically attaches a persistent SQLite `runtime.store` (`BaseStore`) when your graph does not compile its own store, and shows saved items under **Data → Memory**. Use `runtime.store.aput(...)` / `asearch(...)` instead of building a custom SQLite/JSON memory file.
 - **Question to the person:** `reply = interrupt("Send it? (yes or no)")`. The node runs again from its first line after the answer, so do
   things that must happen once after the `interrupt`.
 

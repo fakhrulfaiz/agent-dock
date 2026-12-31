@@ -422,3 +422,36 @@ def test_file_mentions_allowed_commands_jobs_look_and_runs(server, made, tmp_pat
     }))
     runs = dock.http.get("/agents/helper/runs").json()["runs"]
     assert len(runs) == 1 and runs[0]["message"] == "hi from cli" and runs[0]["source"] == "cli:buddy"
+
+
+def test_custom_cli_commands_run_without_the_model(tmp_path):
+    agent_dir = tmp_path / "agent"
+    project = tmp_path / "project"
+    (agent_dir / "cli").mkdir(parents=True)
+    project.mkdir()
+    (agent_dir / "harness.yaml").write_text(
+        'commands:\n  echo-it:\n    run: \'python3 -c "import sys; print(sys.argv[1])" {args}\'\n    about: Echo argument\n',
+        encoding="utf-8",
+    )
+    (agent_dir / "commands.py").write_text(
+        'def count_files(args, folder):\n    """Count files in the project."""\n    return f"{args}:{len(list(folder.iterdir()))}"\n',
+        encoding="utf-8",
+    )
+    (agent_dir / "cli" / "commands.py").write_text(
+        'def hello_cli(args):\n    """Greet from cli/commands.py."""\n    return f"hi {args}"\n',
+        encoding="utf-8",
+    )
+    (project / "a.txt").write_text("x", encoding="utf-8")
+
+    found = terminal.custom_commands(agent_dir)
+    assert set(found) == {"echo-it", "count-files", "hello-cli"}
+    assert found["echo-it"]["about"] == "Echo argument"
+    assert found["count-files"]["about"] == "Count files in the project."
+    assert found["hello-cli"]["about"] == "Greet from cli/commands.py."
+
+    out, failed = asyncio.run(terminal.run_custom_command(found["echo-it"], project, "world"))
+    assert not failed and out.strip() == "world"
+    out, failed = asyncio.run(terminal.run_custom_command(found["count-files"], project, "n"))
+    assert not failed and out == "n:1"
+    out, failed = asyncio.run(terminal.run_custom_command(found["hello-cli"], project, "dock"))
+    assert not failed and out == "hi dock"

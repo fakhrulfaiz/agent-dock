@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import importlib.util
+import inspect
 import json
 import logging
 import os
@@ -16,11 +18,11 @@ from collections.abc import AsyncIterator, Awaitable, Callable
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 
-from dock import attachments, limits, spending, system
+from dock import attachments, harness, limits, spending, system
 from dock.agents import Agent, load_agent
 from dock.cases import Case
 from dock.files import MAX_SIZE
-from dock.jobs import Jobs
+from dock.jobs import Jobs, clean_env
 from dock.kinds.acp import check_folder
 from dock.process import AgentError, Worker
 from dock.servers import Servers
@@ -98,6 +100,60 @@ def attached_in(folder: Path, message: str) -> list[dict]:
         if len(found) >= attachments.MOST:
             break
     return found
+
+
+def custom_commands(agent_dir: Path) -> dict[str, dict]:
+    """Custom CLI slash commands from harness.yaml (`commands:`) and optional `commands.py`."""
+    found: dict[str, dict] = {}
+    try:
+        for name, spec in harness.settings(agent_dir).get("commands", {}).items():
+            found[name] = {"kind": "shell", "run": spec["run"], "about": spec["about"]}
+    except ValueError:
+        pass
+    for py in (agent_dir / "commands.py", agent_dir / "cli" / "commands.py"):
+        if not py.is_file():
+            continue
+        try:
+            spec = importlib.util.spec_from_file_location(f"_dock_harness_commands_{py.parent.name}", py)
+            if spec and spec.loader:
+                mod = importlib.util.module_from_spec(spec)
+                spec.loader.exec_module(mod)
+                for name, fn in inspect.getmembers(mod, inspect.isfunction):
+                    if name.startswith("_") or fn.__module__ != mod.__name__:
+                        continue
+                    key = name.replace("_", "-")
+                    if harness.NAME.fullmatch(key):
+                        doc = (inspect.getdoc(fn) or f"Run /{key}").splitlines()[0][:70]
+                        found[key] = {"kind": "python", "fn": fn, "about": doc}
+        except Exception as error:
+            log.warning("Could not load %s: %s", py.name, error)
+    return found
+
+
+async def run_custom_command(spec: dict, folder: Path, rest: str) -> tuple[str, bool]:
+    """Runs a custom CLI command in `folder`. Returns (output_text, failed)."""
+    if spec["kind"] == "python":
+        fn = spec["fn"]
+        params = [p for p in inspect.signature(fn).parameters.values() if p.kind in (p.POSITIONAL_ONLY, p.POSITIONAL_OR_KEYWORD)]
+        args = (rest, folder)[:len(params)]
+        try:
+            res = await fn(*args) if inspect.iscoroutinefunction(fn) else await asyncio.to_thread(fn, *args)
+            return ("" if res is None else str(res)) or "Done", False
+        except Exception as error:
+            return f"{type(error).__name__}: {error}", True
+    cmd = spec["run"].replace("{args}", rest) if "{args}" in spec["run"] else (f"{spec['run']} {rest}" if rest else spec["run"])
+    shell = ["cmd.exe", "/c", cmd] if os.name == "nt" else ["/bin/sh", "-c", cmd]
+    process, group = await system.start(*shell, cwd=folder, env=clean_env(), merged=True, stdin=asyncio.subprocess.DEVNULL, stdout=asyncio.subprocess.PIPE)
+    try:
+        out, _ = await asyncio.wait_for(process.communicate(), timeout=300)
+        text = out.decode("utf-8", "replace").strip()
+        if len(text) > 12_000:
+            text = "…\n" + text[-12_000:]
+        return text or ("Done" if process.returncode == 0 else f"Exited with {process.returncode}"), process.returncode != 0
+    except TimeoutError:
+        group.kill()
+        await group.gone()
+        return "Command timed out after 5 minutes", True
 
 
 class AllowedCommands:

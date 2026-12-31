@@ -1,25 +1,28 @@
 ---
 name: agent-dock-deepagents
-description: Use when writing, changing or repairing a harness for agent-dock, an agent on Deep Agents with files, commands, skills, memory and subagents.
+description: Use when writing, changing or repairing a harness for agent-dock, an agent on Deep Agents with files, commands, skills, memory, subagents, and a built-in CLI.
 ---
 
 # A harness (Deep Agents) in agent-dock
 
-agent.yaml has `framework: deepagents` and `entry: harness:agent`. Its parts are files, and `harness.py` puts them together with `create_deep_agent`:
+`agent.yaml` has `framework: deepagents` and `entry: harness:agent`. Its parts are files, and `harness.py` puts them together with `create_deep_agent`:
 
-- `instructions.md`: the system prompt.
-- `skills/<name>/SKILL.md`: how to do one kind of work. The model sees `name` and `description` and reads the rest when it needs it, so say in `description` when to use it. `name` is the name of the folder.
-- `subagents/<name>.md`: between lines of `---` a `description`, and when wanted `tools` (names from tools.py) and `model`; then its instructions. It starts with a clean conversation.
-- `tools.py`: functions with type hints, a docstring and `@tool` from `langchain_core.tools`. All of them are used.
-- `memory/MEMORY.md`: what it remembers in every conversation. Leave alone what the agent wrote there.
-- `harness.yaml`: `may` with `read`, `change` and `commands`, and `tools` with a line for each, take `allow`, `ask` or `"off"` (in quotes). `without` lists parts that are off, such as `skills/invoice`.
+- `instructions.md`: system prompt (sent every turn — keep short, < 500 tokens).
+- `skills/<name>/SKILL.md`: on-demand workflows AND automatic `/<name>` CLI slash commands. The model sees only `name` and `description` first, so state clearly when to use it.
+- `subagents/<name>.md`: isolated helper (`---` frontmatter with `description`, optional `tools` from `tools.py` and `model`; then instructions). Use for heavy search/review to keep the main context clean.
+- `tools.py`: deterministic Python functions with type hints, concise docstring, and `@tool` from `langchain_core.tools`.
+- `memory/MEMORY.md`: durable cross-chat memory (leave alone what the agent wrote there).
+- `harness.yaml`: `may` (`read`, `change`, `commands`) and `tools` take `allow`, `ask`, or `"off"` (quoted); `without` lists disabled parts; `commands` maps custom zero-token CLI `/commands` (`lint: "uv run ruff check"` or `{run: ..., about: ...}`).
+- `commands.py` (optional): plain Python functions with docstrings exposed as zero-token `/<name>` CLI commands (takes `()`, `(args)`, or `(args, folder)`).
 
-Rules:
+## Built-in CLI — do not rebuild
+- **Get as CLI** already builds a standalone CLI (`@file` & pictures, `/undo`, `/limit`, `/price`, `/parts`, `/allow`, `/jobs`, `/runs`, custom look, `acp`, `update`, `uninstall`). Never write a Click/Typer/argparse CLI.
+- When `commands` is on in `harness.yaml`, `harness.py` already provides `start_background`, `list_background`, `read_background`, and `stop_background` tools (with `start_background` asking first).
+- See `harness-cli.md` in guides for custom commands, GitHub CLI sharing options, and skill-generation best practices.
 
-- Change the files of the parts before `harness.py`. Most wishes need no change there.
-- Do not loosen `harness.yaml` unless the person asked for exactly that. Say so when a task needs it.
-- Commands always ask without `runs_in: fence` or a sandbox, also with `commands: allow`. Do not take that check out of `harness.py`.
-- Its paths begin at the folder it works in: `/list.txt` is `work/list.txt`, or in `folder` of agent.yaml. `/skills/` and `/memory/` are those folders. Commands do not see these two by such paths.
-- Everything in `instructions.md` and `memory/MEMORY.md` goes with each message, and so does each description. Keep them short; put long how-to in a skill.
-- Give `create_deep_agent` no checkpointer: agent-dock keeps each conversation.
-- pyproject.toml needs `deepagents`, `langgraph`, `langgraph-checkpoint-sqlite` and the package of the model. Keep the versions that are there.
+## Rules
+- Edit part files before `harness.py`; most requests need no change to `harness.py`.
+- Do not loosen `harness.yaml` unless explicitly asked; commands always ask without `runs_in: fence` or a sandbox.
+- Virtual paths start at the working folder (`/list.txt`), with `/skills/` and `/memory/` mounted separately.
+- Give `create_deep_agent` no checkpointer: agent-dock manages conversations.
+- Keep pinned `deepagents`, `langgraph`, `langgraph-checkpoint-sqlite`, and model package versions in `pyproject.toml`.

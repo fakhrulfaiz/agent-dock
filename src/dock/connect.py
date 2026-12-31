@@ -29,7 +29,7 @@ from dock.files import FileProblem
 from dock.past import WAY
 
 WAIT = 50  # seconds for a reply; many clients give up after a minute
-ABOUT = """agent-dock runs a person's own agents. Call how_agents_are_made before you write or repair one, and look up a framework with search_docs and read_docs.
+ABOUT = """agent-dock runs a person's own agents. Call list_guides or how_agents_are_made before you write or repair one so you never rebuild features agent-dock already provides (CLI, custom /commands, model swap, LangGraph store, web ways in), and look up a framework with search_docs and read_docs.
 To change an agent: read its files, then write_file, or change_picture for the nodes of a graph and the members of a crew. Then check_agent until it loads.
 run_tests sends the messages that were kept as tests and compares the replies. Use it after a change, and keep_test for what must stay right. compare_tests does it with two versions or models.
 Each change makes a version. When a change made it worse: list_versions, compare_version, go_back.
@@ -58,7 +58,7 @@ class Connection:
         self.settings = settings
         self.server = MCPServer("agent-dock", instructions=ABOUT)
         self.talks: dict[str, asyncio.Task] = {}
-        for tool in (self.how_agents_are_made, self.list_docs, self.search_docs, self.read_docs, self.list_agents, self.look_at_agent, self.check_agent, self.list_files, self.read_file,
+        for tool in (self.list_guides, self.how_agents_are_made, self.list_docs, self.search_docs, self.read_docs, self.list_agents, self.look_at_agent, self.check_agent, self.list_files, self.read_file,
                      self.send_message, self.get_reply, self.stop, self.recent_problems, self.list_versions, self.compare_version):
             self.server.add_tool(tool)
         if settings.edit:
@@ -98,9 +98,13 @@ class Connection:
 
     # ---------- looking ----------
 
-    async def how_agents_are_made(self, framework: Framework | None = None) -> str:
-        """The files an agent needs and the rules of its framework, or of all. Read it before writing or repairing an agent."""
-        return await self.known(knowledge.guide, framework)
+    async def list_guides(self) -> dict:
+        """Compact index of all framework skills, on-demand topic guides, and built-in platform capabilities. Call this first to save tokens."""
+        return {"frameworks": knowledge.frameworks(), "topics": knowledge.topics(), "built_in": knowledge.BUILT_IN}
+
+    async def how_agents_are_made(self, framework: Framework | None = None, topic: Annotated[str | None, Field(description="Optional topic guide from list_guides, such as harness-cli or swap-and-keys")] = None) -> str:
+        """The files an agent needs and the rules of its framework, or one on-demand topic guide. Read it before writing or repairing an agent."""
+        return await self.known(knowledge.guide, framework, topic)
 
     async def list_docs(self) -> list[str]:
         """The names of the documentation that search_docs and read_docs know: the frameworks, and what the person added."""

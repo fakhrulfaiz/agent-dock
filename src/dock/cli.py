@@ -591,7 +591,9 @@ def command() -> None:
     exporting.add_argument("id")
     exporting.add_argument("folder")
     commands.add_parser("prepare", help="used by dock build inside the image: installs what the agents need").add_argument("programs", nargs="*")
-    commands.add_parser("skills", help="copy the skills for coding agents into a folder, such as ~/.claude/skills").add_argument("folder")
+    skills_cmd = commands.add_parser("skills", help="copy the skills for coding agents into a folder, or --list to see all bundled skills and topic guides")
+    skills_cmd.add_argument("folder", nargs="?")
+    skills_cmd.add_argument("--list", action="store_true", dest="list_only", help="list all skills, topic guides, and built-in capabilities")
     reading = commands.add_parser("docs", help="search the official documentation of a framework, or read one page")
     reading.add_argument("framework", metavar="source", help="a framework, or a name from DOCK_DOCS; any library with --context7")
     reading.add_argument("--context7", action="store_true", help="ask Context7 instead, which gets your words; needs DOCK_CONTEXT7=1")
@@ -605,6 +607,17 @@ def command() -> None:
     if options.command == "docs":
         return docs(options)
     if options.command == "skills":
+        if options.list_only or not options.folder:
+            print("Skills:")
+            for one in knowledge.every():
+                print(f"  {one['id'] or 'agent-dock':16} {one['about']}")
+            print("\nTopic guides:")
+            for name, title in knowledge.topics().items():
+                print(f"  {name:16} {title}")
+            print("\nBuilt into Agent dock:")
+            for item in knowledge.BUILT_IN:
+                print(f"  - {item}")
+            return
         for place in knowledge.install(Path(options.folder).expanduser()):
             print(place)
         return

@@ -68,6 +68,9 @@ def test_an_agent_is_built_and_used_from_outside(server, tmp_path):
     mcp = Client(dock)
     assert mcp.ask("initialize", protocolVersion="2025-06-18", capabilities={}, clientInfo={"name": "t", "version": "1"})["serverInfo"]["name"] == "agent-dock"
     assert "StateGraph" in mcp.call("how_agents_are_made", framework="langgraph")
+    guides = mcp.call("list_guides")
+    assert "harness-cli" in guides["topics"] and any("Harness CLI" in one for one in guides["built_in"])
+    assert "commands.py" in mcp.call("how_agents_are_made", topic="harness-cli")
     assert [a["id"] for a in mcp.call("list_agents")] == ["talk"]
 
     file = mcp.call("read_file", agent="talk", path="graph.py")

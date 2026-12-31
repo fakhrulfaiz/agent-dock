@@ -332,11 +332,19 @@ def test_the_skills_of_what_the_code_uses(tmp_path):
 
 
 def test_it_checks_its_work_with_the_installed_packages(tmp_path):
+    from dock import knowledge
+
     folder = write_agent(tmp_path, "talk", TALK)
     agent = load_agent(tmp_path, "talk")
-    assert "installed packages of the agent" not in Helper.guide(agent, tmp_path / "guides")
+    guide = Helper.guide(agent, tmp_path / "guides")
+    assert "installed packages of the agent" not in guide
+    assert "Already built into Agent dock" in guide
+    assert (tmp_path / "guides/harness-cli.md").is_file() and (tmp_path / "guides/swap-and-keys.md").is_file()
     (folder / ".venv").mkdir()
     assert f"run {folder / '.venv'}" in Helper.guide(agent, tmp_path / "guides")
+    installed = knowledge.install(tmp_path / "skills")
+    core = next(p for p in installed if p.name == "agent-dock")
+    assert (core / "references/harness-cli.md").is_file()
 
 
 @pytest.mark.parametrize("own_setup", [False, True])

@@ -100,6 +100,20 @@ If the command is not found, run `uv tool update-shell` and open a new terminal.
 - A name that another program has is up to your `PATH`: the first one found starts.
 - A harness that asks other agents or runs in a sandbox cannot become a program.
 
+### Custom `/` commands
+
+A harness can add its own `/` commands that run directly without calling the model:
+
+- **Shell commands in `harness.yaml`:**
+  ```yaml
+  commands:
+    lint:
+      run: "ruff check {args}"
+      about: Check code style
+  ```
+- **Python commands in `commands.py`** (or `cli/commands.py` if you keep a `cli/` folder for a GitHub repo): each public function `def my_cmd(args: str, folder: Path) -> str:` becomes `/my-cmd`, with its first docstring line shown in the `/` menu.
+- Built-in commands (`/undo`, `/limit`, `/jobs`, `/allow`, `/runs`, `/parts`, etc.) always take precedence. Shell commands run in the trusted project folder with secret environment variables stripped.
+
 ### Undo
 
 `/undo` shows the files and asks. Again takes back the message before that one. The harness hears of it with your next message.

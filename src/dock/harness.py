@@ -57,7 +57,21 @@ def settings(root: Path) -> dict:
     without = found.get("without") or []
     if not isinstance(without, list) or not all(isinstance(one, str) for one in without):
         raise ValueError(f"without in {FILE} must be a list of parts, such as skills/invoice")
-    return {"may": USUAL | levels["may"], "tools": levels["tools"], "without": without}
+    raw_cmds = found.get("commands") or {}
+    if not isinstance(raw_cmds, dict):
+        raise ValueError(f"commands in {FILE} must map command names to shell commands")
+    commands: dict[str, dict[str, str]] = {}
+    for cname, spec in raw_cmds.items():
+        key = str(cname).strip()
+        if not NAME.fullmatch(key) or len(key) > 40:
+            raise ValueError(f"command '{key}' in {FILE} must be small letters, digits and hyphens")
+        if isinstance(spec, str) and spec.strip():
+            commands[key] = {"run": spec.strip(), "about": spec.strip()[:70]}
+        elif isinstance(spec, dict) and isinstance(spec.get("run"), str) and spec["run"].strip():
+            commands[key] = {"run": spec["run"].strip(), "about": str(spec.get("about") or spec["run"]).strip()[:70]}
+        else:
+            raise ValueError(f"command '{key}' in {FILE} needs a shell command string or {{run: ..., about: ...}}")
+    return {"may": USUAL | levels["may"], "tools": levels["tools"], "without": without, "commands": commands}
 
 
 def head(text: str) -> tuple[dict, str]:

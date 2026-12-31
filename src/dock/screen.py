@@ -25,7 +25,7 @@ from dock.keys import keys
 from dock.process import AgentError
 from dock.limits import dollars
 from dock.prices import AS_OF, prices
-from dock.terminal import CHANGES, WORDS, Chat, Session, Trusted, changed_text, project_files, told
+from dock.terminal import CHANGES, WORDS, Chat, Session, Trusted, changed_text, custom_commands, project_files, run_custom_command, told
 
 MARKS = {"completed": "✓", "in_progress": "▸", "pending": "·"}
 ACCENTS = {"blue": "#3b82f6", "green": "#22c55e", "amber": "#f59e0b", "purple": "#a855f7", "coral": "#f97316", "teal": "#14b8a6"}
@@ -550,12 +550,20 @@ class Program(App):
         except (AgentError, ValueError):
             return {}
 
+    def own_commands(self) -> dict[str, dict]:
+        try:
+            agent = self.session.agent()
+            return {k: v for k, v in custom_commands(agent.code).items() if k not in COMMANDS} if agent.kind.harness else {}
+        except (AgentError, ValueError):
+            return {}
+
     @on(TextArea.Changed)
     def show_menu(self, event: TextArea.Changed) -> None:
         menu, typed = self.query_one("#menu", OptionList), event.text_area.text
         menu.clear_options()
         if match := re.fullmatch(r"/([\w-]*)", typed):
-            for name, about in {**COMMANDS, **self.skills()}.items():
+            custom = {k: v["about"] for k, v in self.own_commands().items()}
+            for name, about in {**COMMANDS, **custom, **self.skills()}.items():
                 if name.startswith(match[1]):
                     menu.add_option(Option(Text(f"/{name}", style="bold").append(f"  {about[:70]}", style="dim"), id=name))
         elif match := re.search(r"(?:^|\s)@([^\s@]*)$", typed):
@@ -574,7 +582,7 @@ class Program(App):
         if name.startswith("@"):
             prompt.text = re.sub(r"(^|\s)@[^\s@]*$", rf"\1{name} ", prompt.text)
             prompt.move_cursor(prompt.document.end)
-        elif name in COMMANDS:
+        elif name in COMMANDS or name in self.own_commands():
             prompt.post_message(Prompt.Sent(f"/{name}"))
         else:  # a skill: the person may say more
             prompt.text = f"/{name} "
@@ -582,8 +590,14 @@ class Program(App):
         prompt.focus()
 
     async def command(self, text: str) -> bool:
-        """Whether it is one. The name of a skill sends a message that asks for it."""
+        """Whether it is one. Custom commands run directly; the name of a skill sends a message that asks for it."""
         name, _, rest = text.partition(" ")
+        if name in (own := self.own_commands()):
+            if self.since is not None:
+                self.notify("It still works. Esc stops it")
+                return True
+            self.run_own(name, own[name], rest.strip())
+            return True
         if name in self.skills():
             if self.since is None:
                 self.send(f"Use the skill {name}. {rest}".strip())
@@ -602,6 +616,16 @@ class Program(App):
         else:
             self.change(name, rest.strip())
         return True
+
+    @work(exclusive=True, group="work")
+    async def run_own(self, name: str, spec: dict, rest: str) -> None:
+        self.since, self.doing = time.monotonic(), f"/{name}"
+        try:
+            text, bad = await run_custom_command(spec, self.session.folder, rest)
+            await self.note(text, bad)
+        finally:
+            self.since, self.doing = None, ""
+            self.show_status()
 
     @work(exclusive=True, group="work")
     async def change(self, name: str, rest: str) -> None:

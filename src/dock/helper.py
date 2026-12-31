@@ -273,7 +273,12 @@ class Helper:
         others = [one for one in knowledge.frameworks() if one not in used]
         for one in others:
             (folder / f"{one}.md").write_text(knowledge.skill(one), encoding="utf-8")
+        topic_map = knowledge.topics()
+        for name in topic_map:
+            (folder / f"{name}.md").write_text(knowledge.reference(name), encoding="utf-8")
         parts = [*map(knowledge.skill, ["", *used])]
+        if topic_map:
+            parts.append(f"Topic guides in {folder} (read only when needed): " + ", ".join(f"{name}.md" for name in topic_map) + ".")
         if others:
             parts.append(f"Guides of the other frameworks, to read when you need one, are in {folder}: {', '.join(f'{one}.md' for one in others)}.")
         if (packages := environment_of(agent)).is_dir():

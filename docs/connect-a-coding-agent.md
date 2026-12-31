@@ -49,7 +49,7 @@ To let these programs change agents, start the service with `DOCK_EDIT=1`. Witho
 | `list_versions`, `compare_version` | Earlier [versions](tests.md#versions) of an agent's code |
 | `check_agent` | Loads an agent and says why it does not work |
 | `send_message`, `get_reply`, `stop` | Talking. A reply that takes over 50 seconds is fetched with `get_reply`. Files the agent gave are named with their address, which needs the token |
-| `how_agents_are_made` | The skills below, as text |
+| `list_guides`, `how_agents_are_made` | Lists built-in features, frameworks, and topic guides, and returns any skill or topic guide as text |
 | `list_docs`, `search_docs`, `read_docs`, `ask_context7` | [Documentation](#documentation) |
 | `create_agent`, `bring_folder` | A new agent (also one of the [architectures](admin-page.md#architectures)), or one from code that is already there |
 | `look_at_repository`, `read_from_repository`, `bring_repository` | An agent from a Git address. It is told to ask you before the last one |
@@ -68,11 +68,13 @@ Skills teach a coding agent how agents are made here. There is a general one, an
 and Python functions. Copy them to where your coding agent looks for skills:
 
 ```sh
-uv run dock skills ~/.claude/skills    # Claude Code and OpenCode
-uv run dock skills ~/.agents/skills    # Codex and Gemini CLI
+uv run dock skills --list                       # see all skills and topic guides
+uv run dock skills ~/.claude/skills             # Claude Code and OpenCode
+uv run dock skills ~/.agents/skills             # Codex
+uv run dock skills ~/.gemini/config/skills      # Antigravity CLI
 ```
 
-Do it again after an update of agent-dock. Only its own skills are replaced.
+The core `agent-dock` skill includes a short "Already built into Agent dock" map and copies on-demand topic guides into `agent-dock/references/`. Do it again after an update of agent-dock. Only its own skills are replaced.
 
 ## Documentation
 
@@ -110,7 +112,7 @@ These need no running service:
 | `dock check my-agent` | Loads it and says what is wrong |
 | `dock run my-agent "Hello"` | Sends one message |
 | `dock app add <name> <agents>` | Makes a [token for an app](use-from-your-app.md#a-token-for-your-app) |
-| `dock skills <folder>` | Copies the skills |
+| `dock skills [--list \| <folder>]` | Lists or copies the skills and topic guides |
 | `dock docs <framework> <words>` | Looks something up |
 
 A coding agent that works in the agent-dock folder can also change `agents/<id>` directly. The next message uses the new files.

@@ -27,8 +27,39 @@ CONTEXT7 = "https://context7.com/api/v3/search"
 known: dict[str, tuple[float, list[dict]]] = {}
 
 
-def guide(framework: str | None = None) -> str:
-    """The skills as one text: the general one, then that of the framework, else of all."""
+REFERENCES = SKILLS / "agent-dock" / "references"
+BUILT_IN = [
+    "Chat page, JSON (/invoke), AG-UI, A2A",
+    "Harness CLI (Get as CLI): @file & pictures, /undo, /limit, /price, /parts, /allow, /jobs, /runs, custom look, ACP",
+    "Custom CLI /<name> commands via skills/<name>/SKILL.md (prompt) or harness.yaml commands: / commands.py / cli/commands.py (shell/Python, 0 LLM tokens)",
+    "Model & embeddings swap (including hardcoded provider URLs and custom OpenAI-compatible providers)",
+    "LangGraph persistent SQLite runtime.store + Data -> Memory",
+    "Built-in model prices",
+]
+
+
+def topics() -> dict[str, str]:
+    """On-demand topic guides under skills/agent-dock/references/, with their first heading."""
+    if not REFERENCES.is_dir():
+        return {}
+    found = {}
+    for file in sorted(REFERENCES.glob("*.md")):
+        first = next((line.lstrip("# ").strip() for line in file.read_text(encoding="utf-8").splitlines() if line.strip()), file.stem)
+        found[file.stem] = first
+    return found
+
+
+def reference(topic: str) -> str:
+    file = REFERENCES / f"{topic}.md"
+    if not re.fullmatch(r"[a-z0-9-]+", topic) or not file.is_file():
+        raise FileProblem(f"There is no topic guide '{topic}'. Choose one of {', '.join(topics())}")
+    return file.read_text(encoding="utf-8").strip()
+
+
+def guide(framework: str | None = None, topic: str | None = None) -> str:
+    """The skills as one text: a single topic reference, or the general skill plus the framework (or all)."""
+    if topic:
+        return reference(topic)
     if framework is not None and not (SKILLS / f"agent-dock-{framework}").is_dir():
         raise FileProblem(f"There is no guide for '{framework}'. Choose one of {', '.join(frameworks())}")
     return "\n\n".join(map(skill, ["", *([framework] if framework else frameworks())]))
@@ -86,12 +117,20 @@ def frameworks() -> list[str]:
 
 
 def install(folder: Path) -> list[Path]:
-    """Copies the skills to where a coding agent looks for them. Only ours are replaced."""
+    """Copies the skills (and their references/) to where a coding agent looks for them. Only ours are replaced."""
     placed = []
-    for skill in sorted(SKILLS.iterdir()):
-        (folder / skill.name).mkdir(parents=True, exist_ok=True)
-        shutil.copyfile(skill / "SKILL.md", folder / skill.name / "SKILL.md")
-        placed.append(folder / skill.name)
+    for entry in sorted(SKILLS.iterdir()):
+        if not entry.is_dir():
+            continue
+        dest = folder / entry.name
+        dest.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(entry / "SKILL.md", dest / "SKILL.md")
+        refs = entry / "references"
+        if refs.is_dir():
+            (dest / "references").mkdir(exist_ok=True)
+            for ref in sorted(refs.glob("*.md")):
+                shutil.copyfile(ref, dest / "references" / ref.name)
+        placed.append(dest)
     return placed
 
 
