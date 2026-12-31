@@ -14,6 +14,9 @@ from pathlib import Path
 from urllib.parse import unquote
 
 EVERY = "*"
+CUSTOM_PROVIDERS: dict[str, Answers] = {}  # loaded from state/.providers.json
+PROVIDERS_FILE = ".providers.json"
+PROVIDER_ID = re.compile(r"[a-z][a-z0-9-]{0,30}")
 
 
 @dataclass(frozen=True)
@@ -76,6 +79,51 @@ def is_key(name: str) -> bool:
     return any(name == usual or name.startswith(f"{usual}_") for usual in KEYS)
 
 
+def all_answers() -> dict[str, Answers]:
+    return {**ANSWERS, **CUSTOM_PROVIDERS}
+
+
+def load_providers(state_dir: Path) -> None:
+    CUSTOM_PROVIDERS.clear()
+    try:
+        raw = json.loads((state_dir / PROVIDERS_FILE).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return
+    if isinstance(raw, dict):
+        for pid, one in raw.items():
+            if isinstance(pid, str) and pid not in ANSWERS and isinstance(one, dict) and isinstance(one.get("base"), str):
+                CUSTOM_PROVIDERS[pid] = Answers(str(one.get("name") or pid), "", one.get("variable") or None, one["base"].rstrip("/"))
+
+
+def save_provider(state_dir: Path, pid: str, name: str, base: str, variable: str | None = None) -> None:
+    from dock.config import allowed_variable
+
+    pid = pid.strip().lower()
+    if not PROVIDER_ID.fullmatch(pid) or pid in ANSWERS:
+        raise ValueError("Provider id must be small letters, digits and hyphens, and not a built-in provider")
+    name = " ".join(name.split())[:60] or pid
+    base = base.strip().rstrip("/")
+    if not re.fullmatch(r"https?://[^\s/?#]+[^\s?#]*", base):
+        raise ValueError("Address must start with http:// or https://")
+    var = (variable or "").strip() or None
+    if var and not allowed_variable(var):
+        raise ValueError("Key variable must be a name such as TOGETHER_API_KEY")
+    CUSTOM_PROVIDERS[pid] = Answers(name, "", var, base)
+    _write_providers(state_dir)
+
+
+def remove_provider(state_dir: Path, pid: str) -> None:
+    if pid not in CUSTOM_PROVIDERS:
+        raise ValueError("There is no such custom provider")
+    del CUSTOM_PROVIDERS[pid]
+    _write_providers(state_dir)
+
+
+def _write_providers(state_dir: Path) -> None:
+    data = {pid: {"name": one.name, "base": one.base, "variable": one.variable} for pid, one in sorted(CUSTOM_PROVIDERS.items())}
+    (state_dir / PROVIDERS_FILE).write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
+
+
 @dataclass(frozen=True)
 class Target:
     provider: str
@@ -83,7 +131,7 @@ class Target:
 
     @property
     def answers(self) -> Answers:
-        return ANSWERS[self.provider]
+        return all_answers()[self.provider]
 
     def __str__(self) -> str:
         return f"{self.provider}/{self.model}"
@@ -91,20 +139,23 @@ class Target:
 
 def target(text) -> Target:
     provider, _, model = text.partition("/") if isinstance(text, str) else ("", "", "")
-    if provider not in ANSWERS or not model.strip() or not model.isprintable() or len(model) > 200:
-        *most, last = ANSWERS
+    available = all_answers()
+    if provider not in available or not model.strip() or not model.isprintable() or len(model) > 200:
+        *most, last = available
         raise ValueError(f"swap in agent.yaml takes a provider and its model, such as deepseek/deepseek-chat. Providers: {', '.join(most)} and {last}")
     return Target(provider, model.strip())
 
 
 @dataclass(frozen=True)
 class Swap:
-    to: tuple[tuple[str, Target], ...]  # by the model that the code names; EVERY for all others
+    to: tuple[tuple[str, Target], ...]  # by the model that the code names; EVERY for all others; "embeddings" for any embedding model
     held: tuple[str, ...] = ()  # keys that the agent asks for and does not need any more
 
-    def of(self, model: str | None) -> Target | None:
+    def of(self, model: str | None, form: str | None = None) -> Target | None:
         known = dict(self.to)
         name = (model or "").removeprefix("models/")
+        if form == "embeddings":
+            return known.get(name) or known.get("embeddings")
         return known.get(name) or known.get(EVERY)
 
     @property
@@ -141,6 +192,8 @@ def form_of(path: str) -> str | None:
     """How a request is written, by the end of its address. None: it is no question to a model."""
     if path.endswith("/chat/completions"):
         return "chat"
+    if path.endswith("/embeddings"):
+        return "embeddings"
     if path.endswith("/responses"):
         return "responses"
     if path.endswith("/messages"):
@@ -263,4 +316,8 @@ def set_usual(state_dir: Path, text: str) -> None:
 def listed() -> list[dict]:
     from dock import keys
 
-    return [{"id": name, "name": one.name, "variable": one.variable, "ready": one.variable is None or bool(keys.value(one.variable))} for name, one in ANSWERS.items()]
+    return [
+        {"id": name, "name": one.name, "variable": one.variable, "ready": one.variable is None or bool(keys.value(one.variable)),
+         **({"base": one.base, "custom": True} if name in CUSTOM_PROVIDERS else {})}
+        for name, one in all_answers().items()
+    ]

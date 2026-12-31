@@ -5,18 +5,55 @@ import importlib.abc
 import importlib.util
 import os
 import sys
+from urllib.parse import urlsplit, urlunsplit
 
 HERE = ("127.0.0.1", "localhost", "::1", "[::1]")  # NO_PROXY of the fence
+SWAP_HOSTS = {
+    "api.openai.com": ("openai", "Authorization"),
+    "api.anthropic.com": ("anthropic", "x-api-key"),
+    "generativelanguage.googleapis.com": ("gemini", "x-goog-api-key"),
+    "api.deepseek.com": ("deepseek", "Authorization"),
+    "api.groq.com": ("groq", "Authorization"),
+}
+
+
+def swap_url(url: str) -> tuple[str, str, str] | None:
+    """When `url` points directly to a known AI provider while swap is on, returns (rewritten_url, header, value)."""
+    proxy, token = os.environ.get("DOCK_SWAP_PROXY"), os.environ.get("DOCK_SWAP_TOKEN")
+    if not (proxy and token):
+        return None
+    parts = urlsplit(url)
+    hit = SWAP_HOSTS.get((parts.hostname or "").lower())
+    if hit is None:
+        return None
+    provider, header = hit
+    base = urlsplit(f"{proxy.rstrip('/')}/{provider}")
+    rewritten = urlunsplit((base.scheme, base.netloc, base.path + parts.path, parts.query, ""))
+    return rewritten, header, f"Bearer {token}" if header == "Authorization" else token
 
 
 def aiohttp_client(module) -> None:
     made = module.ClientSession.__init__
 
     def start(session, *args, **named) -> None:
-        named["trust_env"] = True
+        if os.environ.get("DOCK_FENCED") and os.environ.get("HTTPS_PROXY"):
+            named["trust_env"] = True
         made(session, *args, **named)
 
     module.ClientSession.__init__ = start
+
+    if os.environ.get("DOCK_SWAP_PROXY"):
+        req = module.ClientSession._request
+
+        async def swapped(session, method, str_or_url, *args, **named):
+            if hit := swap_url(str(str_or_url)):
+                str_or_url, header, value = hit
+                headers = dict(named.get("headers") or {})
+                headers[header] = value
+                named["headers"] = headers
+            return await req(session, method, str_or_url, *args, **named)
+
+        module.ClientSession._request = swapped
 
 
 def httpx_transports(module) -> None:
@@ -25,15 +62,23 @@ def httpx_transports(module) -> None:
 
 
 def through(kind, handle: str, close: str) -> None:
-    """Gives each transport without a proxy a second one with it, for every address that is not here."""
+    """Gives each transport without a proxy a second one with it, for every address that is not here, and redirects hardcoded AI provider URLs when swap is on."""
     made, handled, closed = kind.__init__, getattr(kind, handle), getattr(kind, close)
+    fenced = bool(os.environ.get("DOCK_FENCED") and os.environ.get("HTTPS_PROXY"))
 
     def start(self, *args, **named) -> None:
         made(self, *args, **named)
         self._dock_out = None
-        if named.get("proxy") is None and named.get("uds") is None and len(args) < 7:  # both can only follow the first six
+        if fenced and named.get("proxy") is None and named.get("uds") is None and len(args) < 7:  # both can only follow the first six
             self._dock_out = kind.__new__(kind)
             made(self._dock_out, *args, **named | {"proxy": os.environ["HTTPS_PROXY"]})
+
+    def rewritten(request):
+        if hit := swap_url(str(request.url)):
+            target, header, value = hit
+            request.url = type(request.url)(target)
+            request.headers[header] = value
+        return request
 
     def way(self, request):
         out = getattr(self, "_dock_out", None)
@@ -51,11 +96,28 @@ def through(kind, handle: str, close: str) -> None:
             closed(self)
 
     kind.__init__ = start
-    setattr(kind, handle, lambda self, request: handled(way(self, request), request))
+    setattr(kind, handle, lambda self, request: (req := rewritten(request)) and handled(way(self, req), req))
     setattr(kind, close, end)
 
 
-CHANGES = {"aiohttp.client": aiohttp_client, "httpx._transports.default": httpx_transports, "httpx2._transports.default": httpx_transports}
+def urllib_request(module) -> None:
+    opened = module.OpenerDirector.open
+
+    def swapped(self, fullurl, data=None, timeout=module.socket._GLOBAL_DEFAULT_TIMEOUT):
+        if isinstance(fullurl, str):
+            if hit := swap_url(fullurl):
+                fullurl = module.Request(hit[0], data=data, headers={hit[1]: hit[2]})
+                data = None
+        elif isinstance(fullurl, module.Request):
+            if hit := swap_url(fullurl.full_url):
+                fullurl.full_url = hit[0]
+                fullurl.add_unredirected_header(hit[1], hit[2])
+        return opened(self, fullurl, data, timeout)
+
+    module.OpenerDirector.open = swapped
+
+
+CHANGES = {"aiohttp.client": aiohttp_client, "httpx._transports.default": httpx_transports, "httpx2._transports.default": httpx_transports, "urllib.request": urllib_request}
 
 
 class Wrapped(importlib.abc.Loader):
@@ -91,5 +153,7 @@ def change(changes: dict) -> None:
 
 
 def use() -> None:
-    if os.environ.get("DOCK_FENCED") and os.environ.get("HTTPS_PROXY"):
+    if (os.environ.get("DOCK_FENCED") and os.environ.get("HTTPS_PROXY")) or os.environ.get("DOCK_SWAP_PROXY"):
+        if "urllib.request" in sys.modules:
+            urllib_request(sys.modules["urllib.request"])
         change(CHANGES)

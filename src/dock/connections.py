@@ -248,6 +248,8 @@ class Swapped(Access):
         here = f"http://127.0.0.1:{port}/as"
         self.env = {name: self.token for one in swaps.ASKS.values() for name in one.variables} | dict.fromkeys(swap.held, self.token)
         self.env |= {name: f"{here}/{provider}" for provider, one in swaps.ASKS.items() for name in one.addresses}
+        self.env["DOCK_SWAP_PROXY"] = here
+        self.env["DOCK_SWAP_TOKEN"] = self.token
         if swap.every:
             self.env["DOCK_SWAP"] = swap.every.model  # for code that names no model at all
         self.env["OPENAI_AGENTS_DISABLE_TRACING"] = "1"  # it would send what is said to OpenAI
@@ -395,10 +397,17 @@ class PassThrough:
         path = "/" + "/".join(rest)
         form, value = swaps.form_of(path), parsed(body) if body else None
         model = swaps.model_in(path, value)
-        to = access.swap.of(model) if form and isinstance(value, dict) else None
+        to = access.swap.of(model, form) if form and isinstance(value, dict) else None
         if to is None:
             return await self._as_asked(access, provider, asks, scope, path, body, model, send)
         access.names(model)
+        if form == "embeddings":
+            answers = to.answers
+            key = access.value_of(answers.variable) if answers.variable else "none"
+            if not key:
+                return await refuse(send, 403, f"{to} needs {answers.variable}")
+            emb_scope = {"method": "POST", "headers": [(b"content-type", b"application/json")], "query_string": b""}
+            return await self._pass_on(access, emb_scope, "/embeddings", json.dumps({**value, "model": to.model}).encode(), send, Way(answers.name, answers.address(to.provider), key))
         same = to.provider == provider and form in (asks.form, "responses" if provider == "openai" else "")
         if same and form != "chat":  # in its own form, with another name
             path = re.sub(r"/models/[^/:?]+:", f"/models/{quote(to.model, safe='')}:", path)

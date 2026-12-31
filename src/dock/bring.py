@@ -385,6 +385,8 @@ def python_of(project: Project, wanted: str = "") -> str:
         return wanted
     fits = [minor for minor in range(12, 30) if all(lets_in(one, minor) for one in clauses)]
     if not fits:
+        fits = [minor for minor in range(11, 8, -1) if all(lets_in(one, minor) for one in clauses)]
+    if not fits:
         return wanted
     named = project.read(files.NAMED_PYTHON)
     said = re.match(r"\s*(?:cpython@?)?3\.(\d+)", named or "")

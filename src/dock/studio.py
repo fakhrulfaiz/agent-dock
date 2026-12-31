@@ -1094,9 +1094,26 @@ class Studio:
             raise FileProblem(str(problem)) from None
         return {"providers": swaps.listed(), "usual": swaps.usual(self.settings.state_dir)}
 
+    async def set_provider(self, request: Request, body: dict) -> dict:
+        try:
+            await self.change(
+                swaps.save_provider, self.settings.state_dir,
+                str(body.get("id") or ""), str(body.get("name") or ""), str(body.get("base") or ""), body.get("variable"),
+            )
+        except ValueError as problem:
+            raise FileProblem(str(problem)) from None
+        return {"providers": swaps.listed(), "usual": swaps.usual(self.settings.state_dir)}
+
+    async def remove_provider(self, request: Request, body: dict) -> dict:
+        try:
+            await self.change(swaps.remove_provider, self.settings.state_dir, str(body.get("id") or ""))
+        except ValueError as problem:
+            raise FileProblem(str(problem)) from None
+        return {"providers": swaps.listed(), "usual": swaps.usual(self.settings.state_dir)}
+
     async def models_of(self, request: Request) -> JSONResponse:
         """What a provider has to choose from. Asked when a person opens the list."""
-        if (one := swaps.ANSWERS.get(request.path_params["provider"])) is None:
+        if (one := swaps.all_answers().get(request.path_params["provider"])) is None:
             raise FileProblem("There is no such provider", 404)
         key = keys.value(one.variable) if one.variable else "none"
         if not key:
@@ -1700,6 +1717,8 @@ class Studio:
             Route("/apps/{app}", self.writes(self.remove_app), methods=["DELETE"]),
             Route("/swaps", self.list_swaps, methods=["GET"]),
             Route("/swaps", self.writes(self.set_usual), methods=["PUT"]),
+            Route("/swaps/providers", self.writes(self.set_provider), methods=["PUT"]),
+            Route("/swaps/providers", self.writes(self.remove_provider), methods=["DELETE"]),
             Route("/swaps/{provider}/models", self.models_of, methods=["GET"]),
             Route("/prices", self.list_prices, methods=["GET"]),
             Route("/prices", self.writes(self.set_price), methods=["PUT"]),

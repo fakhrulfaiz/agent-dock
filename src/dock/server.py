@@ -275,6 +275,9 @@ def create_app(settings: Settings, token: str):
     needs.book.open(settings.state_dir)
     limits.book.open(settings.state_dir)
     prices.open(settings.state_dir)
+    from dock import swaps
+
+    swaps.load_providers(settings.state_dir)
     through.translator.home = settings.state_dir / "litellm"
     servers = Servers(settings.idle_seconds, lambda agent_id: load_agent(settings.agents_dir, agent_id))
     pool = Pool(settings.state_dir, settings.idle_seconds, settings.crew_processes, servers)

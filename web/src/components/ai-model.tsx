@@ -1,8 +1,8 @@
 // Another model than the one in an agent's code. agent-dock puts it into the requests, so the code stays as it is.
-import { ReplaceIcon } from "lucide-react"
+import { PlusIcon, ReplaceIcon, Trash2Icon } from "lucide-react"
 import { useEffect, useId, useState } from "react"
 
-import { Card, Problem } from "@/components/form"
+import { Card, Field, Problem } from "@/components/form"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select"
@@ -20,6 +20,8 @@ type Provider = {
   name: string
   variable: string | null
   ready: boolean
+  base?: string
+  custom?: boolean
 }
 type Swaps = { providers: Provider[]; usual: string | null }
 /** As in agent.yaml: one for all, or by the model in the code. */
@@ -235,14 +237,55 @@ export function UsualModel() {
   const { swaps, setSwaps, problem } = useSwaps()
   const [typed, setTyped] = useState<string | null>(null)
   const [wrong, setWrong] = useState("")
+  const [adding, setAdding] = useState(false)
+  const [pid, setPid] = useState("")
+  const [pname, setPname] = useState("")
+  const [pbase, setPbase] = useState("")
+  const [pvar, setPvar] = useState("")
   if (!swaps) return <Problem>{problem}</Problem>
   const before = swaps.usual ?? ""
   const value = typed ?? before
+  const custom = swaps.providers.filter((p) => p.custom)
   const save = async () => {
     setWrong("")
     try {
       setSwaps(await send<Swaps>("PUT", "/swaps", { usual: value }))
       setTyped(null)
+    } catch (error) {
+      setWrong(messageOf(error))
+    }
+  }
+  const addProvider = async () => {
+    setWrong("")
+    try {
+      const slug =
+        pid.trim() ||
+        pname
+          .trim()
+          .toLowerCase()
+          .replace(/[^a-z0-9]+/g, "-")
+          .replace(/^-|-$/g, "")
+      setSwaps(
+        await send<Swaps>("PUT", "/swaps/providers", {
+          id: slug,
+          name: pname.trim() || slug,
+          base: pbase.trim(),
+          variable: pvar.trim() || null,
+        })
+      )
+      setPid("")
+      setPname("")
+      setPbase("")
+      setPvar("")
+      setAdding(false)
+    } catch (error) {
+      setWrong(messageOf(error))
+    }
+  }
+  const delProvider = async (id: string) => {
+    setWrong("")
+    try {
+      setSwaps(await send<Swaps>("DELETE", "/swaps/providers", { id }))
     } catch (error) {
       setWrong(messageOf(error))
     }
@@ -269,6 +312,105 @@ export function UsualModel() {
           </Button>
         )}
       </div>
+      {custom.length > 0 && (
+        <ul className="divide-y rounded-lg bg-well">
+          {custom.map((one) => (
+            <li
+              key={one.id}
+              className="flex flex-wrap items-center gap-2 px-3 py-2 text-xs"
+            >
+              <span className="font-medium">{one.name}</span>
+              <span className="font-mono text-muted-foreground">
+                {one.id}
+              </span>
+              <span className="min-w-0 flex-1 truncate font-mono text-muted-foreground">
+                {one.base}
+                {one.variable ? ` · ${one.variable}` : ""}
+              </span>
+              {dock.canEdit && (
+                <Button
+                  variant="ghost"
+                  size="icon-sm"
+                  title="Remove"
+                  aria-label={`Remove ${one.name}`}
+                  onClick={() => void delProvider(one.id)}
+                >
+                  <Trash2Icon />
+                </Button>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
+      {dock.canEdit &&
+        (adding ? (
+          <form
+            className="grid max-w-xl gap-3 rounded-lg bg-well p-3"
+            onSubmit={(e) => {
+              e.preventDefault()
+              void addProvider()
+            }}
+          >
+            <div className="grid gap-3 sm:grid-cols-2">
+              <Field label="Name">
+                {(id) => (
+                  <Input
+                    id={id}
+                    required
+                    placeholder="LM Studio"
+                    value={pname}
+                    onChange={(e) => setPname(e.target.value)}
+                  />
+                )}
+              </Field>
+              <Field label="Key variable">
+                {(id) => (
+                  <Input
+                    id={id}
+                    className="font-mono text-xs"
+                    placeholder="Optional, e.g. TOGETHER_API_KEY"
+                    value={pvar}
+                    onChange={(e) => setPvar(e.target.value)}
+                  />
+                )}
+              </Field>
+            </div>
+            <Field label="OpenAI-compatible address">
+              {(id) => (
+                <Input
+                  id={id}
+                  required
+                  className="font-mono text-xs"
+                  placeholder="https://api.example.com/v1"
+                  value={pbase}
+                  onChange={(e) => setPbase(e.target.value)}
+                />
+              )}
+            </Field>
+            <div className="flex gap-2">
+              <Button type="submit" size="sm">
+                Add provider
+              </Button>
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                onClick={() => setAdding(false)}
+              >
+                Cancel
+              </Button>
+            </div>
+          </form>
+        ) : (
+          <Button
+            variant="outline"
+            size="sm"
+            className="justify-self-start"
+            onClick={() => setAdding(true)}
+          >
+            <PlusIcon /> Add OpenAI-compatible provider
+          </Button>
+        ))}
       <Problem>{wrong}</Problem>
     </Card>
   )

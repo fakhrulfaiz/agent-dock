@@ -19,6 +19,7 @@ FORMS = {
     "chat": ("OPENAI_BASE_URL", "/chat/completions", "OPENAI_API_KEY", "Authorization", {"model": "gpt-x", "messages": HI, "max_completion_tokens": 9, "store": True}),
     "small": ("OPENAI_BASE_URL", "/chat/completions", "OPENAI_API_KEY", "Authorization", {"model": "gpt-small", "messages": HI}),
     "embeddings": ("OPENAI_BASE_URL", "/embeddings", "OPENAI_API_KEY", "Authorization", {"model": "embed", "input": "hi"}),
+    "fixed": ("", "https://api.openai.com/v1/chat/completions", "OPENAI_API_KEY", "Authorization", {"model": "gpt-x", "messages": HI}),
     "responses": ("OPENAI_BASE_URL", "/responses", "OPENAI_API_KEY", "Authorization", {"model": "gpt-x", "input": "hi", "tools": [{"type": "web_search"}]}),
     "messages": ("ANTHROPIC_BASE_URL", "/v1/messages", "ANTHROPIC_API_KEY", "x-api-key", {"model": "claude-x", "max_tokens": 9, "messages": HI}),
     "gemini": ("GOOGLE_GEMINI_BASE_URL", "/v1beta/models/gemini-x:streamGenerateContent?alt=sse", "GOOGLE_API_KEY", "x-goog-api-key", {"contents": [{"role": "user", "parts": [{"text": "hi"}]}]}),
@@ -29,7 +30,8 @@ def run(message, context):
         return json.dumps(dict(os.environ))
     base, path, key, header, body = FORMS[message]
     value = os.environ[key]
-    request = urllib.request.Request(os.environ[base] + path, method="POST", data=json.dumps(body).encode(),
+    url = (os.environ[base] + path) if base else path
+    request = urllib.request.Request(url, method="POST", data=json.dumps(body).encode(),
                                      headers={header: f"Bearer {value}" if header == "Authorization" else value, "Content-Type": "application/json"})
     try:
         return urllib.request.urlopen(request).read().decode()
@@ -170,5 +172,30 @@ def test_a_model_name_from_a_variable_is_there(tmp_path):
     folder = tmp_path / "one"
     folder.mkdir()
     (folder / "agent.yaml").write_text("name: One\nframework: adk\nentry: agent:a\nenv: [MODEL_NAME, SHOP]\nswap: deepseek/deepseek-flash\n", encoding="utf-8")
-    agent = load_agent(tmp_path, "one")
-    assert agent.value_of("MODEL_NAME") == "gemini-2.5-flash" and agent.unfilled() == ["SHOP"]
+    assert load_agent(tmp_path, "one").value_of("MODEL_NAME") == "gemini-2.5-flash" and load_agent(tmp_path, "one").unfilled() == ["SHOP"]
+
+
+def test_fixed_url_embeddings_custom_provider_and_python311(agent, provider, tmp_path):
+    from dock import bring
+
+    # 1. Fixed hardcoded provider URL is intercepted and swapped.
+    dock = agent("swap: {embeddings: deepseek/embed-1, '*': deepseek/deepseek-flash}")
+    assert "Hello there" in reply_of(dock.send("sample", "c", "fixed"))
+    assert provider.asked[-1]["body"]["model"] == "deepseek-flash" and provider.asked[-1]["key"] == KEY
+
+    # 2. Embeddings swap routes /embeddings to the configured embedding model.
+    reply_of(dock.send("sample", "c", "embeddings"))
+    assert provider.asked[-1]["path"] == "/embeddings" and provider.asked[-1]["body"]["model"] == "embed-1"
+
+    # 3. Custom OpenAI-compatible provider added via /swaps/providers and removed cleanly.
+    added = dock.http.put("/swaps/providers", json={"id": "local-vllm", "name": "Local vLLM", "base": provider.url, "variable": None})
+    assert added.status_code == 200
+    assert any(p["id"] == "local-vllm" and p.get("custom") for p in added.json()["providers"])
+    assert dock.http.request("DELETE", "/swaps/providers", json={"id": "local-vllm"}).status_code == 200
+    assert not any(p["id"] == "local-vllm" for p in dock.http.get("/swaps").json()["providers"])
+
+    # 4. Projects requiring Python 3.11 or older pick the newest fitting 3.x version.
+    proj = bring.Project(tmp_path)
+    assert bring.python_of(proj, ">=3.10,<3.12") == ">=3.11,<3.12"
+    assert bring.python_of(proj, ">=3.9,<3.11") == ">=3.10,<3.11"
+    assert bring.python_of(proj, ">=3.10") == ">=3.12,<3.13"
