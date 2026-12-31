@@ -72,9 +72,11 @@ def cut(text: str, longest: int) -> str:
     return text if len(text) <= longest else f"{text[:longest]}…"
 
 
-def request(problem: str, where: dict | None, changed: list[str], before: list[str], missing: list[str], use: str | None = None, project: str = "") -> str:
+def request(problem: str, where: dict | None, changed: list[str], before: list[str], missing: list[str], use: str | None = None, project: str = "", did: list[str] = ()) -> str:
     at = f" ({where['file']}, line {where['line']})" if where else ""
     parts = [f"This agent does not load in agent-dock: {problem}{at}\nRepair it, so that it does its work here.", *([project] if project else []), WHOLE]
+    if did:
+        parts.append("Already repaired without a coding agent in this copy (keep these unless they caused the error):\n" + "\n".join(f"- {one}" for one in did))
     if changed:
         parts.append(f"Files that were changed already, by tries before this one: {', '.join(changed)}")
     if before:
@@ -250,7 +252,7 @@ class Mender:
                 return job.finish("failed", BUSY)
             files = [c["path"] for c in before]
             # When its change does not load, the next try is about that.
-            text = values_request(lacks, use, files, detail) if lacks and number == 1 else request(job.problem, job.where, files, seen[:-1], agent.missing(), use, await self.change(self.helper.project, agent))
+            text = values_request(lacks, use, files, detail) if lacks and number == 1 else request(job.problem, job.where, files, seen[:-1], agent.missing(), use, await self.change(self.helper.project, agent), job.did)
             state, said = await self.ask(job, agent, entry, money, text, longest=20_000)
             job.left, said = still_needed(said) if state == "completed" else [], cut(said, SAID)
             after = (await self.change(self.helper.changes, agent))["changes"]

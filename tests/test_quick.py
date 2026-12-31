@@ -11,7 +11,7 @@ from dock.edit import Project
 from dock.helper import Helper
 from dock.mending import Job, Mender
 from dock.quick import choice, fix, loosened
-from test_mending import ended, new, press, state  # noqa: F401
+from test_mending import asked, ended, new, press, state  # noqa: F401
 from test_connect import TALK
 
 
@@ -115,3 +115,13 @@ def test_a_person_says_which_field_the_message_goes_in(new):  # noqa: F811
     press(dock, repair=False)
     done = ended(dock)
     assert (done["end"], done["choice"]) == ("failed", {"setting": "output", "fields": ["company", "place"]}), done
+
+
+def test_coding_agent_is_told_what_free_repairs_already_tried(new):  # noqa: F811
+    code = "import os\nif not os.getenv('SIGN_SECRET'):\n    raise RuntimeError('SIGN_SECRET must be set')\nimport nothing_like_this\n"
+    dock, _, place = new(code, script=[f"write graph.py {TALK}"])
+    press(dock, repair=True)
+    done = ended(dock)
+    assert done["end"] == "repaired" and done["did"] == ["Asks for SIGN_SECRET"], done
+    [prompt] = asked(place)
+    assert "Already repaired without a coding agent" in prompt and "Asks for SIGN_SECRET" in prompt and "nothing_like_this" in prompt
