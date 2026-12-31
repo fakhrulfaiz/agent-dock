@@ -189,6 +189,7 @@ export type GraphNode = {
   kind: string
   title?: string
   sub?: string
+  model?: string
   file?: string
   line?: number
   from?: string
@@ -261,6 +262,7 @@ export type Inside = {
     seen: string[] // the models its code has asked
   } | null // others answer than the models in its code
   code_model?: string | null // `model` of agent.yaml, which its code gets
+  answering_model?: string | null // the model that answers when swapped
   data?: boolean // whether it has something that it answers from
   runs_in: string | null // one of the places; null is this computer as you are
   network: string[] | null // the addresses it may reach from there; null is all of the internet, and with a fence none that is listed

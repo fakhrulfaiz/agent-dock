@@ -199,3 +199,44 @@ def test_fixed_url_embeddings_custom_provider_and_python311(agent, provider, tmp
     assert bring.python_of(proj, ">=3.10,<3.12") == ">=3.11,<3.12"
     assert bring.python_of(proj, ">=3.9,<3.11") == ">=3.10,<3.11"
     assert bring.python_of(proj, ">=3.10") == ">=3.12,<3.13"
+
+
+def test_in_code_covers_all_five_frameworks():
+    for fw in ("langgraph", "crewai", "pydantic-ai", "adk", "openai-agents"):
+        assert fw in swaps.IN_CODE and swaps.IN_CODE[fw]
+
+
+def test_translate_preserves_gemini3_thought_signature():
+    import _dock_translate
+
+    tool_call = {
+        "id": "call_1",
+        "type": "function",
+        "function": {"name": "search", "arguments": "{}"},
+        "extra_content": {"google": {"thought_signature": "sig-abc-123"}},
+    }
+    roundtripped = _dock_translate.keep_tool_call_extras([tool_call])
+    assert roundtripped[0]["extra_content"]["google"]["thought_signature"] == "sig-abc-123"
+
+    chat_req = {
+        "messages": [
+            {"role": "user", "content": "hi"},
+            {"role": "assistant", "content": None, "tool_calls": [tool_call]},
+        ]
+    }
+    preserved_chat = _dock_translate.preserve_thought_signatures(chat_req)
+    assert preserved_chat["messages"][1]["tool_calls"][0]["extra_content"]["google"]["thought_signature"] == "sig-abc-123"
+
+    gemini_req = {
+        "contents": [
+            {"role": "model", "parts": [{"functionCall": {"name": "search", "args": {}}, "thought_signature": "sig-gem-456"}]}
+        ]
+    }
+    preserved_gemini = _dock_translate.preserve_thought_signatures(gemini_req)
+    assert preserved_gemini["contents"][0]["parts"][0]["thoughtSignature"] == "sig-gem-456"
+
+
+def test_inside_surfaces_answering_model(agent):
+    dock = agent("swap: deepseek/deepseek-chat")
+    inside = dock.http.get("/agents/sample/inside").json()
+    assert inside["answering_model"] == "deepseek/deepseek-chat"

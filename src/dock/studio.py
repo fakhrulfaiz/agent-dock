@@ -226,7 +226,7 @@ class Studio:
             "entry": agent.entry, "input_setting": agent.input, "output_setting": agent.output, "packages": packages,
             "env": [{"name": name, "key": agent.key_for(name), "set": bool(agent.value_of(agent.key_for(name)))} for name in agent.env],
             "connection": {"id": agent.connection.id, "variable": agent.connection.variable, "key": agent.connection.key} if agent.connection else None,
-            "swap": {"to": agent.swap.written(), "held": [name if agent.key_for(name) == name else f"{name}={agent.key_for(name)}" for name in agent.swap.held], "seen": swaps.seen(self.settings.state_dir, agent.id)} if agent.swap else None, "code_model": agent.code_model if agent.swap else agent.model,
+            "swap": {"to": agent.swap.written(), "held": [name if agent.key_for(name) == name else f"{name}={agent.key_for(name)}" for name in agent.swap.held], "seen": swaps.seen(self.settings.state_dir, agent.id)} if agent.swap else None, "code_model": agent.code_model if agent.swap else agent.model, "answering_model": agent.model,
             "record": agent.record, "memory": agent.memory, "accepts": agent.accepts,
             "check": agent.check.written() if agent.check else None, "judge": agent.judge.for_page() if agent.judge else None,
             **{name: {"fields": forms.fields(schema), "short": forms.is_short(schema)} for name, schema in (("takes", agent.takes), ("returns", agent.returns), ("page_state", agent.page_state))},

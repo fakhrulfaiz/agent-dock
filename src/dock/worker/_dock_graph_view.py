@@ -122,6 +122,19 @@ def labels_of(builder: StateGraph, source: str, target: str) -> list[str]:
     return found
 
 
+def model_of(runnable) -> str | None:
+    """The model name on a LangChain runnable or bound chat model, when present."""
+    if hasattr(runnable, "bound"):
+        return model_of(runnable.bound)
+    if isinstance(runnable, RunnableSequence):
+        return next((m for step in runnable.steps if (m := model_of(step))), None)
+    for attr in ("model_name", "model"):
+        val = getattr(runnable, attr, None)
+        if isinstance(val, str) and val:
+            return val
+    return None
+
+
 def describe_node(runnable, directory: Path, depth: int) -> dict:
     inner = getattr(runnable, "builder", None)
     if isinstance(inner, StateGraph):
@@ -130,7 +143,8 @@ def describe_node(runnable, directory: Path, depth: int) -> dict:
         return {"kind": "tools", "tools": [describe_tool(t) for t in runnable.tools_by_name.values()]}
     function = function_of(runnable)
     if function is None:
-        return {"kind": "chain" if isinstance(runnable, RunnableSequence) else "step", "prompts": prompts_in(runnable)}
+        model = model_of(runnable)
+        return {"kind": "chain" if isinstance(runnable, RunnableSequence) else "step", "prompts": prompts_in(runnable), **({"model": model} if model else {})}
     about = describe_function(function, directory)
     if depth < MAX_DEPTH and (found := within(function, directory, lambda one: describe_function(one, directory), describe_tool, lambda one: describe_graph(one, directory, depth + 1))):
         return {**about, "kind": "agent" if found["agent"] else "graph", "graph": found["graph"]}
@@ -175,10 +189,15 @@ def describe_function(function, directory: Path) -> dict:
         return {"from": f"{getattr(function, '__module__', '')}.{getattr(function, '__qualname__', '')}".strip(".")}
     source = textwrap.dedent("".join(lines))
     code = getattr(function, "__code__", None)
+    model = next(
+        (m for name in names_of(code) if isinstance(val := getattr(function, "__globals__", {}).get(name), Runnable) and (m := model_of(val))),
+        None,
+    )
     return {
         "file": path.as_posix(), "line": line, "source": source,
         "asks": code is not None and "interrupt" in code.co_names,
         "prompts": prompts_used(function, source),
+        **({"model": model} if model else {}),
     }
 
 

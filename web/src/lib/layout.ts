@@ -677,6 +677,7 @@ export function crewPicture(crew: Crew): Picture {
       kind: "person",
       title: m.role.trim(),
       sub: sub.join(", "),
+      model: m.model || undefined,
     }
     const y = mine.length
       ? mine.reduce((sum, t) => sum + t.y, 0) / mine.length

@@ -66,16 +66,34 @@ import {
 import { inPicture, progressOf, type Progress } from "@/lib/progress"
 import { pauses } from "@/lib/pauses"
 import { linkTo } from "@/lib/route"
-import type { Agent, Inside } from "@/lib/types"
+import type { Agent, GraphNode, Inside } from "@/lib/types"
 import { cn } from "@/lib/utils"
 import { useWatched } from "@/lib/watched"
 
-const Lights = createContext<Progress & { used: boolean; now: number }>({
+const Lights = createContext<
+  Progress & { used: boolean; now: number; inside?: Inside }
+>({
   nodes: new Map(),
   lines: new Set(),
   used: false,
   now: 0,
 })
+
+function answeringModelFor(node: GraphNode, inside?: Inside): string | null {
+  if (!inside?.swap) return null
+  const isModelNode =
+    node.kind === "agent" ||
+    node.kind === "person" ||
+    Boolean(node.model) ||
+    (node.kind === "step" && (node.id === "model" || node.id === "agent"))
+  if (!isModelNode) return null
+  if (typeof inside.swap.to === "string") {
+    return inside.answering_model ?? inside.swap.to
+  }
+  const raw = node.model ?? (node.kind === "agent" ? node.sub : undefined)
+  const name = raw?.replace(/^models\//, "")
+  return (name ? inside.swap.to[name] : undefined) ?? inside.swap.to["*"] ?? null
+}
 
 /** What can be changed here, and what is new since the picture was drawn before. */
 const Tools = createContext<{
@@ -171,7 +189,12 @@ function Box({ data, selected }: NodeProps<BoxNode>) {
         ? `× ${lit.times}`
         : null
   // Where a function is written is in its details.
-  const plain = node.kind === "function" && node.sub === undefined && !node.asks
+  const answering = answeringModelFor(node, lights.inside)
+  const plain =
+    node.kind === "function" &&
+    node.sub === undefined &&
+    !node.asks &&
+    !answering
   const words = took
     ? [took, many].filter(Boolean).join(", ")
     : plain
@@ -254,9 +277,21 @@ function Box({ data, selected }: NodeProps<BoxNode>) {
         <div className="truncate text-[13px] leading-4 font-semibold">
           {title}
         </div>
-        {words && (
-          <div className="truncate text-xs leading-4.5 text-muted-foreground tabular-nums">
+        {(words || answering) && (
+          <div
+            title={
+              answering && !took
+                ? `${words ? `${words} → ` : ""}${answering}`
+                : undefined
+            }
+            className="truncate text-xs leading-4.5 text-muted-foreground tabular-nums"
+          >
             {words}
+            {!took && answering && (
+              <span className="font-medium text-primary">
+                {words ? ` → ${answering}` : answering}
+              </span>
+            )}
           </div>
         )}
       </div>
@@ -641,7 +676,7 @@ function Board({ agent, inside }: { agent: Agent; inside: Inside }) {
           data-moves={drawn.moves || undefined}
           className="board @container relative min-w-0 flex-1 bg-board"
         >
-          <Lights value={{ ...progress, used: steps.length > 0, now }}>
+          <Lights value={{ ...progress, used: steps.length > 0, now, inside }}>
             <ReactFlow
               nodes={nodes}
               edges={edges}

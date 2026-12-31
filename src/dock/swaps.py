@@ -67,7 +67,13 @@ KEYS = {name for one in ASKS.values() for name in one.variables}
 
 
 # A name for code that reads its model from a variable, which has to be one that its framework knows.
-IN_CODE = {"adk": "gemini-2.5-flash", "openai-agents": "gpt-4o-mini"}
+IN_CODE = {
+    "adk": "gemini-2.5-flash",
+    "openai-agents": "gpt-4o-mini",
+    "langgraph": "gpt-4o-mini",
+    "crewai": "gpt-4o-mini",
+    "pydantic-ai": "openai:gpt-4o-mini",
+}
 
 
 def names_model(variable: str) -> bool:
