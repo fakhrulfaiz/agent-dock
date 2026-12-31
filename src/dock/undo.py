@@ -16,6 +16,11 @@ from dock import system
 DAYS = 30  # that copies are kept
 
 
+def _digest(file: Path) -> str:
+    with file.open("rb") as handle:
+        return hashlib.file_digest(handle, "sha256").hexdigest()
+
+
 @dataclass
 class Turn:
     """What one message changed, by path: the copy of before (None: the file was not there) and what the file was afterwards."""
@@ -37,7 +42,7 @@ class Undo:
 
     def _lines(self, chat: str) -> list[dict]:
         try:
-            return [json.loads(line) for line in (self.place / chat / "changes.jsonl").read_text(encoding="utf-8").splitlines()]
+            return [json.loads(line) for line in (self.place / chat / "changes.jsonl").read_text(encoding="utf-8").splitlines() if line.strip()]
         except FileNotFoundError:
             return []
 
@@ -60,7 +65,8 @@ class Undo:
                 found.append(current)
             elif current is not None:
                 known = current.files.setdefault(line["path"], line)
-                known["after"], known["lost"] = line["after"], line.get("lost", False)
+                known["after"] = line["after"]
+                known["lost"] = known.get("lost", False) or line.get("lost", False)
         return found
 
     def last(self, chat: str) -> Turn | None:
@@ -71,9 +77,12 @@ class Undo:
         """Puts its files back. Returns those, and those that stay because they were changed again since, or could not be kept."""
         done, left = [], []
         for path, one in turn.files.items():
+            if one["lost"]:
+                left.append(path)
+                continue
             file = Path(path)
-            now = None if not file.exists() else hashlib.sha256(file.read_bytes()).hexdigest() if file.is_file() and not file.is_symlink() else ""
-            if one["lost"] or now != one["after"]:
+            now = None if not file.exists() and not file.is_symlink() else _digest(file) if file.is_file() and not file.is_symlink() else ""
+            if now != one["after"]:
                 left.append(path)
                 continue
             try:

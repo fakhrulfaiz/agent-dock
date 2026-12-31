@@ -397,7 +397,15 @@ class Session:
             await self.worker.stop()
         self.worker = Worker(agent, self.servers)
         self.state.mkdir(parents=True, exist_ok=True, mode=0o700)
-        await self.worker.start(self.state / f"{agent.id}.sqlite3", extra_env={"DOCK_FOLDER": str(self.folder), "DOCK_UNDO": str(self.undo.pointer), "DOCK_TALLY": "1"})
+        await self.worker.start(
+            self.state / f"{agent.id}.sqlite3",
+            extra_env={
+                "DOCK_FOLDER": str(self.folder),
+                "DOCK_UNDO": str(self.undo.pointer),
+                "DOCK_UNDO_POINTER": str(self.undo.pointer),
+                "DOCK_TALLY": "1",
+            },
+        )
         return self.worker
 
     def begin(self, chat: Chat | None = None) -> None:
