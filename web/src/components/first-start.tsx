@@ -147,6 +147,7 @@ export function FirstStart() {
             <AddKey
               keys={keys}
               makers={makers}
+              closeLabel="Skip for now"
               onAdded={async (name) => {
                 setChosenKey(name)
                 setAddingKey(false)

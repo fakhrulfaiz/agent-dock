@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react"
+import { useEffect, useRef, useState } from "react"
 
 import { Card, Check, Field, Problem, Quiet } from "@/components/form"
 import { isWhole, ModelSwap, type SwapTo } from "@/components/ai-model"
@@ -188,6 +188,13 @@ function Settings(loaded: Loaded) {
   const values = dock.forms.get(agent.id)?.values ?? before
   const [problem, setProblem] = useState("")
   const [saving, setSaving] = useState(false)
+  const [saved, setSaved] = useState(false)
+  const problemRef = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (!saved) return
+    const t = setTimeout(() => setSaved(false), 2500)
+    return () => clearTimeout(t)
+  }, [saved])
   const changed = Object.keys(values).filter((k) => values[k] !== before[k])
   const set = (name: string, value: string) => change({ [name]: value })
   const change = (some: Record<string, string>) => {
@@ -369,9 +376,13 @@ function Settings(loaded: Loaded) {
           })
           setProblem("")
           dock.keepForm(agent.id, null)
+          setSaved(true)
           await dock.refresh()
         } catch (error) {
           setProblem(messageOf(error))
+          requestAnimationFrame(() =>
+            problemRef.current?.scrollIntoView({ block: "nearest" })
+          )
         }
         setSaving(false)
       }}
@@ -795,23 +806,38 @@ function Settings(loaded: Loaded) {
           {canEdit && <Forget id={agent.id} />}
         </Group>
       )}
-      <Problem>{problem}</Problem>
-      {canEdit && (
-        <div className="flex gap-2">
-          <Button type="submit" disabled={!changed.length || saving}>
-            Save
-          </Button>
-          {changed.length > 0 && (
-            <Button
-              variant="ghost"
-              disabled={saving}
-              onClick={() => {
-                setProblem("")
-                dock.keepForm(agent.id, null)
-              }}
-            >
-              Undo changes
-            </Button>
+      <div ref={problemRef}>
+        <Problem>{problem}</Problem>
+      </div>
+      {canEdit && (changed.length > 0 || saved) && (
+        <div
+          role="status"
+          className="sticky bottom-0 z-10 flex flex-wrap items-center gap-2 rounded-lg border bg-card px-4 py-3 shadow-panel"
+        >
+          {changed.length > 0 ? (
+            <>
+              <p className="mr-auto text-sm font-medium">
+                {changed.length === 1
+                  ? "1 unsaved setting"
+                  : `${changed.length} unsaved settings`}
+              </p>
+              <Button
+                type="button"
+                variant="ghost"
+                disabled={saving}
+                onClick={() => {
+                  setProblem("")
+                  dock.keepForm(agent.id, null)
+                }}
+              >
+                Discard
+              </Button>
+              <Button type="submit" disabled={saving}>
+                {saving ? "Saving…" : "Save"}
+              </Button>
+            </>
+          ) : (
+            <p className="text-sm text-ok">Saved</p>
           )}
         </div>
       )}

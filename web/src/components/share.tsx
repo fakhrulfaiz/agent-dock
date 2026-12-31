@@ -54,6 +54,7 @@ export function Share({ agent }: { agent: Agent }) {
   const [base, setBase] = useState<string | null>(null)
   const [problem, setProblem] = useState("")
   const [busy, setBusy] = useState(false)
+  const [stopping, setStopping] = useState(false)
   const inside = dock.look(id)?.inside
   const load = useCallback(
     () =>
@@ -211,15 +212,40 @@ export function Share({ agent }: { agent: Agent }) {
                   >
                     <ExternalLinkIcon /> Open
                   </Button>
-                  <Button
-                    variant="outline"
-                    disabled={busy}
-                    onClick={() =>
-                      void act(() => send("DELETE", of(id, "/share"), { what }))
-                    }
-                  >
-                    Stop sharing
-                  </Button>
+                  {stopping ? (
+                    <span className="flex items-center gap-2 text-sm">
+                      Stop sharing?
+                      <Button
+                        variant="destructive"
+                        size="sm"
+                        disabled={busy}
+                        onClick={() => {
+                          setStopping(false)
+                          void act(() =>
+                            send("DELETE", of(id, "/share"), { what })
+                          )
+                        }}
+                      >
+                        Stop
+                      </Button>
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        disabled={busy}
+                        onClick={() => setStopping(false)}
+                      >
+                        Cancel
+                      </Button>
+                    </span>
+                  ) : (
+                    <Button
+                      variant="outline"
+                      disabled={busy}
+                      onClick={() => setStopping(true)}
+                    >
+                      Stop sharing
+                    </Button>
+                  )}
                   {own && ["stopped", "ended"].includes(own.state) && (
                     <Button
                       disabled={busy || !dock.canEdit}

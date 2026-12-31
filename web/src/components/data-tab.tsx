@@ -74,6 +74,8 @@ export function DataTab({ agent }: { agent: Agent }) {
   const [problem, setProblem] = useState("")
   const [busy, setBusy] = useState(false)
   const [clearing, setClearing] = useState(false)
+  const [confirmFile, setConfirmFile] = useState("")
+  const [confirmMem, setConfirmMem] = useState("")
   const [query, setQuery] = useState("")
   const [editing, setEditing] = useState<{
     source: "store" | "harness"
@@ -208,25 +210,46 @@ export function DataTab({ agent }: { agent: Agent }) {
                         <span className="text-xs text-muted-foreground">
                           {sizeOf(one.size)}
                         </span>
-                        {dock.canEdit && (
-                          <Button
-                            variant="ghost"
-                            size="icon"
-                            className="ml-auto size-7"
-                            title="Remove"
-                            aria-label={`Remove ${one.name}`}
-                            disabled={busy || loading}
-                            onClick={() =>
-                              void act(() =>
-                                send<Data>("DELETE", of(id, "/data/files"), {
-                                  name: one.name,
-                                })
-                              )
-                            }
-                          >
-                            <XIcon />
-                          </Button>
-                        )}
+                        {dock.canEdit &&
+                          (confirmFile === one.name ? (
+                            <span className="ml-auto flex items-center gap-1">
+                              <Button
+                                variant="destructive"
+                                size="sm"
+                                disabled={busy || loading}
+                                onClick={() => {
+                                  setConfirmFile("")
+                                  void act(() =>
+                                    send<Data>("DELETE", of(id, "/data/files"), {
+                                      name: one.name,
+                                    })
+                                  )
+                                }}
+                              >
+                                Remove
+                              </Button>
+                              <Button
+                                variant="outline"
+                                size="sm"
+                                disabled={busy || loading}
+                                onClick={() => setConfirmFile("")}
+                              >
+                                Cancel
+                              </Button>
+                            </span>
+                          ) : (
+                            <Button
+                              variant="ghost"
+                              size="icon"
+                              className="ml-auto size-7"
+                              title="Remove"
+                              aria-label={`Remove ${one.name}`}
+                              disabled={busy || loading}
+                              onClick={() => setConfirmFile(one.name)}
+                            >
+                              <XIcon />
+                            </Button>
+                          ))}
                       </p>
                     ))}
                     <input
@@ -451,7 +474,7 @@ export function DataTab({ agent }: { agent: Agent }) {
                               {item.key}
                             </span>
                             {src !== "store" && (
-                              <span className="shrink-0 rounded bg-muted px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground">
+                              <span className="shrink-0 rounded bg-muted px-1.5 py-0.5 font-mono text-xs text-muted-foreground">
                                 {src}
                               </span>
                             )}
@@ -484,27 +507,51 @@ export function DataTab({ agent }: { agent: Agent }) {
                                 <PencilIcon className="size-3.5" />
                               </Button>
                             )}
-                            {dock.canEdit && item.deletable !== false && (
-                              <Button
-                                variant="ghost"
-                                size="icon"
-                                className="size-7 shrink-0"
-                                title="Remove"
-                                aria-label={`Remove ${item.key}`}
-                                disabled={busy}
-                                onClick={() =>
-                                  void act(() =>
-                                    send<Data>("DELETE", of(id, "/data/memory"), {
-                                      source: src,
-                                      namespace: item.namespace,
-                                      key: item.key,
-                                    })
-                                  )
-                                }
-                              >
-                                <XIcon />
-                              </Button>
-                            )}
+                            {dock.canEdit &&
+                              item.deletable !== false &&
+                              (confirmMem === `${src}\0${item.namespace}\0${item.key}` ? (
+                                <span className="flex shrink-0 items-center gap-1">
+                                  <Button
+                                    variant="destructive"
+                                    size="sm"
+                                    disabled={busy}
+                                    onClick={() => {
+                                      setConfirmMem("")
+                                      void act(() =>
+                                        send<Data>("DELETE", of(id, "/data/memory"), {
+                                          source: src,
+                                          namespace: item.namespace,
+                                          key: item.key,
+                                        })
+                                      )
+                                    }}
+                                  >
+                                    Remove
+                                  </Button>
+                                  <Button
+                                    variant="outline"
+                                    size="sm"
+                                    disabled={busy}
+                                    onClick={() => setConfirmMem("")}
+                                  >
+                                    Cancel
+                                  </Button>
+                                </span>
+                              ) : (
+                                <Button
+                                  variant="ghost"
+                                  size="icon"
+                                  className="size-7 shrink-0"
+                                  title="Remove"
+                                  aria-label={`Remove ${item.key}`}
+                                  disabled={busy}
+                                  onClick={() =>
+                                    setConfirmMem(`${src}\0${item.namespace}\0${item.key}`)
+                                  }
+                                >
+                                  <XIcon />
+                                </Button>
+                              ))}
                           </div>
                           <pre className="max-h-40 overflow-auto rounded bg-field px-2 py-1 font-mono text-xs break-all whitespace-pre-wrap">
                             {typeof item.value === "string"

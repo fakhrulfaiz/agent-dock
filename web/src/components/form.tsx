@@ -12,6 +12,7 @@ import { cn } from "@/lib/utils"
 export function Field(props: {
   label: string
   note?: React.ReactNode
+  error?: React.ReactNode
   className?: string
   children: (id: string) => React.ReactNode
 }) {
@@ -22,8 +23,14 @@ export function Field(props: {
         {props.label}
       </label>
       {props.children(id)}
-      {props.note && (
-        <p className="text-xs text-muted-foreground">{props.note}</p>
+      {props.error ? (
+        <p role="alert" className="text-xs text-destructive">
+          {props.error}
+        </p>
+      ) : (
+        props.note && (
+          <p className="text-xs text-muted-foreground">{props.note}</p>
+        )
       )}
     </div>
   )

@@ -103,6 +103,9 @@ function Back({ agent, number }: { agent: Agent; number: number }) {
     changes: FileChange[]
   } | null>(null)
   const [problem, setProblem] = useState("")
+  const [confirming, setConfirming] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const [status, setStatus] = useState("")
   useEffect(() => {
     let current = true
     get<{ now: number; changes: FileChange[] }>(
@@ -141,34 +144,70 @@ function Back({ agent, number }: { agent: Agent; number: number }) {
         </div>
       ))}
       <Problem>{problem}</Problem>
+      {status && (
+        <p role="status" className="text-sm text-ok">
+          {status}
+        </p>
+      )}
       {unsaved && (
         <p className="text-sm text-warn">Save your changes in Code first.</p>
       )}
       {dock.canEdit && found && found.changes.length > 0 && (
-        <div className="flex flex-wrap gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          {confirming ? (
+            <>
+              <span className="text-sm">
+                Replace current files with version {number}?
+              </span>
+              <Button
+                variant="destructive"
+                size="sm"
+                disabled={unsaved || busy}
+                onClick={async () => {
+                  setBusy(true)
+                  setProblem("")
+                  try {
+                    await send("POST", of(id, `/versions/${number}/back`), {
+                      now: found.now,
+                    })
+                    dock.dropFiles(
+                      id,
+                      found.changes.map((c) => c.path)
+                    )
+                    setStatus(`Restored version ${number}`)
+                    setConfirming(false)
+                    go(linkTo(id, "versions"))
+                    await dock.refresh()
+                  } catch (error) {
+                    setProblem(messageOf(error))
+                  } finally {
+                    setBusy(false)
+                  }
+                }}
+              >
+                {busy ? "Going back…" : `Yes, go back to ${number}`}
+              </Button>
+              <Button
+                variant="outline"
+                size="sm"
+                disabled={busy}
+                onClick={() => setConfirming(false)}
+              >
+                Cancel
+              </Button>
+            </>
+          ) : (
+            <Button
+              variant="outline"
+              disabled={unsaved || busy}
+              onClick={() => setConfirming(true)}
+            >
+              <Undo2Icon /> Go back to version {number}
+            </Button>
+          )}
           <Button
             variant="outline"
-            disabled={unsaved}
-            onClick={async () => {
-              try {
-                await send("POST", of(id, `/versions/${number}/back`), {
-                  now: found.now,
-                })
-                dock.dropFiles(
-                  id,
-                  found.changes.map((c) => c.path)
-                )
-                go(linkTo(id, "versions"))
-                await dock.refresh()
-              } catch (error) {
-                setProblem(messageOf(error))
-              }
-            }}
-          >
-            <Undo2Icon /> Go back to version {number}
-          </Button>
-          <Button
-            variant="outline"
+            disabled={busy}
             onClick={() => go(linkTo(id, "tests", String(number)))}
           >
             <ArrowRightLeftIcon /> Compare with tests

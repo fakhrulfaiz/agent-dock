@@ -238,6 +238,7 @@ export function UsualModel() {
   const [typed, setTyped] = useState<string | null>(null)
   const [wrong, setWrong] = useState("")
   const [adding, setAdding] = useState(false)
+  const [confirmDel, setConfirmDel] = useState("")
   const [pid, setPid] = useState("")
   const [pname, setPname] = useState("")
   const [pbase, setPbase] = useState("")
@@ -327,17 +328,38 @@ export function UsualModel() {
                 {one.base}
                 {one.variable ? ` · ${one.variable}` : ""}
               </span>
-              {dock.canEdit && (
-                <Button
-                  variant="ghost"
-                  size="icon-sm"
-                  title="Remove"
-                  aria-label={`Remove ${one.name}`}
-                  onClick={() => void delProvider(one.id)}
-                >
-                  <Trash2Icon />
-                </Button>
-              )}
+              {dock.canEdit &&
+                (confirmDel === one.id ? (
+                  <span className="flex items-center gap-1">
+                    <Button
+                      variant="destructive"
+                      size="sm"
+                      onClick={() => {
+                        setConfirmDel("")
+                        void delProvider(one.id)
+                      }}
+                    >
+                      Remove
+                    </Button>
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={() => setConfirmDel("")}
+                    >
+                      Cancel
+                    </Button>
+                  </span>
+                ) : (
+                  <Button
+                    variant="ghost"
+                    size="icon-sm"
+                    title="Remove"
+                    aria-label={`Remove ${one.name}`}
+                    onClick={() => setConfirmDel(one.id)}
+                  >
+                    <Trash2Icon />
+                  </Button>
+                ))}
             </li>
           ))}
         </ul>

@@ -16,6 +16,7 @@ export function AddKey(props: {
   makers: Maker[]
   onAdded: (name: string) => Promise<void>
   onClose: () => void
+  closeLabel?: string
 }) {
   const { keys, makers } = props
   const isSet = (name: string) => keys.some((k) => k.name === name && k.from)
@@ -83,11 +84,11 @@ export function AddKey(props: {
           </Field>
           <Field
             label="Name"
+            error={wrong || undefined}
             note={
-              wrong ||
-              (maker && isSet(maker.variable)
+              maker && isSet(maker.variable)
                 ? `You have ${maker.variable} already. This one is for another account.`
-                : "Agents ask for the key by this name")
+                : "Agents ask for the key by this name"
             }
           >
             {(field) => (
@@ -140,7 +141,7 @@ export function AddKey(props: {
             Save key
           </Button>
           <Button variant="ghost" disabled={busy} onClick={props.onClose}>
-            Cancel
+            {props.closeLabel ?? "Cancel"}
           </Button>
         </div>
       </form>

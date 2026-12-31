@@ -176,7 +176,7 @@ export function TestsTab(props: { agent: Agent; chosen: string }) {
         {shown.length > 0 && (
           <p className="max-w-prose text-sm text-muted-foreground">{REAL}</p>
         )}
-        {canEdit && shown.length > 0 && !typed && (
+        {canEdit && shown.length > 0 && (
           <div className="flex flex-wrap items-center gap-2">
             {trial?.running ? (
               <StopTrial
@@ -184,7 +184,7 @@ export function TestsTab(props: { agent: Agent; chosen: string }) {
               />
             ) : (
               <Button
-                disabled={improve.running}
+                disabled={improve.running || !!typed}
                 onClick={() => void start({ tests: true, changed: false })}
               >
                 <PlayIcon /> Run{" "}
@@ -192,10 +192,13 @@ export function TestsTab(props: { agent: Agent; chosen: string }) {
                 {messages > shown.length && `, ${messages} messages`}
               </Button>
             )}
+            {typed && (
+              <span className="text-xs text-warn">Save tests to run</span>
+            )}
             {!trial?.running && kept.tests.some((t) => t.practice) && (
               <PracticeButton
                 label="Practice"
-                disabled={improve.running}
+                disabled={improve.running || !!typed}
                 onClick={() => void start({ tests: true, practice: true })}
               />
             )}
@@ -408,21 +411,25 @@ export function TestsTab(props: { agent: Agent; chosen: string }) {
               >
                 <PlusIcon /> Add a test
               </Button>
-              {typed && (
-                <>
-                  <Button type="submit">Save</Button>
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    onClick={() => {
-                      setTyped(null)
-                      setProblem("")
-                    }}
-                  >
-                    Undo changes
-                  </Button>
-                </>
-              )}
+            </div>
+          )}
+          {canEdit && typed && (
+            <div
+              role="status"
+              className="sticky bottom-0 z-10 flex flex-wrap items-center gap-2 rounded-lg border bg-card px-4 py-3 shadow-panel"
+            >
+              <p className="mr-auto text-sm font-medium">Unsaved test changes</p>
+              <Button
+                type="button"
+                variant="ghost"
+                onClick={() => {
+                  setTyped(null)
+                  setProblem("")
+                }}
+              >
+                Discard
+              </Button>
+              <Button type="submit">Save</Button>
             </div>
           )}
         </form>

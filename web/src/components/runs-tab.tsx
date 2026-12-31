@@ -275,6 +275,10 @@ function Run(props: {
   const chat = useWatched(dock.chat(agent.id))
   const [found, setFound] = useState<FoundWhole | null>(null)
   const [problem, setProblem] = useState("")
+  const backRef = useRef<HTMLButtonElement>(null)
+  useEffect(() => {
+    backRef.current?.focus()
+  }, [run])
   const [harnessParts, setHarnessParts] = useState<Part[] | null>(null)
   useEffect(() => {
     if (agent.framework !== "deepagents") return
@@ -336,6 +340,7 @@ function Run(props: {
     >
       <header className="flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2">
         <Button
+          ref={backRef}
           variant="ghost"
           size="icon-sm"
           aria-label="Back to all runs"

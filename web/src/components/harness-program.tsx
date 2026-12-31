@@ -43,6 +43,7 @@ export function HarnessProgram({ agent }: { agent: Agent }) {
   const [made, setMade] = useState<Made | null>(null)
   const [problem, setProblem] = useState("")
   const [busy, setBusy] = useState(false)
+  const [ending, setEnding] = useState("")
   const base = new URL(".", location.href.split("#")[0]).href.replace(/\/$/, "")
   const url = of(agent.id, "/program")
   const look = () =>
@@ -87,7 +88,11 @@ export function HarnessProgram({ agent }: { agent: Agent }) {
     <Dialog
       onOpenChange={(open) => {
         setMade(null)
-        if (open) void look()
+        setEnding("")
+        if (open) {
+          setProblem("")
+          void look()
+        }
       }}
     >
       <DialogTrigger
@@ -98,7 +103,7 @@ export function HarnessProgram({ agent }: { agent: Agent }) {
           </Button>
         }
       />
-      <DialogContent>
+      <DialogContent className="sm:max-w-lg">
         <DialogHeader>
           <DialogTitle>Get as CLI</DialogTitle>
         </DialogHeader>
@@ -253,14 +258,38 @@ export function HarnessProgram({ agent }: { agent: Agent }) {
                         ? `Asked for updates ${new Date(one.asked * 1000).toLocaleDateString()}`
                         : "Has not asked for updates yet"}
                     </span>
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="sm"
-                      onClick={() => void end(one.command)}
-                    >
-                      End updates
-                    </Button>
+                    {ending === one.command ? (
+                      <span className="flex items-center gap-1">
+                        <Button
+                          type="button"
+                          variant="destructive"
+                          size="sm"
+                          onClick={() => {
+                            setEnding("")
+                            void end(one.command)
+                          }}
+                        >
+                          End
+                        </Button>
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          onClick={() => setEnding("")}
+                        >
+                          Cancel
+                        </Button>
+                      </span>
+                    ) : (
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        onClick={() => setEnding(one.command)}
+                      >
+                        End updates
+                      </Button>
+                    )}
                   </li>
                 ))}
               </ul>

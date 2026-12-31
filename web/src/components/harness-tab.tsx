@@ -66,6 +66,11 @@ export function HarnessTab({ agent }: { agent: Agent }) {
   const [saved, setSaved] = useState(false)
   const [open, setOpen] = useState<string[]>([]) // the parts whose text is shown
   useEffect(() => {
+    if (!saved) return
+    const t = setTimeout(() => setSaved(false), 2500)
+    return () => clearTimeout(t)
+  }, [saved])
+  useEffect(() => {
     let current = true
     get<Found>(of(id, "/harness")).then(
       (next) => {
@@ -183,7 +188,7 @@ export function HarnessTab({ agent }: { agent: Agent }) {
                     group={group.adds}
                     one={group.one!}
                     ready={found.ready}
-                    busy={busy}
+                    busy={busy || changed.length > 0}
                     change={change}
                   />
                 )}
@@ -251,7 +256,7 @@ function PartRow(props: {
             <h4 className="text-sm font-medium break-words">
               {part.name}
               {part.server && (
-                <span className="ml-1.5 rounded bg-muted px-1.5 py-0.5 font-mono text-[10px] font-normal text-muted-foreground">
+                <span className="ml-1.5 rounded bg-muted px-1.5 py-0.5 font-mono text-xs font-normal text-muted-foreground">
                   MCP · {part.server}
                 </span>
               )}

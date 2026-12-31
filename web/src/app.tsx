@@ -162,9 +162,9 @@ export function App() {
         </p>
       )}
       {small ? (
-        <Small agent={agent} list={list} main={main} />
+        <Small key="small" agent={agent} list={list} main={main} />
       ) : (
-        <Wide agent={agent} list={list} main={main} />
+        <Wide key="wide" agent={agent} list={list} main={main} />
       )}
     </div>
   )
@@ -183,7 +183,6 @@ function Wide({ agent, list, main }: Parts) {
   const asking = !!agent && dock.isAsking(agent) // in the place of the chat, which comes back after it
   const layout = useDefaultLayout({ id: "parts", storage: panels })
   const panel = usePanelWidth()
-  const button = useRef<HTMLButtonElement>(null)
   return (
     <div className="flex min-h-0 flex-1 gap-2 p-2">
       <div
@@ -198,25 +197,7 @@ function Wide({ agent, list, main }: Parts) {
         />
       </div>
       {!agent || !(chatOpen || asking) ? (
-        <div className={cn(PANEL, "relative min-w-0 flex-1")}>
-          {main}
-          {agent && (
-            <Button
-              ref={button}
-              variant="outline"
-              size="sm"
-              className="absolute top-2.5 right-3 z-20"
-              onClick={() => {
-                dock.showChat(true)
-                requestAnimationFrame(() =>
-                  document.querySelector<HTMLElement>("#message")?.focus()
-                )
-              }}
-            >
-              <MessageSquareIcon /> Chat
-            </Button>
-          )}
-        </div>
+        <div className={cn(PANEL, "relative min-w-0 flex-1")}>{main}</div>
       ) : (
         <ResizablePanelGroup
           className="min-w-0 flex-1"
@@ -248,7 +229,11 @@ function Wide({ agent, list, main }: Parts) {
                   agent={agent}
                   onHide={() => {
                     dock.showChat(false)
-                    requestAnimationFrame(() => button.current?.focus())
+                    requestAnimationFrame(() =>
+                      document
+                        .querySelector<HTMLElement>("[data-open-chat]")
+                        ?.focus()
+                    )
                   }}
                 />
               )}
@@ -293,14 +278,19 @@ function Small({ agent, list, main }: Parts) {
   return (
     <>
       <div
-        className="min-h-0 flex-1 bg-card"
+        className="min-h-0 flex-1 overflow-hidden bg-card"
         onClick={(e) => {
           if (shown === "agents" && (e.target as Element).closest("a"))
             setPart("main")
         }}
       >
         {shown === "agents" && list}
-        {shown === "main" && main}
+        <div
+          className={cn("h-full min-h-0", shown !== "main" && "hidden")}
+          inert={shown !== "main"}
+        >
+          {main}
+        </div>
         {shown === "chat" && agent && <ChatView key={agent.id} agent={agent} />}
       </div>
       <div
@@ -455,12 +445,7 @@ function Main(props: {
   return (
     <div className="flex h-full min-h-0 flex-col">
       <header className="@container shrink-0 border-b px-4">
-        <div
-          className={cn(
-            "flex flex-wrap items-center gap-x-4",
-            !dock.chatOpen && !asking && "min-[861px]:pr-18"
-          )}
-        >
+        <div className="flex flex-wrap items-center gap-x-4">
           <div className="flex h-11 min-w-0 flex-1 items-center gap-2.5 @2xl:h-12 @2xl:max-w-44 @2xl:flex-none @4xl:max-w-xs">
             <BrandIcon name={agent.icon} className="size-5" />
             <h2
@@ -498,7 +483,11 @@ function Main(props: {
                     ? [...dock.typing.keys()].some((k) =>
                         k.startsWith(`${id} harness`)
                       )
-                    : name === "settings" && dock.forms.has(id)) && (
+                    : name === "tests"
+                      ? dock.typing.has(`${id} tests`)
+                      : name === "settings" &&
+                        (dock.forms.has(id) ||
+                          dock.typing.has(`${id} mcp`))) && (
                   <span
                     role="img"
                     aria-label="Unsaved"
@@ -587,6 +576,21 @@ function Main(props: {
                 <EllipsisIcon />
               )}
             </Menu>
+            {!props.small && !dock.chatOpen && !asking && (
+              <Button
+                data-open-chat=""
+                variant="outline"
+                size="sm"
+                onClick={() => {
+                  dock.showChat(true)
+                  requestAnimationFrame(() =>
+                    document.querySelector<HTMLElement>("#message")?.focus()
+                  )
+                }}
+              >
+                <MessageSquareIcon /> Chat
+              </Button>
+            )}
           </div>
         </div>
       </header>
