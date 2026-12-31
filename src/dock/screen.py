@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import difflib
 import re
 import time
@@ -689,15 +690,23 @@ class Program(App):
     @work(exclusive=True, group="work")
     async def run_own(self, name: str, spec: dict, rest: str) -> None:
         self.since, self.doing = time.monotonic(), f"/{name}"
+        bad = True
         try:
-            text, bad = await run_custom_command(spec, self.session.folder, rest)
+            skills_dir = None
+            with contextlib.suppress(AgentError):
+                agent = self.session.agent()
+                if agent.kind.harness and (candidate := agent.directory / "skills").is_dir():
+                    skills_dir = candidate
+            text, bad = await run_custom_command(spec, self.session.folder, rest, skills_dir=skills_dir)
             await self.note(text, bad)
         finally:
             self.since, self.doing = None, ""
+            if not bad and self.queued:
+                next_text, next_files = self.queued.pop(0)
+                self.send(next_text, next_files)
+            elif bad and self.queued:
+                self.queued.clear()
             self.show_status()
-        if self.queued:
-            next_text, next_files = self.queued.pop(0)
-            self.send(next_text, next_files)
 
     @work(exclusive=True, group="work")
     async def change(self, name: str, rest: str) -> None:
@@ -724,7 +733,7 @@ class Program(App):
             )
             self.since, self.doing = time.monotonic(), "Compacting"
             self.show_status()
-            summary, failed = "", False
+            summary, failed, interrupted = "", False, False
             try:
                 async for event in self.session.say(prompt):
                     kind = event["type"]
@@ -737,27 +746,45 @@ class Program(App):
                         await self.note("Stopped")
                         failed = True
                     elif kind == "interrupt":
+                        interrupted = True
                         await self.note("Could not compact conversation", True)
                         failed = True
+                if interrupted:
+                    try:
+                        async for _ in self.session.say("no"):
+                            pass
+                    finally:
+                        self.session.waits = False
             finally:
                 self.since, self.doing = None, ""
                 self.show_status()
             if failed:
+                if self.queued:
+                    self.queued.clear()
+                    self.show_status()
+                    await self.note("Cleared queued messages")
                 return
             if not summary:
                 await self.note("Could not compact conversation", True)
+                if self.queued:
+                    self.queued.clear()
+                    self.show_status()
+                    await self.note("Cleared queued messages")
                 return
-            self.queued.clear()
             self.session.new_chat(handoff=summary)
             self.free, self.used, self.context_pct = set(), dict.fromkeys(self.used, 0), None
             await self.redraw(self.session.chat)
             preview = summary if len(summary) <= 400 else summary[:397] + "…"
             await self.note(f"Compacted conversation\n{preview}")
+            if self.queued:
+                next_text, next_files = self.queued.pop(0)
+                self.send(next_text, next_files)
         elif name == "resume":
             earlier = {one.id: one for one in self.session.chats.of(self.session.folder)[:50]}
             if not earlier:
                 self.notify("There are no earlier chats in this folder")
             elif found := await self.push_screen_wait(Pick("Chats of this folder", [(one.id, f"{time.strftime('%d %b %H:%M', time.localtime(one.at))}  {one.title}") for one in earlier.values()])):
+                self.queued.clear()
                 self.free, self.context_pct = set(), None
                 self.session.begin(earlier[found])
                 await self.redraw(earlier[found])
@@ -933,9 +960,13 @@ class Program(App):
             self.exit()
         elif self.asking:
             self.asking.answer("no")
-        elif self.session.run_id is not None:
+        elif self.session.run_id is not None or self.queued:
+            had_queued = bool(self.queued)
             self.queued.clear()
-            await self.session.stop()
+            if self.session.run_id is not None:
+                await self.session.stop()
+            elif had_queued:
+                await self.note("Cleared queued messages")
             self.show_status()
         elif prompt.text:
             prompt.text = ""

@@ -330,14 +330,40 @@ def skill_scripts(agent_dir: Path, extra_dirs: list[Path] | None = None) -> dict
     for root in roots:
         if not root.is_dir():
             continue
+        try:
+            root_resolved = root.resolve()
+        except OSError:
+            continue
         for skill_dir in sorted(root.iterdir()):
             if skill_dir.name.startswith(".") or not skill_dir.is_dir():
                 continue
+            try:
+                skill_resolved = skill_dir.resolve()
+            except OSError:
+                continue
+            if not skill_resolved.is_relative_to(root_resolved):
+                continue
+            has_skill = False
+            skill_md = skill_dir / "SKILL.md"
+            if skill_md.is_file():
+                try:
+                    has_skill = skill_md.resolve().is_relative_to(skill_resolved)
+                except OSError:
+                    has_skill = False
             scripts_dir = skill_dir / "scripts"
             if not scripts_dir.is_dir():
+                if has_skill:
+                    found.pop(skill_dir.name, None)
                 continue
-            skill_resolved = skill_dir.resolve()
-            if not scripts_dir.resolve().is_relative_to(skill_resolved):
+            try:
+                scripts_resolved = scripts_dir.resolve()
+            except OSError:
+                if has_skill:
+                    found.pop(skill_dir.name, None)
+                continue
+            if not scripts_resolved.is_relative_to(skill_resolved):
+                if has_skill:
+                    found.pop(skill_dir.name, None)
                 continue
             scripts: list[str] = []
             for base, dirs, names in os.walk(scripts_dir):
@@ -354,6 +380,8 @@ def skill_scripts(agent_dir: Path, extra_dirs: list[Path] | None = None) -> dict
                         scripts.append(str(resolved))
             if scripts:
                 found[skill_dir.name] = scripts
+            elif has_skill:
+                found.pop(skill_dir.name, None)
     return found
 
 
@@ -368,6 +396,10 @@ def list_runtime_skills(agent_dir: Path, state_dir: Path | None, folder: Path | 
     def scan(root: Path, source: str, respect_without: bool = False) -> None:
         if not root.is_dir():
             return
+        try:
+            root_resolved = root.resolve()
+        except OSError:
+            return
         for skill_md in sorted(root.glob("*/SKILL.md")):
             name = skill_md.parent.name
             if name.startswith("."):
@@ -375,6 +407,10 @@ def list_runtime_skills(agent_dir: Path, state_dir: Path | None, folder: Path | 
             if respect_without and f"skills/{name}" in without:
                 continue
             try:
+                skill_resolved = skill_md.parent.resolve()
+                md_resolved = skill_md.resolve()
+                if not skill_resolved.is_relative_to(root_resolved) or not md_resolved.is_relative_to(skill_resolved):
+                    continue
                 meta, _ = head(skill_md.read_text(encoding="utf-8", errors="replace"))
             except OSError:
                 continue
@@ -446,9 +482,6 @@ def add_cli_scaffold(root: Path, command: str) -> list[str]:
     """Create a standalone multi-file cli/ package and [project.scripts] entry without overwriting user files."""
     cmd = _validate_command_name(command)
     root = Path(root)
-    cli_dir = root / "cli"
-    cli_dir.mkdir(parents=True, exist_ok=True)
-    written: list[str] = []
 
     templates = {
         "cli/__init__.py": f'"""Standalone CLI package for {cmd}."""\n',
@@ -533,20 +566,24 @@ def skill_dirs(folder: Path | None = None, command: str = COMMAND) -> list[Path]
 ''',
     }
 
-    for rel, content in templates.items():
+    cli_dir = root / "cli"
+    if cli_dir.is_symlink() or (cli_dir.exists() and not cli_dir.is_dir()):
+        raise FileProblem("Refusing to write into cli: path is a symlink or non-directory")
+    for rel in templates:
         target = root / rel
-        if not target.exists():
-            target.write_text(content, encoding="utf-8")
-            written.append(rel)
+        if target.is_symlink():
+            raise FileProblem(f"Refusing to follow symlink at {rel}")
 
     pyproject = root / "pyproject.toml"
+    if pyproject.is_symlink():
+        raise FileProblem("Refusing to follow symlink at pyproject.toml")
+
     script_line = f'{cmd} = "cli.main:main"\n'
+    updated_toml: str | None = None
     if not pyproject.exists():
-        pyproject.write_text(
-            f'[project]\nname = "{cmd}"\nversion = "0.1.0"\nrequires-python = ">=3.12,<3.15"\ndependencies = []\n\n[project.scripts]\n{script_line}',
-            encoding="utf-8",
+        updated_toml = (
+            f'[project]\nname = "{cmd}"\nversion = "0.1.0"\nrequires-python = ">=3.12,<3.15"\ndependencies = []\n\n[project.scripts]\n{script_line}'
         )
-        written.append("pyproject.toml")
     else:
         raw = pyproject.read_text(encoding="utf-8")
         try:
@@ -556,18 +593,33 @@ def skill_dirs(folder: Path | None = None, command: str = COMMAND) -> list[Path]
         scripts = parsed.get("project", {}).get("scripts")
         already = isinstance(scripts, dict) and cmd in scripts
         if not already:
-            match = re.search(r"(?m)^\[project\.scripts\]\s*$", raw)
+            match = re.search(r"(?m)^\[project\.scripts\]\s*(?:#.*)?$", raw)
             if match:
                 pos = match.end()
                 if pos < len(raw) and raw[pos : pos + 1] == "\n":
                     pos += 1
                 else:
                     script_line = "\n" + script_line
-                updated_toml = raw[:pos] + script_line + raw[pos:]
+                candidate_toml = raw[:pos] + script_line + raw[pos:]
             else:
                 sep = "" if not raw or raw.endswith("\n\n") else ("\n" if raw.endswith("\n") else "\n\n")
-                updated_toml = f"{raw}{sep}[project.scripts]\n{script_line}"
-            pyproject.write_text(updated_toml, encoding="utf-8")
-            written.append("pyproject.toml")
+                candidate_toml = f"{raw}{sep}[project.scripts]\n{script_line}"
+            try:
+                tomllib.loads(candidate_toml)
+            except tomllib.TOMLDecodeError as err:
+                raise FileProblem(f"Could not safely update pyproject.toml: {err}") from None
+            updated_toml = candidate_toml
+
+    cli_dir.mkdir(parents=True, exist_ok=True)
+    written: list[str] = []
+    for rel, content in templates.items():
+        target = root / rel
+        if not target.exists():
+            target.write_text(content, encoding="utf-8")
+            written.append(rel)
+
+    if updated_toml is not None:
+        pyproject.write_text(updated_toml, encoding="utf-8")
+        written.append("pyproject.toml")
 
     return written

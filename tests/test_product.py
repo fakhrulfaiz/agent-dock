@@ -1156,3 +1156,182 @@ def test_plan_mode_prompt_prefix_and_auto_deny(made, tmp_path, monkeypatch):
             await until(pilot, idle)
 
     asyncio.run(play())
+
+
+def test_compact_interrupt_unwind_queued_drain_and_handoff_preserved(made, tmp_path):
+    """/compact unwinds interrupt via 'no', drains queued messages on success, and keeps handoff on failed turn."""
+    project = tmp_path / "project"
+    state = tmp_path / "state"
+    terminal.Trusted(state / "trusted.json").add(project)
+
+    async def until(pilot, found, seconds=10):
+        end = time.monotonic() + seconds
+        while not (value := found()):
+            assert time.monotonic() < end
+            await pilot.pause(0.02)
+        return value
+
+    async def play() -> None:
+        # 1. /compact hitting an interrupt unwinds with "no" and resets waits=False
+        app = Program("Reviewer", tmp_path / "agents", "helper", project, state)
+        say_calls: list[str] = []
+
+        async def fake_ready():
+            return None
+
+        async def fake_say_interrupt(message: str, files=None):
+            say_calls.append(message)
+            if "Summarize this conversation" in message:
+                app.session.waits = True
+                yield {"type": "interrupt", "actions": [{"name": "write_file", "args": {"file_path": "/x"}}]}
+            else:
+                app.session.waits = False
+                yield {"type": "done", "reply": "cancelled"}
+
+        app.session.ready = fake_ready
+        app.session.say = fake_say_interrupt
+        app.session.chats.add(app.session.chat, "you", "hello")
+
+        async with app.run_test(size=(100, 30)) as pilot:
+            idle = lambda: app.since is None and app.asking is None
+            await until(pilot, idle)
+            app.query_one(Prompt).text = "/compact"
+            app.query_one(Prompt).focus()
+            await pilot.press("enter")
+            await until(pilot, lambda: idle() and "no" in say_calls)
+            assert app.session.waits is False
+            assert any("Could not compact conversation" in str(one.render()) for one in app.query("#talk Label"))
+
+        # 2. Queued message typed during /compact is drained into the compacted chat
+        app2 = Program("Reviewer", tmp_path / "agents", "helper", project, state)
+        compact_gate = asyncio.Event()
+        compact_started = asyncio.Event()
+        seen_after_compact: list[str] = []
+
+        async def fake_say_queued(message: str, files=None):
+            if "Summarize this conversation" in message:
+                compact_started.set()
+                await compact_gate.wait()
+                yield {"type": "done", "reply": "Summary: keep going."}
+            else:
+                seen_after_compact.append(message)
+                app2.session.chats.add(app2.session.chat, "you", message)
+                app2.session.chats.add(app2.session.chat, "agent", "ok")
+                yield {"type": "done", "reply": "ok"}
+
+        app2.session.ready = fake_ready
+        app2.session.say = fake_say_queued
+        app2.session.chats.add(app2.session.chat, "you", "prior")
+
+        async with app2.run_test(size=(100, 30)) as pilot:
+            idle = lambda: app2.since is None and app2.asking is None
+            await until(pilot, idle)
+            app2.query_one(Prompt).text = "/compact"
+            app2.query_one(Prompt).focus()
+            await pilot.press("enter")
+            await until(pilot, compact_started.is_set)
+            app2.query_one(Prompt).text = "follow up"
+            app2.query_one(Prompt).focus()
+            await pilot.press("enter")
+            assert len(app2.queued) == 1
+            compact_gate.set()
+            await until(pilot, lambda: idle() and "follow up" in seen_after_compact)
+            assert app2.queued == []
+
+        # 3. Real Session.say preserves handoff when a turn fails with error, then clears on done
+        async def yes(*_) -> bool:
+            return True
+
+        session = terminal.Session(tmp_path / "agents", "helper", project, state, yes, yes)
+        try:
+            session.new_chat("Important handoff context")
+            session.purse.set(0.0001)  # triggers error before/during turn if price missing
+            last_err = [event async for event in session.say("first try")][-1]
+            assert last_err["type"] == "error"
+            assert session.handoff == "Important handoff context"
+            session.purse.set(None)
+            last_ok = [event async for event in session.say("second try")][-1]
+            assert last_ok["type"] == "done"
+            assert "Important handoff context" in made.told()
+            assert session.handoff is None
+        finally:
+            await session.close()
+
+    asyncio.run(play())
+
+
+def test_plan_mode_blocks_stop_background_and_patches_legacy_template(tmp_path, monkeypatch):
+    """PLAN_DENIED includes stop_background and _patch_deepagents forces interrupt_on when DOCK_PLAN_MODE=1."""
+    assert "stop_background" in terminal.PLAN_DENIED
+
+    import sys
+    import types
+
+    worker_dir = str(Path(__file__).resolve().parents[1] / "src/dock/worker")
+    monkeypatch.syspath_prepend(worker_dir)
+
+    captured: dict = {}
+    fake_deepagents = types.ModuleType("deepagents")
+    fake_deepagents.FilesystemPermission = object
+    fake_deepagents.create_deep_agent = lambda *a, **kw: captured.update(kw) or "ok"
+    fake_backends = types.ModuleType("deepagents.backends")
+    fake_backends.CompositeBackend = object
+    fake_backends.FilesystemBackend = object
+    fake_langgraph = types.ModuleType("_dock_langgraph")
+    fake_langgraph.Adapter = object
+
+    monkeypatch.setitem(sys.modules, "deepagents", fake_deepagents)
+    monkeypatch.setitem(sys.modules, "deepagents.backends", fake_backends)
+    monkeypatch.setitem(sys.modules, "_dock_langgraph", fake_langgraph)
+    monkeypatch.delitem(sys.modules, "_dock_deepagents", raising=False)
+
+    import _dock_deepagents
+
+    monkeypatch.setenv("DOCK_PLAN_MODE", "1")
+    restore = _dock_deepagents._patch_deepagents(tmp_path, [])
+    try:
+        fake_deepagents.create_deep_agent("model", [], interrupt_on={"write_file": False})
+    finally:
+        restore()
+
+    for tool_name in ("write_file", "edit_file", "delete", "execute", "start_background", "stop_background"):
+        assert captured["interrupt_on"][tool_name] is True
+
+
+def test_skills_cli_symlink_and_config_remove(tmp_path, monkeypatch):
+    """skills_cli remove handles symlinks and ~/.config/<cmd>/skills, and add rejects escaping symlinks."""
+    agent_dir = tmp_path / "agent"
+    (agent_dir / "skills").mkdir(parents=True)
+    state_dir = tmp_path / "state"
+    project = tmp_path / "project"
+    project.mkdir()
+    about = {"id": "helper", "command": "mycli", "name": "My CLI", "version": "1"}
+
+    fake_home = tmp_path / "home"
+    cfg_skill = fake_home / ".config/mycli/skills/cfg-skill"
+    cfg_skill.mkdir(parents=True)
+    (cfg_skill / "SKILL.md").write_text("---\nname: cfg-skill\ndescription: d\n---\n", encoding="utf-8")
+    monkeypatch.setattr(Path, "home", lambda: fake_home)
+
+    # Remove skill from ~/.config/<command>/skills
+    assert product.skills_cli(["remove", "cfg-skill"], about, agent_dir, state_dir, project) == 0
+    assert not cfg_skill.exists()
+
+    # Remove symlinked skill in state_dir/skills without following it
+    target = tmp_path / "outside_dir"
+    target.mkdir()
+    (target / "keep.txt").write_text("keep", encoding="utf-8")
+    (state_dir / "skills").mkdir(parents=True, exist_ok=True)
+    link_skill = state_dir / "skills/linked-skill"
+    link_skill.symlink_to(target)
+    assert product.skills_cli(["remove", "linked-skill"], about, agent_dir, state_dir, project) == 0
+    assert not link_skill.is_symlink()
+    assert (target / "keep.txt").exists()
+
+    # Reject escaping symlink source before reading
+    outside_md = tmp_path / "secret.md"
+    outside_md.write_text("---\nname: evil\n---\n", encoding="utf-8")
+    src_link = tmp_path / "src/SKILL.md"
+    src_link.parent.mkdir()
+    src_link.symlink_to(outside_md)
+    assert product.skills_cli(["add", str(src_link)], about, agent_dir, state_dir, project) == 1

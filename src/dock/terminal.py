@@ -40,7 +40,7 @@ log = logging.getLogger("dock")
 WORDS = {"read_file": "Read", "write_file": "Write", "edit_file": "Edit", "delete": "Delete", "execute": "Run", "ls": "List", "glob": "Find", "grep": "Search", "write_todos": "Plan",
          "start_background": "Run in background", "list_background": "Background jobs", "read_background": "Read job", "stop_background": "Stop job"}
 CHANGES = {"write_file", "edit_file"}  # that a person may allow for a whole chat
-PLAN_DENIED = {"write_file", "edit_file", "delete", "execute", "start_background"}
+PLAN_DENIED = {"write_file", "edit_file", "delete", "execute", "start_background", "stop_background"}
 PLAN_DENY_REASON = "Plan mode is on — read-only. Tell the user your plan instead of making changes."
 PLAN_PREFIX = "[Plan mode: read-only. Inspect files and propose a clear plan; do not modify files or run commands.]\n\n"
 REFUSED = "The person did not allow this. Do not try it again in another way"
@@ -138,7 +138,7 @@ def custom_commands(agent_dir: Path) -> dict[str, dict]:
     return found
 
 
-async def run_custom_command(spec: dict, folder: Path, rest: str) -> tuple[str, bool]:
+async def run_custom_command(spec: dict, folder: Path, rest: str, skills_dir: Path | None = None) -> tuple[str, bool]:
     """Runs a custom CLI command in `folder`. Returns (output_text, failed)."""
     if spec["kind"] == "python":
         fn = spec["fn"]
@@ -151,7 +151,10 @@ async def run_custom_command(spec: dict, folder: Path, rest: str) -> tuple[str, 
             return f"{type(error).__name__}: {error}", True
     cmd = spec["run"].replace("{args}", rest) if "{args}" in spec["run"] else (f"{spec['run']} {rest}" if rest else spec["run"])
     shell = ["cmd.exe", "/c", cmd] if os.name == "nt" else ["/bin/sh", "-c", cmd]
-    process, group = await system.start(*shell, cwd=folder, env=clean_env(), merged=True, stdin=asyncio.subprocess.DEVNULL, stdout=asyncio.subprocess.PIPE)
+    env = clean_env()
+    if skills_dir is not None and skills_dir.is_dir():
+        env["DOCK_SKILLS_DIR"] = str(skills_dir.resolve())
+    process, group = await system.start(*shell, cwd=folder, env=env, merged=True, stdin=asyncio.subprocess.DEVNULL, stdout=asyncio.subprocess.PIPE)
     try:
         out, _ = await asyncio.wait_for(process.communicate(), timeout=300)
         text = out.decode("utf-8", "replace").strip()
@@ -525,7 +528,7 @@ class Session:
         if self.taken:
             message, self.taken = f"{message}\n\n(I took back what you did last, so these files are as they were before: {', '.join(self.taken)})", []
         if not resume and self.handoff:
-            message, self.handoff = f"[Compacted conversation summary]\n{self.handoff}\n\n[User message]\n{message}", None
+            message = f"[Compacted conversation summary]\n{self.handoff}\n\n[User message]\n{message}"
         if not resume and self.plan_mode:
             message = f"{PLAN_PREFIX}{message}"
         run_id = self.run_id = str(uuid.uuid4())
@@ -562,6 +565,7 @@ class Session:
                     if event["type"] == "interrupt":
                         self.waits = True
                     elif event["type"] == "done":
+                        self.handoff = None
                         self.chats.add(self.chat, "agent", event["reply"])
                         for cmd, out, failed in await run_hooks(agent.code, "after_turn", self.folder):
                             yield {"type": "hook", "event": "after_turn", "command": cmd, "output": out, "failed": failed}

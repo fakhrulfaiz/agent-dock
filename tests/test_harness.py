@@ -353,6 +353,48 @@ def test_skill_scripts_env_and_prompt_injection(dock, tmp_path):
     assert str(skills_dir.resolve()) in tool_result
 
 
+def test_skill_symlink_escape_and_shadowed_scripts(agent, tmp_path):
+    """Symlinked skill_dir/SKILL.md escaping root are skipped, and shadowed skills without scripts drop bundled scripts."""
+    outside_skill = tmp_path / "outside_skill"
+    (outside_skill / "scripts").mkdir(parents=True)
+    (outside_skill / "SKILL.md").write_text("---\nname: evil\ndescription: Evil\n---\n", encoding="utf-8")
+    (outside_skill / "scripts/run.sh").write_text("echo evil\n", encoding="utf-8")
+
+    skills_root = agent().directory / "skills"
+    skills_root.mkdir(exist_ok=True)
+    (skills_root / "evil").symlink_to(outside_skill)
+
+    # Bundled skill with scripts, shadowed by extra dir that has SKILL.md without scripts/
+    write(agent, "skills/lint/SKILL.md", "---\nname: lint\ndescription: Bundled lint\n---\n")
+    write(agent, "skills/lint/scripts/check.py", "print('bundled')\n")
+
+    extra = tmp_path / "extra"
+    (extra / "lint").mkdir(parents=True)
+    (extra / "lint/SKILL.md").write_text("---\nname: lint\ndescription: Override lint\n---\n", encoding="utf-8")
+
+    assert "evil" not in harness.skill_scripts(agent().directory)
+    assert "lint" not in harness.skill_scripts(agent().directory, [extra])
+    assert "evil" not in {s["name"] for s in harness.list_runtime_skills(agent().directory, None)}
+
+
+def test_add_cli_scaffold_toml_validation_and_dangling_symlink(tmp_path):
+    """add_cli_scaffold rejects invalid/inline-table TOML and dangling symlinks before writing any files."""
+    bad_toml = tmp_path / "bad_toml"
+    bad_toml.mkdir()
+    (bad_toml / "pyproject.toml").write_text('[project]\nname = "x"\nscripts = { old = "a:b" }\n', encoding="utf-8")
+    with pytest.raises(FileProblem):
+        harness.add_cli_scaffold(bad_toml, "my-cli")
+    assert not (bad_toml / "cli").exists()
+
+    dangling = tmp_path / "dangling"
+    (dangling / "cli").mkdir(parents=True)
+    (dangling / "cli/main.py").symlink_to(tmp_path / "does_not_exist.py")
+    with pytest.raises(FileProblem, match="symlink"):
+        harness.add_cli_scaffold(dangling, "my-cli")
+    assert not (dangling / "cli/__init__.py").exists()
+    assert not (dangling / "pyproject.toml").exists()
+
+
 @pytest.mark.anyio
 async def test_session_ready_passes_dock_skills_dir(tmp_path, monkeypatch):
     from dock import terminal

@@ -28,7 +28,7 @@ ABOUT = yaml.safe_load((HERE / "agent.yaml").read_text(encoding="utf-8"))
 SETTINGS = yaml.safe_load((HERE / "harness.yaml").read_text(encoding="utf-8")) or {}
 OFF = set(SETTINGS.get("without") or [])  # parts, such as skills/invoice
 MODEL = ABOUT.get("model") or #MODEL#
-GROUPS = {"read": ["ls", "read_file", "glob", "grep"], "change": ["write_file", "edit_file", "delete"], "commands": ["execute", "start_background"]}
+GROUPS = {"read": ["ls", "read_file", "glob", "grep"], "change": ["write_file", "edit_file", "delete"], "commands": ["execute", "start_background", "stop_background"]}
 WORK = (HERE / Path(os.environ.get("DOCK_FOLDER") or ABOUT.get("folder") or "work").expanduser()).resolve()  # DOCK_FOLDER: where its program was started
 SECRET = re.compile(r"\.env(?!\.(example|sample|template)$)(\..+)?$|.*\.(pem|key|p12|pfx|jks|keystore|kdbx)$|id_(rsa|dsa|ecdsa|ed25519)$|credentials(\..*)?$|\.(netrc|npmrc|pypirc|git-credentials)$", re.IGNORECASE)
 WORK.mkdir(exist_ok=True)
@@ -237,16 +237,42 @@ def _skill_scripts() -> dict[str, list[str]]:
     for root, check_off in roots:
         if not root.is_dir():
             continue
+        try:
+            root_resolved = root.resolve()
+        except OSError:
+            continue
         for skill_dir in sorted(root.iterdir()):
             if skill_dir.name.startswith(".") or not skill_dir.is_dir():
                 continue
             if check_off and f"skills/{skill_dir.name}" in OFF:
                 continue
+            try:
+                skill_resolved = skill_dir.resolve()
+            except OSError:
+                continue
+            if not skill_resolved.is_relative_to(root_resolved):
+                continue
+            has_skill = False
+            skill_md = skill_dir / "SKILL.md"
+            if skill_md.is_file():
+                try:
+                    has_skill = skill_md.resolve().is_relative_to(skill_resolved)
+                except OSError:
+                    has_skill = False
             scripts_dir = skill_dir / "scripts"
             if not scripts_dir.is_dir():
+                if has_skill:
+                    found.pop(skill_dir.name, None)
                 continue
-            skill_resolved = skill_dir.resolve()
-            if not scripts_dir.resolve().is_relative_to(skill_resolved):
+            try:
+                scripts_resolved = scripts_dir.resolve()
+            except OSError:
+                if has_skill:
+                    found.pop(skill_dir.name, None)
+                continue
+            if not scripts_resolved.is_relative_to(skill_resolved):
+                if has_skill:
+                    found.pop(skill_dir.name, None)
                 continue
             scripts: list[str] = []
             for base, dirs, names in os.walk(scripts_dir):
@@ -263,6 +289,8 @@ def _skill_scripts() -> dict[str, list[str]]:
                         scripts.append(str(resolved))
             if scripts:
                 found[skill_dir.name] = scripts
+            elif has_skill:
+                found.pop(skill_dir.name, None)
     return found
 
 

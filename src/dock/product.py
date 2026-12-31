@@ -393,9 +393,12 @@ def _validate_skill_name(name: str) -> str | None:
 
 def _copy_skill_source(src: Path, dest: Path) -> None:
     """Copies a local skill directory or single SKILL.md file to `dest`, rejecting escaping symlinks."""
-    resolved_src = src.resolve()
-    if src.is_symlink() and not resolved_src.is_relative_to(src.parent.resolve()):
-        raise ValueError(f"Refusing symlink that escapes its parent directory: {src}")
+    try:
+        resolved_src = src.resolve()
+        if src.is_symlink() and not resolved_src.is_relative_to(src.parent.resolve()):
+            raise ValueError(f"Refusing symlink that escapes its parent directory: {src}")
+    except (OSError, RuntimeError) as err:
+        raise ValueError(f"Invalid skill source path: {err}") from None
     if src.is_file():
         if src.name != "SKILL.md":
             raise ValueError("Source file must be named SKILL.md (or pass a skill directory containing SKILL.md)")
@@ -410,8 +413,11 @@ def _copy_skill_source(src: Path, dest: Path) -> None:
         base_path = Path(base)
         for entry_name in (*dirs, *files):
             entry = base_path / entry_name
-            if entry.is_symlink() and not entry.resolve().is_relative_to(resolved_src):
-                raise ValueError(f"Refusing symlink that escapes source directory: {entry}")
+            try:
+                if entry.is_symlink() and not entry.resolve().is_relative_to(resolved_src):
+                    raise ValueError(f"Refusing symlink that escapes source directory: {entry}")
+            except (OSError, RuntimeError) as err:
+                raise ValueError(f"Invalid symlink in skill source: {entry} ({err})") from None
     shutil.copytree(src, dest, symlinks=False)
 
 
@@ -453,7 +459,18 @@ def skills_cli(argv: list[str], about: dict, agent_dir: Path, state_dir: Path, f
     if args.project and folder is None:
         print("No project folder available for --project", file=sys.stderr)
         return 1
-    target_root = (Path(folder) / ".agents" / "skills") if args.project else (Path(state_dir) / "skills")
+    if args.project:
+        folder_resolved = Path(folder).resolve()
+        target_root = Path(folder) / ".agents" / "skills"
+        try:
+            if not target_root.resolve().is_relative_to(folder_resolved):
+                print("Invalid project skills directory", file=sys.stderr)
+                return 1
+        except (OSError, RuntimeError):
+            print("Invalid project skills directory", file=sys.stderr)
+            return 1
+    else:
+        target_root = Path(state_dir) / "skills"
 
     if args.action == "add":
         if args.new_name is not None:
@@ -482,11 +499,22 @@ def skills_cli(argv: list[str], about: dict, agent_dir: Path, state_dir: Path, f
         if not src.exists():
             print(f"Source does not exist: {src}", file=sys.stderr)
             return 1
+        try:
+            resolved_src = src.resolve()
+            if src.is_symlink() and not resolved_src.is_relative_to(src.parent.resolve()):
+                print(f"Refusing symlink that escapes its parent directory: {src}", file=sys.stderr)
+                return 1
+        except (OSError, RuntimeError) as problem:
+            print(f"Invalid skill source path: {problem}", file=sys.stderr)
+            return 1
         skill_name = args.name
         if not skill_name:
             if src.is_dir():
                 skill_name = src.name
             elif src.is_file():
+                if src.name != "SKILL.md":
+                    print("Source file must be named SKILL.md (or pass a skill directory containing SKILL.md)", file=sys.stderr)
+                    return 1
                 meta, _ = harness.head(src.read_text(encoding="utf-8", errors="replace"))
                 skill_name = str(meta.get("name") or "").strip() or src.parent.name
         if problem := _validate_skill_name(skill_name or ""):
@@ -496,7 +524,7 @@ def skills_cli(argv: list[str], about: dict, agent_dir: Path, state_dir: Path, f
         if not dest.resolve().is_relative_to(target_root.resolve()):
             print("Invalid skill path", file=sys.stderr)
             return 1
-        if dest.exists():
+        if dest.exists() or dest.is_symlink():
             print(f"Skill '{skill_name}' already exists at {dest}", file=sys.stderr)
             return 1
         try:
@@ -512,14 +540,26 @@ def skills_cli(argv: list[str], about: dict, agent_dir: Path, state_dir: Path, f
         if problem := _validate_skill_name(args.name):
             print(problem, file=sys.stderr)
             return 1
-        dest = target_root / args.name
-        if not dest.resolve().is_relative_to(target_root.resolve()):
-            print("Invalid skill path", file=sys.stderr)
-            return 1
-        if dest.is_dir():
-            shutil.rmtree(dest)
-            print(f"Removed skill '{args.name}'")
-            return 0
+        roots = [target_root]
+        if not args.project and command:
+            roots.append(Path.home() / ".config" / command / "skills")
+        for root in roots:
+            dest = root / args.name
+            try:
+                dest_ok = dest.resolve().is_relative_to(root.resolve())
+            except (OSError, RuntimeError):
+                dest_ok = False
+            if dest.is_symlink():
+                dest.unlink()
+                print(f"Removed skill '{args.name}'")
+                return 0
+            if dest.is_dir():
+                if not dest_ok:
+                    print("Invalid skill path", file=sys.stderr)
+                    return 1
+                shutil.rmtree(dest)
+                print(f"Removed skill '{args.name}'")
+                return 0
         if (Path(agent_dir) / "skills" / args.name / "SKILL.md").is_file():
             print(f"Cannot remove bundled skill '{args.name}'. Only user or project skills can be removed.", file=sys.stderr)
             return 1

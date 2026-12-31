@@ -29,16 +29,42 @@ def _collect_skill_scripts(agent_dir: Path, extra_dirs: list[Path]) -> dict[str,
     for root, check_off in roots:
         if not root.is_dir():
             continue
+        try:
+            root_resolved = root.resolve()
+        except OSError:
+            continue
         for skill_dir in sorted(root.iterdir()):
             if skill_dir.name.startswith(".") or not skill_dir.is_dir():
                 continue
             if check_off and f"skills/{skill_dir.name}" in off:
                 continue
+            try:
+                skill_resolved = skill_dir.resolve()
+            except OSError:
+                continue
+            if not skill_resolved.is_relative_to(root_resolved):
+                continue
+            has_skill = False
+            skill_md = skill_dir / "SKILL.md"
+            if skill_md.is_file():
+                try:
+                    has_skill = skill_md.resolve().is_relative_to(skill_resolved)
+                except OSError:
+                    has_skill = False
             scripts_dir = skill_dir / "scripts"
             if not scripts_dir.is_dir():
+                if has_skill:
+                    found.pop(skill_dir.name, None)
                 continue
-            skill_resolved = skill_dir.resolve()
-            if not scripts_dir.resolve().is_relative_to(skill_resolved):
+            try:
+                scripts_resolved = scripts_dir.resolve()
+            except OSError:
+                if has_skill:
+                    found.pop(skill_dir.name, None)
+                continue
+            if not scripts_resolved.is_relative_to(skill_resolved):
+                if has_skill:
+                    found.pop(skill_dir.name, None)
                 continue
             scripts: list[str] = []
             for base, dirs, names in os.walk(scripts_dir):
@@ -55,6 +81,8 @@ def _collect_skill_scripts(agent_dir: Path, extra_dirs: list[Path]) -> dict[str,
                         scripts.append(str(resolved))
             if scripts:
                 found[skill_dir.name] = scripts
+            elif has_skill:
+                found.pop(skill_dir.name, None)
     return found
 
 
@@ -95,6 +123,11 @@ def _patch_deepagents(agent_dir: Path, extra_dirs: list[Path]):
                 lines = [f"- {name}: {', '.join(paths)}" for name, paths in sorted(scripts.items())]
                 note = "## Skill scripts\nRun skill scripts via `execute` using their exact path:\n" + "\n".join(lines)
                 kwargs["system_prompt"] = f"{prompt}\n\n{note}" if prompt else note
+        if os.environ.get("DOCK_PLAN_MODE") == "1":
+            interrupt_on = dict(kwargs.get("interrupt_on") or {})
+            for tool_name in ("write_file", "edit_file", "delete", "execute", "start_background", "stop_background"):
+                interrupt_on[tool_name] = True
+            kwargs["interrupt_on"] = interrupt_on
         return orig(*args, **kwargs)
 
     deepagents.create_deep_agent = wrapped
