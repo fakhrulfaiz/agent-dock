@@ -114,7 +114,7 @@ export function NewAgentForm() {
         }}
       >
         <div>
-          <h2 className="text-xl font-semibold tracking-tight">New agent</h2>
+          <h1 className="text-xl font-semibold tracking-tight">New agent</h1>
         </div>
         <Kinds
           starters={starters}
@@ -290,20 +290,29 @@ export function NewAgentForm() {
           </Card>
         )}
         <Problem>{problem}</Problem>
-        <Button
-          type="submit"
-          className="justify-self-start"
-          disabled={
-            busy ||
-            !!(program && program.missing.length) ||
-            (form.kind === FOLDER &&
-              (form.from === "git"
-                ? !form.looked?.agent
-                : form.from === "notebook" && !form.notebook))
-          }
-        >
-          Create
-        </Button>
+        {(() => {
+          const reason =
+            program && program.missing.length
+              ? `Install ${program.name} requirements above before creating.`
+              : form.kind === FOLDER && form.from === "git" && !form.looked?.agent
+                ? "Look up the Git address above before creating."
+                : form.kind === FOLDER && form.from === "notebook" && !form.notebook
+                  ? "Choose a .ipynb notebook file above before creating."
+                  : ""
+          return (
+            <div className="flex flex-wrap items-center gap-3">
+              <Button
+                type="submit"
+                disabled={busy || !!reason}
+              >
+                {busy ? "Creating…" : "Create"}
+              </Button>
+              {reason && !busy && (
+                <span className="text-xs text-muted-foreground">{reason}</span>
+              )}
+            </div>
+          )
+        })()}
       </form>
     </div>
   )

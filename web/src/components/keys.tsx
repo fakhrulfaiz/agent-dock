@@ -245,9 +245,9 @@ export function KeysPage() {
       <div className="grid max-w-4xl gap-6 p-6">
         <div className="flex flex-wrap items-start gap-3">
           <div className="min-w-0 flex-1 basis-72">
-            <h2 className="text-xl font-semibold tracking-tight">
+            <h1 className="text-xl font-semibold tracking-tight">
               Keys and accounts
-            </h2>
+            </h1>
           </div>
           {dock.canEdit && !adding && (
             <Button onClick={() => setAdding(true)}>

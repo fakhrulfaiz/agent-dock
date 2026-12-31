@@ -11,7 +11,7 @@ import {
 } from "lucide-react"
 import { useEffect, useRef, useState } from "react"
 
-import { Check, Field, Problem, Quiet } from "@/components/form"
+import { Check, ConfirmInline, Field, Problem, Quiet } from "@/components/form"
 import { ObjectForm } from "@/components/object-form"
 import { PracticeAnswers } from "@/components/practice-answers"
 import { MoreChecks } from "@/components/test-checks"
@@ -141,6 +141,7 @@ export function TestsTab(props: { agent: Agent; chosen: string }) {
   const [problem, setProblem] = useState("")
   const [saving, setSaving] = useState(false)
   const [saved, setSaved] = useState(false)
+  const [confirmRemove, setConfirmRemove] = useState<number | null>(null)
   useEffect(() => {
     if (!saved) return
     const t = setTimeout(() => setSaved(false), 2500)
@@ -399,19 +400,32 @@ export function TestsTab(props: { agent: Agent; chosen: string }) {
                   </span>
                 </Check>
               </div>
-              {canEdit && (
-                <Button
-                  title="Remove"
-                  aria-label="Remove"
-                  type="button"
-                  variant="ghost"
-                  size="icon-sm"
-                  className="justify-self-start text-muted-foreground"
-                  onClick={() => setTyped(shown.filter((_, n) => n !== i))}
-                >
-                  <Trash2Icon />
-                </Button>
-              )}
+              {canEdit &&
+                (confirmRemove === i ? (
+                  <div className="sm:col-span-2">
+                    <ConfirmInline
+                      label={`Remove test ${i + 1}?`}
+                      verb="Remove"
+                      onConfirm={() => {
+                        setConfirmRemove(null)
+                        setTyped(shown.filter((_, n) => n !== i))
+                      }}
+                      onCancel={() => setConfirmRemove(null)}
+                    />
+                  </div>
+                ) : (
+                  <Button
+                    title="Remove"
+                    aria-label={`Remove test ${i + 1}`}
+                    type="button"
+                    variant="ghost"
+                    size="icon-sm"
+                    className="justify-self-start text-muted-foreground"
+                    onClick={() => setConfirmRemove(i)}
+                  >
+                    <Trash2Icon />
+                  </Button>
+                ))}
             </fieldset>
           ))}
           <Problem>{problem}</Problem>

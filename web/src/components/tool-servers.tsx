@@ -1,7 +1,7 @@
-import { Plus, Trash2 } from "lucide-react"
+import { CheckIcon, Plus, Trash2 } from "lucide-react"
 import { useEffect, useState } from "react"
 
-import { Card, Field, Problem } from "@/components/form"
+import { Card, ConfirmInline, Field, Problem } from "@/components/form"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { get, messageOf, of, send } from "@/lib/api"
@@ -65,9 +65,16 @@ export function ToolServers({ agent }: { agent: Agent }) {
     )
   const [adding, setAdding] = useState(false)
   const [busy, setBusy] = useState(false)
+  const [savedOk, setSavedOk] = useState(false)
   const [problem, setProblem] = useState("")
   const [round, setRound] = useState(0)
   const changed = saved !== null && written(servers) !== written(saved.servers)
+
+  useEffect(() => {
+    if (!savedOk) return
+    const t = setTimeout(() => setSavedOk(false), 2500)
+    return () => clearTimeout(t)
+  }, [savedOk])
 
   useEffect(() => {
     let current = true
@@ -98,6 +105,7 @@ export function ToolServers({ agent }: { agent: Agent }) {
       setProblem("")
       dock.keepTyping(key, null)
       setRound(round + 1)
+      setSavedOk(true)
       await dock.refresh()
     } catch (error) {
       setProblem(messageOf(error))
@@ -171,6 +179,15 @@ export function ToolServers({ agent }: { agent: Agent }) {
           >
             <Plus /> Add server
           </Button>
+          {savedOk && !changed && (
+            <span
+              role="status"
+              className="inline-flex items-center gap-1 text-xs text-ok"
+            >
+              <CheckIcon aria-hidden className="size-3.5" />
+              Saved
+            </span>
+          )}
         </div>
       )}
     </Card>
@@ -184,6 +201,7 @@ function One(props: {
 }) {
   const { server, onChange } = props
   const [words, setWords] = useState("")
+  const [sure, setSure] = useState(false)
   const known = new Set(server.offers.map((o) => o.name))
   // What agent.yaml allows is shown also while the server cannot be reached.
   const others = [...server.tools, ...server.ask].filter((n) => !known.has(n))
@@ -230,17 +248,28 @@ function One(props: {
             {server.url || server.command.join(" ")}
           </p>
         </div>
-        {dock.canEdit && (
-          <Button
-            variant="ghost"
-            size="icon"
-            aria-label={`Remove ${server.name}`}
-            title="Remove"
-            onClick={props.onRemove}
-          >
-            <Trash2 />
-          </Button>
-        )}
+        {dock.canEdit &&
+          (sure ? (
+            <ConfirmInline
+              label={`Remove ${server.name}?`}
+              verb="Remove"
+              onConfirm={() => {
+                setSure(false)
+                props.onRemove()
+              }}
+              onCancel={() => setSure(false)}
+            />
+          ) : (
+            <Button
+              variant="ghost"
+              size="icon"
+              aria-label={`Remove ${server.name}`}
+              title="Remove"
+              onClick={() => setSure(true)}
+            >
+              <Trash2 />
+            </Button>
+          ))}
       </header>
       {server.problem && (
         <p role="alert" className="border-t px-3 py-2 text-sm text-destructive">
@@ -258,7 +287,20 @@ function One(props: {
           />
         </div>
       )}
-      <ul className="max-h-96 divide-y overflow-y-auto border-t empty:hidden">
+      {words.trim() && shown.length === 0 ? (
+        <div className="flex items-center justify-between gap-2 border-t px-3 py-3 text-sm text-muted-foreground">
+          <span>No tools match &ldquo;{words.trim()}&rdquo;.</span>
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            onClick={() => setWords("")}
+          >
+            Clear
+          </Button>
+        </div>
+      ) : (
+        <ul className="max-h-96 divide-y overflow-y-auto border-t empty:hidden">
         {shown.map(({ name, description, reads }) => (
           <li
             key={name}
@@ -299,7 +341,8 @@ function One(props: {
             </fieldset>
           </li>
         ))}
-      </ul>
+        </ul>
+      )}
     </section>
   )
 }

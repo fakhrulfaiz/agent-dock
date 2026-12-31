@@ -3,7 +3,7 @@ import { DownloadIcon, SquareTerminalIcon } from "lucide-react"
 import { useState } from "react"
 
 import { Line } from "@/components/copy-line"
-import { Check, Field, Problem } from "@/components/form"
+import { Check, ConfirmInline, Field, Problem } from "@/components/form"
 import { Button } from "@/components/ui/button"
 import {
   Dialog,
@@ -109,12 +109,12 @@ export function HarnessProgram({ agent }: { agent: Agent }) {
         </DialogHeader>
         {made ? (
           <div className="grid min-w-0 gap-4">
-            <Field label="Install">
+            <Field label="Install" group>
               {() => (
                 <Line text={`uv tool install --python 3.14 "${address}"`} />
               )}
             </Field>
-            <Field label="Then, in the folder of a project">
+            <Field label="Then, in the folder of a project" group>
               {() => <Line text={command} />}
             </Field>
             <details className="grid gap-3 rounded-lg border bg-well p-3">
@@ -123,14 +123,14 @@ export function HarnessProgram({ agent }: { agent: Agent }) {
               </summary>
               <div className="mt-3 grid gap-3">
                 {updates && (
-                  <Field label="Newest version, later">
+                  <Field label="Newest version, later" group>
                     {() => <Line text={`${command} update`} />}
                   </Field>
                 )}
-                <Field label="Uninstall">
+                <Field label="Uninstall" group>
                   {() => <Line text={`${command} uninstall`} />}
                 </Field>
-                <Field label="In an editor or another host, over ACP">
+                <Field label="In an editor or another host, over ACP" group>
                   {() => <Line text={`${command} acp`} />}
                 </Field>
               </div>
@@ -140,12 +140,12 @@ export function HarnessProgram({ agent }: { agent: Agent }) {
                 Don&apos;t have uv yet?
               </summary>
               <div className="mt-3 grid gap-3">
-                <Field label="Linux and macOS">
+                <Field label="Linux and macOS" group>
                   {() => (
                     <Line text="curl -LsSf https://astral.sh/uv/install.sh | sh" />
                   )}
                 </Field>
-                <Field label="Windows">
+                <Field label="Windows" group>
                   {() => (
                     <Line text='powershell -ExecutionPolicy ByPass -c "irm https://astral.sh/uv/install.ps1 | iex"' />
                   )}
@@ -177,145 +177,144 @@ export function HarnessProgram({ agent }: { agent: Agent }) {
             </div>
           </div>
         ) : (
-          <form
-            className="grid gap-4"
-            onSubmit={(e) => {
-              e.preventDefault()
-              void make()
-            }}
-          >
-            <Field label="Command">
-              {(id) => (
-                <Input
-                  id={id}
-                  className="font-mono"
-                  value={command}
-                  maxLength={40}
-                  spellCheck={false}
-                  autoCapitalize="none"
-                  onChange={(e) => setCommand(e.target.value)}
-                />
-              )}
-            </Field>
-            <Check checked={memory} onChange={setMemory}>
-              With what it remembers
-            </Check>
-            <Check checked={updates} onChange={setUpdates}>
-              <span className="grid">
-                Updates from this Agent dock
-                <span className="text-xs break-all text-muted-foreground">
-                  {base}
-                </span>
-              </span>
-            </Check>
-            {updates && (
-              <Check checked={runs} onChange={setRuns}>
-                Send chats and cost to Runs
+          <div className="grid gap-4">
+            <form
+              className="grid gap-4"
+              onSubmit={(e) => {
+                e.preventDefault()
+                void make()
+              }}
+            >
+              <Field label="Command">
+                {(id) => (
+                  <Input
+                    id={id}
+                    className="font-mono"
+                    value={command}
+                    maxLength={40}
+                    spellCheck={false}
+                    autoCapitalize="none"
+                    onChange={(e) => setCommand(e.target.value)}
+                  />
+                )}
+              </Field>
+              <Check checked={memory} onChange={setMemory}>
+                With what it remembers
               </Check>
-            )}
-            <div className="grid gap-3 border-t pt-3">
-              <Field label="Name">
-                {(id) => (
-                  <Input
-                    id={id}
-                    value={title}
-                    maxLength={60}
-                    placeholder={agent.name}
-                    onChange={(e) => setTitle(e.target.value)}
-                  />
-                )}
-              </Field>
-              <Field label="Colour">
-                {() => (
-                  <div className="flex flex-wrap gap-1.5">
-                    {COLORS.map((c) => (
-                      <button
-                        key={c.id || "default"}
-                        type="button"
-                        aria-pressed={color === c.id}
-                        title={c.label}
-                        onClick={() => setColor(c.id)}
-                        className={`flex h-7 items-center gap-1.5 rounded-md border px-2 text-xs ${
-                          color === c.id
-                            ? "border-primary bg-accent font-medium"
-                            : "border-transparent bg-well hover:bg-muted"
-                        }`}
-                      >
-                        {c.hex && (
-                          <span
-                            className="size-2.5 rounded-full"
-                            style={{ backgroundColor: c.hex }}
-                          />
-                        )}
-                        {c.label}
-                      </button>
-                    ))}
-                  </div>
-                )}
-              </Field>
-              <Field label="Opening words">
-                {(id) => (
-                  <Input
-                    id={id}
-                    value={greeting}
-                    maxLength={200}
-                    placeholder="Optional greeting"
-                    onChange={(e) => setGreeting(e.target.value)}
-                  />
-                )}
-              </Field>
-            </div>
-            <Problem>{problem}</Problem>
-            <Button type="submit" className="justify-self-end" disabled={busy}>
-              {busy ? "Making…" : "Make"}
-            </Button>
+              <Check checked={updates} onChange={setUpdates}>
+                <span className="grid">
+                  Updates from this Agent dock
+                  <span className="text-xs break-all text-muted-foreground">
+                    {base}
+                  </span>
+                </span>
+              </Check>
+              {updates && (
+                <Check checked={runs} onChange={setRuns}>
+                  Send chats and cost to Runs
+                </Check>
+              )}
+              <details className="rounded-lg border bg-well p-3">
+                <summary className="cursor-pointer text-xs font-medium text-muted-foreground">
+                  Appearance (name, colour, greeting)
+                </summary>
+                <div className="mt-3 grid gap-3">
+                  <Field label="Name">
+                    {(id) => (
+                      <Input
+                        id={id}
+                        value={title}
+                        maxLength={60}
+                        placeholder={agent.name}
+                        onChange={(e) => setTitle(e.target.value)}
+                      />
+                    )}
+                  </Field>
+                  <Field label="Colour" group>
+                    {() => (
+                      <div className="flex flex-wrap gap-1.5">
+                        {COLORS.map((c) => (
+                          <button
+                            key={c.id || "default"}
+                            type="button"
+                            aria-pressed={color === c.id}
+                            title={c.label}
+                            onClick={() => setColor(c.id)}
+                            className={`flex h-7 items-center gap-1.5 rounded-md border px-2 text-xs ${
+                              color === c.id
+                                ? "border-primary bg-accent font-medium"
+                                : "border-transparent bg-card hover:bg-muted"
+                            }`}
+                          >
+                            {c.hex && (
+                              <span
+                                className="size-2.5 rounded-full"
+                                style={{ backgroundColor: c.hex }}
+                              />
+                            )}
+                            {c.label}
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                  </Field>
+                  <Field label="Opening words">
+                    {(id) => (
+                      <Input
+                        id={id}
+                        value={greeting}
+                        maxLength={200}
+                        placeholder="Optional greeting"
+                        onChange={(e) => setGreeting(e.target.value)}
+                      />
+                    )}
+                  </Field>
+                </div>
+              </details>
+              <Problem>{problem}</Problem>
+              <Button type="submit" className="justify-self-end" disabled={busy}>
+                {busy ? "Making…" : "Make"}
+              </Button>
+            </form>
             {installed.length > 0 && (
-              <ul className="grid gap-1 border-t pt-3 text-sm">
-                {installed.map((one) => (
-                  <li key={one.command} className="flex items-center gap-3">
-                    <span className="font-mono">{one.command}</span>
-                    <span className="flex-1 text-xs text-muted-foreground">
-                      {one.asked
-                        ? `Asked for updates ${new Date(one.asked * 1000).toLocaleDateString()}`
-                        : "Has not asked for updates yet"}
-                    </span>
-                    {ending === one.command ? (
-                      <span className="flex items-center gap-1">
-                        <Button
-                          type="button"
-                          variant="destructive"
-                          size="sm"
-                          onClick={() => {
+              <div className="grid gap-2 border-t pt-3">
+                <p className="text-xs font-medium text-muted-foreground">
+                  Installed CLIs
+                </p>
+                <ul className="grid gap-1 text-sm">
+                  {installed.map((one) => (
+                    <li key={one.command} className="flex items-center gap-3">
+                      <span className="font-mono">{one.command}</span>
+                      <span className="flex-1 text-xs text-muted-foreground">
+                        {one.asked
+                          ? `Asked for updates ${new Date(one.asked * 1000).toLocaleDateString()}`
+                          : "Has not asked for updates yet"}
+                      </span>
+                      {ending === one.command ? (
+                        <ConfirmInline
+                          verb="End"
+                          onConfirm={() => {
                             setEnding("")
                             void end(one.command)
                           }}
-                        >
-                          End
-                        </Button>
+                          onCancel={() => setEnding("")}
+                        />
+                      ) : (
                         <Button
                           type="button"
-                          variant="outline"
+                          variant="ghost"
                           size="sm"
-                          onClick={() => setEnding("")}
+                          onClick={() => setEnding(one.command)}
                         >
-                          Cancel
+                          End updates
                         </Button>
-                      </span>
-                    ) : (
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="sm"
-                        onClick={() => setEnding(one.command)}
-                      >
-                        End updates
-                      </Button>
-                    )}
-                  </li>
-                ))}
-              </ul>
+                      )}
+                    </li>
+                  ))}
+                </ul>
+              </div>
             )}
-          </form>
+          </div>
         )}
       </DialogContent>
     </Dialog>

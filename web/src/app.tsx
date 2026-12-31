@@ -318,7 +318,7 @@ function Small({ agent, list, main }: Parts) {
 function Strip(props: { bad?: boolean; children: React.ReactNode }) {
   return (
     <p
-      role={props.bad ? "alert" : undefined}
+      role={props.bad ? "alert" : "status"}
       className={cn(
         "from-below border-b px-4 py-2 text-sm wrap-anywhere",
         props.bad ? "bg-bad-wash text-destructive" : "bg-warn-wash text-warn"
@@ -448,12 +448,12 @@ function Main(props: {
         <div className="flex flex-wrap items-center gap-x-4">
           <div className="flex h-11 min-w-0 flex-1 items-center gap-2.5 @2xl:h-12 @2xl:max-w-44 @2xl:flex-none @4xl:max-w-xs">
             <BrandIcon name={agent.icon} className="size-5" />
-            <h2
+            <h1
               className="truncate text-lg font-semibold tracking-tight"
               title={[agent.name, agent.description].filter(Boolean).join(": ")}
             >
               {agent.name}
-            </h2>
+            </h1>
             {state !== "ready" && (
               <span title={STATES[state]} className="shrink-0">
                 <State state={state} />
@@ -525,7 +525,7 @@ function Main(props: {
             <Menu
               button={
                 <Button
-                  variant="ghost"
+                  variant={tab === "publish" ? "secondary" : "ghost"}
                   size="icon-sm"
                   aria-label={look?.busy ? "Loading, more" : "More"}
                   title={look?.busy ? "Loading…" : "More"}
@@ -554,6 +554,7 @@ function Main(props: {
                         id: "publish",
                         label: "Publish",
                         icon: UploadIcon,
+                        isOn: tab === "publish",
                         onPick: () => go(linkTo(id, "publish")),
                       },
                     ]
@@ -652,7 +653,27 @@ function Main(props: {
           />
         )}
       {(tab === first[0] || tab === "code" || tab === "settings") &&
-        inside?.warnings?.map((words) => <Strip key={words}>{words}</Strip>)}
+        inside?.warnings &&
+        inside.warnings.length > 0 &&
+        (inside.warnings.length <= 2 ? (
+          inside.warnings.map((words) => <Strip key={words}>{words}</Strip>)
+        ) : (
+          <>
+            <Strip>{inside.warnings[0]}</Strip>
+            <details className="border-b bg-warn-wash px-4 py-1.5 text-sm text-warn">
+              <summary className="cursor-pointer font-medium">
+                {inside.warnings.length - 1} more notices
+              </summary>
+              <ul className="mt-1.5 grid gap-1 text-xs">
+                {inside.warnings.slice(1).map((words) => (
+                  <li key={words} className="wrap-anywhere">
+                    {words}
+                  </li>
+                ))}
+              </ul>
+            </details>
+          </>
+        ))}
       {dock.justSetUp.has(id) && !isNew && !agent.app && tab === first[0] && (
         <BringsApp key={`app ${id}`} id={id} />
       )}

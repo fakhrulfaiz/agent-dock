@@ -1,6 +1,7 @@
 import { ChevronRightIcon } from "lucide-react"
 import { useId, useState } from "react"
 
+import { Button } from "@/components/ui/button"
 import {
   Collapsible,
   CollapsibleContent,
@@ -8,16 +9,41 @@ import {
 } from "@/components/ui/collapsible"
 import { cn } from "@/lib/utils"
 
-/** A label over its control. The control gets the id to belong to it. */
+/** A label over its control. Use `group` for composite or read-only controls without a single input `id`. */
 export function Field(props: {
   label: string
   note?: React.ReactNode
   error?: React.ReactNode
+  group?: boolean
   className?: string
   children: (id: string, describedBy?: string) => React.ReactNode
 }) {
   const id = useId()
   const hintId = props.error || props.note ? `${id}-hint` : undefined
+  if (props.group) {
+    return (
+      <fieldset
+        aria-describedby={hintId}
+        className={cn("grid min-w-0 content-start gap-1.5", props.className)}
+      >
+        <legend className="mb-1 text-xs font-medium text-muted-foreground">
+          {props.label}
+        </legend>
+        {props.children(id, hintId)}
+        {props.error ? (
+          <p id={hintId} role="alert" className="text-xs text-destructive">
+            {props.error}
+          </p>
+        ) : (
+          props.note && (
+            <p id={hintId} className="text-xs text-muted-foreground">
+              {props.note}
+            </p>
+          )
+        )}
+      </fieldset>
+    )
+  }
   return (
     <div className={cn("grid min-w-0 content-start gap-1.5", props.className)}>
       <label htmlFor={id} className="text-xs font-medium text-muted-foreground">
@@ -36,6 +62,39 @@ export function Field(props: {
         )
       )}
     </div>
+  )
+}
+
+/** Shared inline destructive confirmation: destructive button left, Cancel right. */
+export function ConfirmInline(props: {
+  label?: string
+  verb?: string
+  busy?: boolean
+  onConfirm: () => void
+  onCancel: () => void
+}) {
+  return (
+    <span className="inline-flex flex-wrap items-center gap-1.5 text-sm">
+      {props.label && <span className="text-foreground">{props.label}</span>}
+      <Button
+        type="button"
+        variant="destructive"
+        size="sm"
+        disabled={props.busy}
+        onClick={props.onConfirm}
+      >
+        {props.verb ?? "Remove"}
+      </Button>
+      <Button
+        type="button"
+        variant="outline"
+        size="sm"
+        disabled={props.busy}
+        onClick={props.onCancel}
+      >
+        Cancel
+      </Button>
+    </span>
   )
 }
 

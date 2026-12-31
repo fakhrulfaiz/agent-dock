@@ -87,16 +87,19 @@ export function RunsTab({ agent, chosen }: { agent: Agent; chosen: string }) {
     ...(costs ? ["Cost"] : []),
     ...(models ? ["Model"] : []),
   ]
+  const closeRun = () => {
+    const row = table.current?.querySelector<HTMLElement>(
+      '[data-state="selected"] a'
+    )
+    go(link())
+    requestAnimationFrame(() => row?.focus())
+  }
   return (
     <div
       className="relative h-full min-h-0"
       onKeyDown={(e) => {
         if (e.key !== "Escape" || !chosen) return
-        const row = table.current?.querySelector<HTMLElement>(
-          '[data-state="selected"] a'
-        )
-        go(link())
-        requestAnimationFrame(() => row?.focus())
+        closeRun()
       }}
     >
       <div inert={!!chosen} className="flex h-full min-h-0 flex-col">
@@ -225,7 +228,7 @@ export function RunsTab({ agent, chosen }: { agent: Agent; chosen: string }) {
           run={chosen}
           tick={tick}
           state={runs.find((r) => r.id === chosen)?.state}
-          onClose={() => go(link())}
+          onClose={closeRun}
         />
       )}
     </div>
@@ -349,9 +352,9 @@ function Run(props: {
         >
           <ArrowLeftIcon />
         </Button>
-        <h3 className="text-sm font-semibold">
+        <h2 className="text-sm font-semibold">
           {found ? clock(found.started) : "Run"}
-        </h3>
+        </h2>
         {found && <State state={state} />}
         {found?.version && (
           <a
@@ -392,32 +395,35 @@ function Run(props: {
           {found && steps.length > 0 && picture && (
             <Button
               variant="ghost"
-              size="icon-sm"
-              aria-label="Show on graph"
+              size="sm"
               title="Show on graph"
               onClick={() => show(null)}
             >
-              <WorkflowIcon />
+              <WorkflowIcon /> Graph
             </Button>
           )}
           {found && (found.kept || waits) && found.context !== chat.context && (
             <Button
               variant={waits ? "outline" : "ghost"}
-              size={waits ? "sm" : "icon-sm"}
+              size="sm"
               disabled={held}
-              aria-label={waits ? "Answer" : "Open conversation"}
               title="Go on in the chat"
               onClick={() => dock.resume(agent.id, found.context)}
             >
-              {waits ? "Answer" : <MessageSquareIcon />}
+              {waits ? (
+                "Answer"
+              ) : (
+                <>
+                  <MessageSquareIcon /> Chat
+                </>
+              )}
             </Button>
           )}
           {found?.kept && found.status !== "running" && (
             <Button
               variant="ghost"
-              size="icon-sm"
+              size="sm"
               disabled={held}
-              aria-label="Run again"
               title="Run again, in a new conversation"
               onClick={async () => {
                 const sent = files.filter((f) => f.by === "person")
@@ -434,7 +440,7 @@ function Run(props: {
                 go(linkTo(agent.id))
               }}
             >
-              <RotateCcwIcon />
+              <RotateCcwIcon /> Run again
             </Button>
           )}
         </div>

@@ -2,7 +2,7 @@
 import { PlusIcon, ReplaceIcon, Trash2Icon } from "lucide-react"
 import { useEffect, useId, useState } from "react"
 
-import { Card, Field, Problem } from "@/components/form"
+import { Card, ConfirmInline, Field, Problem } from "@/components/form"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select"
@@ -224,7 +224,7 @@ export function UseAnotherModel({ id }: { id: string }) {
             disabled={saving || !isWhole(value)}
             onClick={() => void save()}
           >
-            Use
+            {saving ? "Saving…" : "Use"}
           </Button>
         </div>
       </PopoverContent>
@@ -236,6 +236,7 @@ export function UseAnotherModel({ id }: { id: string }) {
 export function UsualModel() {
   const { swaps, setSwaps, problem } = useSwaps()
   const [typed, setTyped] = useState<string | null>(null)
+  const [busy, setBusy] = useState(false)
   const [wrong, setWrong] = useState("")
   const [adding, setAdding] = useState(false)
   const [confirmDel, setConfirmDel] = useState("")
@@ -248,6 +249,7 @@ export function UsualModel() {
   const value = typed ?? before
   const custom = swaps.providers.filter((p) => p.custom)
   const save = async () => {
+    setBusy(true)
     setWrong("")
     try {
       setSwaps(await send<Swaps>("PUT", "/swaps", { usual: value }))
@@ -255,8 +257,10 @@ export function UsualModel() {
     } catch (error) {
       setWrong(messageOf(error))
     }
+    setBusy(false)
   }
   const addProvider = async () => {
+    setBusy(true)
     setWrong("")
     try {
       const slug =
@@ -282,14 +286,17 @@ export function UsualModel() {
     } catch (error) {
       setWrong(messageOf(error))
     }
+    setBusy(false)
   }
   const delProvider = async (id: string) => {
+    setBusy(true)
     setWrong("")
     try {
       setSwaps(await send<Swaps>("DELETE", "/swaps/providers", { id }))
     } catch (error) {
       setWrong(messageOf(error))
     }
+    setBusy(false)
   }
   return (
     <Card title="Default model">
@@ -306,10 +313,10 @@ export function UsualModel() {
         </div>
         {value !== before && (
           <Button
-            disabled={!!value && !isWhole(value)}
+            disabled={busy || (!!value && !isWhole(value))}
             onClick={() => void save()}
           >
-            Save
+            {busy ? "Saving…" : "Save"}
           </Button>
         )}
       </div>
@@ -330,25 +337,15 @@ export function UsualModel() {
               </span>
               {dock.canEdit &&
                 (confirmDel === one.id ? (
-                  <span className="flex items-center gap-1">
-                    <Button
-                      variant="destructive"
-                      size="sm"
-                      onClick={() => {
-                        setConfirmDel("")
-                        void delProvider(one.id)
-                      }}
-                    >
-                      Remove
-                    </Button>
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      onClick={() => setConfirmDel("")}
-                    >
-                      Cancel
-                    </Button>
-                  </span>
+                  <ConfirmInline
+                    verb="Remove"
+                    busy={busy}
+                    onConfirm={() => {
+                      setConfirmDel("")
+                      void delProvider(one.id)
+                    }}
+                    onCancel={() => setConfirmDel("")}
+                  />
                 ) : (
                   <Button
                     variant="ghost"
@@ -410,13 +407,14 @@ export function UsualModel() {
               )}
             </Field>
             <div className="flex gap-2">
-              <Button type="submit" size="sm">
-                Add provider
+              <Button type="submit" size="sm" disabled={busy}>
+                {busy ? "Adding…" : "Add provider"}
               </Button>
               <Button
                 type="button"
                 variant="ghost"
                 size="sm"
+                disabled={busy}
                 onClick={() => setAdding(false)}
               >
                 Cancel

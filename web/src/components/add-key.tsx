@@ -141,7 +141,7 @@ export function AddKey(props: {
             type="submit"
             disabled={busy || !name || !!wrong || !value.trim()}
           >
-            Save key
+            {busy ? "Saving…" : "Save key"}
           </Button>
           <Button variant="ghost" disabled={busy} onClick={props.onClose}>
             {props.closeLabel ?? "Cancel"}

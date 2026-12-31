@@ -86,102 +86,135 @@ export function SettingsTab({ agent, part }: { agent: Agent; part?: string }) {
   }, [agent.id, agent.version, full])
 
   if (!loaded) return <Quiet>{problem || "Loading…"}</Quiet>
-  const jump = (target: string) =>
-    document.getElementById(target)?.scrollIntoView({ block: "start" })
+  return <SettingsSections agent={agent} loaded={loaded} part={part} />
+}
+
+type Section = "general" | "tools" | "keys" | "manage"
+
+function SettingsSections({
+  agent,
+  loaded,
+  part,
+}: {
+  agent: Agent
+  loaded: Loaded
+  part?: string
+}) {
+  const kind = dock.kindOf(agent)
+  const hasTools = kind.here !== false || kind.code !== false
+  const [section, setSection] = useState<Section>(() =>
+    part === "app" && hasTools ? "tools" : "general"
+  )
+  useEffect(() => {
+    if (part === "variables") setSection("general")
+    else if (part === "app" && hasTools) setSection("tools")
+  }, [part, hasTools])
+
+  const generalDirty = dock.forms.has(agent.id)
   const mcpDirty = dock.typing.has(`${agent.id} mcp`)
+  const tabs: { id: Section; label: string; dirty?: boolean }[] = [
+    { id: "general", label: "General & model", dirty: generalDirty },
+    ...(hasTools
+      ? [{ id: "tools" as const, label: "Tools & integrations", dirty: mcpDirty }]
+      : []),
+    { id: "keys", label: "Keys & facts" },
+    ...(dock.canEdit ? [{ id: "manage" as const, label: "Manage" }] : []),
+  ]
+  const active = tabs.some((t) => t.id === section) ? section : "general"
+
   return (
-    <div className="h-full overflow-y-auto">
-      <div className="grid max-w-4xl gap-4 p-4">
-        <nav
+    <div className="flex h-full min-h-0 flex-col">
+      <div className="shrink-0 border-b px-4 py-2">
+        <div
+          role="tablist"
           aria-label="Settings sections"
-          className="flex flex-wrap items-center gap-1.5 border-b pb-2.5 text-xs"
+          className="flex flex-wrap items-center gap-1"
         >
-          <Button
-            type="button"
-            variant="ghost"
-            size="sm"
-            onClick={() => jump("settings-general")}
-          >
-            General &amp; model
-          </Button>
-          {dock.kindOf(agent).here !== false && (
+          {tabs.map((t) => (
             <Button
+              key={t.id}
               type="button"
-              variant="ghost"
+              role="tab"
+              aria-selected={active === t.id}
+              variant={active === t.id ? "secondary" : "ghost"}
               size="sm"
-              onClick={() => jump("settings-tools")}
+              onClick={() => setSection(t.id)}
             >
-              Tool servers (MCP)
-              {mcpDirty && (
+              {t.label}
+              {t.dirty && (
                 <span
                   role="img"
                   aria-label="Unsaved"
+                  title="Unsaved"
                   className="ml-1 size-1.5 rounded-full bg-warn"
                 />
               )}
             </Button>
-          )}
-          {dock.canEdit && (
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              onClick={() => jump("settings-danger")}
-            >
-              Duplicate &amp; delete
-            </Button>
-          )}
-        </nav>
-        <Variables
-          key={`${agent.id} env`}
-          id={agent.id}
-          version={agent.version}
-          open={part === "variables"}
-        />
-        {dock.kindOf(agent).code !== false &&
-          dock.kindOf(agent).here !== false && (
+          ))}
+        </div>
+      </div>
+      <div className="min-h-0 flex-1 overflow-y-auto">
+        <div className="grid max-w-4xl gap-4 p-4">
+          {active === "general" && (
             <>
-              <Needs
-                key={`${agent.id} needs`}
+              <Variables
+                key={`${agent.id} env`}
                 id={agent.id}
-                name={agent.name}
                 version={agent.version}
+                open={part === "variables"}
               />
-              <WebServer
-                key={`${agent.id} server`}
-                id={agent.id}
-                shown={part === "app"}
-                version={agent.version}
-              />
+              <Settings key={loaded.version} {...loaded} />
             </>
           )}
-        <div id="settings-general" className="scroll-mt-4">
-          <Settings key={loaded.version} {...loaded} />
+          {active === "tools" && (
+            <>
+              {kind.here !== false && (
+                <>
+                  <ToolServers key={`${agent.id} mcp`} agent={agent} />
+                  <OtherAgents key={`${agent.id} mates`} agent={agent} />
+                </>
+              )}
+              {kind.code !== false && (
+                <Skills id={agent.id} version={agent.version} />
+              )}
+              {kind.code !== false && kind.here !== false && (
+                <>
+                  <Needs
+                    key={`${agent.id} needs`}
+                    id={agent.id}
+                    name={agent.name}
+                    version={agent.version}
+                  />
+                  <WebServer
+                    key={`${agent.id} server`}
+                    id={agent.id}
+                    shown={part === "app"}
+                    version={agent.version}
+                  />
+                </>
+              )}
+            </>
+          )}
+          {active === "keys" && (
+            <>
+              <AgentKeys
+                key={`${agent.id} keys`}
+                id={agent.id}
+                version={agent.version}
+                env={loaded.inside.env}
+                connection={loaded.inside.connection}
+              />
+              <Facts agent={loaded.agent} inside={loaded.inside} />
+            </>
+          )}
+          {active === "manage" && dock.canEdit && (
+            <>
+              {agent.linked && <CopyIn agent={agent} />}
+              <Copy key={agent.name} agent={agent} />
+              <Delete agent={agent} />
+            </>
+          )}
         </div>
-        <AgentKeys
-          key={`${agent.id} keys`}
-          id={agent.id}
-          version={agent.version}
-          env={loaded.inside.env}
-          connection={loaded.inside.connection}
-        />
-        {dock.kindOf(agent).here !== false && (
-          <div id="settings-tools" className="grid scroll-mt-4 gap-4">
-            <ToolServers key={`${agent.id} mcp`} agent={agent} />
-            <OtherAgents key={`${agent.id} mates`} agent={agent} />
-          </div>
-        )}
-        {dock.kindOf(agent).code !== false && (
-          <Skills id={agent.id} version={agent.version} />
-        )}
-        <Facts agent={loaded.agent} inside={loaded.inside} />
-        {dock.canEdit && (
-          <div id="settings-danger" className="grid scroll-mt-4 gap-4">
-            {agent.linked && <CopyIn agent={agent} />}
-            <Copy key={agent.name} agent={agent} />
-            <Delete agent={agent} />
-          </div>
-        )}
       </div>
     </div>
   )
@@ -574,7 +607,7 @@ function Settings(loaded: Loaded) {
       {kind.here !== false && (
         <Group title="Model and keys">
           {program ? (
-            <Field label="Default model">
+            <Field label="Default model" group>
               {() => (
                 <ModelPicker
                   variant="outline"
@@ -596,7 +629,16 @@ function Settings(loaded: Loaded) {
           })}
           {text("env", "Variable names", { placeholder: "OPENAI_API_KEY" })}
           {kind.connects && (
-            <Field label="Model that answers" className="sm:col-span-2">
+            <Field
+              label="Model that answers"
+              group
+              note={
+                connected
+                  ? "Disabled while a Connection is selected below."
+                  : undefined
+              }
+              className="sm:col-span-2"
+            >
               {() => (
                 <ModelSwap
                   value={JSON.parse(values.swap) as SwapTo}
@@ -672,7 +714,7 @@ function Settings(loaded: Loaded) {
         />
       </Group>
       <Group title="Check each answer" folds>
-        <div className="text-sm sm:col-span-2">
+        <div className="grid gap-1 text-sm sm:col-span-2">
           <Check
             checked={Boolean(values.check_on)}
             disabled={!canEdit || inside.takes.fields.length > 0}
@@ -680,6 +722,11 @@ function Settings(loaded: Loaded) {
           >
             Send a wrong answer back
           </Check>
+          {inside.takes.fields.length > 0 && (
+            <p className="text-xs text-muted-foreground">
+              Not available for agents with structured input fields.
+            </p>
+          )}
         </div>
         {values.check_on && (
           <>
@@ -1110,7 +1157,7 @@ function CopyIn({ agent }: { agent: Agent }) {
           setBusy(false)
         }}
       >
-        Copy its files into Agent dock
+        {busy ? "Copying…" : "Copy its files into Agent dock"}
       </Button>
     </Card>
   )
@@ -1121,6 +1168,7 @@ function Copy({ agent }: { agent: Agent }) {
     const name = `${agent.name} copy`
     return { name, id: idFrom(name), idTyped: false }
   })
+  const [busy, setBusy] = useState(false)
   const [problem, setProblem] = useState("")
   return (
     <Card title="Duplicate">
@@ -1130,19 +1178,27 @@ function Copy({ agent }: { agent: Agent }) {
         onSubmit={async (e) => {
           e.preventDefault()
           const { id, name } = form
+          setBusy(true)
+          setProblem("")
           try {
             await send("POST", of(agent.id, "/duplicate"), { id, name })
             await dock.refresh()
             go(linkTo(id))
           } catch (error) {
             setProblem(messageOf(error))
+            setBusy(false)
           }
         }}
       >
         <Naming value={form} onChange={setForm} />
         <Problem>{problem}</Problem>
-        <Button type="submit" variant="outline" className="justify-self-start">
-          Duplicate
+        <Button
+          type="submit"
+          variant="outline"
+          className="justify-self-start"
+          disabled={busy}
+        >
+          {busy ? "Duplicating…" : "Duplicate"}
         </Button>
       </form>
     </Card>
@@ -1151,6 +1207,7 @@ function Copy({ agent }: { agent: Agent }) {
 
 function Delete({ agent }: { agent: Agent }) {
   const [typed, setTyped] = useState("")
+  const [busy, setBusy] = useState(false)
   const [problem, setProblem] = useState("")
   return (
     <Card title="Delete">
@@ -1159,6 +1216,8 @@ function Delete({ agent }: { agent: Agent }) {
         className="grid gap-4"
         onSubmit={async (e) => {
           e.preventDefault()
+          setBusy(true)
+          setProblem("")
           try {
             await send("DELETE", of(agent.id), { confirm: typed })
             dock.forget(agent.id)
@@ -1166,6 +1225,7 @@ function Delete({ agent }: { agent: Agent }) {
             await dock.refresh()
           } catch (error) {
             setProblem(messageOf(error))
+            setBusy(false)
           }
         }}
       >
@@ -1190,9 +1250,9 @@ function Delete({ agent }: { agent: Agent }) {
           type="submit"
           variant="destructive"
           className="justify-self-start"
-          disabled={typed !== agent.name}
+          disabled={busy || typed !== agent.name}
         >
-          Delete agent
+          {busy ? "Deleting…" : "Delete agent"}
         </Button>
       </form>
     </Card>

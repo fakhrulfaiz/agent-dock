@@ -123,9 +123,9 @@ export function ChatView(props: { agent: Agent; onHide?: () => void }) {
   return (
     <section aria-label="Chat" className="flex h-full min-h-0 flex-col">
       <header className="flex h-12 shrink-0 items-center justify-between gap-1 px-4">
-        <h2 className="flex-1 text-sm font-medium text-muted-foreground">
+        <span className="flex-1 text-sm font-medium text-muted-foreground">
           Chat
-        </h2>
+        </span>
         <Button
           variant="ghost"
           size="icon-sm"

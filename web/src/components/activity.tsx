@@ -87,7 +87,7 @@ export function Activity() {
     <div className="h-full overflow-y-auto">
       <div className="grid gap-4 p-6">
         <div>
-          <h2 className="text-xl font-semibold tracking-tight">Activity</h2>
+          <h1 className="text-xl font-semibold tracking-tight">Activity</h1>
           {!runs.length && (
             <p className="text-sm text-muted-foreground">Nothing is running</p>
           )}

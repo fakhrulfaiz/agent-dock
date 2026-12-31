@@ -67,9 +67,9 @@ export function Connect() {
     <div className="h-full overflow-y-auto">
       <div className="grid max-w-3xl gap-6 p-6">
         <div>
-          <h2 className="text-xl font-semibold tracking-tight">
+          <h1 className="text-xl font-semibold tracking-tight">
             Connect other apps
-          </h2>
+          </h1>
           <p className="text-sm text-muted-foreground">
             Your own coding agent, or Agentry, can{" "}
             {canEdit

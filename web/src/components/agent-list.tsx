@@ -134,9 +134,9 @@ export function AgentList(props: { open?: string; page: string }) {
     >
       <div className="flex h-12 shrink-0 items-center gap-2 px-2">
         <Logo className="size-7 shrink-0" />
-        <h1 className="flex-1 text-[15px] font-semibold tracking-tight">
+        <span className="flex-1 text-[15px] font-semibold tracking-tight">
           Agent dock
-        </h1>
+        </span>
         {canEdit && (
           <Button
             size="icon-sm"

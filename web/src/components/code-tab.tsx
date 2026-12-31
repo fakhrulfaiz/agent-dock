@@ -124,6 +124,7 @@ function NewFile(props: {
   onMade: (path: string) => Promise<void>
 }) {
   const { path, onPath: setPath } = props
+  const [busy, setBusy] = useState(false)
   const [problem, setProblem] = useState("")
   if (path === null)
     return (
@@ -142,7 +143,9 @@ function NewFile(props: {
     <form
       onSubmit={async (e) => {
         e.preventDefault()
+        if (busy) return
         const name = path.trim()
+        setBusy(true)
         try {
           await send("PUT", filePath(props.id, name), {
             text: "",
@@ -154,11 +157,13 @@ function NewFile(props: {
         } catch (error) {
           setProblem(messageOf(error))
         }
+        setBusy(false)
       }}
     >
       <Input
         autoFocus
         required
+        disabled={busy}
         aria-label="File name, with its folder"
         placeholder="folder/notes.md"
         className="font-mono text-xs"
@@ -203,6 +208,7 @@ function File(props: {
   const draft = drafts.get(key)
   const [note, setNote] = useState<Note | null>(null)
   const [saving, setSaving] = useState(false)
+  const [deleting, setDeleting] = useState(false)
   const [comparing, setComparing] = useState(false)
 
   const load = useCallback(
@@ -266,12 +272,15 @@ function File(props: {
     setSaving(false)
   }
   const remove = async () => {
+    if (deleting) return
+    setDeleting(true)
     try {
       await send("DELETE", filePath(id, path), { version: draft?.version })
       drafts.delete(key)
       await props.onRemoved()
     } catch (error) {
       setNote({ kind: "problem", words: messageOf(error) })
+      setDeleting(false)
     }
   }
 
@@ -344,7 +353,7 @@ function File(props: {
             disabled={!changed || saving}
             onClick={() => void save()}
           >
-            Save
+            {saving ? "Saving…" : "Save"}
           </Button>
         )}
       </div>
@@ -359,12 +368,18 @@ function File(props: {
               <Button
                 variant="destructive"
                 size="sm"
+                disabled={deleting}
                 onClick={() => void remove()}
               >
-                Delete
+                {deleting ? "Deleting…" : "Delete"}
               </Button>
-              <Button variant="ghost" size="sm" onClick={() => setNote(null)}>
-                Keep
+              <Button
+                variant="ghost"
+                size="sm"
+                disabled={deleting}
+                onClick={() => setNote(null)}
+              >
+                Cancel
               </Button>
             </>
           )}

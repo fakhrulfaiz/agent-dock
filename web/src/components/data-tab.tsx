@@ -12,7 +12,7 @@ import {
 } from "lucide-react"
 import { useCallback, useEffect, useRef, useState } from "react"
 
-import { Card, Field, Problem } from "@/components/form"
+import { Card, ConfirmInline, Field, Problem } from "@/components/form"
 import { NeedPages, type NeedPage } from "@/components/need-pages"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -21,6 +21,7 @@ import { get, messageOf, of, send } from "@/lib/api"
 import { inBase64, sizeOf } from "@/lib/attachments"
 import { dock } from "@/lib/dock"
 import type { Agent } from "@/lib/types"
+import { useWatched } from "@/lib/watched"
 
 type Data = {
   stores: string[]
@@ -68,8 +69,18 @@ const day = (at: number) =>
     timeStyle: "short",
   })
 
+type MemoryDraft = {
+  source: "store" | "harness"
+  namespace: string
+  key: string
+  value: string
+  isNew: boolean
+}
+
 export function DataTab({ agent }: { agent: Agent }) {
+  useWatched(dock)
   const { id, version } = agent
+  const memKey = `${id} memory`
   const [data, setData] = useState<Data | null>(null)
   const [problem, setProblem] = useState("")
   const [busy, setBusy] = useState(false)
@@ -77,13 +88,9 @@ export function DataTab({ agent }: { agent: Agent }) {
   const [confirmFile, setConfirmFile] = useState("")
   const [confirmMem, setConfirmMem] = useState("")
   const [query, setQuery] = useState("")
-  const [editing, setEditing] = useState<{
-    source: "store" | "harness"
-    namespace: string
-    key: string
-    value: string
-    isNew: boolean
-  } | null>(null)
+  const editing = (dock.typing.get(memKey) as MemoryDraft | undefined) ?? null
+  const setEditing = (next: MemoryDraft | null) =>
+    dock.keepTyping(memKey, next)
   const picker = useRef<HTMLInputElement>(null)
   const load = useCallback(
     () =>
@@ -142,6 +149,16 @@ export function DataTab({ agent }: { agent: Agent }) {
     )
   const { job } = data
   const memories = data.memory ?? []
+  const filteredMemories = memories.filter((item) => {
+    const needle = query.trim().toLowerCase()
+    if (!needle) return true
+    const blob = `${item.source ?? "store"} ${item.namespace} ${item.key} ${
+      typeof item.value === "string"
+        ? item.value
+        : JSON.stringify(item.value)
+    }`.toLowerCase()
+    return blob.includes(needle)
+  })
   const otherStores = data.stores.filter((s) => s !== "Memory store")
   const hasKnowledge = Boolean(
     data.about ||
@@ -212,12 +229,11 @@ export function DataTab({ agent }: { agent: Agent }) {
                         </span>
                         {dock.canEdit &&
                           (confirmFile === one.name ? (
-                            <span className="ml-auto flex items-center gap-1">
-                              <Button
-                                variant="destructive"
-                                size="sm"
-                                disabled={busy || loading}
-                                onClick={() => {
+                            <span className="ml-auto">
+                              <ConfirmInline
+                                verb="Remove"
+                                busy={busy || loading}
+                                onConfirm={() => {
                                   setConfirmFile("")
                                   void act(() =>
                                     send<Data>("DELETE", of(id, "/data/files"), {
@@ -225,17 +241,8 @@ export function DataTab({ agent }: { agent: Agent }) {
                                     })
                                   )
                                 }}
-                              >
-                                Remove
-                              </Button>
-                              <Button
-                                variant="outline"
-                                size="sm"
-                                disabled={busy || loading}
-                                onClick={() => setConfirmFile("")}
-                              >
-                                Cancel
-                              </Button>
+                                onCancel={() => setConfirmFile("")}
+                              />
                             </span>
                           ) : (
                             <Button
@@ -337,6 +344,8 @@ export function DataTab({ agent }: { agent: Agent }) {
                 <div className="relative min-w-0 flex-1">
                   <SearchIcon className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground" />
                   <Input
+                    type="search"
+                    aria-label="Filter memory"
                     className="h-8 pl-8 text-xs"
                     placeholder="Filter memory…"
                     value={query}
@@ -447,21 +456,22 @@ export function DataTab({ agent }: { agent: Agent }) {
 
             {memories.length === 0 ? (
               <p className="text-sm text-muted-foreground">Nothing yet</p>
+            ) : filteredMemories.length === 0 ? (
+              <div className="flex items-center justify-between gap-2 rounded-lg bg-well px-3 py-3 text-sm text-muted-foreground">
+                <span>No memories match &ldquo;{query.trim()}&rdquo;.</span>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => setQuery("")}
+                >
+                  Clear
+                </Button>
+              </div>
             ) : (
               <>
                 <ul className="divide-y rounded-lg bg-well">
-                  {memories
-                    .filter((item) => {
-                      const needle = query.trim().toLowerCase()
-                      if (!needle) return true
-                      const blob = `${item.source ?? "store"} ${item.namespace} ${item.key} ${
-                        typeof item.value === "string"
-                          ? item.value
-                          : JSON.stringify(item.value)
-                      }`.toLowerCase()
-                      return blob.includes(needle)
-                    })
-                    .map((item) => {
+                  {filteredMemories.map((item) => {
                       const src = item.source ?? "store"
                       return (
                         <li
@@ -510,33 +520,21 @@ export function DataTab({ agent }: { agent: Agent }) {
                             {dock.canEdit &&
                               item.deletable !== false &&
                               (confirmMem === `${src}\0${item.namespace}\0${item.key}` ? (
-                                <span className="flex shrink-0 items-center gap-1">
-                                  <Button
-                                    variant="destructive"
-                                    size="sm"
-                                    disabled={busy}
-                                    onClick={() => {
-                                      setConfirmMem("")
-                                      void act(() =>
-                                        send<Data>("DELETE", of(id, "/data/memory"), {
-                                          source: src,
-                                          namespace: item.namespace,
-                                          key: item.key,
-                                        })
-                                      )
-                                    }}
-                                  >
-                                    Remove
-                                  </Button>
-                                  <Button
-                                    variant="outline"
-                                    size="sm"
-                                    disabled={busy}
-                                    onClick={() => setConfirmMem("")}
-                                  >
-                                    Cancel
-                                  </Button>
-                                </span>
+                                <ConfirmInline
+                                  verb="Remove"
+                                  busy={busy}
+                                  onConfirm={() => {
+                                    setConfirmMem("")
+                                    void act(() =>
+                                      send<Data>("DELETE", of(id, "/data/memory"), {
+                                        source: src,
+                                        namespace: item.namespace,
+                                        key: item.key,
+                                      })
+                                    )
+                                  }}
+                                  onCancel={() => setConfirmMem("")}
+                                />
                               ) : (
                                 <Button
                                   variant="ghost"
@@ -620,32 +618,18 @@ export function DataTab({ agent }: { agent: Agent }) {
                 </ul>
                 {dock.canEdit &&
                   (clearing ? (
-                    <div className="flex flex-wrap items-center gap-2 text-sm">
-                      <span className="min-w-0 flex-1">
-                        Delete all {memories.length} saved memories?
-                      </span>
-                      <Button
-                        variant="destructive"
-                        size="sm"
-                        disabled={busy}
-                        onClick={() => {
-                          setClearing(false)
-                          void act(() =>
-                            send<Data>("DELETE", of(id, "/data/memory"), {})
-                          )
-                        }}
-                      >
-                        Delete all
-                      </Button>
-                      <Button
-                        variant="outline"
-                        size="sm"
-                        disabled={busy}
-                        onClick={() => setClearing(false)}
-                      >
-                        Keep
-                      </Button>
-                    </div>
+                    <ConfirmInline
+                      label={`Delete all ${memories.length} saved memories?`}
+                      verb="Delete all"
+                      busy={busy}
+                      onConfirm={() => {
+                        setClearing(false)
+                        void act(() =>
+                          send<Data>("DELETE", of(id, "/data/memory"), {})
+                        )
+                      }}
+                      onCancel={() => setClearing(false)}
+                    />
                   ) : (
                     <Button
                       variant="outline"

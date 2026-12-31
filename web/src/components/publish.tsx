@@ -6,7 +6,7 @@ import { Line } from "@/components/copy-line"
 import { Card, Quiet } from "@/components/form"
 import { Button } from "@/components/ui/button"
 import { get, messageOf, of } from "@/lib/api"
-import { linkTo } from "@/lib/route"
+import { go, linkTo } from "@/lib/route"
 import type { Agent } from "@/lib/types"
 
 type Plan = { export: string | null } & (
@@ -56,6 +56,13 @@ export function Publish({ agent }: { agent: Agent }) {
       current = false
     }
   }, [id, version])
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") go(linkTo(id))
+    }
+    window.addEventListener("keydown", onKey)
+    return () => window.removeEventListener("keydown", onKey)
+  }, [id])
   if (!plan) return <Quiet>{problem || "Loading…"}</Quiet>
   const together = plan.problem === null && !own ? plan.together : undefined
   const keys = plan.problem === null ? (together ?? plan).keys : []
@@ -63,7 +70,7 @@ export function Publish({ agent }: { agent: Agent }) {
     <div className="h-full overflow-y-auto">
       <div className="grid max-w-3xl gap-4 p-4">
         <div className="flex items-center gap-2">
-          <h3 className="flex-1 text-base font-semibold">Publish {name}</h3>
+          <h2 className="flex-1 text-base font-semibold">Publish {name}</h2>
           <Button
             variant="ghost"
             size="icon-sm"

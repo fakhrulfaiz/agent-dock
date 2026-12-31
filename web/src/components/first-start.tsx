@@ -115,29 +115,47 @@ export function FirstStart() {
   return (
     <div className="h-full overflow-y-auto">
       <div className="mx-auto grid max-w-2xl gap-6 p-6">
+        <h1 className="text-lg font-semibold tracking-tight">
+          Welcome to Agent dock
+        </h1>
         <div className="flex flex-wrap items-center gap-3">
-          {steps.map(({ n, label, done, icon: Icon }) => (
-            <div
-              key={n}
-              className={cn(
-                "flex items-center gap-2 rounded-full border px-3 py-1 text-xs font-medium",
-                step === n
-                  ? "border-primary bg-primary/10 text-primary"
-                  : done
-                    ? "border-border bg-muted/50 text-foreground"
-                    : "border-border text-muted-foreground"
-              )}
-            >
-              {done ? (
-                <CheckIcon className="size-3.5" />
-              ) : (
-                <Icon className="size-3.5" />
-              )}
-              <span>
-                {n}. {label}
-              </span>
-            </div>
-          ))}
+          {steps.map(({ n, label, done, icon: Icon }) => {
+            const cls = cn(
+              "flex items-center gap-2 rounded-full border px-3 py-1 text-xs font-medium",
+              step === n
+                ? "border-primary bg-primary/10 text-primary"
+                : done
+                  ? "border-border bg-muted/50 text-foreground"
+                  : "border-border text-muted-foreground"
+            )
+            const inner = (
+              <>
+                {done ? (
+                  <CheckIcon className="size-3.5" />
+                ) : (
+                  <Icon className="size-3.5" />
+                )}
+                <span>
+                  {n}. {label}
+                </span>
+              </>
+            )
+            return n === 1 && step === 2 ? (
+              <button
+                key={n}
+                type="button"
+                disabled={!!busy}
+                onClick={() => setAddingKey(true)}
+                className={cn(cls, "cursor-pointer hover:border-primary/60")}
+              >
+                {inner}
+              </button>
+            ) : (
+              <div key={n} className={cls}>
+                {inner}
+              </div>
+            )
+          })}
         </div>
 
         <Problem>{problem}</Problem>

@@ -1,15 +1,16 @@
 // What other people may open of this agent, a chat or its own page: who, how much they may send, and the address.
-import { ExternalLinkIcon, XIcon } from "lucide-react"
+import { CheckIcon, ExternalLinkIcon, XIcon } from "lucide-react"
 import { useCallback, useEffect, useState } from "react"
 
 import { Line } from "@/components/copy-line"
-import { Card, Field, Problem, Quiet } from "@/components/form"
+import { Card, ConfirmInline, Field, Problem, Quiet } from "@/components/form"
 import { Button } from "@/components/ui/button"
-import { Input } from "@/components/ui/input"
+import { Input, SecretInput } from "@/components/ui/input"
 import { filePath, get, messageOf, of, send } from "@/lib/api"
 import { dock } from "@/lib/dock"
-import { linkTo } from "@/lib/route"
+import { go, linkTo } from "@/lib/route"
 import type { Agent } from "@/lib/types"
+import { useWatched } from "@/lib/watched"
 
 type Who = "password" | "anyone"
 type What = "chat" | "page"
@@ -42,19 +43,55 @@ const NAMES: [Who, string][] = [
 ]
 const HERE = /^https?:\/\/(localhost|127\.|\[::1\])/
 
+type ShareDraft = {
+  picked?: What | null
+  chosen?: Who | null
+  visitor?: string
+  day?: string
+  tokens?: string
+  base?: string | null
+}
+
 export function Share({ agent }: { agent: Agent }) {
+  useWatched(dock)
   const { id, name, version } = agent
+  const draftKey = `${id} share`
+  const draft = (dock.typing.get(draftKey) as ShareDraft | undefined) ?? {}
+  const setDraft = (patch: Partial<ShareDraft>) => {
+    const next = { ...draft, ...patch }
+    const empty =
+      !next.picked &&
+      !next.chosen &&
+      !next.visitor &&
+      !next.day &&
+      (next.tokens === undefined || next.tokens === "200000") &&
+      (next.base === undefined || next.base === null)
+    dock.keepTyping(draftKey, empty ? null : next)
+  }
   const [found, setFound] = useState<State | null>(null)
-  const [picked, setPicked] = useState<What | null>(null)
-  const [chosen, setChosen] = useState<Who | null>(null)
+  const picked = draft.picked ?? null
+  const chosen = draft.chosen ?? null
   const [password, setPassword] = useState("")
-  const [visitor, setVisitor] = useState("")
-  const [day, setDay] = useState("")
-  const [tokens, setTokens] = useState("200000")
-  const [base, setBase] = useState<string | null>(null)
+  const visitor = draft.visitor ?? ""
+  const day = draft.day ?? ""
+  const tokens = draft.tokens ?? "200000"
+  const base = draft.base ?? null
   const [problem, setProblem] = useState("")
   const [busy, setBusy] = useState(false)
+  const [savedOk, setSavedOk] = useState(false)
   const [stopping, setStopping] = useState(false)
+  useEffect(() => {
+    if (!savedOk) return
+    const t = setTimeout(() => setSavedOk(false), 2500)
+    return () => clearTimeout(t)
+  }, [savedOk])
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") go(linkTo(id))
+    }
+    window.addEventListener("keydown", onKey)
+    return () => window.removeEventListener("keydown", onKey)
+  }, [id])
   const inside = dock.look(id)?.inside
   const load = useCallback(
     () =>
@@ -91,10 +128,8 @@ export function Share({ agent }: { agent: Agent }) {
     try {
       await todo()
       setPassword("")
-      setChosen(null)
-      setVisitor("")
-      setDay("")
-      setBase(null)
+      dock.keepTyping(draftKey, null)
+      setSavedOk(true)
     } catch (error) {
       setProblem(messageOf(error))
     }
@@ -132,7 +167,7 @@ export function Share({ agent }: { agent: Agent }) {
     <div className="h-full overflow-y-auto">
       <div className="grid max-w-3xl gap-4 p-4">
         <div className="flex items-center gap-2">
-          <h3 className="flex-1 text-base font-semibold">Share {name}</h3>
+          <h2 className="flex-1 text-base font-semibold">Share {name}</h2>
           <Button
             variant="ghost"
             size="icon-sm"
@@ -163,8 +198,7 @@ export function Share({ agent }: { agent: Agent }) {
                 variant={what === value ? "outline" : "ghost"}
                 aria-pressed={what === value}
                 onClick={() => {
-                  setPicked(value)
-                  setChosen(null)
+                  setDraft({ picked: value, chosen: null })
                   setPassword("")
                   setProblem("")
                 }}
@@ -213,30 +247,18 @@ export function Share({ agent }: { agent: Agent }) {
                     <ExternalLinkIcon /> Open
                   </Button>
                   {stopping ? (
-                    <span className="flex items-center gap-2 text-sm">
-                      Stop sharing?
-                      <Button
-                        variant="destructive"
-                        size="sm"
-                        disabled={busy}
-                        onClick={() => {
-                          setStopping(false)
-                          void act(() =>
-                            send("DELETE", of(id, "/share"), { what })
-                          )
-                        }}
-                      >
-                        Stop
-                      </Button>
-                      <Button
-                        variant="outline"
-                        size="sm"
-                        disabled={busy}
-                        onClick={() => setStopping(false)}
-                      >
-                        Cancel
-                      </Button>
-                    </span>
+                    <ConfirmInline
+                      label="Stop sharing?"
+                      verb="Stop"
+                      busy={busy}
+                      onConfirm={() => {
+                        setStopping(false)
+                        void act(() =>
+                          send("DELETE", of(id, "/share"), { what })
+                        )
+                      }}
+                      onCancel={() => setStopping(false)}
+                    />
                   ) : (
                     <Button
                       variant="outline"
@@ -289,7 +311,7 @@ export function Share({ agent }: { agent: Agent }) {
                   type="button"
                   variant={who === value ? "outline" : "ghost"}
                   aria-pressed={who === value}
-                  onClick={() => setChosen(value)}
+                  onClick={() => setDraft({ chosen: value })}
                 >
                   {label}
                 </Button>
@@ -314,7 +336,7 @@ export function Share({ agent }: { agent: Agent }) {
               {who === "password" && (
                 <Field label={now.who === who ? "New password" : "Password"}>
                   {(field) => (
-                    <Input
+                    <SecretInput
                       id={field}
                       minLength={8}
                       required={now.who !== who}
@@ -335,7 +357,9 @@ export function Share({ agent }: { agent: Agent }) {
                       min={1}
                       required
                       value={tokens}
-                      onChange={(event) => setTokens(event.target.value)}
+                      onChange={(event) =>
+                        setDraft({ tokens: event.target.value })
+                      }
                     />
                   )}
                 </Field>
@@ -348,7 +372,9 @@ export function Share({ agent }: { agent: Agent }) {
                       type="number"
                       min={1}
                       value={visitor || found.visitor}
-                      onChange={(event) => setVisitor(event.target.value)}
+                      onChange={(event) =>
+                        setDraft({ visitor: event.target.value })
+                      }
                     />
                   )}
                 </Field>
@@ -361,7 +387,9 @@ export function Share({ agent }: { agent: Agent }) {
                       type="number"
                       min={1}
                       value={day || found.day}
-                      onChange={(event) => setDay(event.target.value)}
+                      onChange={(event) =>
+                        setDraft({ day: event.target.value })
+                      }
                     />
                   )}
                 </Field>
@@ -378,18 +406,35 @@ export function Share({ agent }: { agent: Agent }) {
                 </a>
               </p>
             )}
-            <Button
-              type="submit"
-              className="w-fit"
-              disabled={
-                busy ||
-                !dock.canEdit ||
-                (!!reason && !unlimited) ||
-                own?.ready === false
-              }
-            >
-              {now.who ? "Save" : "Share"}
-            </Button>
+            <div className="flex flex-wrap items-center gap-2">
+              <Button
+                type="submit"
+                className="w-fit"
+                disabled={
+                  busy ||
+                  !dock.canEdit ||
+                  (!!reason && !unlimited) ||
+                  own?.ready === false
+                }
+              >
+                {busy
+                  ? now.who
+                    ? "Saving…"
+                    : "Sharing…"
+                  : now.who
+                    ? "Save"
+                    : "Share"}
+              </Button>
+              {savedOk && !busy && (
+                <span
+                  role="status"
+                  className="inline-flex items-center gap-1 text-xs text-ok"
+                >
+                  <CheckIcon aria-hidden className="size-3.5" />
+                  Saved
+                </span>
+              )}
+            </div>
           </form>
         </Card>
         <Card title="Your own address">
@@ -409,7 +454,7 @@ export function Share({ agent }: { agent: Agent }) {
               value={base ?? found.base}
               disabled={found.fixed || !dock.canEdit}
               title={found.fixed ? "Set with DOCK_WEB_URL" : undefined}
-              onChange={(event) => setBase(event.target.value)}
+              onChange={(event) => setDraft({ base: event.target.value })}
             />
             {!found.fixed && dock.canEdit && (
               <Button
@@ -417,7 +462,7 @@ export function Share({ agent }: { agent: Agent }) {
                 variant="outline"
                 disabled={busy || base === null || base === found.base}
               >
-                Save
+                {busy ? "Saving…" : "Save"}
               </Button>
             )}
           </form>
