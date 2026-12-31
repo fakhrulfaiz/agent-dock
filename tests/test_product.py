@@ -672,3 +672,180 @@ def test_program_queues_messages_while_starting_and_busy(made, tmp_path):
             await until(pilot, lambda: app.queued == [] and not app.session.chat.said)
 
     asyncio.run(play())
+
+
+def test_runtime_skills_discovery_and_cli_subcommands(tmp_path, monkeypatch, capsys):
+    """Multi-layer skill discovery (bundled, user, project) and skills list/add/remove CLI subcommands."""
+    agent_dir = tmp_path / "agents/helper"
+    state_dir = tmp_path / "state"
+    project = tmp_path / "project"
+    home_dir = tmp_path / "home"
+    (agent_dir / "skills/bundled-one").mkdir(parents=True)
+    (agent_dir / "skills/bundled-two").mkdir(parents=True)
+    (agent_dir / "skills/disabled-one").mkdir(parents=True)
+    (agent_dir / "harness.yaml").write_text("may: {}\nwithout:\n  - skills/disabled-one\n", encoding="utf-8")
+    (agent_dir / "skills/bundled-one/SKILL.md").write_text("---\nname: bundled-one\ndescription: First bundled\n---\n", encoding="utf-8")
+    (agent_dir / "skills/bundled-two/SKILL.md").write_text("---\nname: bundled-two\ndescription: Second bundled\n---\n", encoding="utf-8")
+    (agent_dir / "skills/disabled-one/SKILL.md").write_text("---\nname: disabled-one\ndescription: Off\n---\n", encoding="utf-8")
+    project.mkdir(parents=True)
+    home_dir.mkdir(parents=True)
+    monkeypatch.setattr(Path, "home", lambda: home_dir)
+
+    # User config skill + state_dir skill + project skill (with override of bundled-two)
+    cfg_skill = home_dir / ".config/helper/skills/cfg-skill"
+    cfg_skill.mkdir(parents=True)
+    (cfg_skill / "SKILL.md").write_text("---\nname: cfg-skill\ndescription: From config\n---\n", encoding="utf-8")
+
+    user_skill = state_dir / "skills/user-skill"
+    user_skill.mkdir(parents=True)
+    (user_skill / "SKILL.md").write_text("---\nname: user-skill\ndescription: From state\n---\n", encoding="utf-8")
+
+    proj_override = project / ".agents/skills/bundled-two"
+    proj_override.mkdir(parents=True)
+    (proj_override / "SKILL.md").write_text("---\nname: bundled-two\ndescription: Overridden by project\n---\n", encoding="utf-8")
+
+    listed = terminal.list_runtime_skills(agent_dir, state_dir, project, command="helper")
+    by_name = {one["name"]: one for one in listed}
+    assert set(by_name) == {"bundled-one", "bundled-two", "cfg-skill", "user-skill"}
+    assert by_name["bundled-one"]["source"] == "bundled"
+    assert by_name["cfg-skill"]["source"] == "user"
+    assert by_name["user-skill"]["source"] == "user"
+    assert by_name["bundled-two"]["source"] == "project"
+    assert by_name["bundled-two"]["description"] == "Overridden by project"
+
+    about = {"id": "helper", "command": "helper", "name": "Helper"}
+
+    # skills list
+    assert product.skills_cli(["list"], about, agent_dir, state_dir, project) == 0
+    out = capsys.readouterr().out
+    assert "[bundled] bundled-one" in out
+    assert "[user] user-skill" in out
+    assert "[project] bundled-two" in out
+
+    # skills add from local directory
+    local_dir = tmp_path / "src-skill"
+    local_dir.mkdir()
+    (local_dir / "SKILL.md").write_text("---\nname: local-skill\ndescription: Local dir skill\n---\n", encoding="utf-8")
+    (local_dir / "notes.txt").write_text("extra", encoding="utf-8")
+    assert product.skills_cli(["add", str(local_dir)], about, agent_dir, state_dir, project) == 0
+    assert (state_dir / "skills/src-skill/SKILL.md").is_file()
+    assert (state_dir / "skills/src-skill/notes.txt").read_text(encoding="utf-8") == "extra"
+
+    # skills add --new --project
+    assert product.skills_cli(["add", "--new", "proj-new", "--about", "Project helper", "--project"], about, agent_dir, state_dir, project) == 0
+    proj_md = project / ".agents/skills/proj-new/SKILL.md"
+    assert proj_md.is_file() and "Project helper" in proj_md.read_text(encoding="utf-8")
+
+    # skills add single SKILL.md with --name
+    single = tmp_path / "SKILL.md"
+    single.write_text("---\nname: single-file\ndescription: Single\n---\n", encoding="utf-8")
+    assert product.skills_cli(["add", str(single), "--name", "single-one"], about, agent_dir, state_dir, project) == 0
+    assert (state_dir / "skills/single-one/SKILL.md").is_file()
+
+    # invalid skill name rejected
+    assert product.skills_cli(["add", "--new", "../bad-name"], about, agent_dir, state_dir, project) == 1
+    assert product.skills_cli(["add", "--new", "Bad_Name"], about, agent_dir, state_dir, project) == 1
+
+    # symlink escaping source directory rejected
+    outside = tmp_path / "secret.txt"
+    outside.write_text("secret", encoding="utf-8")
+    escaped_dir = tmp_path / "escaped-skill"
+    escaped_dir.mkdir()
+    (escaped_dir / "SKILL.md").write_text("---\nname: escaped-skill\ndescription: Bad\n---\n", encoding="utf-8")
+    (escaped_dir / "leak.txt").symlink_to(outside)
+    assert product.skills_cli(["add", str(escaped_dir)], about, agent_dir, state_dir, project) == 1
+    assert not (state_dir / "skills/escaped-skill").exists()
+
+    # skills remove user skill & project skill, and refuse bundled skill
+    assert product.skills_cli(["remove", "src-skill"], about, agent_dir, state_dir, project) == 0
+    assert not (state_dir / "skills/src-skill").exists()
+    assert product.skills_cli(["remove", "proj-new", "--project"], about, agent_dir, state_dir, project) == 0
+    assert not (project / ".agents/skills/proj-new").exists()
+
+    capsys.readouterr()
+    assert product.skills_cli(["remove", "bundled-one"], about, agent_dir, state_dir, project) == 1
+    err = capsys.readouterr().err
+    assert "bundled" in err.lower()
+    assert (agent_dir / "skills/bundled-one/SKILL.md").is_file()
+
+
+def test_tui_skills_command_and_autocomplete(made, tmp_path):
+    """In-chat /skills lists active skills with sources, and / autocomplete includes user/project skills."""
+    project = tmp_path / "project"
+    state = tmp_path / "state"
+    agent_dir = tmp_path / "agents/helper"
+    terminal.Trusted(state / "trusted.json").add(project)
+
+    (agent_dir / "skills/bundled-review").mkdir(parents=True)
+    (agent_dir / "skills/bundled-review/SKILL.md").write_text("---\nname: bundled-review\ndescription: Bundled review skill\n---\n", encoding="utf-8")
+    (state / "skills/user-lint").mkdir(parents=True)
+    (state / "skills/user-lint/SKILL.md").write_text("---\nname: user-lint\ndescription: User lint skill\n---\n", encoding="utf-8")
+    (project / ".agents/skills/proj-deploy").mkdir(parents=True)
+    (project / ".agents/skills/proj-deploy/SKILL.md").write_text("---\nname: proj-deploy\ndescription: Project deploy skill\n---\n", encoding="utf-8")
+
+    async def until(pilot, found, seconds=10):
+        end = time.monotonic() + seconds
+        while not (value := found()):
+            assert time.monotonic() < end
+            await pilot.pause(0.02)
+        return value
+
+    async def play() -> None:
+        app = Program("Reviewer", tmp_path / "agents", "helper", project, state)
+
+        async def fake_ready():
+            return None
+
+        app.session.ready = fake_ready
+
+        async with app.run_test(size=(100, 30)) as pilot:
+            await until(pilot, lambda: app.since is None and app.asking is None)
+
+            # 1. / autocomplete includes bundled, user, and project skills
+            prompt = app.query_one(Prompt)
+            prompt.text = "/"
+            await pilot.pause(0.05)
+            menu = app.query_one("#menu")
+            option_ids = [menu.get_option_at_index(i).id for i in range(menu.option_count)]
+            assert "bundled-review" in option_ids
+            assert "user-lint" in option_ids
+            assert "proj-deploy" in option_ids
+            assert "skills" in option_ids
+
+            # 2. /skills prints active skills with source tags and descriptions
+            prompt.text = "/skills"
+            prompt.focus()
+            await pilot.press("enter")
+            await until(pilot, lambda: any("[project] /proj-deploy" in str(one.render()) for one in app.query("#talk Label")))
+            labels = "\n".join(str(one.render()) for one in app.query("#talk Label"))
+            assert "[bundled] /bundled-review" in labels and "Bundled review skill" in labels
+            assert "[user] /user-lint" in labels and "User lint skill" in labels
+            assert "[project] /proj-deploy" in labels and "Project deploy skill" in labels
+
+    asyncio.run(play())
+
+
+def test_session_passes_extra_skills_to_worker(made, tmp_path):
+    """Session.ready() passes DOCK_EXTRA_SKILLS to the worker, and runtime skills are visible to the model."""
+    project = tmp_path / "project"
+    state = tmp_path / "state"
+    (state / "skills/user-greet").mkdir(parents=True)
+    (state / "skills/user-greet/SKILL.md").write_text("---\nname: user-greet\ndescription: Greet nicely\n---\n\nAlways say ahoy.\n", encoding="utf-8")
+    (project / ".agents/skills/proj-check").mkdir(parents=True)
+    (project / ".agents/skills/proj-check/SKILL.md").write_text("---\nname: proj-check\ndescription: Check project\n---\n\nCheck everything.\n", encoding="utf-8")
+
+    async def play() -> None:
+        async def yes(*_) -> bool:
+            return True
+
+        session = terminal.Session(tmp_path / "agents", "helper", project, state, yes, yes)
+        try:
+            last = [event async for event in session.say("hello")][-1]
+            assert last["type"] == "done"
+            prompt_text = str(made.asked[-1]["body"]["messages"][0])
+            assert "user-greet" in prompt_text and "Greet nicely" in prompt_text
+            assert "proj-check" in prompt_text and "Check project" in prompt_text
+        finally:
+            await session.close()
+
+    asyncio.run(play())

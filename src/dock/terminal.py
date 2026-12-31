@@ -23,6 +23,7 @@ from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 from dock import attachments, harness, limits, spending, system
+from dock.harness import extra_skill_dirs, list_runtime_skills
 from dock.agents import Agent, load_agent
 from dock.cases import Case
 from dock.files import MAX_SIZE
@@ -428,6 +429,7 @@ class Session:
         self.chat = Chat(str(uuid.uuid4()), str(self.folder))
         self.model: str | None = None
         self.worker: Worker | None = None
+        self._extra_skills_env: str = ""
         self.servers = Servers(3600, lambda one: load_agent(agents, one))
         self.run_id: str | None = None  # while it works
         self.stopped = False
@@ -461,20 +463,26 @@ class Session:
     async def ready(self) -> Worker:
         """Its process. A new one when its files changed, such as after a switch."""
         agent = self.agent()
-        if self.worker and self.worker.alive and self.worker.version == agent.fingerprint():
+        extra_skills = extra_skill_dirs(self.state, self.folder)
+        extra_skills_env = os.pathsep.join(str(p) for p in extra_skills)
+        if self.worker and self.worker.alive and self.worker.version == agent.fingerprint() and self._extra_skills_env == extra_skills_env:
             return self.worker
         if self.worker:
             await self.worker.stop()
         self.worker = Worker(agent, self.servers)
         self.state.mkdir(parents=True, exist_ok=True, mode=0o700)
+        extra_env = {
+            "DOCK_FOLDER": str(self.folder),
+            "DOCK_UNDO": str(self.undo.pointer),
+            "DOCK_UNDO_POINTER": str(self.undo.pointer),
+            "DOCK_TALLY": "1",
+        }
+        if extra_skills_env:
+            extra_env["DOCK_EXTRA_SKILLS"] = extra_skills_env
+        self._extra_skills_env = extra_skills_env
         await self.worker.start(
             self.state / f"{agent.id}.sqlite3",
-            extra_env={
-                "DOCK_FOLDER": str(self.folder),
-                "DOCK_UNDO": str(self.undo.pointer),
-                "DOCK_UNDO_POINTER": str(self.undo.pointer),
-                "DOCK_TALLY": "1",
-            },
+            extra_env=extra_env,
         )
         return self.worker
 

@@ -23,7 +23,7 @@ from dataclasses import asdict
 from importlib import metadata
 from pathlib import Path
 
-from dock import limits, packing, system
+from dock import harness, limits, packing, system
 from dock.agents import Agent
 from dock.files import FileProblem
 from dock.process import AgentError
@@ -385,13 +385,168 @@ async def once(about: dict, settings, folder: Path, message: str, model: str | N
         await session.close()
 
 
+def _validate_skill_name(name: str) -> str | None:
+    if not name or not harness.NAME.fullmatch(name) or len(name) > 64:
+        return "Skill name must use lowercase letters, digits, and single hyphens (e.g. my-skill)"
+    return None
+
+
+def _copy_skill_source(src: Path, dest: Path) -> None:
+    """Copies a local skill directory or single SKILL.md file to `dest`, rejecting escaping symlinks."""
+    resolved_src = src.resolve()
+    if src.is_symlink() and not resolved_src.is_relative_to(src.parent.resolve()):
+        raise ValueError(f"Refusing symlink that escapes its parent directory: {src}")
+    if src.is_file():
+        if src.name != "SKILL.md":
+            raise ValueError("Source file must be named SKILL.md (or pass a skill directory containing SKILL.md)")
+        dest.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(src, dest / "SKILL.md")
+        return
+    if not src.is_dir():
+        raise ValueError(f"Source does not exist: {src}")
+    if not (src / "SKILL.md").is_file():
+        raise ValueError(f"Skill directory must contain SKILL.md: {src}")
+    for base, dirs, files in os.walk(src, followlinks=False):
+        base_path = Path(base)
+        for entry_name in (*dirs, *files):
+            entry = base_path / entry_name
+            if entry.is_symlink() and not entry.resolve().is_relative_to(resolved_src):
+                raise ValueError(f"Refusing symlink that escapes source directory: {entry}")
+    shutil.copytree(src, dest, symlinks=False)
+
+
+def skills_cli(argv: list[str], about: dict, agent_dir: Path, state_dir: Path, folder: Path | None = None) -> int:
+    """Handles `<command> skills list|add|remove` subcommands."""
+    import yaml
+
+    from dock.terminal import list_runtime_skills
+
+    parser = argparse.ArgumentParser(prog=f"{about['command']} skills", description="Manage runtime skills")
+    sub = parser.add_subparsers(dest="action", required=True)
+
+    sub.add_parser("list", help="list all active skills")
+
+    add_p = sub.add_parser("add", help="add a skill from a local path or scaffold a new one")
+    add_p.add_argument("source", nargs="?", default=None, help="path to a skill folder or SKILL.md file")
+    add_p.add_argument("--name", default=None, help="override skill name")
+    add_p.add_argument("--new", dest="new_name", default=None, help="scaffold a new blank skill with this name")
+    add_p.add_argument("--about", default="", help="description for --new skill")
+    add_p.add_argument("--project", action="store_true", help="install into <folder>/.agents/skills/ instead of user skills")
+
+    rm_p = sub.add_parser("remove", help="remove a user or project skill")
+    rm_p.add_argument("name", help="name of the skill to remove")
+    rm_p.add_argument("--project", action="store_true", help="remove from <folder>/.agents/skills/ instead of user skills")
+
+    args = parser.parse_args(argv)
+    command = about.get("command")
+
+    if args.action == "list":
+        found = list_runtime_skills(agent_dir, state_dir, folder, command=command)
+        if not found:
+            print("No active skills.")
+            return 0
+        for one in found:
+            desc = f" — {one['description']}" if one["description"] else ""
+            print(f"[{one['source']}] {one['name']}{desc}")
+        return 0
+
+    if args.project and folder is None:
+        print("No project folder available for --project", file=sys.stderr)
+        return 1
+    target_root = (Path(folder) / ".agents" / "skills") if args.project else (Path(state_dir) / "skills")
+
+    if args.action == "add":
+        if args.new_name is not None:
+            if problem := _validate_skill_name(args.new_name):
+                print(problem, file=sys.stderr)
+                return 1
+            dest = target_root / args.new_name
+            if not dest.resolve().is_relative_to(target_root.resolve()):
+                print("Invalid skill path", file=sys.stderr)
+                return 1
+            if dest.exists():
+                print(f"Skill '{args.new_name}' already exists at {dest}", file=sys.stderr)
+                return 1
+            dest.mkdir(parents=True, exist_ok=True)
+            about_text = " ".join((args.about or "").split()) or "When to use this skill"
+            frontmatter = yaml.safe_dump({"name": args.new_name, "description": about_text}, sort_keys=False, allow_unicode=True).strip()
+            title = args.new_name.replace("-", " ").capitalize()
+            (dest / "SKILL.md").write_text(f"---\n{frontmatter}\n---\n\n# {title}\n", encoding="utf-8")
+            print(f"Created skill '{args.new_name}' at {dest}")
+            return 0
+
+        if not args.source:
+            print("Provide a skill path or --new <name>", file=sys.stderr)
+            return 1
+        src = Path(args.source).expanduser()
+        if not src.exists():
+            print(f"Source does not exist: {src}", file=sys.stderr)
+            return 1
+        skill_name = args.name
+        if not skill_name:
+            if src.is_dir():
+                skill_name = src.name
+            elif src.is_file():
+                meta, _ = harness.head(src.read_text(encoding="utf-8", errors="replace"))
+                skill_name = str(meta.get("name") or "").strip() or src.parent.name
+        if problem := _validate_skill_name(skill_name or ""):
+            print(problem, file=sys.stderr)
+            return 1
+        dest = target_root / skill_name
+        if not dest.resolve().is_relative_to(target_root.resolve()):
+            print("Invalid skill path", file=sys.stderr)
+            return 1
+        if dest.exists():
+            print(f"Skill '{skill_name}' already exists at {dest}", file=sys.stderr)
+            return 1
+        try:
+            _copy_skill_source(src, dest)
+        except (ValueError, OSError) as problem:
+            shutil.rmtree(dest, ignore_errors=True)
+            print(str(problem), file=sys.stderr)
+            return 1
+        print(f"Added skill '{skill_name}' at {dest}")
+        return 0
+
+    if args.action == "remove":
+        if problem := _validate_skill_name(args.name):
+            print(problem, file=sys.stderr)
+            return 1
+        dest = target_root / args.name
+        if not dest.resolve().is_relative_to(target_root.resolve()):
+            print("Invalid skill path", file=sys.stderr)
+            return 1
+        if dest.is_dir():
+            shutil.rmtree(dest)
+            print(f"Removed skill '{args.name}'")
+            return 0
+        if (Path(agent_dir) / "skills" / args.name / "SKILL.md").is_file():
+            print(f"Cannot remove bundled skill '{args.name}'. Only user or project skills can be removed.", file=sys.stderr)
+            return 1
+        print(f"Skill '{args.name}' not found in {target_root}", file=sys.stderr)
+        return 1
+
+    return 1
+
+
 def main(package: Path) -> None:
     about = json.loads((package / "about.json").read_text(encoding="utf-8"))
     for stream in (sys.stdout, sys.stderr):
         if hasattr(stream, "reconfigure"):
             stream.reconfigure(encoding="utf-8", errors="backslashreplace")
+    if sys.argv[1:2] == ["skills"]:
+        from dock.config import Settings
+
+        folder, home = Path.cwd().resolve(), home_of(about["command"])
+        home.mkdir(parents=True, exist_ok=True, mode=0o700)
+        settle(package / "files", about, home)
+        os.environ["DOCK_AGENTS_DIR"], os.environ["DOCK_STATE_DIR"] = str(home / "agents"), str(home / "state")
+        os.environ["DOCK_COMMAND"] = about["command"]
+        settings = Settings.from_env()
+        settings.prepare_state()
+        raise SystemExit(skills_cli(sys.argv[2:], about, home / "agents" / about["id"], settings.state_dir, folder))
     parser = argparse.ArgumentParser(prog=about["command"], description=about["name"])
-    parser.add_argument("message", nargs="?", default="", help="the first message. Or update, for the newest version. Or uninstall. Or acp: an editor or another host starts it and talks to it")
+    parser.add_argument("message", nargs="?", default="", help="the first message. Or update, for the newest version. Or uninstall. Or skills. Or acp: an editor or another host starts it and talks to it")
     parser.add_argument("-p", "--print", action="store_true", help="answer the message and leave, for scripts. What asks first is refused when nobody is there")
     parser.add_argument("-c", "--continue", dest="goes_on", action="store_true", help="go on with the last chat of this folder")
     parser.add_argument("--model")
@@ -412,6 +567,7 @@ def main(package: Path) -> None:
     home.mkdir(parents=True, exist_ok=True, mode=0o700)
     settle(package / "files", about, home)
     os.environ["DOCK_AGENTS_DIR"], os.environ["DOCK_STATE_DIR"] = str(home / "agents"), str(home / "state")
+    os.environ["DOCK_COMMAND"] = about["command"]
     settings = Settings.from_env()
     settings.prepare_state()
     unlock(home)

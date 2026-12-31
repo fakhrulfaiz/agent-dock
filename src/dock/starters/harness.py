@@ -97,22 +97,31 @@ class Shell(Careful, LocalShellBackend):
     pass
 
 
+def _extra_skill_dirs() -> list[Path]:
+    raw = os.environ.get("DOCK_EXTRA_SKILLS", "")
+    return [Path(p) for p in raw.split(os.pathsep) if p and Path(p).is_dir()]
+
+
 def backend():
     """What its paths mean: / is the folder it works in. Long results it puts aside go with the conversation, not into that folder."""
     routes = {"/.kept/": StateBackend(), "/skills/": FilesystemBackend(HERE / "skills", virtual_mode=True), "/memory/": FilesystemBackend(HERE / "memory", virtual_mode=True)}
+    for idx, extra_dir in enumerate(_extra_skill_dirs()):
+        routes[f"/skills-extra-{idx}/"] = FilesystemBackend(extra_dir, virtual_mode=True)
     work = Files(WORK, virtual_mode=True) if LEVELS["commands"] == "off" else Shell(WORK, virtual_mode=True, env=without_keys())
     return CompositeBackend(work, routes, artifacts_root="/.kept/")
 
 
 def rules() -> list[FilesystemPermission]:
     """The first that fits counts."""
-    found = [FilesystemPermission(["read", "write"], ["/.kept/**"]), FilesystemPermission(["write"], ["/skills/", "/skills/**", "/memory/"], "deny")]
+    extra_routes = [f"/skills-extra-{idx}/" for idx in range(len(_extra_skill_dirs()))]
+    extra_globs = [f"{r}**" for r in extra_routes]
+    found = [FilesystemPermission(["read", "write"], ["/.kept/**"]), FilesystemPermission(["write"], ["/skills/", "/skills/**", *extra_routes, *extra_globs, "/memory/"], "deny")]
     found += [FilesystemPermission(["read"], [f"/{one}/**"], "deny") for one in sorted(OFF) if one.startswith("skills/")]
     if "memory" in OFF:
         found.append(FilesystemPermission(["read", "write"], ["/memory/", "/memory/**"], "deny"))
     if LEVELS["commands"] == "off":  # with commands, Deep Agents takes rules for the folders above only; a tool that is off is refused in any case
         if LEVELS["read"] == "off":
-            found += [FilesystemPermission(["read"], ["/skills/**", "/memory/**"]), FilesystemPermission(["read"], ["/**"], "deny")]
+            found += [FilesystemPermission(["read"], ["/skills/**", *extra_globs, "/memory/**"]), FilesystemPermission(["read"], ["/**"], "deny")]
         if LEVELS["change"] == "off":
             found.append(FilesystemPermission(["write"], ["/**"], "deny"))
     return found
@@ -212,6 +221,13 @@ def memories() -> list[str] | None:
     return found or None
 
 
+def _skill_sources() -> list[str] | None:
+    sources = ["/skills/"] if any(f"skills/{one.parent.name}" not in OFF for one in (HERE / "skills").glob("*/SKILL.md")) else []
+    for idx in range(len(_extra_skill_dirs())):
+        sources.append(f"/skills-extra-{idx}/")
+    return sources or None
+
+
 ASKS = [tool for group, tools in GROUPS.items() if LEVELS[group] == "ask" for tool in tools] + [name for name in TOOLS if may(name, "tools", "allow") == "ask"]
 agent = create_deep_agent(
     limited(chat_model(MODEL)),
@@ -219,7 +235,7 @@ agent = create_deep_agent(
     system_prompt=(HERE / "instructions.md").read_text(encoding="utf-8").strip(),
     middleware=[ChosenModel()],
     subagents=subagents(),
-    skills=["/skills/"] if any(f"skills/{one.parent.name}" not in OFF for one in (HERE / "skills").glob("*/SKILL.md")) else None,
+    skills=_skill_sources(),
     memory=memories(),
     permissions=rules(),
     backend=backend(),

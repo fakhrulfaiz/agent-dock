@@ -274,3 +274,61 @@ def without(agent, key: str) -> list[dict]:
         now = files.read(agent.directory, FILE)
         changes.append({"path": FILE, "after": starters.with_setting(now["text"], "without", [k for k in off if k != key]), "version": now["version"]})
     return changes
+
+
+def extra_skill_dirs(state_dir: Path | None, folder: Path | None = None, command: str | None = None) -> list[Path]:
+    """Existing user and project skill directories in priority order (later layers override earlier ones)."""
+    dirs: list[Path] = []
+    cmd = command or os.environ.get("DOCK_COMMAND")
+    if cmd:
+        cfg_skills = Path.home() / ".config" / cmd / "skills"
+        if cfg_skills.is_dir():
+            dirs.append(cfg_skills)
+    if state_dir is not None:
+        user_skills = Path(state_dir) / "skills"
+        if user_skills.is_dir():
+            dirs.append(user_skills)
+    if folder is not None:
+        proj_skills = Path(folder) / ".agents" / "skills"
+        if proj_skills.is_dir():
+            dirs.append(proj_skills)
+    return dirs
+
+
+def list_runtime_skills(agent_dir: Path, state_dir: Path | None, folder: Path | None = None, command: str | None = None) -> list[dict]:
+    """Active skills across bundled, user, and project layers. Later layers override earlier ones by name."""
+    by_name: dict[str, dict] = {}
+    try:
+        without = set(settings(agent_dir).get("without", []))
+    except ValueError:
+        without = set()
+
+    def scan(root: Path, source: str, respect_without: bool = False) -> None:
+        if not root.is_dir():
+            return
+        for skill_md in sorted(root.glob("*/SKILL.md")):
+            name = skill_md.parent.name
+            if name.startswith("."):
+                continue
+            if respect_without and f"skills/{name}" in without:
+                continue
+            try:
+                meta, _ = head(skill_md.read_text(encoding="utf-8", errors="replace"))
+            except OSError:
+                continue
+            by_name[name] = {
+                "name": name,
+                "description": str(meta.get("description") or ""),
+                "source": source,
+                "path": str(skill_md.parent),
+            }
+
+    scan(Path(agent_dir) / "skills", "bundled", respect_without=True)
+    cmd = command or os.environ.get("DOCK_COMMAND")
+    if cmd:
+        scan(Path.home() / ".config" / cmd / "skills", "user")
+    if state_dir is not None:
+        scan(Path(state_dir) / "skills", "user")
+    if folder is not None:
+        scan(Path(folder) / ".agents" / "skills", "project")
+    return sorted(by_name.values(), key=lambda one: one["name"])

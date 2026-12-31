@@ -25,7 +25,7 @@ from dock.keys import keys
 from dock.process import AgentError
 from dock.limits import dollars
 from dock.prices import AS_OF, prices
-from dock.terminal import CHANGES, WORDS, Chat, Session, Trusted, changed_text, custom_commands, project_files, run_custom_command, told
+from dock.terminal import CHANGES, WORDS, Chat, Session, Trusted, changed_text, custom_commands, list_runtime_skills, project_files, run_custom_command, told
 
 MARKS = {"completed": "✓", "in_progress": "▸", "pending": "·"}
 ACCENTS = {"blue": "#3b82f6", "green": "#22c55e", "amber": "#f59e0b", "purple": "#a855f7", "coral": "#f97316", "teal": "#14b8a6"}
@@ -35,6 +35,7 @@ COMMANDS = {
     "limit": "What a chat may cost: /limit 2, or /limit off", "price": "What the model costs: /price 0.3 0.5", "parts": "What is on, and what asks first",
     "allow": "Commands always allowed in this folder: /allow, or /allow clear", "jobs": "Background commands: /jobs, /jobs start <cmd>, /jobs read <id>, /jobs stop <id>",
     "runs": "Send chats and cost to Agent dock Runs: /runs on, or /runs off",
+    "skills": "List active skills",
     "key": "Set a key again", "side": "Show or hide the plan", "help": "Keys and commands", "exit": "Leave",
 }
 HELP = """**Enter** sends, **Ctrl+J** makes a new line, **Up** brings back what you wrote. Type **`@`** to attach a file or picture.
@@ -581,7 +582,9 @@ class Program(App):
     def skills(self) -> dict[str, str]:
         try:
             agent = self.session.agent()
-            return {one["name"]: one["about"] for one in harness.parts(agent)["parts"] if one["group"] == "skills" and one["on"]} if agent.kind.harness else {}
+            if not agent.kind.harness:
+                return {}
+            return {one["name"]: one["description"] for one in list_runtime_skills(agent.code, self.session.state, self.session.folder)}
         except (AgentError, ValueError):
             return {}
 
@@ -797,6 +800,16 @@ class Program(App):
                 return
             state = "on" if self.session.runs.enabled else "off"
             await self.note(f"Send chats and cost to Agent dock Runs: {state}" + ("" if self.session.runs.configured else " (not connected to an Agent dock)"))
+        elif name == "skills":
+            active = list_runtime_skills(agent.code, self.session.state, self.session.folder) if agent.kind.harness else []
+            if not active:
+                await self.note("No active skills")
+            else:
+                lines = [
+                    f"[{one['source']}] /{one['name']}" + (f" — {one['description']}" if one["description"] else "")
+                    for one in active
+                ]
+                await self.note("\n".join(lines))
         elif name == "key":
             for one in agent.variables:
                 if await self.key(one) and self.session.worker:
