@@ -49,7 +49,7 @@ const APPS: App[] = [
     note: TERMINAL,
     line: (to) =>
       `agy mcp add --header "Authorization: Bearer $DOCK_TOKEN" agent-dock ${to}`,
-    skills: "~/.gemini/antigravity/skills",
+    skills: "~/.gemini/config/skills",
   },
   {
     id: "other",
