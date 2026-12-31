@@ -333,6 +333,8 @@ def load_agent(agents_dir: Path, agent_id: str) -> Agent | None:
             agent.env = [name for name in agent.env if name not in held]
             agent.swap, agent.code_model = replace(swap, held=held), agent.model
             agent.model = str(swap.every) if swap.every else agent.model
+            if swap.every and (usual := swaps.IN_CODE.get(agent.framework)):  # whatever the code names, the swap answers
+                agent.values = {name: usual for name in agent.env if swaps.names_model(name)} | agent.values
         agent.check = checks.read(data.get("check"))
         if data.get("judge") is not None and not agent.kind.code and not agent.check:
             raise ValueError("This kind of agent has no tests, and no check. Remove judge")

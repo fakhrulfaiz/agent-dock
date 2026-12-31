@@ -13,7 +13,7 @@ from pathlib import Path
 
 import yaml
 
-from dock import files, kinds, linked, notebooks, parts, starters
+from dock import files, kinds, linked, notebooks, parts, starters, swaps
 from dock.config import Settings, allowed_variable
 from dock.edit import Project
 from dock.edit.source import called, option, text_in
@@ -95,9 +95,29 @@ def bring(source: Path, target: Path, agent_id: str, name: str, notebook: str | 
             packages(project, agent_id, kinds.KINDS[kind].packages, wanted, kinds.KINDS[kind].least, entry.partition(":")[0])
             if newer := at_least(project, kinds.KINDS[kind].least):
                 changed = f"# The code asks for {', '.join(newer)}, which is too old for agent-dock. A newer one is installed\n{changed}"
+    if own := named_itself(project, source.name):
+        project.new[f"{own}/__init__.py"] = OWN_NAME
     (target / "agent.yaml").write_bytes(files.encode(changed))
     for path, text in project.new.items():
+        (target / path).parent.mkdir(parents=True, exist_ok=True)
         (target / path).write_bytes(files.encode(text))
+
+
+OWN_NAME = """# The code imports the folder it was in by its name, which is another one here.
+from pathlib import Path
+
+__path__ = [str(Path(__file__).parent.parent)]
+"""
+
+
+def named_itself(project: Project, folder: str) -> str | None:
+    """The name of its folder, when its code imports from that and has nothing else of this name."""
+    trees = trees_of(project)
+    if not folder.isidentifier() or any(module.split(".")[0] == folder for module in trees) or (project.root / folder).exists():
+        return None
+    found = (n for tree in trees.values() for n in ast.walk(tree) if isinstance(n, ast.ImportFrom | ast.Import))
+    names = {name for n in found for name in ([n.module or ""] if isinstance(n, ast.ImportFrom) and not n.level else [a.name for a in n.names] if isinstance(n, ast.Import) else [])}
+    return folder if any(name.split(".")[0] == folder for name in names) else None
 
 
 def bring_linked(source: Path, target: Path, agent_id: str, name: str) -> None:
@@ -579,7 +599,7 @@ def variables(trees) -> list[str]:
         if isinstance(node, ast.Subscript) and ast.unparse(node.value).endswith("environ"):
             (found if isinstance(node.ctx, ast.Load) else own)[text_in(node.slice)] = True
         elif isinstance(node, ast.Call) and ast.unparse(node.func).endswith(("environ.get", "getenv")) and len(node.args) == 1:
-            if SECRET.search(text_in(node.args[0]) or ""):
+            if SECRET.search(name := text_in(node.args[0]) or "") or swaps.names_model(name):
                 found[text_in(node.args[0])] = True
         elif isinstance(node, ast.keyword) and node.arg in ("model", "model_name") and isinstance(node.value, ast.Call) and ast.unparse(node.value.func).endswith(("environ.get", "getenv")) and len(node.value.args) == 1:
             found[text_in(node.value.args[0])] = True  # a model has no name without it

@@ -426,6 +426,7 @@ class Adapter:
         texts = [n for n, (t, _) in outputs.items() if is_text(t)]
         self.fallback = texts[0] if len(texts) == 1 else None
         self.final = final_nodes(builder) if self.output == "messages" else set()
+        self.context_schema = getattr(compiled, "context_schema", None)
         self._saver_context = AsyncSqliteSaver.from_conn_string(config["checkpoint"])
         saver = await self._saver_context.__aenter__()
         await saver.setup()
@@ -547,6 +548,15 @@ class Adapter:
             found[name] = self.instead(name, fitting(name, self.page[name], value))
         return found
 
+    def context(self) -> dict:
+        """What its nodes find in `runtime.context`: the values that its class has by itself."""
+        if self.context_schema is None:
+            return {}
+        try:
+            return {"context": self.context_schema()}
+        except Exception:  # it wants values that only its own program has
+            return {}
+
     async def run(self, request: dict, emit) -> None:
         usage, tries, calls, states = Usage(emit if os.environ.get("DOCK_TALLY") else None), Tries(), Calls(emit, request), States(emit, request)
         configurable = {"thread_id": request["context"]}
@@ -612,7 +622,7 @@ class Adapter:
         pause = {f"interrupt_{when}": [name for name in names if name in self.builder.nodes] for when, names in (request.get("pause") or {}).items()}
         if only:
             pause = {"interrupt_after": [only["node"]]}
-        stream = graph.astream(graph_input, config, **pause, stream_mode=["tasks", "messages", *(["values"] if self.shows or states.on else [])], subgraphs=True)
+        stream = graph.astream(graph_input, config, **self.context(), **pause, stream_mode=["tasks", "messages", *(["values"] if self.shows or states.on else [])], subgraphs=True)
         async for space, mode, data in without_open_ends(stream, active, inside, emit, ends):
             space = _dock_routes.places(space)
             within = space[-1].rsplit(":", 1)[1] if space else ""

@@ -6,6 +6,7 @@ import httpx
 import pytest
 
 from dock import swaps
+from dock.agents import load_agent
 from fake_provider import KEY, Provider
 from helpers import reply_of
 
@@ -122,3 +123,19 @@ def test_a_request_as_a_provider_takes_it():
 
     body, gone = swaps.left_out("gemini", {"tools": [{"googleSearch": {}}, {"functionDeclarations": [1]}]})
     assert (body, gone) == ({"tools": [{"functionDeclarations": [1]}]}, ["googleSearch"])
+
+
+def test_deepseek_goes_on_after_a_tool_whose_thoughts_are_lost():
+    to = swaps.target("deepseek/deepseek-flash")
+    called = {"role": "assistant", "content": None, "tool_calls": [{"id": "1", "type": "function", "function": {"name": "stock", "arguments": "{}"}}]}
+    ask = lambda one: swaps.fitted({"model": "x", "tools": [{}], "reasoning_effort": "low", "messages": [{"role": "user", "content": "hi"}, one]}, to)  # noqa: E731
+    assert ask(called)["thinking"] == {"type": "disabled"} and "reasoning_effort" not in ask(called)
+    assert "thinking" not in ask({**called, "reasoning_content": "Look in the shop"}) and "thinking" not in ask({"role": "assistant", "content": "Hello"})
+
+
+def test_a_model_name_from_a_variable_is_there(tmp_path):
+    folder = tmp_path / "one"
+    folder.mkdir()
+    (folder / "agent.yaml").write_text("name: One\nframework: adk\nentry: agent:a\nenv: [MODEL_NAME, SHOP]\nswap: deepseek/deepseek-flash\n", encoding="utf-8")
+    agent = load_agent(tmp_path, "one")
+    assert agent.value_of("MODEL_NAME") == "gemini-2.5-flash" and agent.unfilled() == ["SHOP"]

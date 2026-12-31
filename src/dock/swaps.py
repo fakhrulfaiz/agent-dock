@@ -63,6 +63,14 @@ ASKS = {
 KEYS = {name for one in ASKS.values() for name in one.variables}
 
 
+# A name for code that reads its model from a variable, which has to be one that its framework knows.
+IN_CODE = {"adk": "gemini-2.5-flash", "openai-agents": "gpt-4o-mini"}
+
+
+def names_model(variable: str) -> bool:
+    return re.search(r"(^|_)MODEL(_NAME|_ID)?$", variable) is not None and "EMBED" not in variable
+
+
 def is_key(name: str) -> bool:
     """Of a provider that the code asks, also one with something after it, for another account."""
     return any(name == usual or name.startswith(f"{usual}_") for usual in KEYS)
@@ -201,6 +209,9 @@ def fitted(body: dict, to: Target) -> dict:
         body["response_format"] = {"type": "json_object"}
         if to.provider == "anthropic":  # it takes no other
             del body["response_format"]
+    if to.provider == "deepseek" and body.get("tools") and any(one.get("tool_calls") and "reasoning_content" not in one for one in messages):
+        # DeepSeek wants the thoughts before a tool call back, and other forms have no place for them. Without thinking it does not ask for them.
+        body = {**{k: v for k, v in body.items() if k != "reasoning_effort"}, "thinking": {"type": "disabled"}}
     return {**body, "messages": messages}
 
 

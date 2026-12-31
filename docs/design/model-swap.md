@@ -26,4 +26,12 @@ agent -- its form --> agent-dock -- chat request, real key --> the provider that
 - A chat with a model of its own gets a process of its own (`Pool._living` compares `swap`), as a process has one token, and that has one swap.
 - What agents asked is in `<id>.asked.json`, for the lines in Settings. The default model is in `.model.json`.
 
+- DeepSeek wants the thoughts before a tool call back in the next request, and answers 400 without them. Gemini's form and most libraries have no place for them, so such a
+  request is sent with thinking off. The first request of a message still thinks.
+- Code of Google ADK and the OpenAI Agents SDK that reads its model from a variable such as `MODEL_NAME` gets a name that its framework knows (`swaps.IN_CODE`).
+
+**Tried with the real DeepSeek (2026-12-31, `deepseek-flash`):** nine small agents of the five frameworks, in the forms of Gemini, Anthropic and both of OpenAI, with tools or structured
+output, all answered right, five of them also a second message. Of nine agents from GitHub, brought in without **Set up** and behind the fence, two answered at once and seven after
+what was found there was mended.
+
 **Update the packages:** `uv pip compile --universal --python-version 3.12 --generate-hashes --no-header --no-annotate` with `litellm==…` and `aiohttp`, then `tests/test_swap.py`.

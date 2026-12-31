@@ -226,3 +226,33 @@ def test_the_fields_of_a_crew(tmp_path):
     project = put(tmp_path / "a", {"src/shop/crew.py": "", "src/shop/config/tasks.yaml": tasks, "src/shop/config/agents.yaml": "one:\n  goal: Know {company}\n"})
     assert fields_of(project, "src.shop.crew:Shop") == {"company": "text", "year": "text"}
     assert fields_of(put(tmp_path / "b", {"crew.py": "", "config/tasks.yaml": "look:\n  description: Look at {company}\n"}), "crew:Shop") is None
+
+
+def test_code_that_imports_its_own_folder_by_name(tmp_path):
+    from dock.bring import bring
+
+    source, target = tmp_path / "campaign", tmp_path / "other"
+    put(source, {"agent.py": "from campaign.words import HELLO\nfrom pydantic_ai import Agent\n\nagent = Agent('openai:gpt-5', instructions=HELLO)\n", "words.py": "HELLO = 'hi'\n"})
+    target.mkdir()
+    bring(source, target, "other", "Other")
+    ran = subprocess.run([sys.executable, "-c", "from campaign.words import HELLO; print(HELLO)"], cwd=target, capture_output=True, text=True)
+    assert ran.stdout.strip() == "hi", ran.stderr
+
+
+def test_a_graph_gets_the_settings_its_class_has_by_itself(server, tmp_path, chat_environment):
+    code = """from dataclasses import dataclass
+from langgraph.graph import START, StateGraph
+from langgraph.runtime import Runtime
+
+@dataclass
+class Context:
+    word: str = "by itself"
+
+def answer(state: dict, runtime: Runtime[Context]):
+    return {"text": runtime.context.word}
+
+builder = StateGraph(State, context_schema=Context).add_node("answer", answer).add_edge(START, "answer")
+"""
+    code = "from typing import TypedDict\n\nclass State(TypedDict):\n    text: str\n\n" + code
+    write_agent(tmp_path / "agents", "settled", code)
+    assert reply_of(server({}).send("settled", "c1", "hi")) == "by itself"
