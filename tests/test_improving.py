@@ -1,11 +1,14 @@
 """A harness is improved: one change to how it works, one to what it knows, each on its tests, then both. The coding agent and the model are stand-ins."""
 
+import asyncio
 import json
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
 
 from dock import improving
+from dock.agents import load_agent
 from dock.cases import Case
 from dock.trials import Result, Side, Tested, chance, repeated
 from fake_provider import KEY, Provider
@@ -86,6 +89,7 @@ def test_it_ends_with_the_money(new):
     job = dock.improve(money=0.5)
     assert "limit of $0.50" in job["why"] and job["best"] is None and dock.changes() == {}
     assert dock.http.post(URL, json={"money": 0}).status_code == 400
+    assert dock.http.post(URL, json={"money": 1, "rounds": "bad"}).status_code == 400
 
 
 def test_a_difference_can_be_chance():
@@ -100,3 +104,240 @@ def test_a_difference_can_be_chance():
 def test_what_the_coding_agent_says_it_did():
     said = "I looked.\n\n**When:** before it answers\n- What: It reads the file again."
     assert (improving.told(said, "when"), improving.told(said, "what"), improving.told("nothing", "what")) == ("before it answers", "It reads the file again.", "")
+
+
+def run_fake_improve(
+    monkeypatch,
+    tmp_path: Path,
+    *,
+    rounds: int = 1,
+    money: float = 10.0,
+    round_outcomes: list[dict],
+    baseline_visible: tuple[int, int] | None = None,
+    baseline_held_out: tuple[int, int] | None = None,
+):
+    """Runs Improver against a minimal fake harness and monkeypatched attempt_all."""
+    agent_dir = tmp_path / "agents" / "helper"
+    copy_dir = tmp_path / "copy"
+    agent_dir.mkdir(parents=True)
+    copy_dir.mkdir(parents=True)
+    (agent_dir / "agent.yaml").write_text("name: Helper\nframework: deepagents\nentry: harness:agent\n", encoding="utf-8")
+    (agent_dir / "harness.yaml").write_text("may: {read: allow, change: ask, commands: off}\n", encoding="utf-8")
+    (agent_dir / "harness.py").write_text("agent = None\n", encoding="utf-8")
+    (agent_dir / "tools.py").write_text("TOOLS = []\n", encoding="utf-8")
+    (agent_dir / "instructions.md").write_text("v0", encoding="utf-8")
+
+    vis_total = baseline_visible[1] if baseline_visible else round_outcomes[0]["visible"][1]
+    held_total = baseline_held_out[1] if baseline_held_out else (round_outcomes[0]["held_out"][1] if "held_out" in round_outcomes[0] else 0)
+    vis_base_good = baseline_visible[0] if baseline_visible else 1
+    held_base_good = baseline_held_out[0] if baseline_held_out else held_total
+
+    tests_yaml = [f"- message: vis-{i}\n  has: [ok]\n" for i in range(vis_total)]
+    tests_yaml += [f"- message: held-{i}\n  has: [ok]\n  kept_back: true\n" for i in range(held_total)]
+    (agent_dir / "tests.yaml").write_text("".join(tests_yaml), encoding="utf-8")
+
+    for name in ("agent.yaml", "harness.yaml", "harness.py", "tools.py", "instructions.md"):
+        (copy_dir / name).write_text((agent_dir / name).read_text(encoding="utf-8"), encoding="utf-8")
+
+    agent = load_agent(tmp_path / "agents", "helper")
+    assert agent is not None and agent.problem is None
+
+    class FakeHelper:
+        def copy_of(self, _agent):
+            return copy_dir
+
+        def packages_of(self, _agent):
+            return copy_dir
+
+        def load(self, _root, _agent_id):
+            return SimpleNamespace(name="opencode", model="fake")
+
+        async def host(self, _agent):
+            return SimpleNamespace()
+
+        def busy(self, _agent):
+            return False
+
+        def state(self, _agent):
+            return {"choice": "opencode"}
+
+        def changes(self, _agent):
+            found = []
+            for path in sorted({p.relative_to(copy_dir).as_posix() for p in copy_dir.rglob("*") if p.is_file()}):
+                orig = agent_dir / path
+                after_text = (copy_dir / path).read_text(encoding="utf-8")
+                before_text = orig.read_text(encoding="utf-8") if orig.is_file() else ""
+                if not orig.is_file() or after_text != before_text:
+                    found.append({"path": path, "before": before_text, "after": after_text})
+            return {"changes": found, "clash": None}
+
+        def restore(self, _agent, kept):
+            existing = {p.relative_to(copy_dir).as_posix(): p for p in copy_dir.rglob("*") if p.is_file()}
+            for path in existing.keys() - kept.keys():
+                existing[path].unlink()
+            for path, text in kept.items():
+                target = copy_dir / path
+                target.parent.mkdir(parents=True, exist_ok=True)
+                target.write_text(text, encoding="utf-8")
+
+        async def check(self, _agent):
+            return {"ok": True}
+
+    class FakeMender:
+        closed = False
+
+        def running(self, _agent_id):
+            return False
+
+        async def ask(self, job, _agent, _entry, limit, text, _name, _longest):
+            idx = max(0, getattr(job, "round", 1) - 1)
+            outcome = round_outcomes[idx] if idx < len(round_outcomes) else {}
+            if outcome.get("ask_limit"):
+                job.cost = (job.cost or 0.0) + limit
+                return "limit", ""
+            if coding_cost := outcome.get("coding_cost"):
+                job.cost = (job.cost or 0.0) + coding_cost
+                if job.cost >= limit:
+                    return "limit", ""
+            kind = "knows" if "what it knows" in text else "works"
+            applied = False
+            for change in outcome.get("changes", []):
+                if improving.allowed(kind, change["path"]):
+                    target = copy_dir / change["path"]
+                    target.parent.mkdir(parents=True, exist_ok=True)
+                    target.write_text(change["text"], encoding="utf-8")
+                    applied = True
+            return "completed", "When: answering\nWhat: updated" if applied else "No change needed"
+
+    async def fake_attempt_all(_agent, results, _root, _servers):
+        for res in results:
+            outcome = None
+            if res.side.changed:
+                # Pick the outcome matching the latest round whose changes match res.side.changes
+                for item in round_outcomes:
+                    if all(any(c["path"] == ch["path"] and c["after"] == ch["text"] for c in res.side.changes) for ch in item.get("changes", [])) and item.get("changes"):
+                        outcome = item
+            if res.case.kept_back:
+                idx = int(res.case.message.split("-")[1])
+                good = outcome["held_out"][0] if outcome and "held_out" in outcome else held_base_good
+                cost = (outcome or {}).get("held_out_cost", 0.0)
+            else:
+                idx = int(res.case.message.split("-")[1])
+                good = outcome["visible"][0] if outcome else vis_base_good
+                cost = (outcome or {}).get("test_cost", 0.0)
+            res.state = "completed"
+            res.seconds = 0.01
+            res.cost = {"amount": cost, "currency": "USD"}
+            res.wrong = [] if idx < good else ["mismatch"]
+
+    monkeypatch.setattr(improving, "attempt_all", fake_attempt_all)
+
+    async def fake_change(fn, *args):
+        return fn(*args)
+
+    async def run():
+        improver = improving.Improver(FakeMender(), FakeHelper(), fake_change, tmp_path / "state", SimpleNamespace())
+        improver.start(agent, money=money, times=1, rounds=rounds)
+        job = improver.jobs[agent.id]
+        await job.task
+        return job
+
+    return asyncio.run(run())
+
+
+def test_multi_round_improve_stops_on_held_out_regression_and_keeps_round1(monkeypatch, tmp_path):
+    # Round 1 improves visible + held-out; Round 2 improves visible but regresses held-out
+    job = run_fake_improve(
+        monkeypatch,
+        tmp_path,
+        rounds=3,
+        round_outcomes=[
+            {"visible": (2, 3), "held_out": (2, 2), "changes": [{"path": "instructions.md", "text": "v1"}]},
+            {"visible": (3, 3), "held_out": (1, 2), "changes": [{"path": "instructions.md", "text": "v2"}]},
+        ],
+    )
+    assert job.round == 2
+    assert job.rounds == 3
+    assert job.best == "round-1"
+    assert (tmp_path / "copy" / "instructions.md").read_text(encoding="utf-8") == "v1"
+    assert len(job.history) == 2
+    assert job.history[0]["accepted"] is True
+    assert job.history[1]["accepted"] is False
+
+
+def test_multi_round_improve_stops_on_budget_guard_and_keeps_round1(monkeypatch, tmp_path):
+    # Round 1 succeeds within budget; Round 2 exceeds money budget and must be discarded
+    job = run_fake_improve(
+        monkeypatch,
+        tmp_path,
+        rounds=3,
+        money=1.0,
+        round_outcomes=[
+            {"visible": (2, 3), "held_out": (2, 2), "coding_cost": 0.4, "changes": [{"path": "instructions.md", "text": "v1"}]},
+            {"visible": (3, 3), "held_out": (2, 2), "coding_cost": 0.8, "changes": [{"path": "instructions.md", "text": "v2"}]},
+        ],
+    )
+    assert job.round == 2
+    assert job.best == "round-1"
+    assert "limit of $1.00" in job.why
+    assert (tmp_path / "copy" / "instructions.md").read_text(encoding="utf-8") == "v1"
+
+
+def test_multi_round_improve_clamps_rounds_and_advances_until_all_pass(monkeypatch, tmp_path):
+    # Clamps rounds=10 -> 5; advances Round 1 -> Round 2 where all visible tests pass; records lessons
+    job = run_fake_improve(
+        monkeypatch,
+        tmp_path,
+        rounds=10,
+        round_outcomes=[
+            {"visible": (2, 3), "held_out": (2, 2), "changes": [{"path": "instructions.md", "text": "v1"}]},
+            {"visible": (3, 3), "held_out": (2, 2), "changes": [{"path": "tools.py", "text": "TOOLS = ['x']\n"}]},
+            {"visible": (3, 3), "held_out": (2, 2), "changes": [{"path": "instructions.md", "text": "v3"}]},
+        ],
+    )
+    assert job.rounds == 5
+    assert job.round == 2
+    assert job.best == "round-2"
+    assert (tmp_path / "copy" / "instructions.md").read_text(encoding="utf-8") == "v1"
+    assert (tmp_path / "copy" / "tools.py").read_text(encoding="utf-8") == "TOOLS = ['x']\n"
+    lessons = (tmp_path / "copy" / "lessons.md").read_text(encoding="utf-8")
+    assert lessons.count("## ") == 2
+    assert len(job.history) == 2 and all(entry["accepted"] for entry in job.history)
+    page = job.for_page()
+    assert page["round"] == 2 and page["rounds"] == 5 and len(page["history"]) == 2
+
+
+def test_multi_round_improve_stops_when_round2_does_not_improve(monkeypatch, tmp_path):
+    job = run_fake_improve(
+        monkeypatch,
+        tmp_path,
+        rounds=4,
+        round_outcomes=[
+            {"visible": (2, 3), "held_out": (2, 2), "changes": [{"path": "instructions.md", "text": "v1"}]},
+            {"visible": (2, 3), "held_out": (2, 2), "changes": [{"path": "tools.py", "text": "TOOLS = ['noop']\n"}]},
+        ],
+    )
+    assert job.round == 2
+    assert job.best == "round-1"
+    assert (tmp_path / "copy" / "instructions.md").read_text(encoding="utf-8") == "v1"
+    assert (tmp_path / "copy" / "tools.py").read_text(encoding="utf-8") == "TOOLS = []\n"
+
+
+def test_multi_round_improve_stops_when_round2_exceeds_budget_during_held_out(monkeypatch, tmp_path):
+    # Round 1 succeeds; Round 2 improves visible tests (3/3) then exceeds budget during held-out checks
+    job = run_fake_improve(
+        monkeypatch,
+        tmp_path,
+        rounds=3,
+        money=1.0,
+        round_outcomes=[
+            {"visible": (2, 3), "held_out": (2, 2), "coding_cost": 0.2, "test_cost": 0.02, "held_out_cost": 0.02, "changes": [{"path": "instructions.md", "text": "v1"}]},
+            {"visible": (3, 3), "held_out": (2, 2), "coding_cost": 0.1, "test_cost": 0.02, "held_out_cost": 0.3, "changes": [{"path": "instructions.md", "text": "v2"}]},
+        ],
+    )
+    assert job.round == 2
+    assert job.best == "round-1"
+    assert "limit of $1.00" in job.why
+    assert (tmp_path / "copy" / "instructions.md").read_text(encoding="utf-8") == "v1"
+    assert job.history[0]["accepted"] is True
+    assert job.history[1]["accepted"] is False

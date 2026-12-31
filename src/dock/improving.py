@@ -15,7 +15,7 @@ from pathlib import Path
 from dock import cases, harness
 from dock.agents import Agent, load_agent
 from dock.files import FileProblem
-from dock.helper import texts
+from dock.helper import of_tests, texts
 from dock.kinds.acp import folder_of
 from dock.mending import MINUTES, SAME_AI, cut
 from dock.servers import Servers
@@ -24,6 +24,7 @@ from dock.trials import LIKELY, Side, Tested, attempt_all, chance, in_turns, rep
 
 LESSONS = "lessons.md"  # beside its code. The harness does not read it, the coding agent does
 MOST_MONEY = 20.0  # US dollars
+MOST_ROUNDS = 5
 SHOWN = 1200  # characters of a reply that the coding agent gets
 WORKING = "Improve is running. Stop it first"
 RUNNING = "The tests of this agent are running. Stop them first"
@@ -71,9 +72,35 @@ class Try:
                 "chance": apart, "worse": [one.case.message for one, now in zip(first.tested, self.tested) if one.passed and now.passed is False] if apart is not None else []}
 
 
+def clamp_rounds(rounds: int) -> int:
+    return max(1, min(MOST_ROUNDS, int(rounds)))
+
+
+def merged(base: tuple[dict, ...], extra: tuple[dict, ...]) -> tuple[dict, ...]:
+    """Combines earlier round changes with newer ones, keeping the latest change per path."""
+    by_path = {one["path"]: one for one in base}
+    for one in extra:
+        by_path[one["path"]] = one
+    return tuple(by_path.values())
+
+
+def round_entry(number: int, best: Try | None, accepted: bool, why: str, tries: list[Try], kept: dict | None) -> dict:
+    return {
+        "round": number,
+        "best": best.name if best else None,
+        "accepted": accepted,
+        "why": why,
+        "files": [one["path"] for one in best.changes] if best else [],
+        "tries": [one.for_page(tries[0]) for one in tries] if tries else [],
+        "kept": kept,
+    }
+
+
 @dataclass
 class Job:
     money: float
+    rounds: int = 1
+    round: int = 1
     running: bool = True
     doing: str = "Running the tests"
     why: str = ""  # it ended without a better one
@@ -84,12 +111,24 @@ class Job:
     best: str | None = None
     kept: dict | None = None  # the tests that are kept back: `before`, `now`, `of`, in tries
     more: list[Tested] = field(default_factory=list)  # those
+    history: list[dict] = field(default_factory=list)
+    past_tries: list[Try] = field(default_factory=list, repr=False)
+    past_more: list[Tested] = field(default_factory=list, repr=False)
     task: asyncio.Task | None = None
+
+    def __post_init__(self) -> None:
+        self.rounds = clamp_rounds(self.rounds)
 
     def paid(self) -> tuple[float, bool]:
         """What the tests cost so far, and whether that is all."""
-        over = [one for tested in (*(one.tested for one in self.tries), self.more) for test in tested for one in test.tries if one.seconds is not None]
-        amounts = [one.cost["amount"] if one.cost and one.cost["currency"] == "USD" else None for one in over]
+        unique = {
+            id(one): one
+            for tested in (*(one.tested for one in (*self.past_tries, *self.tries)), self.past_more, self.more)
+            for test in tested
+            for one in test.tries
+            if one.seconds is not None
+        }
+        amounts = [one.cost["amount"] if one.cost and one.cost["currency"] == "USD" else None for one in unique.values()]
         return sum(one for one in amounts if one is not None), None not in amounts
 
     @property
@@ -98,8 +137,12 @@ class Job:
 
     def for_page(self) -> dict:
         paid, known = self.paid()
-        return {**{name: getattr(self, name) for name in ("running", "doing", "why", "by", "money", "cost", "best", "kept")}, "spent": round(paid + (self.cost or 0), 6), "known": known,
-                "tries": [one.for_page(self.tries[0]) for one in self.tries]}
+        return {
+            **{name: getattr(self, name) for name in ("running", "doing", "why", "by", "money", "cost", "best", "kept", "round", "rounds", "history")},
+            "spent": round(paid + (self.cost or 0), 6),
+            "known": known,
+            "tries": [one.for_page(self.tries[0]) for one in self.tries] if self.tries else [],
+        }
 
 
 class Enough(Exception):
@@ -159,11 +202,12 @@ def better(tries: list[Try]) -> Try | None:
     return max(found, key=lambda pair: pair[0])[1] if found else None
 
 
-def lesson(job: Job, best: Try | None) -> str:
+def lesson(job: Job, best: Try | None, note: str = "") -> str:
     """What to remember of it, for the next time."""
     first, *others = job.tries
     out_of = lambda one: f"{sum(test.good for test in one.tested)} of {sum(len(test.tries) for test in one.tested)} tries passed"  # noqa: E731
-    lines = [f"## {time.strftime('%Y-%m-%d')}: before, {out_of(first)}"]
+    heading = f"{time.strftime('%Y-%m-%d')} (round {job.round})" if job.rounds > 1 else time.strftime("%Y-%m-%d")
+    lines = [f"## {heading}: before, {out_of(first)}"]
     for one in others:
         if one.name == "both":
             lines.append(f"- Both together: {out_of(one)}{'. Taken' if one is best else ''}" if one.over else "- Both together: not tried to the end")
@@ -171,6 +215,8 @@ def lesson(job: Job, best: Try | None) -> str:
             about = "How it works" if one.name == "works" else "What it knows"
             result = f"{out_of(one)}{'. Taken' if one is best else ''}" if one.over else one.why or "not tried to the end"
             lines.append(f"- {about}{f', {one.when}' if one.when else ''}: {one.what or 'no change'} ({result})")
+    if note:
+        lines.append(f"- Not taken: {note}")
     return "\n".join(lines) + "\n"
 
 
@@ -183,7 +229,7 @@ class Improver(Suggester):
         super().__init__(mender, helper, change)
         self.root, self.servers = root / "improve", servers
 
-    def start(self, agent: Agent, money: float, times: int | None) -> dict:
+    def start(self, agent: Agent, money: float, times: int | None = None, rounds: int = 1) -> dict:
         if why := hindrance(agent):
             raise FileProblem(why)
         found, _ = cases.read(agent.directory)
@@ -191,7 +237,7 @@ class Improver(Suggester):
             raise FileProblem("All tests are kept back" if found else "This agent has no tests yet")
         if any(one["path"] != LESSONS for one in self.helper.changes(agent)["changes"]):
             raise FileProblem("Save or drop the changes of the coding agent first", 409)
-        return self.begin(agent, Job(money), lambda job: self._improve(job, agent, [repeated(one, times) for one in found]), WORKING)
+        return self.begin(agent, Job(money, rounds=rounds), lambda job: self._improve(job, agent, [repeated(one, times) for one in found]), WORKING)
 
     async def _run(self, job: Job, agent: Agent, results: list) -> None:
         for one in results:
@@ -202,54 +248,141 @@ class Improver(Suggester):
     async def _improve(self, job: Job, agent: Agent, found: list) -> str:
         began = agent.fingerprint()
         tests = lambda side, kept_back=False: [Tested.of(one, side) for one in found if one.kept_back is kept_back]  # noqa: E731
-        now = Try("now", tested=tests(Side()))
-        job.tries.append(now)
-        try:
-            await self._run(job, agent, in_turns([now.tested]))
-            if all(one.good == len(one.tries) for one in now.tested):
-                return "Every try passes already"
-            if all(one.state == "failed" for test in now.tested for one in test.tries):
-                return f"The harness does not answer: {now.tested[0].shown.output}"
+        back = [one for one in found if one.kept_back]
+        committed: tuple[dict, ...] = ()
+        prev_best: Try | None = None
+        prev_kept: list[Tested] | None = None
+        initial_kept_good: int | None = None
+        why = ""
+
+        for number in range(1, job.rounds + 1):
+            job.round = number
+            if number > 1:
+                job.past_tries.extend(job.tries)
+                job.past_more.extend(job.more)
+                job.tries, job.more = [], []
+
+            if number == 1:
+                now = Try("now", tested=tests(Side()))
+                job.tries.append(now)
+                try:
+                    await self._run(job, agent, in_turns([now.tested]))
+                except Enough:
+                    why = f"The limit of ${job.money:.2f} is reached"
+                    job.history.append(round_entry(number, None, False, why, job.tries, None))
+                    return why
+                if all(one.good == len(one.tries) for one in now.tested):
+                    why = "Every try passes already"
+                    job.history.append(round_entry(number, None, False, why, job.tries, None))
+                    return why
+                if all(one.state == "failed" for test in now.tested for one in test.tries):
+                    why = f"The harness does not answer: {now.tested[0].shown.output}"
+                    job.history.append(round_entry(number, None, False, why, job.tries, None))
+                    return why
+            else:
+                now = Try("now", tested=prev_best.tested)
+                job.tries.append(now)
+
             coding = await self.change(self.helper.load, None, agent.id)  # which brings the copy up to date too
             job.by = f"{coding.name}, {coding.model}" if coding.model else coding.name
             copy = self.helper.copy_of(agent)
             before = {path: one["text"] for path, one in (await asyncio.to_thread(texts, copy)).items()}
-            for name in ("works", "knows"):
-                job.doing = "Changing how it works" if name == "works" else "Changing what it knows"
-                job.tries.append(one := Try(name))
-                await self._change(job, agent, one, before, now.tested)
-            ready = [one for one in job.tries[1:] if one.changes and not one.why]
-            if len(ready) == 2:
-                ready.append(Try("both", tuple(change for one in ready for change in one.changes)))
-                job.tries.append(ready[-1])
-            if not ready:
-                await self._keep(agent, before, job, None, began)
-                return "It found no change to try"
-            for one in ready:
-                one.tested = tests(replace(Side(changed=True), changes=one.changes, packages=self.helper.packages_of(agent)))
-            job.doing = "Running the tests with the changes"
-            await self._run(job, agent, in_turns([one.tested for one in ready]))
-        except Enough:
-            why = f"The limit of ${job.money:.2f} is reached"
-            if not (len(job.tries) > 1 and (best := better(job.tries))):
-                return why
-        else:
-            why = ""
-            if (best := better(job.tries)) is None:
-                await self._keep(agent, before, job, None, began)
-                return "No change did better"
-        if back := [one for one in found if one.kept_back]:
-            job.doing = "Running the tests that are kept back"
-            one, other = ([Tested.of(case, side) for case in back] for side in (Side(), best.tested[0].tries[0].side))
-            job.more = [*one, *other]
             try:
-                await self._run(job, agent, in_turns([one, other]))
-                job.kept = {"before": sum(test.good for test in one), "now": sum(test.good for test in other), "of": sum(len(test.tries) for test in one)}
+                for name in ("works", "knows"):
+                    job.doing = "Changing how it works" if name == "works" else "Changing what it knows"
+                    job.tries.append(one := Try(name))
+                    await self._change(job, agent, one, before, now.tested)
+                ready = [one for one in job.tries[1:] if one.changes and not one.why]
+                if len(ready) == 2:
+                    ready.append(Try("both", tuple(change for one in ready for change in one.changes)))
+                    job.tries.append(ready[-1])
+                if not ready:
+                    await self._keep(agent, before, job, None, began)
+                    why = "It found no change to try"
+                    job.history.append(round_entry(number, None, False, why, job.tries, None))
+                    return why
+                for one in ready:
+                    side_changes = merged(committed, one.changes)
+                    one.tested = tests(replace(Side(changed=True), changes=side_changes, packages=self.helper.packages_of(agent)))
+                job.doing = "Running the tests with the changes"
+                await self._run(job, agent, in_turns([one.tested for one in ready]))
             except Enough:
                 why = f"The limit of ${job.money:.2f} is reached"
-        await self._keep(agent, before, job, best, began)
-        job.best = best.name
+                if number > 1 or not (len(job.tries) > 1 and (best := better(job.tries))):
+                    if number > 1:
+                        await self._keep(agent, before, job, None, began, note=why)
+                    job.history.append(round_entry(number, None, False, why, job.tries, None))
+                    return why
+            else:
+                why = ""
+                if (best := better(job.tries)) is None:
+                    await self._keep(agent, before, job, None, began)
+                    why = "No change did better"
+                    job.history.append(round_entry(number, None, False, why, job.tries, None))
+                    return why
+
+            round_kept: dict | None = None
+            if back:
+                job.doing = "Running the tests that are kept back"
+                base_kept = prev_kept if prev_kept is not None else [Tested.of(case, Side()) for case in back]
+                cand_kept = [Tested.of(case, best.tested[0].tries[0].side) for case in back]
+                job.more = cand_kept if prev_kept is not None else [*base_kept, *cand_kept]
+                run_list = in_turns([cand_kept] if prev_kept is not None else [base_kept, cand_kept])
+                try:
+                    await self._run(job, agent, run_list)
+                    before_good = sum(test.good for test in base_kept)
+                    now_good = sum(test.good for test in cand_kept)
+                    of_total = sum(len(test.tries) for test in cand_kept)
+                    if initial_kept_good is None:
+                        initial_kept_good = before_good
+                    round_kept = {"before": before_good, "now": now_good, "of": of_total}
+                except Enough:
+                    why = f"The limit of ${job.money:.2f} is reached"
+                    if job.rounds > 1:
+                        await self._keep(agent, before, job, None, began, note=why)
+                        job.history.append(round_entry(number, best, False, why, job.tries, None))
+                        return why
+                else:
+                    if job.rounds > 1 and now_good < before_good:
+                        why = "Tests that are kept back did worse"
+                        await self._keep(agent, before, job, None, began, note=why)
+                        job.history.append(round_entry(number, best, False, why, job.tries, round_kept))
+                        return why
+                    if job.rounds > 1 and number > 1 and job.left < 0:
+                        why = f"The limit of ${job.money:.2f} is reached"
+                        await self._keep(agent, before, job, None, began, note=why)
+                        job.history.append(round_entry(number, best, False, why, job.tries, round_kept))
+                        return why
+                    job.kept = {"before": initial_kept_good, "now": now_good, "of": of_total}
+                    prev_kept = cand_kept
+            elif job.rounds > 1 and number > 1 and job.left < 0:
+                why = f"The limit of ${job.money:.2f} is reached"
+                await self._keep(agent, before, job, None, began, note=why)
+                job.history.append(round_entry(number, best, False, why, job.tries, None))
+                return why
+
+            await self._keep(agent, before, job, best, began)
+            committed = merged(committed, best.changes)
+            job.best = best.name if job.rounds == 1 else f"round-{number}"
+            job.history.append(round_entry(number, best, True, "", job.tries, round_kept))
+            prev_best = best
+
+            if why:
+                return why
+            if number >= job.rounds or all(one.good == len(one.tries) for one in best.tested):
+                return ""
+            if job.left <= 0:
+                return f"The limit of ${job.money:.2f} is reached"
+
         return why
+
+    async def _round_delta(self, agent: Agent, before: dict[str, str]) -> list[dict]:
+        """Changes made in the copy during the current round relative to `before`."""
+        copy = self.helper.copy_of(agent)
+        if copy.is_dir():
+            current = {path: one["text"] for path, one in (await self.change(texts, copy)).items() if not of_tests(path)}
+            return [{"path": path, "after": current.get(path)} for path in sorted(before.keys() | current.keys()) if before.get(path) != current.get(path)]
+        return [change for change in (await self.change(self.helper.changes, agent))["changes"] if change.get("after") != before.get(change["path"])]
 
     async def _change(self, job: Job, agent: Agent, one: Try, before: dict[str, str], tested: list[Tested]) -> None:
         """Has the coding agent make one of the two changes, and takes it out of the copy again."""
@@ -263,7 +396,7 @@ class Improver(Suggester):
             state, said = await self.mender.ask(job, agent, entry, job.left + (job.cost or 0), text, "improve", 20_000)
             if state == "limit":
                 raise Enough
-            found = (await self.change(self.helper.changes, agent))["changes"]
+            found = await self._round_delta(agent, before)
             one.when, one.what = told(said, "when"), told(said, "what")
             one.changes = tuple(change for change in found if allowed(one.name, change["path"]))
             if state != "completed":
@@ -282,13 +415,13 @@ class Improver(Suggester):
         finally:
             await self.change(self.helper.restore, agent, before)
 
-    async def _keep(self, agent: Agent, before: dict[str, str], job: Job, best: Try | None, began: str) -> None:
+    async def _keep(self, agent: Agent, before: dict[str, str], job: Job, best: Try | None, began: str, note: str = "") -> None:
         """The best one and the lesson go into the copy, for a person to look at."""
         there = load_agent(agent.directory.parent, agent.directory.name)
         if there is None or there.fingerprint() != began:
             raise FileProblem("The harness was changed meanwhile, so nothing was put into the copy")
         known = before.get(LESSONS) or "# What was tried\n"
-        await self.change(self.helper.restore, agent, after(before, best.changes if best else ()) | {LESSONS: f"{known.rstrip()}\n\n{lesson(job, best)}"})
+        await self.change(self.helper.restore, agent, after(before, best.changes if best else ()) | {LESSONS: f"{known.rstrip()}\n\n{lesson(job, best, note)}"})
 
 
 def after(before: dict[str, str], changes: tuple[dict, ...]) -> dict[str, str]:

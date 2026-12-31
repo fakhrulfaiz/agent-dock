@@ -1065,7 +1065,10 @@ class Studio:
         self.not_reading(agent)
         if (last := self.trials.jobs.get(agent.id)) and last.running:
             raise FileProblem(RUNNING, 409)
-        return {"job": self.improver.start(agent, float(money), times_of(body.get("times")))}
+        rounds = 1 if body.get("rounds") is None else body.get("rounds")
+        if isinstance(rounds, bool) or not isinstance(rounds, int):
+            raise FileProblem("rounds is a whole number")
+        return {"job": self.improver.start(agent, float(money), times_of(body.get("times")), rounds=rounds)}
 
     async def stop_improving(self, request: Request, body: dict) -> dict:
         """Ends it, or forgets how it went. What waits in the copy stays."""
