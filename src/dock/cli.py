@@ -1,12 +1,13 @@
-"""dock serve | send | check | test | run | new | bring | backup | restore | build | export | skills | docs"""
+"""dock serve | send | check | test | improve | run | new | bring | backup | restore | build | export | skills | docs"""
 
 from __future__ import annotations
 
-import json
 import argparse
 import asyncio
-import logging
 import base64
+import contextlib
+import json
+import logging
 import os
 import re
 import sys
@@ -259,6 +260,116 @@ def send(agent_id: str, message: str, conversation: str | None, paths: list[str]
         print(said)
         return 2
     return fail(said or "The run did not finish")
+
+
+def _error_text(response, agent_id: str) -> str:
+    try:
+        if message := response.json().get("error"):
+            return str(message)
+    except ValueError:
+        pass
+    return {
+        401: "The token in DOCK_TOKEN is not the one of that agent-dock",
+        404: f"No agent '{agent_id}' there",
+    }.get(response.status_code, f"agent-dock answered {response.status_code}")
+
+
+def _print_round(entry: dict) -> None:
+    status = "accepted" if entry.get("accepted") else "not accepted"
+    best = entry.get("best")
+    files = ", ".join(entry.get("files") or ())
+    detail = f" ({best}{f': {files}' if files else ''})" if best else ""
+    why = f" — {entry['why']}" if entry.get("why") else ""
+    print(f"Round {entry['round']}: {status}{detail}{why}", flush=True)
+    summary = ", ".join(
+        f"{t['name']}: {t['result']['good']}/{t['result']['tries']}"
+        for t in entry.get("tries", ())
+        if t.get("result")
+    )
+    if summary:
+        print(f"  {summary}", flush=True)
+
+
+def improve(agent_id: str, rounds: int = 1, money: float = 2.0, apply: bool = False, *, poll_interval: float = 0.5) -> int:
+    """Runs multi-round auto-improve via the HTTP API, prints progress, and optionally applies the winning changes."""
+    import httpx
+
+    from dock.past import WAY
+
+    address = (os.environ.get("DOCK_URL") or f"http://127.0.0.1:{port()}").rstrip("/")
+
+    def fail(text: str) -> int:
+        print(text, file=sys.stderr)
+        return 1
+
+    if not (token := os.environ.get("DOCK_TOKEN")):
+        return fail("DOCK_TOKEN must be set")
+
+    base = f"/agents/{quote(agent_id, safe='')}"
+    headers = {"Authorization": f"Bearer {token}", "A2A-Version": "1.0", WAY: "terminal"}
+    try:
+        with httpx.Client(base_url=address, headers=headers, timeout=httpx.Timeout(30, connect=10)) as client:
+            started = client.post(f"{base}/improve", json={"rounds": rounds, "money": money})
+            if started.status_code >= 400:
+                return fail(_error_text(started, agent_id))
+            job = started.json()["job"]
+            printed_rounds = 0
+            last_doing = None
+            try:
+                while job["running"]:
+                    history = job.get("history") or []
+                    for entry in history[printed_rounds:]:
+                        _print_round(entry)
+                    printed_rounds = len(history)
+                    doing = (job.get("round"), job.get("doing"))
+                    if doing != last_doing and job.get("doing"):
+                        print(f"[round {job['round']}/{job['rounds']}] {job['doing']}", flush=True)
+                        last_doing = doing
+                    time.sleep(poll_interval)
+                    polled = client.get(f"{base}/improve")
+                    if polled.status_code >= 400:
+                        return fail(_error_text(polled, agent_id))
+                    job = polled.json()["job"] or {"running": False, "history": history}
+            except KeyboardInterrupt:
+                with contextlib.suppress(httpx.HTTPError):
+                    client.delete(f"{base}/improve", json={})
+                print("\nStopped", file=sys.stderr)
+                return 130
+
+            for entry in (job.get("history") or [])[printed_rounds:]:
+                _print_round(entry)
+            if job.get("kept"):
+                kept = job["kept"]
+                print(f"Kept-back tests: {kept['before']} -> {kept['now']} of {kept['of']}")
+            if job.get("best"):
+                print(f"Best: {job['best']} (${job.get('spent', 0):.2f} of ${job.get('money', money):.2f})")
+            elif job.get("why"):
+                print(job["why"])
+
+            found = client.get(f"{base}/ask/changes")
+            if found.status_code >= 400:
+                return fail(_error_text(found, agent_id))
+            body = found.json()
+            changes = body.get("changes") or []
+            if changes:
+                print("Changed files:")
+                for change in changes:
+                    print(f"  {change['path']}")
+            if apply:
+                if body.get("clash"):
+                    return fail(f"{body['clash']} was changed in the agent meanwhile. Start over, so the coding agent sees it")
+                if not changes:
+                    print("No changes to apply.")
+                    return 0
+                saved = client.post(f"{base}/ask/save", json={"shown": {c["path"]: [c["version"], c["becomes"]] for c in changes}})
+                if saved.status_code >= 400:
+                    return fail(_error_text(saved, agent_id))
+                print(f"Applied {len(changes)} file(s).")
+            elif changes:
+                print("Changes remain in the copy. Re-run with --apply to save them.")
+            return 0
+    except httpx.HTTPError:
+        return fail(f"agent-dock does not answer at {address}")
 
 
 async def test(settings: Settings, agent: Agent, compare: str | None = None, against: str | None = None, agents: str | None = None, practices: bool = False, times: int | None = None) -> int:
@@ -532,12 +643,12 @@ def main() -> None:
         raise SystemExit(str(problem)) from None
 
 
-def command() -> None:
+def parser() -> argparse.ArgumentParser:
     from dock import knowledge
     from dock.kinds import STARTERS
 
-    parser = argparse.ArgumentParser(prog="dock")
-    commands = parser.add_subparsers(dest="command", required=True)
+    p = argparse.ArgumentParser(prog="dock")
+    commands = p.add_subparsers(dest="command", required=True)
     commands.add_parser("serve", help="run the service").add_argument(
         "--until-input-ends", action="store_true", help="stop when the standard input is closed, for a program that starts the service"
     )
@@ -550,6 +661,11 @@ def command() -> None:
     testing.add_argument("--practice", action="store_true", help="with the kept answers of models and tools: free, without keys, and no tool runs. Only tests that have them")
     testing.add_argument("--agents", metavar="IDS", help="send the same tests to these agents too, such as writer,planner, and show all side by side")
     testing.add_argument("--with", dest="against", metavar="SIDE", help="with --compare: the second side, when it is not the agent as it is now")
+    improving_cmd = commands.add_parser("improve", help="automatically improve a harness on its tests")
+    improving_cmd.add_argument("agent")
+    improving_cmd.add_argument("--rounds", type=int, default=1, help="maximum rounds (1 to 5)")
+    improving_cmd.add_argument("--money", type=float, default=2.0, help="budget limit in US dollars")
+    improving_cmd.add_argument("--apply", action="store_true", help="save the winning changes to the agent")
     once = commands.add_parser("run", help="send one message to an agent")
     once.add_argument("id")
     once.add_argument("message")
@@ -598,12 +714,21 @@ def command() -> None:
     reading.add_argument("framework", metavar="source", help="a framework, or a name from DOCK_DOCS; any library with --context7")
     reading.add_argument("--context7", action="store_true", help="ask Context7 instead, which gets your words; needs DOCK_CONTEXT7=1")
     reading.add_argument("words", nargs="+", help="what to look for, or the address of a page")
+    return p
+
+
+def command() -> None:
+    from dock import knowledge
+
     for stream in (sys.stdout, sys.stderr):  # Windows would use an old character set for a pipe or a file
         if hasattr(stream, "reconfigure"):
             stream.reconfigure(encoding="utf-8", errors="backslashreplace")
-    options = parser.parse_args()
+    p = parser()
+    options = p.parse_args()
     if options.command == "send":
         raise SystemExit(send(options.id, options.message, options.conversation, options.file))
+    if options.command == "improve":
+        raise SystemExit(improve(options.agent, options.rounds, options.money, options.apply))
     if options.command == "docs":
         return docs(options)
     if options.command == "skills":
@@ -656,11 +781,11 @@ def command() -> None:
     agent = find(settings, options.id)
     if options.command == "test":
         if options.against and not options.compare:
-            parser.error("--with needs --compare")
+            p.error("--with needs --compare")
         if options.agents and options.compare:
-            parser.error("Use --agents or --compare, not both")
+            p.error("Use --agents or --compare, not both")
         if options.practice and (options.agents or options.compare):
-            parser.error("--practice does not compare")
+            p.error("--practice does not compare")
         try:
             raise SystemExit(asyncio.run(test(settings, agent, options.compare, options.against, options.agents, options.practice, options.times)))
         except KeyboardInterrupt:

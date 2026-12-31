@@ -12,7 +12,7 @@ import json
 import uuid
 from contextvars import ContextVar
 from datetime import UTC, datetime
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal
 from urllib.parse import quote
 
 import httpx
@@ -62,7 +62,7 @@ class Connection:
                      self.send_message, self.get_reply, self.stop, self.recent_problems, self.list_versions, self.compare_version):
             self.server.add_tool(tool)
         if settings.edit:
-            for tool in (self.write_file, self.delete_file, self.what_can_change, self.change_picture, self.create_agent, self.bring_folder, self.look_at_repository, self.read_from_repository, self.bring_repository, self.look_for_newer_code, self.take_newer_code, self.keep_test, self.run_tests, self.compare_tests, self.compare_agents, self.test_results, self.go_back):
+            for tool in (self.write_file, self.delete_file, self.what_can_change, self.change_picture, self.create_agent, self.bring_folder, self.look_at_repository, self.read_from_repository, self.bring_repository, self.look_for_newer_code, self.take_newer_code, self.keep_test, self.run_tests, self.compare_tests, self.compare_agents, self.test_results, self.improve_agent, self.go_back):
                 self.server.add_tool(tool)
         if knowledge.context7_on():
             self.server.add_tool(self.ask_context7)
@@ -292,6 +292,32 @@ class Connection:
         if job["sides"]:
             return {"state": state, "chance": job["chance"], "sides": [{**{k: v for k, v in side.items() if k != "results"}, "failed": failed(side["results"])} for side in job["sides"]]}
         return {"state": state, "passed": sum(r["passed"] is True for r in job["results"]), "of": len(job["results"]), "failed": failed(job["results"])}
+
+    async def improve_agent(
+        self,
+        agent: AgentId,
+        action: Annotated[Literal["start", "status", "stop", "apply"], Field(description="start runs auto-improve, status checks progress, stop ends it, apply saves the waiting changes")] = "start",
+        rounds: Annotated[int, Field(description="How many rounds to run (1 to 5)")] = 1,
+        money: Annotated[float, Field(description="Maximum US dollars to spend on tests and the coding agent")] = 2.0,
+    ) -> dict:
+        """Runs or controls automatic improvement of a harness on its tests. Wait with status until running is false, then apply to save."""
+        if action == "start":
+            return (await self.ask("POST", self.of(agent, "/improve"), {"money": money, "rounds": rounds}))["job"]
+        if action == "status":
+            return (await self.ask("GET", self.of(agent, "/improve")))["job"] or {"running": False}
+        if action == "stop":
+            return (await self.ask("DELETE", self.of(agent, "/improve"), {}))["job"] or {"running": False}
+        job = (await self.ask("GET", self.of(agent, "/improve")))["job"]
+        if job and job["running"]:
+            raise ToolError("Improve is running. Stop it first")
+        found = await self.ask("GET", self.of(agent, "/ask/changes"))
+        if found["clash"]:
+            raise ToolError(f"{found['clash']} was changed in the agent meanwhile. Start over, so the coding agent sees it")
+        changes = found["changes"]
+        if not changes:
+            raise ToolError("No improvement changes are waiting to be applied")
+        saved = await self.ask("POST", self.of(agent, "/ask/save"), {"shown": {c["path"]: [c["version"], c["becomes"]] for c in changes}})
+        return {"applied": True, "files": [c["path"] for c in saved["changes"]], "changes": shown(saved["changes"])}
 
     # ---------- talking ----------
 

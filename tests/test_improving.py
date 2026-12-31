@@ -7,13 +7,14 @@ from types import SimpleNamespace
 
 import pytest
 
-from dock import improving
+from dock import cli, improving
 from dock.agents import load_agent
 from dock.cases import Case
 from dock.trials import Result, Side, Tested, chance, repeated
 from fake_provider import KEY, Provider
-from helpers import wait_until
+from helpers import TOKEN, wait_until
 from samples import fake_programs
+from test_connect import Client
 from test_harness import FORM
 
 URL = "/agents/helper/improve"
@@ -341,3 +342,75 @@ def test_multi_round_improve_stops_when_round2_exceeds_budget_during_held_out(mo
     assert (tmp_path / "copy" / "instructions.md").read_text(encoding="utf-8") == "v1"
     assert job.history[0]["accepted"] is True
     assert job.history[1]["accepted"] is False
+
+
+def test_mcp_improve_agent_gated_by_edit(server):
+    dock = server()
+    assert "improve_agent" not in Client(dock).tools()
+
+
+def test_mcp_improve_agent_start_and_status(new):
+    dock = new([with_lookup, FRENCH])
+    mcp = Client(dock)
+    assert "improve_agent" in mcp.tools()
+    before = (dock.folder / "instructions.md").read_text(encoding="utf-8")
+
+    status = mcp.call("improve_agent", agent="helper", action="status")
+    assert "running" in status and status["running"] is False
+
+    started = mcp.call("improve_agent", agent="helper", action="start", rounds=1, money=1.0)
+    assert "running" in started
+    done = wait_until(lambda: (s := mcp.call("improve_agent", agent="helper", action="status")) and not s["running"] and s, 200)
+    assert done["best"] == "both"
+    assert (dock.folder / "instructions.md").read_text(encoding="utf-8") == before
+
+    applied = mcp.call("improve_agent", agent="helper", action="apply")
+    assert applied["applied"] is True and "instructions.md" in applied["files"]
+    assert "Speak French." in (dock.folder / "instructions.md").read_text(encoding="utf-8")
+
+
+def test_mcp_improve_agent_stop(new):
+    dock = new(["spend 2 stay"])
+    mcp = Client(dock)
+    mcp.call("improve_agent", agent="helper", action="start", rounds=2, money=1.0)
+    stopped = mcp.call("improve_agent", agent="helper", action="stop")
+    assert stopped["running"] is False
+
+
+def test_cli_improve_parses_rounds_and_money():
+    args = cli.parser().parse_args(["improve", "helper", "--rounds", "3", "--money", "5"])
+    assert args.agent == "helper" and args.rounds == 3 and args.money == 5.0 and args.apply is False
+    args_apply = cli.parser().parse_args(["improve", "helper", "--apply"])
+    assert args_apply.agent == "helper" and args_apply.rounds == 1 and args_apply.money == 2.0 and args_apply.apply is True
+
+
+def test_cli_improve_polls_without_apply(new, monkeypatch, capsys):
+    dock = new([with_lookup, FRENCH])
+    before = (dock.folder / "instructions.md").read_text(encoding="utf-8")
+    monkeypatch.setenv("DOCK_URL", str(dock.http.base_url))
+    monkeypatch.setenv("DOCK_TOKEN", TOKEN)
+
+    rc = cli.improve("helper", rounds=1, money=1.0, apply=False, poll_interval=0.05)
+    out = capsys.readouterr().out
+    assert rc == 0
+    assert "Round 1" in out and "instructions.md" in out and "tools.py" in out
+    assert (dock.folder / "instructions.md").read_text(encoding="utf-8") == before
+
+
+def test_cli_improve_with_apply_saves_changes(new, monkeypatch, capsys):
+    dock = new([with_lookup, FRENCH])
+    monkeypatch.setenv("DOCK_URL", str(dock.http.base_url))
+    monkeypatch.setenv("DOCK_TOKEN", TOKEN)
+
+    rc = cli.improve("helper", rounds=1, money=1.0, apply=True, poll_interval=0.05)
+    out = capsys.readouterr().out
+    assert rc == 0
+    assert "Applied" in out
+    assert "Speak French." in (dock.folder / "instructions.md").read_text(encoding="utf-8")
+
+
+def test_cli_improve_requires_token(monkeypatch, capsys):
+    monkeypatch.delenv("DOCK_TOKEN", raising=False)
+    assert cli.improve("helper") == 1
+    assert "DOCK_TOKEN" in capsys.readouterr().err
+
