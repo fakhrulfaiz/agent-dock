@@ -610,33 +610,40 @@ export function MissingValues(props: {
         </Button>
         {forModel && dock.kindOf(agent).connects && <UseAnotherModel id={id} />}
         {who && (forModel ? there.length > 0 : others.known) && (
-          <>
-            {forModel && (
-              <NativeSelect
+          <details className="text-xs">
+            <summary className="cursor-pointer font-medium text-muted-foreground hover:text-foreground">
+              Rewrite code with {who}…
+            </summary>
+            <div className="mt-2 flex flex-wrap items-center gap-2">
+              {forModel && (
+                <NativeSelect
+                  size="sm"
+                  aria-label="Use another key"
+                  value={use}
+                  onChange={(e) => setPicked(e.target.value)}
+                >
+                  {there.map((k) => (
+                    <NativeSelectOption key={k.name} value={k.name}>
+                      Use {others.nameOf(k)}
+                    </NativeSelectOption>
+                  ))}
+                </NativeSelect>
+              )}
+              <Button
                 size="sm"
-                aria-label="Use another key"
-                value={use}
-                onChange={(e) => setPicked(e.target.value)}
+                variant="outline"
+                disabled={doing}
+                onClick={() =>
+                  void act(() =>
+                    repair(false, forModel ? use : undefined, true)
+                  )
+                }
               >
-                {there.map((k) => (
-                  <NativeSelectOption key={k.name} value={k.name}>
-                    Use {others.nameOf(k)}
-                  </NativeSelectOption>
-                ))}
-              </NativeSelect>
-            )}
-            <Button
-              size="sm"
-              variant="outline"
-              disabled={doing}
-              onClick={() =>
-                void act(() => repair(false, forModel ? use : undefined, true))
-              }
-            >
-              <WrenchIcon /> Change it with {who}
-            </Button>
-            <Limit />
-          </>
+                <WrenchIcon /> Change it with {who}
+              </Button>
+              <Limit />
+            </div>
+          </details>
         )}
         {(job?.end === "failed" || job?.end === "stopped") && job.why && (
           <span

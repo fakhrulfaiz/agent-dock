@@ -672,13 +672,26 @@ function Engine({ form, starter, set }: Part) {
             />
           )}
         </Field>
-        <Field label="Key variable">
-          {(id) => (
+        <Field
+          label="Key variable"
+          note="Name of the variable (e.g. DEEPSEEK_API_KEY), not the secret key"
+          error={
+            form.key && !/^[A-Za-z_][A-Za-z0-9_]*$/.test(form.key)
+              ? /^(sk-|gsk_|AIza|xai-)/.test(form.key)
+                ? "That looks like an API key — enter the variable name instead (e.g. DEEPSEEK_API_KEY)"
+                : "Use letters, digits, and _ only"
+              : undefined
+          }
+        >
+          {(id, describedBy) => (
             <Input
               id={id}
               required={!other}
               pattern="[A-Za-z_][A-Za-z0-9_]*"
-              title="Name of the variable, not the key"
+              aria-invalid={
+                !!form.key && !/^[A-Za-z_][A-Za-z0-9_]*$/.test(form.key)
+              }
+              aria-describedby={describedBy}
               className="font-mono text-xs"
               value={form.key}
               onChange={(e) => set({ key: e.target.value })}

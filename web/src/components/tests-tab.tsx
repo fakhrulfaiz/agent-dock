@@ -139,6 +139,13 @@ export function TestsTab(props: { agent: Agent; chosen: string }) {
   const setTyped = (next: Typed[] | null) =>
     dock.keepTyping(`${id} tests`, next)
   const [problem, setProblem] = useState("")
+  const [saving, setSaving] = useState(false)
+  const [saved, setSaved] = useState(false)
+  useEffect(() => {
+    if (!saved) return
+    const t = setTimeout(() => setSaved(false), 2500)
+    return () => clearTimeout(t)
+  }, [saved])
   const improve = useWatched(dock.improve(id))
   const { trial, problem: stuck, start, stop } = useTrial(id, improve.doing)
   useEffect(() => {
@@ -205,6 +212,7 @@ export function TestsTab(props: { agent: Agent; chosen: string }) {
             {!trial?.running && dock.kindOf(agent).code !== false && (
               <Button
                 variant="outline"
+                disabled={!!typed}
                 title="A coding agent changes a copy until the tests pass"
                 onClick={() => {
                   if (agent.framework === "deepagents")
@@ -219,6 +227,7 @@ export function TestsTab(props: { agent: Agent; chosen: string }) {
             {!comparing && (
               <Button
                 variant="outline"
+                disabled={!!typed}
                 onClick={() => go(linkTo(id, "tests", "compare"))}
               >
                 <ArrowRightLeftIcon /> Compare
@@ -266,6 +275,8 @@ export function TestsTab(props: { agent: Agent; chosen: string }) {
           className="grid gap-3"
           onSubmit={async (e) => {
             e.preventDefault()
+            setSaving(true)
+            setProblem("")
             try {
               setKept(
                 await send<Kept>("PUT", of(id, "/tests"), {
@@ -274,9 +285,11 @@ export function TestsTab(props: { agent: Agent; chosen: string }) {
                 })
               )
               setTyped(null)
-              setProblem("")
+              setSaved(true)
             } catch (error) {
               setProblem(messageOf(error))
+            } finally {
+              setSaving(false)
             }
           }}
         >
@@ -413,23 +426,34 @@ export function TestsTab(props: { agent: Agent; chosen: string }) {
               </Button>
             </div>
           )}
-          {canEdit && typed && (
+          {canEdit && (typed || saved) && (
             <div
               role="status"
               className="sticky bottom-0 z-10 flex flex-wrap items-center gap-2 rounded-lg border bg-card px-4 py-3 shadow-panel"
             >
-              <p className="mr-auto text-sm font-medium">Unsaved test changes</p>
-              <Button
-                type="button"
-                variant="ghost"
-                onClick={() => {
-                  setTyped(null)
-                  setProblem("")
-                }}
-              >
-                Discard
-              </Button>
-              <Button type="submit">Save</Button>
+              {typed ? (
+                <>
+                  <p className="mr-auto text-sm font-medium">
+                    Unsaved test changes
+                  </p>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    disabled={saving}
+                    onClick={() => {
+                      setTyped(null)
+                      setProblem("")
+                    }}
+                  >
+                    Discard
+                  </Button>
+                  <Button type="submit" disabled={saving}>
+                    {saving ? "Saving…" : "Save"}
+                  </Button>
+                </>
+              ) : (
+                <p className="text-sm text-ok">Saved</p>
+              )}
             </div>
           )}
         </form>

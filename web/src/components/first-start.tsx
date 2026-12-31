@@ -1,4 +1,4 @@
-import { CheckIcon, KeyRoundIcon, MessageSquareIcon, SparklesIcon } from "lucide-react"
+import { CheckIcon, KeyRoundIcon, LoaderCircleIcon, MessageSquareIcon, SparklesIcon } from "lucide-react"
 import { useCallback, useEffect, useState } from "react"
 
 import { AddKey } from "@/components/add-key"
@@ -142,6 +142,10 @@ export function FirstStart() {
 
         <Problem>{problem}</Problem>
 
+        {!data && !problem && (
+          <p className="text-sm text-muted-foreground">Loading…</p>
+        )}
+
         {step === 1 && data && (
           <div className="grid gap-3">
             <AddKey
@@ -194,6 +198,7 @@ export function FirstStart() {
                     key={template.name}
                     type="button"
                     disabled={!!busy}
+                    aria-busy={busy === template.name}
                     onClick={() =>
                       void createExample(
                         promptStarter,
@@ -203,11 +208,22 @@ export function FirstStart() {
                       )
                     }
                     className={cn(
-                      "grid gap-1 rounded-xl border bg-card p-4 text-left transition-colors hover:border-primary/60 hover:bg-accent/40 disabled:opacity-60",
+                      "grid cursor-pointer gap-1 rounded-xl border bg-card p-4 text-left transition-colors outline-none hover:border-primary/60 hover:bg-accent/40 focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60",
                       busy === template.name && "border-primary"
                     )}
                   >
-                    <span className="font-medium">{template.name}</span>
+                    <span className="flex items-center gap-2 font-medium">
+                      {template.name}
+                      {busy === template.name && (
+                        <span
+                          role="status"
+                          className="inline-flex items-center gap-1 text-xs font-normal text-primary"
+                        >
+                          <LoaderCircleIcon className="size-3.5 animate-spin motion-reduce:animate-none" />
+                          Creating…
+                        </span>
+                      )}
+                    </span>
                     <span className="text-xs text-muted-foreground">
                       {template.description}
                     </span>
@@ -218,21 +234,33 @@ export function FirstStart() {
                 <button
                   type="button"
                   disabled={!!busy}
+                  aria-busy={busy === "Helper"}
                   onClick={() =>
                     void createExample(
                       harnessStarter,
                       "Helper",
-                      "Deep Agents harness (files, commands, skills, memory, CLI)"
+                      "Reads files, runs commands, and remembers between chats"
                     )
                   }
                   className={cn(
-                    "grid gap-1 rounded-xl border bg-card p-4 text-left transition-colors hover:border-primary/60 hover:bg-accent/40 disabled:opacity-60 sm:col-span-2",
+                    "grid cursor-pointer gap-1 rounded-xl border bg-card p-4 text-left transition-colors outline-none hover:border-primary/60 hover:bg-accent/40 focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60 sm:col-span-2",
                     busy === "Helper" && "border-primary"
                   )}
                 >
-                  <span className="font-medium">Helper (Harness)</span>
+                  <span className="flex items-center gap-2 font-medium">
+                    Helper
+                    {busy === "Helper" && (
+                      <span
+                        role="status"
+                        className="inline-flex items-center gap-1 text-xs font-normal text-primary"
+                      >
+                        <LoaderCircleIcon className="size-3.5 animate-spin motion-reduce:animate-none" />
+                        Creating…
+                      </span>
+                    )}
+                  </span>
                   <span className="text-xs text-muted-foreground">
-                    Deep Agents harness · files, commands, skills, memory, CLI
+                    Reads files, runs commands, remembers between chats, and exports as a CLI
                   </span>
                 </button>
               )}

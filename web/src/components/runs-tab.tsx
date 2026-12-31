@@ -440,6 +440,7 @@ function Run(props: {
         </div>
       </header>
       {problem && !found && <Quiet>{problem}</Quiet>}
+      {!problem && !found && <Quiet>Loading…</Quiet>}
       {found && (
         <div className="grid gap-2 px-3 empty:hidden">
           <Problem>{problem}</Problem>

@@ -449,7 +449,7 @@ function Main(props: {
           <div className="flex h-11 min-w-0 flex-1 items-center gap-2.5 @2xl:h-12 @2xl:max-w-44 @2xl:flex-none @4xl:max-w-xs">
             <BrandIcon name={agent.icon} className="size-5" />
             <h2
-              className="truncate text-[15px] font-semibold tracking-tight"
+              className="truncate text-lg font-semibold tracking-tight"
               title={[agent.name, agent.description].filter(Boolean).join(": ")}
             >
               {agent.name}

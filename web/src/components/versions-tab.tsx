@@ -29,6 +29,12 @@ export function VersionsTab(props: { agent: Agent; chosen: string }) {
   const [versions, setVersions] = useState<Version[] | null>(null)
   const [origin, setOrigin] = useState<Origin | null>(null)
   const [problem, setProblem] = useState("")
+  const [status, setStatus] = useState("")
+  useEffect(() => {
+    if (!status) return
+    const t = setTimeout(() => setStatus(""), 3000)
+    return () => clearTimeout(t)
+  }, [status])
   useEffect(() => {
     let current = true
     get<{ versions: Version[]; origin: Origin | null }>(
@@ -54,6 +60,11 @@ export function VersionsTab(props: { agent: Agent; chosen: string }) {
           The code of {agent.name} after each change. Each run says which
           version it used.
         </p>
+        {status && (
+          <p role="status" className="text-sm text-ok">
+            {status}
+          </p>
+        )}
         {origin && <NewerCode key={id} agent={agent} origin={origin} />}
         <ol className="overflow-hidden rounded-xl bg-well empty:hidden">
           {versions.map((v) => {
@@ -84,7 +95,12 @@ export function VersionsTab(props: { agent: Agent; chosen: string }) {
                   </span>
                 </a>
                 {open && !v.current && (
-                  <Back key={agent.version} agent={agent} number={v.number} />
+                  <Back
+                    key={agent.version}
+                    agent={agent}
+                    number={v.number}
+                    onRestored={(msg) => setStatus(msg)}
+                  />
                 )}
               </li>
             )
@@ -96,7 +112,15 @@ export function VersionsTab(props: { agent: Agent; chosen: string }) {
 }
 
 /** What going back would change, and the button that does it. */
-function Back({ agent, number }: { agent: Agent; number: number }) {
+function Back({
+  agent,
+  number,
+  onRestored,
+}: {
+  agent: Agent
+  number: number
+  onRestored: (message: string) => void
+}) {
   const { id } = agent
   const [found, setFound] = useState<{
     now: number
@@ -105,7 +129,6 @@ function Back({ agent, number }: { agent: Agent; number: number }) {
   const [problem, setProblem] = useState("")
   const [confirming, setConfirming] = useState(false)
   const [busy, setBusy] = useState(false)
-  const [status, setStatus] = useState("")
   useEffect(() => {
     let current = true
     get<{ now: number; changes: FileChange[] }>(
@@ -144,11 +167,6 @@ function Back({ agent, number }: { agent: Agent; number: number }) {
         </div>
       ))}
       <Problem>{problem}</Problem>
-      {status && (
-        <p role="status" className="text-sm text-ok">
-          {status}
-        </p>
-      )}
       {unsaved && (
         <p className="text-sm text-warn">Save your changes in Code first.</p>
       )}
@@ -174,7 +192,7 @@ function Back({ agent, number }: { agent: Agent; number: number }) {
                       id,
                       found.changes.map((c) => c.path)
                     )
-                    setStatus(`Restored version ${number}`)
+                    onRestored(`Restored version ${number}`)
                     setConfirming(false)
                     go(linkTo(id, "versions"))
                     await dock.refresh()

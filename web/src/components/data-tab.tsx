@@ -364,7 +364,7 @@ export function DataTab({ agent }: { agent: Agent }) {
               )}
             </div>
 
-            {editing && (
+            {editing && editing.isNew && (
               <form
                 className="grid gap-3 rounded-lg border bg-well p-3"
                 onSubmit={(e) => {
@@ -390,7 +390,6 @@ export function DataTab({ agent }: { agent: Agent }) {
                           className="font-mono text-xs"
                           value={editing.namespace}
                           placeholder="default"
-                          disabled={!editing.isNew}
                           onChange={(e) =>
                             setEditing({ ...editing, namespace: e.target.value })
                           }
@@ -402,10 +401,10 @@ export function DataTab({ agent }: { agent: Agent }) {
                         <Input
                           id={field}
                           required
+                          autoFocus
                           className="font-mono text-xs"
                           value={editing.key}
                           placeholder="user_language"
-                          disabled={!editing.isNew}
                           onChange={(e) =>
                             setEditing({ ...editing, key: e.target.value })
                           }
@@ -419,6 +418,7 @@ export function DataTab({ agent }: { agent: Agent }) {
                     <Textarea
                       id={field}
                       required
+                      autoFocus={editing.source === "harness"}
                       rows={4}
                       className="font-mono text-xs"
                       value={editing.value}
@@ -430,7 +430,7 @@ export function DataTab({ agent }: { agent: Agent }) {
                 </Field>
                 <div className="flex gap-2">
                   <Button type="submit" size="sm" disabled={busy}>
-                    Save
+                    {busy ? "Saving…" : "Save"}
                   </Button>
                   <Button
                     type="button"
@@ -553,11 +553,67 @@ export function DataTab({ agent }: { agent: Agent }) {
                                 </Button>
                               ))}
                           </div>
-                          <pre className="max-h-40 overflow-auto rounded bg-field px-2 py-1 font-mono text-xs break-all whitespace-pre-wrap">
-                            {typeof item.value === "string"
-                              ? item.value
-                              : JSON.stringify(item.value, null, 2)}
-                          </pre>
+                          {editing &&
+                          !editing.isNew &&
+                          editing.source === src &&
+                          editing.namespace === item.namespace &&
+                          editing.key === item.key ? (
+                            <form
+                              className="grid gap-2 pt-1"
+                              onSubmit={(e) => {
+                                e.preventDefault()
+                                void act(async () => {
+                                  const found = await send<Data>(
+                                    "PUT",
+                                    of(id, "/data/memory"),
+                                    {
+                                      source: editing.source,
+                                      namespace: editing.namespace,
+                                      key: editing.key,
+                                      value: editing.value,
+                                    }
+                                  )
+                                  setEditing(null)
+                                  return found
+                                })
+                              }}
+                            >
+                              <Textarea
+                                required
+                                autoFocus
+                                rows={4}
+                                aria-label={`Edit ${item.key}`}
+                                className="font-mono text-xs"
+                                value={editing.value}
+                                onChange={(e) =>
+                                  setEditing({
+                                    ...editing,
+                                    value: e.target.value,
+                                  })
+                                }
+                              />
+                              <div className="flex gap-2">
+                                <Button type="submit" size="sm" disabled={busy}>
+                                  {busy ? "Saving…" : "Save"}
+                                </Button>
+                                <Button
+                                  type="button"
+                                  variant="ghost"
+                                  size="sm"
+                                  disabled={busy}
+                                  onClick={() => setEditing(null)}
+                                >
+                                  Cancel
+                                </Button>
+                              </div>
+                            </form>
+                          ) : (
+                            <pre className="max-h-40 overflow-auto rounded bg-field px-2 py-1 font-mono text-xs break-all whitespace-pre-wrap">
+                              {typeof item.value === "string"
+                                ? item.value
+                                : JSON.stringify(item.value, null, 2)}
+                            </pre>
+                          )}
                         </li>
                       )
                     })}

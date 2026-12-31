@@ -212,7 +212,7 @@
     @apply border-border outline-ring;
   }
   body {
-    @apply bg-background text-foreground;
+    @apply bg-background text-sm text-foreground;
   }
   button:not(:disabled),
   [role="button"]:not(:disabled) {

@@ -14,22 +14,25 @@ export function Field(props: {
   note?: React.ReactNode
   error?: React.ReactNode
   className?: string
-  children: (id: string) => React.ReactNode
+  children: (id: string, describedBy?: string) => React.ReactNode
 }) {
   const id = useId()
+  const hintId = props.error || props.note ? `${id}-hint` : undefined
   return (
     <div className={cn("grid min-w-0 content-start gap-1.5", props.className)}>
       <label htmlFor={id} className="text-xs font-medium text-muted-foreground">
         {props.label}
       </label>
-      {props.children(id)}
+      {props.children(id, hintId)}
       {props.error ? (
-        <p role="alert" className="text-xs text-destructive">
+        <p id={hintId} role="alert" className="text-xs text-destructive">
           {props.error}
         </p>
       ) : (
         props.note && (
-          <p className="text-xs text-muted-foreground">{props.note}</p>
+          <p id={hintId} className="text-xs text-muted-foreground">
+            {props.note}
+          </p>
         )
       )}
     </div>

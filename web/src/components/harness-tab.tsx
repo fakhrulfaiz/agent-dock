@@ -138,7 +138,7 @@ export function HarnessTab({ agent }: { agent: Agent }) {
     <div className="h-full overflow-y-auto">
       <div className="mx-auto grid max-w-3xl gap-6 p-4 sm:p-6">
         <header className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
-          <h2 className="text-base font-semibold">Harness</h2>
+          <h2 className="text-lg font-semibold tracking-tight">Harness</h2>
           {found && (
             <div className="flex flex-wrap items-center gap-3">
               <p className="text-sm text-muted-foreground tabular-nums">
@@ -184,13 +184,20 @@ export function HarnessTab({ agent }: { agent: Agent }) {
                   )}
                 </ul>
                 {dock.canEdit && group.adds && (
-                  <Adding
-                    group={group.adds}
-                    one={group.one!}
-                    ready={found.ready}
-                    busy={busy || changed.length > 0}
-                    change={change}
-                  />
+                  <div className="flex flex-wrap items-center gap-3">
+                    <Adding
+                      group={group.adds}
+                      one={group.one!}
+                      ready={found.ready}
+                      busy={busy || changed.length > 0}
+                      change={change}
+                    />
+                    {changed.length > 0 && (
+                      <span className="text-xs text-muted-foreground">
+                        Save or discard switch changes first
+                      </span>
+                    )}
+                  </div>
                 )}
               </section>
             )

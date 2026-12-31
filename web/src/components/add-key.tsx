@@ -84,20 +84,23 @@ export function AddKey(props: {
           </Field>
           <Field
             label="Name"
-            error={wrong || undefined}
+            error={wrong && !name.endsWith("_") ? wrong : undefined}
             note={
-              maker && isSet(maker.variable)
-                ? `You have ${maker.variable} already. This one is for another account.`
-                : "Agents ask for the key by this name"
+              name.endsWith("_")
+                ? wrong
+                : maker && isSet(maker.variable)
+                  ? `You have ${maker.variable} already. This one is for another account.`
+                  : "Agents ask for the key by this name"
             }
           >
-            {(field) => (
+            {(field, describedBy) => (
               <Input
                 id={field}
                 required
                 maxLength={80}
                 spellCheck={false}
                 aria-invalid={!!wrong && !name.endsWith("_")}
+                aria-describedby={describedBy}
                 placeholder="Such as GITHUB_TOKEN"
                 className="font-mono text-xs"
                 value={name}

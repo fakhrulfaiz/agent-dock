@@ -86,9 +86,52 @@ export function SettingsTab({ agent, part }: { agent: Agent; part?: string }) {
   }, [agent.id, agent.version, full])
 
   if (!loaded) return <Quiet>{problem || "Loading…"}</Quiet>
+  const jump = (target: string) =>
+    document.getElementById(target)?.scrollIntoView({ block: "start" })
+  const mcpDirty = dock.typing.has(`${agent.id} mcp`)
   return (
     <div className="h-full overflow-y-auto">
       <div className="grid max-w-4xl gap-4 p-4">
+        <nav
+          aria-label="Settings sections"
+          className="flex flex-wrap items-center gap-1.5 border-b pb-2.5 text-xs"
+        >
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            onClick={() => jump("settings-general")}
+          >
+            General &amp; model
+          </Button>
+          {dock.kindOf(agent).here !== false && (
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              onClick={() => jump("settings-tools")}
+            >
+              Tool servers (MCP)
+              {mcpDirty && (
+                <span
+                  role="img"
+                  aria-label="Unsaved"
+                  className="ml-1 size-1.5 rounded-full bg-warn"
+                />
+              )}
+            </Button>
+          )}
+          {dock.canEdit && (
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              onClick={() => jump("settings-danger")}
+            >
+              Duplicate &amp; delete
+            </Button>
+          )}
+        </nav>
         <Variables
           key={`${agent.id} env`}
           id={agent.id}
@@ -112,7 +155,9 @@ export function SettingsTab({ agent, part }: { agent: Agent; part?: string }) {
               />
             </>
           )}
-        <Settings key={loaded.version} {...loaded} />
+        <div id="settings-general" className="scroll-mt-4">
+          <Settings key={loaded.version} {...loaded} />
+        </div>
         <AgentKeys
           key={`${agent.id} keys`}
           id={agent.id}
@@ -121,21 +166,21 @@ export function SettingsTab({ agent, part }: { agent: Agent; part?: string }) {
           connection={loaded.inside.connection}
         />
         {dock.kindOf(agent).here !== false && (
-          <>
+          <div id="settings-tools" className="grid scroll-mt-4 gap-4">
             <ToolServers key={`${agent.id} mcp`} agent={agent} />
             <OtherAgents key={`${agent.id} mates`} agent={agent} />
-          </>
+          </div>
         )}
         {dock.kindOf(agent).code !== false && (
           <Skills id={agent.id} version={agent.version} />
         )}
         <Facts agent={loaded.agent} inside={loaded.inside} />
         {dock.canEdit && (
-          <>
+          <div id="settings-danger" className="grid scroll-mt-4 gap-4">
             {agent.linked && <CopyIn agent={agent} />}
             <Copy key={agent.name} agent={agent} />
             <Delete agent={agent} />
-          </>
+          </div>
         )}
       </div>
     </div>
@@ -806,39 +851,40 @@ function Settings(loaded: Loaded) {
           {canEdit && <Forget id={agent.id} />}
         </Group>
       )}
-      <div ref={problemRef}>
-        <Problem>{problem}</Problem>
-      </div>
-      {canEdit && (changed.length > 0 || saved) && (
+      <div ref={problemRef} />
+      {canEdit && (changed.length > 0 || saved || problem) && (
         <div
           role="status"
-          className="sticky bottom-0 z-10 flex flex-wrap items-center gap-2 rounded-lg border bg-card px-4 py-3 shadow-panel"
+          className="sticky bottom-0 z-10 grid gap-2 rounded-lg border bg-card px-4 py-3 shadow-panel"
         >
-          {changed.length > 0 ? (
-            <>
-              <p className="mr-auto text-sm font-medium">
-                {changed.length === 1
-                  ? "1 unsaved setting"
-                  : `${changed.length} unsaved settings`}
-              </p>
-              <Button
-                type="button"
-                variant="ghost"
-                disabled={saving}
-                onClick={() => {
-                  setProblem("")
-                  dock.keepForm(agent.id, null)
-                }}
-              >
-                Discard
-              </Button>
-              <Button type="submit" disabled={saving}>
-                {saving ? "Saving…" : "Save"}
-              </Button>
-            </>
-          ) : (
-            <p className="text-sm text-ok">Saved</p>
-          )}
+          <Problem>{problem}</Problem>
+          <div className="flex flex-wrap items-center gap-2">
+            {changed.length > 0 ? (
+              <>
+                <p className="mr-auto text-sm font-medium">
+                  {changed.length === 1
+                    ? "1 unsaved agent.yaml setting"
+                    : `${changed.length} unsaved agent.yaml settings`}
+                </p>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  disabled={saving}
+                  onClick={() => {
+                    setProblem("")
+                    dock.keepForm(agent.id, null)
+                  }}
+                >
+                  Discard
+                </Button>
+                <Button type="submit" disabled={saving}>
+                  {saving ? "Saving…" : "Save settings"}
+                </Button>
+              </>
+            ) : (
+              saved && <p className="text-sm text-ok">Saved</p>
+            )}
+          </div>
         </div>
       )}
     </form>

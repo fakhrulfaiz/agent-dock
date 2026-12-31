@@ -117,32 +117,53 @@ export function HarnessProgram({ agent }: { agent: Agent }) {
             <Field label="Then, in the folder of a project">
               {() => <Line text={command} />}
             </Field>
-            {updates && (
-              <Field label="Newest version, later">
-                {() => <Line text={`${command} update`} />}
-              </Field>
-            )}
-            <Field label="Uninstall">
-              {() => <Line text={`${command} uninstall`} />}
-            </Field>
-            <Field label="In an editor or another host, over ACP">
-              {() => <Line text={`${command} acp`} />}
-            </Field>
-            <Field label="Without uv, first: Linux and macOS">
-              {() => (
-                <Line text="curl -LsSf https://astral.sh/uv/install.sh | sh" />
-              )}
-            </Field>
-            <Field label="Windows">
-              {() => (
-                <Line text='powershell -ExecutionPolicy ByPass -c "irm https://astral.sh/uv/install.ps1 | iex"' />
-              )}
-            </Field>
-            <div className="flex flex-wrap items-center gap-3">
+            <details className="grid gap-3 rounded-lg border bg-well p-3">
+              <summary className="cursor-pointer text-xs font-medium text-muted-foreground">
+                More commands (update, uninstall, ACP)
+              </summary>
+              <div className="mt-3 grid gap-3">
+                {updates && (
+                  <Field label="Newest version, later">
+                    {() => <Line text={`${command} update`} />}
+                  </Field>
+                )}
+                <Field label="Uninstall">
+                  {() => <Line text={`${command} uninstall`} />}
+                </Field>
+                <Field label="In an editor or another host, over ACP">
+                  {() => <Line text={`${command} acp`} />}
+                </Field>
+              </div>
+            </details>
+            <details className="grid gap-3 rounded-lg border bg-well p-3">
+              <summary className="cursor-pointer text-xs font-medium text-muted-foreground">
+                Don&apos;t have uv yet?
+              </summary>
+              <div className="mt-3 grid gap-3">
+                <Field label="Linux and macOS">
+                  {() => (
+                    <Line text="curl -LsSf https://astral.sh/uv/install.sh | sh" />
+                  )}
+                </Field>
+                <Field label="Windows">
+                  {() => (
+                    <Line text='powershell -ExecutionPolicy ByPass -c "irm https://astral.sh/uv/install.ps1 | iex"' />
+                  )}
+                </Field>
+              </div>
+            </details>
+            <div className="flex flex-wrap items-center gap-2">
               <p className="mr-auto text-xs text-muted-foreground">
                 Anybody with this address can download it for {made.minutes}{" "}
                 minutes
               </p>
+              <Button
+                type="button"
+                variant="ghost"
+                onClick={() => setMade(null)}
+              >
+                Back
+              </Button>
               <Button
                 variant="outline"
                 nativeButton={false}
