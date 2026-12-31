@@ -5,7 +5,7 @@ import json
 import httpx
 import pytest
 
-from dock import swaps
+from dock import connections, swaps
 from dock.agents import load_agent
 from fake_provider import KEY, Provider
 from helpers import reply_of
@@ -131,6 +131,39 @@ def test_deepseek_goes_on_after_a_tool_whose_thoughts_are_lost():
     ask = lambda one: swaps.fitted({"model": "x", "tools": [{}], "reasoning_effort": "low", "messages": [{"role": "user", "content": "hi"}, one]}, to)  # noqa: E731
     assert ask(called)["thinking"] == {"type": "disabled"} and "reasoning_effort" not in ask(called)
     assert "thinking" not in ask({**called, "reasoning_content": "Look in the shop"}) and "thinking" not in ask({"role": "assistant", "content": "Hello"})
+
+
+def test_deepseek_thoughts_are_kept_and_put_back():
+    to = swaps.target("deepseek/deepseek-flash")
+    thoughts = connections.Thoughts()
+    # Non-streaming response with reasoning_content + tool_calls
+    collect = connections.ThoughtCollector(thoughts)
+    collect.take_message({"choices": [{"message": {"role": "assistant", "content": None, "reasoning_content": "Check stock first",
+                                                   "tool_calls": [{"id": "call_1", "type": "function", "function": {"name": "stock", "arguments": '{"item": "tea"}'}}]}}]})
+    # Streaming response with split reasoning_content and tool_calls
+    stream = connections.ThoughtCollector(thoughts)
+    stream.take_chunk({"choices": [{"delta": {"reasoning_content": "Look "}}]})
+    stream.take_chunk({"choices": [{"delta": {"reasoning_content": "closer", "tool_calls": [{"index": 0, "id": "call_2", "function": {"name": "price", "arguments": '{"a":'}}]}}]})
+    stream.take_chunk({"choices": [{"delta": {"tool_calls": [{"index": 0, "function": {"arguments": ' 1}'}}]}}]})
+    stream.finish()
+
+    # Exact id match restores reasoning_content and keeps thinking enabled.
+    req1 = {"model": "x", "tools": [{}], "messages": [
+        {"role": "user", "content": "hi"},
+        {"role": "assistant", "content": None, "tool_calls": [{"id": "call_1", "type": "function", "function": {"name": "stock", "arguments": '{"item": "tea"}'}}]},
+        {"role": "tool", "tool_call_id": "call_1", "content": "5"},
+    ]}
+    fitted1 = swaps.fitted(thoughts.put_back(req1), to)
+    assert fitted1["messages"][1]["reasoning_content"] == "Check stock first" and "thinking" not in fitted1
+
+    # Fallback match by (name, canonical arguments) when another provider rewrites the tool call id.
+    req2 = {"model": "x", "tools": [{}], "messages": [
+        {"role": "user", "content": "hi"},
+        {"role": "assistant", "content": None, "tool_calls": [{"id": "rewritten_id", "type": "function", "function": {"name": "price", "arguments": '{"a":1}'}}]},
+        {"role": "tool", "tool_call_id": "rewritten_id", "content": "2"},
+    ]}
+    fitted2 = swaps.fitted(thoughts.put_back(req2), to)
+    assert fitted2["messages"][1]["reasoning_content"] == "Look closer" and "thinking" not in fitted2
 
 
 def test_a_model_name_from_a_variable_is_there(tmp_path):

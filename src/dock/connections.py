@@ -32,6 +32,7 @@ from dock.translating import NoTranslator, Translator
 log = logging.getLogger("dock")
 
 MAX_BODY = 64 * 1024 * 1024
+THOUGHTS_CAP = 200  # per process, in memory only; never saved or logged
 END = re.compile(rb"\r?\n\r?\n")  # of an event in a stream
 # What belongs to one of the two ways only, and what says who asks.
 NOT_SENT = {b"host", b"authorization", b"x-goog-api-key", b"x-api-key", b"cookie", b"accept-encoding", b"content-length", b"connection", b"transfer-encoding", b"expect"}
@@ -116,6 +117,93 @@ class Asked:
     cost: float | None = None  # in US dollars, when the price of its model is known
 
 
+def _thought_keys(tool_calls: list) -> list[tuple]:
+    """By tool call ids first, then by (name, arguments) for providers that rewrite ids."""
+    ids = tuple(tc["id"] for tc in tool_calls if isinstance(tc, dict) and isinstance(tc.get("id"), str) and tc["id"])
+    calls = []
+    for tc in tool_calls:
+        if not isinstance(tc, dict) or not isinstance(fn := tc.get("function"), dict):
+            continue
+        if isinstance(name := fn.get("name"), str) and name:
+            raw = fn.get("arguments")
+            try:
+                args = json.dumps(json.loads(raw) if isinstance(raw, str) else raw, sort_keys=True, ensure_ascii=False)
+            except (ValueError, TypeError):
+                args = str(raw or "")
+            calls.append((name, args))
+    return [*([("ids", ids)] if ids else []), *([("calls", tuple(calls))] if calls else [])]
+
+
+class Thoughts:
+    """DeepSeek's reasoning_content before tool calls, kept in memory for the conversation and never saved or logged."""
+
+    def __init__(self) -> None:
+        self._items: dict[tuple, str] = {}
+
+    def remember(self, tool_calls: list, reasoning: str) -> None:
+        if not tool_calls or not reasoning:
+            return
+        for key in _thought_keys(tool_calls):
+            self._items.pop(key, None)
+            self._items[key] = reasoning
+        while len(self._items) > THOUGHTS_CAP:
+            self._items.pop(next(iter(self._items)))
+
+    def put_back(self, body: dict) -> dict:
+        messages = body.get("messages")
+        if not isinstance(messages, list) or not self._items:
+            return body
+        changed, out = False, []
+        for one in messages:
+            if isinstance(one, dict) and one.get("role") == "assistant" and one.get("tool_calls") and "reasoning_content" not in one:
+                if found := next((self._items[key] for key in _thought_keys(one["tool_calls"]) if key in self._items), None):
+                    one = {**one, "reasoning_content": found}
+                    changed = True
+            out.append(one)
+        return {**body, "messages": out} if changed else body
+
+
+class ThoughtCollector:
+    """Collects reasoning_content and tool_calls from one DeepSeek answer (whole or streamed)."""
+
+    def __init__(self, thoughts: Thoughts) -> None:
+        self.thoughts = thoughts
+        self._parts: list[str] = []
+        self._calls: dict[int, dict] = {}
+
+    def take_message(self, value) -> None:
+        if not isinstance(value, dict) or not (choices := value.get("choices")) or not isinstance(choices[0], dict):
+            return
+        msg = choices[0].get("message")
+        if isinstance(msg, dict) and isinstance(msg.get("reasoning_content"), str) and isinstance(msg.get("tool_calls"), list):
+            self.thoughts.remember(msg["tool_calls"], msg["reasoning_content"])
+
+    def take_chunk(self, value) -> None:
+        if not isinstance(value, dict) or not (choices := value.get("choices")) or not isinstance(choices[0], dict):
+            return
+        delta = choices[0].get("delta")
+        if not isinstance(delta, dict):
+            return
+        if isinstance(text := delta.get("reasoning_content"), str) and text:
+            self._parts.append(text)
+        for tc in delta.get("tool_calls") or ():
+            if not isinstance(tc, dict):
+                continue
+            idx = tc.get("index", 0)
+            entry = self._calls.setdefault(idx, {"id": "", "function": {"name": "", "arguments": ""}})
+            if isinstance(tc.get("id"), str) and tc["id"]:
+                entry["id"] = tc["id"]
+            if isinstance(fn := tc.get("function"), dict):
+                if isinstance(fn.get("name"), str) and fn["name"]:
+                    entry["function"]["name"] += fn["name"]
+                if isinstance(fn.get("arguments"), str) and fn["arguments"]:
+                    entry["function"]["arguments"] += fn["arguments"]
+
+    def finish(self) -> None:
+        if self._parts and self._calls:
+            self.thoughts.remember([self._calls[i] for i in sorted(self._calls)], "".join(self._parts))
+
+
 class Access:
     """What one process of an agent has: a token that works while it lives."""
 
@@ -155,6 +243,7 @@ class Swapped(Access):
         self.key = ""  # there may be several, see `ways`
         self.token = f"dock-{secrets.token_urlsafe(32)}"
         self.asked, self.port, self.total, self.told = [], port, 0, set()
+        self.thoughts = Thoughts()
         self.note: Callable[..., None] | None = None  # for a word to the person
         here = f"http://127.0.0.1:{port}/as"
         self.env = {name: self.token for one in swaps.ASKS.values() for name in one.variables} | dict.fromkeys(swap.held, self.token)
@@ -348,8 +437,11 @@ class PassThrough:
         key = access.value_of(answers.variable) if answers.variable else "none"
         if not key:
             return await refuse(send, 403, f"{to} needs {answers.variable}")
+        if to.provider == "deepseek":
+            value = access.thoughts.put_back(value)
+        collect = ThoughtCollector(access.thoughts) if to.provider == "deepseek" else None
         scope = {"method": "POST", "headers": [(b"content-type", b"application/json")], "query_string": b""}
-        await self._pass_on(access, scope, "/chat/completions", json.dumps(swaps.fitted(value, to)).encode(), send, Way(answers.name, answers.address(to.provider), key))
+        await self._pass_on(access, scope, "/chat/completions", json.dumps(swaps.fitted(value, to)).encode(), send, Way(answers.name, answers.address(to.provider), key), collect)
 
     async def _translate(self, access: Swapped, to: swaps.Target, form: str, path: str, value: dict, send) -> None:
         """Through LiteLLM, which asks us with a token for this request only."""
@@ -384,7 +476,7 @@ class PassThrough:
 
     # ---------- to a provider ----------
 
-    async def _pass_on(self, access: Access, scope, path: str, body: bytes, send, way: Way | None = None) -> None:
+    async def _pass_on(self, access: Access, scope, path: str, body: bytes, send, way: Way | None = None, collect: ThoughtCollector | None = None) -> None:
         way = way or Way(access.provider.name, access.address, access.key, access.provider.header)
         name = way.name
         asked, reserved, guess = Asked(), None, 0
@@ -425,7 +517,10 @@ class PassThrough:
                         guess = received = 0
                         whole = whole.replace(way.key.encode(), b"***") if way.key else whole
                     else:
-                        asked.tokens = tokens_in(parsed(whole))
+                        body_val = parsed(whole)
+                        asked.tokens = tokens_in(body_val)
+                        if collect is not None:
+                            collect.take_message(body_val)
                     settle()
                     await send(start)
                     await send({"type": "http.response.body", "body": whole})
@@ -435,13 +530,17 @@ class PassThrough:
                 pieces = events(answer.aiter_bytes()) if "event-stream" in kind else answer.aiter_bytes()
                 async for piece in pieces:
                     received += len(piece)
-                    if b"sage" in piece and "event-stream" in kind:
+                    if "event-stream" in kind and (b"sage" in piece or (collect is not None and (b"reasoning_content" in piece or b"tool_calls" in piece))):
                         value = parsed(b"".join(line[5:].strip() for line in piece.splitlines() if line.startswith(b"data:")))
-                        if tokens := tokens_in(value):
+                        if collect is not None:
+                            collect.take_chunk(value)
+                        if b"sage" in piece and (tokens := tokens_in(value)):
                             asked.tokens = tokens  # Gemini tells the sum so far with each piece
                             if added and value.get("choices") == []:
                                 continue  # the agent did not ask for it
                     await send({"type": "http.response.body", "body": piece, "more_body": True})
+                if collect is not None:
+                    collect.finish()
                 settle()
                 await send({"type": "http.response.body", "body": b""})
         except httpx.HTTPError as error:
