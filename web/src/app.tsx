@@ -21,6 +21,7 @@ import { Connect } from "@/components/connect"
 import { CodeTab } from "@/components/code-tab"
 import { GraphView } from "@/components/graph-view"
 import { KeysPage } from "@/components/keys"
+import { FirstStart } from "@/components/first-start"
 import { NewAgentForm } from "@/components/new-agent-form"
 import { OtherParts } from "@/components/parts"
 import { Publish } from "@/components/publish"
@@ -131,14 +132,14 @@ export function App() {
     <KeysPage />
   ) : page === "activity" ? (
     <Activity />
+  ) : loaded && !gone && !agents.length && canEdit ? (
+    <FirstStart />
   ) : (
     <p className="p-4 text-sm text-muted-foreground">
       {gone && agents.length
         ? "This agent is not here."
         : loaded
-          ? canEdit
-            ? "No agents yet. Make one with New."
-            : "No agents yet."
+          ? "No agents yet."
           : lost || "Loading…"}
     </p>
   )
