@@ -1015,3 +1015,144 @@ def test_compact_command_and_handoff(made, tmp_path):
             await session.close()
 
     asyncio.run(play())
+
+
+def test_plan_mode_command_and_status_bar(made, tmp_path):
+    """/plan, /plan on, /plan off toggle session.plan_mode, print status notes, and show [PLAN] in status bar."""
+    from textual.widgets import Static
+
+    project = tmp_path / "project"
+    state = tmp_path / "state"
+    terminal.Trusted(state / "trusted.json").add(project)
+
+    async def until(pilot, found, seconds=10):
+        end = time.monotonic() + seconds
+        while not (value := found()):
+            assert time.monotonic() < end
+            await pilot.pause(0.02)
+        return value
+
+    async def play() -> None:
+        app = Program("Reviewer", tmp_path / "agents", "helper", project, state)
+
+        async def fake_ready():
+            return None
+
+        app.session.ready = fake_ready
+
+        async with app.run_test(size=(100, 30)) as pilot:
+            async def say(text: str) -> None:
+                app.query_one(Prompt).text = text
+                app.query_one(Prompt).focus()
+                await pilot.press("enter")
+
+            idle = lambda: app.since is None and app.asking is None
+            await until(pilot, idle)
+            assert app.session.plan_mode is False
+            assert "[PLAN]" not in str(app.query_one("#status", Static).render())
+
+            # Toggle on with /plan
+            await say("/plan")
+            await until(pilot, lambda: idle() and app.session.plan_mode is True)
+            assert "[PLAN]" in str(app.query_one("#status", Static).render())
+            assert "Plan mode is on — read-only (no edits or commands)" in "\n".join(str(one.render()) for one in app.query("#talk Label"))
+
+            # Toggle off with /plan
+            await say("/plan")
+            await until(pilot, lambda: idle() and app.session.plan_mode is False)
+            assert "[PLAN]" not in str(app.query_one("#status", Static).render())
+            assert "Plan mode is off" in "\n".join(str(one.render()) for one in app.query("#talk Label"))
+
+            # Explicit /plan on and /plan off
+            await say("/plan on")
+            await until(pilot, lambda: idle() and app.session.plan_mode is True)
+            assert "[PLAN]" in str(app.query_one("#status", Static).render())
+
+            await say("/plan off")
+            await until(pilot, lambda: idle() and app.session.plan_mode is False)
+            assert "[PLAN]" not in str(app.query_one("#status", Static).render())
+
+            # Invalid argument leaves state unchanged and prints usage
+            await say("/plan maybe")
+            await until(pilot, lambda: idle() and any("Use /plan, /plan on, or /plan off" in str(one.render()) for one in app.query("#talk Label")))
+            assert app.session.plan_mode is False
+
+    asyncio.run(play())
+
+
+def test_plan_mode_prompt_prefix_and_auto_deny(made, tmp_path, monkeypatch):
+    """plan_mode prepends read-only instruction in Session.say() and auto-denies mutating actions without prompting."""
+    project = tmp_path / "project"
+    state = tmp_path / "state"
+    terminal.Trusted(state / "trusted.json").add(project)
+    # Configure harness with may.change: allow to verify DOCK_PLAN_MODE still enforces read-only
+    harness_yaml = tmp_path / "agents/helper/harness.yaml"
+    harness_yaml.write_text("may:\n  change: allow\n", encoding="utf-8")
+
+    async def until(pilot, found, seconds=30):
+        end = time.monotonic() + seconds
+        while not (value := found()):
+            assert time.monotonic() < end, [str(one.render())[:200] for one in pilot.app.query("#talk Static")][-8:]
+            await pilot.pause(0.05)
+        return value
+
+    async def play() -> None:
+        # 1. Unit check: Session.say() adds prefix only when plan_mode=True and preserves clean chat.said
+        async def yes(*_) -> bool:
+            return True
+
+        session = terminal.Session(tmp_path / "agents", "helper", project, state, yes, yes)
+        try:
+            last = [event async for event in session.say("hello normal")][-1]
+            assert last["type"] == "done"
+            assert made.told() == "hello normal"
+            assert session.chat.said[0] == {"who": "you", "text": "hello normal"}
+
+            session.plan_mode = True
+            last = [event async for event in session.say("inspect code")][-1]
+            assert last["type"] == "done"
+            assert made.told().startswith("[Plan mode: read-only.")
+            assert made.told().endswith("inspect code")
+            assert session.chat.said[2] == {"who": "you", "text": "inspect code"}
+        finally:
+            await session.close()
+
+        # 2. Program.answer() auto-denies mutating tools without prompting, even if free/allowed_commands is set
+        app = Program("Reviewer", tmp_path / "agents", "helper", project, state)
+        app.session.plan_mode = True
+        app.free |= {"write_file", "edit_file"}
+        app.session.allowed_commands.add(project, "rm -rf /tmp/x")
+        for tool_name, args in (
+            ("write_file", {"file_path": "/a.txt", "content": "x"}),
+            ("edit_file", {"file_path": "/a.txt", "old_string": "x", "new_string": "y"}),
+            ("delete", {"file_path": "/a.txt"}),
+            ("execute", {"command": "rm -rf /tmp/x"}),
+        ):
+            reply = await app.answer({"type": "interrupt", "actions": [{"name": tool_name, "args": args}]})
+            assert reply == terminal.PLAN_DENY_REASON
+            assert app.asking is None
+
+        # 3. Full TUI + worker integration: /plan on blocks write_file even when harness.yaml has may.change: allow
+        # Temporarily clear PLAN_PREFIX so fake_provider's `text.startswith("use ")` trigger fires the tool call
+        monkeypatch.setattr(terminal, "PLAN_PREFIX", "")
+        app2 = Program("Reviewer", tmp_path / "agents", "helper", project, state)
+        async with app2.run_test(size=(120, 40)) as pilot:
+            async def say(text: str) -> None:
+                app2.query_one(Prompt).text = text
+                app2.query_one(Prompt).focus()
+                await pilot.press("enter")
+
+            idle = lambda: app2.since is None and app2.asking is None
+            await until(pilot, lambda: idle() and app2.session.worker, 90)
+
+            await say("/plan on")
+            await until(pilot, lambda: idle() and app2.session.plan_mode is True)
+
+            await say('use write_file {"file_path": "/blocked.txt", "content": "nope"}')
+            await until(pilot, lambda: terminal.PLAN_DENY_REASON in made.told())
+            assert not (project / "blocked.txt").exists()
+            assert app2.asking is None
+            await pilot.press("escape")
+            await until(pilot, idle)
+
+    asyncio.run(play())

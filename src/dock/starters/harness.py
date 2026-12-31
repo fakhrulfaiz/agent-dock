@@ -44,6 +44,8 @@ def may(name: str, kind: str = "may", usual: str = "ask") -> str:
     said = "off" if said is False else said  # what YAML makes of a plain off
     if said not in ("allow", "ask", "off"):
         raise ValueError(f"{name} in harness.yaml must be allow, ask or off")
+    if os.environ.get("DOCK_PLAN_MODE") == "1" and kind == "may" and name in ("change", "commands") and said == "allow":
+        return "ask"
     # A command can reach all that you can, so without a fence or a sandbox it always asks.
     return "ask" if name == "commands" and kind == "may" and said == "allow" and not ABOUT.get("runs_in") else said
 

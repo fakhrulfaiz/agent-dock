@@ -25,7 +25,7 @@ from dock.keys import keys
 from dock.process import AgentError
 from dock.limits import dollars
 from dock.prices import AS_OF, prices
-from dock.terminal import CHANGES, WORDS, Chat, Session, Trusted, changed_text, custom_commands, list_runtime_skills, project_files, run_custom_command, told
+from dock.terminal import CHANGES, PLAN_DENIED, PLAN_DENY_REASON, WORDS, Chat, Session, Trusted, changed_text, custom_commands, list_runtime_skills, project_files, run_custom_command, told
 
 MARKS = {"completed": "✓", "in_progress": "▸", "pending": "·"}
 ACCENTS = {"blue": "#3b82f6", "green": "#22c55e", "amber": "#f59e0b", "purple": "#a855f7", "coral": "#f97316", "teal": "#14b8a6"}
@@ -36,6 +36,7 @@ COMMANDS = {
     "allow": "Commands always allowed in this folder: /allow, or /allow clear", "jobs": "Background commands: /jobs, /jobs start <cmd>, /jobs read <id>, /jobs stop <id>",
     "runs": "Send chats and cost to Agent dock Runs: /runs on, or /runs off",
     "skills": "List active skills",
+    "plan": "Toggle read-only plan mode (no edits or commands)",
     "key": "Set a key again", "side": "Show or hide the plan", "help": "Keys and commands", "exit": "Leave",
 }
 HELP = """**Enter** sends, **Ctrl+J** makes a new line, **Up** brings back what you wrote. Type **`@`** to attach a file or picture.
@@ -311,7 +312,11 @@ class Program(App):
             words = f"{self.doing or 'Thinking'}… {int(time.monotonic() - self.since)}s, Esc stops"
         else:
             words = ""
-        status_text = Text(" · ".join(filter(None, (words, used))))
+        status_text = Text()
+        if self.session.plan_mode:
+            status_text.append("[PLAN]", style="bold yellow")
+            status_text.append(" · ")
+        status_text.append(" · ".join(filter(None, (words, used))))
         if self.context_pct is not None:
             status_text.append(" · ")
             status_text.append(f"context {self.context_pct}%", style="yellow" if self.context_pct >= 80 else "")
@@ -542,6 +547,8 @@ class Program(App):
     async def answer(self, event: dict) -> str:
         """What the person says to a question of the agent."""
         actions = event.get("actions") or []
+        if self.session.plan_mode and any(one.get("name") in PLAN_DENIED for one in actions):
+            return PLAN_DENY_REASON
         def auto(one: dict) -> bool:
             if one["name"] in self.free:
                 return True
@@ -871,6 +878,22 @@ class Program(App):
                     for one in active
                 ]
                 await self.note("\n".join(lines))
+        elif name == "plan":
+            arg = rest.lower()
+            if arg in ("on", "yes", "true"):
+                self.session.plan_mode = True
+            elif arg in ("off", "no", "false"):
+                self.session.plan_mode = False
+            elif not arg:
+                self.session.plan_mode = not self.session.plan_mode
+            else:
+                await self.note("Use /plan, /plan on, or /plan off", True)
+                return
+            await self.note(
+                "Plan mode is on — read-only (no edits or commands)"
+                if self.session.plan_mode
+                else "Plan mode is off"
+            )
         elif name == "key":
             for one in agent.variables:
                 if await self.key(one) and self.session.worker:

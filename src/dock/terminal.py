@@ -40,6 +40,9 @@ log = logging.getLogger("dock")
 WORDS = {"read_file": "Read", "write_file": "Write", "edit_file": "Edit", "delete": "Delete", "execute": "Run", "ls": "List", "glob": "Find", "grep": "Search", "write_todos": "Plan",
          "start_background": "Run in background", "list_background": "Background jobs", "read_background": "Read job", "stop_background": "Stop job"}
 CHANGES = {"write_file", "edit_file"}  # that a person may allow for a whole chat
+PLAN_DENIED = {"write_file", "edit_file", "delete", "execute", "start_background"}
+PLAN_DENY_REASON = "Plan mode is on — read-only. Tell the user your plan instead of making changes."
+PLAN_PREFIX = "[Plan mode: read-only. Inspect files and propose a clear plan; do not modify files or run commands.]\n\n"
 REFUSED = "The person did not allow this. Do not try it again in another way"
 SKIP_DIRS = {".git", "node_modules", ".venv", "venv", "__pycache__", ".mypy_cache", ".pytest_cache", ".ruff_cache", ".tox", "dist", "build", ".next"}
 SECRET_FILE = re.compile(r"\.env(?!\.(example|sample|template)$)(\..+)?$|.*\.(pem|key|p12|pfx|jks|keystore|kdbx)$|id_(rsa|dsa|ecdsa|ed25519)$|credentials(\..*)?$|\.(netrc|npmrc|pypirc|git-credentials)$", re.IGNORECASE)
@@ -441,6 +444,8 @@ class Session:
         self.runs = RunsReport(state / "runs.json", runs)
         self.taken: list[str] = []  # files that were put back, of which the agent does not know yet
         self.handoff: str | None = None  # compacted summary carried into the next turn
+        self.plan_mode: bool = False
+        self._plan_mode_env: bool = False
 
     def agent(self) -> Agent:
         """As its files are now, working in the folder of the person."""
@@ -466,7 +471,7 @@ class Session:
         agent = self.agent()
         extra_skills = extra_skill_dirs(self.state, self.folder)
         extra_skills_env = os.pathsep.join(str(p) for p in extra_skills)
-        if self.worker and self.worker.alive and self.worker.version == agent.fingerprint() and self._extra_skills_env == extra_skills_env:
+        if self.worker and self.worker.alive and self.worker.version == agent.fingerprint() and self._extra_skills_env == extra_skills_env and self._plan_mode_env == self.plan_mode:
             return self.worker
         if self.worker:
             await self.worker.stop()
@@ -480,7 +485,10 @@ class Session:
         }
         if extra_skills_env:
             extra_env["DOCK_EXTRA_SKILLS"] = extra_skills_env
+        if self.plan_mode:
+            extra_env["DOCK_PLAN_MODE"] = "1"
         self._extra_skills_env = extra_skills_env
+        self._plan_mode_env = self.plan_mode
         await self.worker.start(
             self.state / f"{agent.id}.sqlite3",
             extra_env=extra_env,
@@ -516,6 +524,8 @@ class Session:
             message, self.taken = f"{message}\n\n(I took back what you did last, so these files are as they were before: {', '.join(self.taken)})", []
         if not resume and self.handoff:
             message, self.handoff = f"[Compacted conversation summary]\n{self.handoff}\n\n[User message]\n{message}", None
+        if not resume and self.plan_mode:
+            message = f"{PLAN_PREFIX}{message}"
         run_id = self.run_id = str(uuid.uuid4())
         attached_files = [] if resume else await _prepare_files(worker, run_id, self.folder, message, files)
         started = time.time()
