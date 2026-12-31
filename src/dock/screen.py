@@ -24,7 +24,7 @@ from dock.files import FileProblem
 from dock.keys import keys
 from dock.process import AgentError
 from dock.limits import dollars
-from dock.prices import prices
+from dock.prices import AS_OF, prices
 from dock.terminal import CHANGES, WORDS, Chat, Session, Trusted, changed_text, told
 
 MARKS = {"completed": "✓", "in_progress": "▸", "pending": "·"}
@@ -610,8 +610,13 @@ class Program(App):
                 await self.note(str(problem), True)
                 return
             limit, known = self.session.purse.limit, prices.of(model)
-            about = f"{known.input:g} in, {known.output:g} out" if known else "not known"
-            await self.note(f"Limit of each chat: {f'${dollars(limit)}' if limit else 'none'}. Price of {model}: {about}{', US dollars for a million tokens' if known else '. /price sets it'}", bool(limit and not known))
+            if known:
+                cached = f", {known.cached:g} cached" if known.cached is not None else ""
+                when = f" (as of {AS_OF})" if prices.custom(model) is None else ""
+                about = f"{known.input:g} in, {known.output:g} out{cached}, US dollars for a million tokens{when}"
+            else:
+                about = "not known. /price sets it"
+            await self.note(f"Limit of each chat: {f'${dollars(limit)}' if limit else 'none'}. Price of {model}: {about}", bool(limit and not known))
         elif name == "key":
             for one in agent.variables:
                 if await self.key(one) and self.session.worker:

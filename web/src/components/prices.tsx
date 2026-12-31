@@ -1,12 +1,18 @@
-// What models cost, as a person typed it. agent-dock has no list of its own, as prices change.
-import { PencilIcon, PlusIcon, Trash2Icon } from "lucide-react"
+// What models cost. Usual models ship with their prices as of a date; a person's price counts first.
+import { ChevronRightIcon, PencilIcon, PlusIcon, Trash2Icon } from "lucide-react"
 import { useEffect, useState } from "react"
 
 import { Card, Field, Problem } from "@/components/form"
 import { Button } from "@/components/ui/button"
+import {
+  Collapsible,
+  CollapsibleContent,
+  CollapsibleTrigger,
+} from "@/components/ui/collapsible"
 import { Input } from "@/components/ui/input"
 import { get, messageOf, send } from "@/lib/api"
 import { dock } from "@/lib/dock"
+import { cn } from "@/lib/utils"
 
 type Price = {
   model: string
@@ -15,13 +21,20 @@ type Price = {
   cached: number | null
   from: "page" | "start"
 }
-type Listed = { prices: Price[]; unknown: string[] }
+type Shipped = Omit<Price, "from">
+type Listed = {
+  prices: Price[]
+  unknown: string[]
+  shipped?: Shipped[]
+  as_of?: string
+}
 
 const NOTE = "US dollars for a million tokens"
 
 export function Prices() {
   const [listed, setListed] = useState<Listed | null>(null)
   const [editing, setEditing] = useState<string | null>(null) // a model, or "" for a new one
+  const [showShipped, setShowShipped] = useState(false)
   const [problem, setProblem] = useState("")
   useEffect(() => {
     get<Listed>("/prices").then(setListed, (e) => setProblem(messageOf(e)))
@@ -123,8 +136,59 @@ export function Prices() {
           ))}
         </ul>
       )}
-      {listed && !listed.prices.length && !missing.length && (
+      {listed && !listed.prices.length && !missing.length && !listed.shipped?.length && (
         <p className="text-sm text-muted-foreground">No prices yet</p>
+      )}
+      {listed && listed.shipped && listed.shipped.length > 0 && (
+        <Collapsible open={showShipped} onOpenChange={setShowShipped}>
+          <CollapsibleTrigger className="flex items-center gap-1.5 text-sm text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring">
+            <ChevronRightIcon
+              aria-hidden
+              className={cn(
+                "size-4 shrink-0 transition-transform",
+                showShipped && "rotate-90"
+              )}
+            />
+            Built-in prices{listed.as_of ? ` · ${listed.as_of}` : ""}
+          </CollapsibleTrigger>
+          <CollapsibleContent className="pt-2">
+            <ul className="divide-y rounded-lg bg-well">
+              {listed.shipped.map((price) => (
+                <li key={price.model} className="grid gap-2 px-3 py-2.5">
+                  <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+                    <div className="min-w-0 flex-1 basis-56">
+                      <p className="font-mono text-xs leading-5 font-medium wrap-anywhere">
+                        {price.model}
+                      </p>
+                      <p className="text-xs text-muted-foreground tabular-nums">
+                        ${price.input} in, ${price.output} out
+                        {price.cached !== null && `, $${price.cached} cached`}
+                      </p>
+                    </div>
+                    {dock.canEdit && editing !== price.model && (
+                      <Button
+                        title="Change"
+                        variant="outline"
+                        size="icon-sm"
+                        aria-label={`Change the price of ${price.model}`}
+                        onClick={() => setEditing(price.model)}
+                      >
+                        <PencilIcon />
+                      </Button>
+                    )}
+                  </div>
+                  {editing === price.model && (
+                    <PriceForm
+                      price={price}
+                      onSave={(body) => change("PUT", body)}
+                      onClose={() => setEditing(null)}
+                    />
+                  )}
+                </li>
+              ))}
+            </ul>
+          </CollapsibleContent>
+        </Collapsible>
       )}
       {dock.canEdit &&
         listed &&
@@ -155,7 +219,7 @@ const KINDS = [
 
 function PriceForm(props: {
   model?: string // known, so only its price is asked
-  price?: Price
+  price?: Shipped
   onSave: (body: object) => Promise<void>
   onClose: () => void
 }) {

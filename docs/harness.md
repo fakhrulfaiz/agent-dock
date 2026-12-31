@@ -104,7 +104,7 @@ If the command is not found, run `uv tool update-shell` and open a new terminal.
 
 ### What it may cost
 
-The line at the bottom shows what the chat has cost, when the model has a [price](limits.md). Prices go along from Agent dock; `/price 0.3 0.5 0.03` sets one there, in US dollars for a million tokens
+The line at the bottom shows what the chat has cost, when the model has a [price](limits.md). Usual models ship with their prices (with their date), and any prices you set in Agent dock go along; `/price 0.3 1.2 0.006` sets or overrides one there, in US dollars for a million tokens
 of input, output and cached input.
 
 - `/limit` holds for each chat, also with `-p` and `acp`, and is remembered. It is checked after each answer of the model, so the last one can go a little over it.

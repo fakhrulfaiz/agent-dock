@@ -15,7 +15,7 @@ from dock import harness, kinds, limits, product, speaks, spending, terminal
 from dock.agents import load_agent
 from dock.files import FileProblem
 from dock.keys import keys
-from dock.prices import prices
+from dock.prices import AS_OF, prices
 from dock.screen import Ask, Program, Prompt
 from fake_provider import KEY, Provider
 
@@ -220,6 +220,57 @@ def test_undo_and_a_limit(made, tmp_path):
     assert (spending.amount("$2,5"), spending.amount("off"), spending.price("0.3/0.5")) == (2.5, None, {"input": 0.3, "output": 0.5})
     with pytest.raises(ValueError):
         spending.amount("much")
+
+
+def test_shipped_prices_work_in_a_new_cli(made, tmp_path):
+    """A new CLI with a usual model shows its cost and /limit 0.10 works with nothing typed first; /price overrides it."""
+    project = tmp_path / "project"
+    (tmp_path / "state").mkdir()
+    about_file = tmp_path / "agents/helper/agent.yaml"
+    about_file.write_text(about_file.read_text(encoding="utf-8").replace("model: small", "model: deepseek-flash"), encoding="utf-8")
+    prices.open(tmp_path / "state")
+    limits.book.open(tmp_path / "state")
+
+    async def until(pilot, found, seconds=30):
+        end = time.monotonic() + seconds
+        while not (value := found()):
+            assert time.monotonic() < end, [str(one.render())[:200] for one in pilot.app.query("#talk Static")][-8:]
+            await pilot.pause(0.05)
+        return value
+
+    async def play() -> None:
+        app = Program("Reviewer", tmp_path / "agents", "helper", project, tmp_path / "state")
+        async with app.run_test(size=(120, 40)) as pilot:
+            async def say(text: str) -> None:
+                app.query_one(Prompt).text = text
+                app.query_one(Prompt).focus()
+                await pilot.press("enter")
+
+            idle = lambda: app.since is None and app.asking is None
+            await until(pilot, lambda: app.asking)
+            await pilot.press("enter")  # trust folder
+            await until(pilot, lambda: idle() and app.session.worker, 90)
+
+            await say("/limit 0.10")
+            await until(pilot, lambda: any(f"as of {AS_OF}" in str(one.render()) for one in app.query("#talk Label")))
+            assert app.session.purse.limit == 0.1
+
+            await say("hello")
+            await until(pilot, lambda: idle() and app.session.chat.paid > 0)
+            status = str(app.query_one("#status").render())
+            assert "<$0.01" in status and "of $0.10" in status
+
+            # A person's /price counts first and overrides the shipped price.
+            await say("/price 100000 0")
+            await until(pilot, lambda: any("100000 in, 0 out" in str(one.render()) and f"as of {AS_OF}" not in str(one.render()) for one in app.query("#talk Label")))
+            await say("again")
+            await until(pilot, lambda: idle() and any("reached its limit of $0.10" in str(one.render()) for one in app.query("#talk Label")))
+
+    try:
+        asyncio.run(play())
+    finally:
+        limits.book.close()
+        prices.__init__()
 
 
 def test_a_host_talks_to_it_over_acp(made, tmp_path):

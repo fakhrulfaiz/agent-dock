@@ -7,7 +7,7 @@ import pytest
 
 from dock.ledger import CUT_OFF
 from dock.limits import Book, Full, Gate, Limits, read
-from dock.prices import Price, Prices, typed
+from dock.prices import AS_OF, SHIPPED, Price, Prices, typed
 from fake_provider import KEY
 from helpers import reply_of, said, state_of, wait_until, write_agent
 from samples import write_sample
@@ -114,12 +114,16 @@ def test_a_budget_in_money(function, provider, tmp_path):
     warning = lambda: dock.http.get("/agents").json()["agents"][0]["warning"]  # noqa: E731
     unknown = dock.send("sample", "c", "whole")
     assert said(unknown) == "There is no price for the model m, so the limit in money of Sample cannot be checked. Set the price under Keys and accounts"
-    assert provider.asked == [] and dock.http.get("/prices").json() == {"prices": [], "unknown": ["m"]}
+    assert provider.asked == []
+    listed = dock.http.get("/prices").json()
+    assert (listed["prices"], listed["unknown"], listed["as_of"]) == ([], ["m"], AS_OF)
+    assert any(one["model"] == "deepseek-flash" for one in listed["shipped"])
 
     # Of 7 tokens asked 2 were known already. 5 × 1000 + 2 × 100 + 3 × 5000, for a million.
     price = {"model": "m", "input": 1000, "output": 5000, "cached": 100}
     assert dock.http.put("/prices", json=price).status_code == 200
-    assert dock.http.get("/prices").json() == {"prices": [{**price, "from": "page"}], "unknown": []}
+    listed = dock.http.get("/prices").json()
+    assert (listed["prices"], listed["unknown"]) == ([{**price, "from": "page"}], [])
     assert reply_of(dock.send("sample", "c", "whole")) == "Hello there"
     assert last_run(dock)["spent"]["cost"] == {"amount": 0.0202, "currency": "USD"}
     assert round(dock.http.get("/agents/sample/inside").json()["limits"]["paid"], 6) == 0.0202 and warning() is None
@@ -146,6 +150,27 @@ def test_a_model_is_found_by_its_other_names(tmp_path, monkeypatch):
     assert prices.of("models/gpt-x") == Price(3, 4) and prices.of("gpt-x").cost({"input_tokens": 1_000_000, "output_tokens": 500_000, "cached_tokens": 400_000}) == 5
     with pytest.raises(ValueError, match="DOCK_PRICES"):
         typed("deepseek-flash=cheap")
+
+
+def test_shipped_prices_and_precedence(tmp_path, monkeypatch):
+    monkeypatch.delenv("DOCK_PRICES", raising=False)
+    book = Prices()
+    book.open(tmp_path)
+    shipped = SHIPPED["deepseek-flash"]
+    assert [book.of(name) for name in ("deepseek-flash", "deepseek/deepseek-flash", "deepseek-flash-2026-08-01")] == [shipped] * 3
+    assert book.custom("deepseek-flash") is None
+    assert "deepseek-flash" in {one["model"] for one in book.listed()["shipped"]}
+
+    monkeypatch.setenv("DOCK_PRICES", "deepseek-flash=0.15/0.6/0.003")
+    book.open(tmp_path)
+    assert book.of("deepseek-flash-2026-08-01") == Price(0.15, 0.6, 0.003)
+    assert book.custom("deepseek-flash") == Price(0.15, 0.6, 0.003)
+    assert "deepseek-flash" not in {one["model"] for one in book.listed()["shipped"]}
+
+    book.put("deepseek-flash", {"input": 0.2, "output": 0.8, "cached": 0.004})
+    assert book.of("deepseek/deepseek-flash") == Price(0.2, 0.8, 0.004)
+    book.remove("deepseek-flash")
+    assert book.of("deepseek-flash") == Price(0.15, 0.6, 0.003)
 
 
 def test_money_without_a_connection(server, tmp_path):

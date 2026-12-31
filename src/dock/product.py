@@ -96,7 +96,7 @@ def made(agent: Agent, command: str, memory: bool = False, update: dict | None =
         inside = file.relative_to(ours)
         if file.is_file() and inside.parts[0] not in LEFT_OUT and "__pycache__" not in inside.parts:
             contents[f"dock/{inside.as_posix()}"] = file.read_bytes()
-    costs = {name: asdict(price) for name in filter(None, (agent.model, *agent.models)) if (price := prices.of(name))}
+    costs = {name: asdict(price) for name in filter(None, (agent.model, *agent.models)) if (price := prices.custom(name))}
     about = {"id": agent.id, "command": command, "name": agent.name, "prices": costs}
     mark = hashlib.sha256(json.dumps([about, requirements(), sorted((path, hashlib.sha256(data).hexdigest()) for path, data in contents.items())]).encode()).hexdigest()
     contents[f"{module}/about.json"] = json.dumps({**about, "version": version, "mark": mark, "update": update}, ensure_ascii=False).encode()
@@ -312,7 +312,7 @@ def main(package: Path) -> None:
     unlock(home)
     limits.book.open(settings.state_dir)
     prices.open(settings.state_dir)
-    prices.given |= {name: read_price(price) for name, price in about["prices"].items()}  # one that is set here counts first
+    prices.given = {**{name: read_price(price) for name, price in about["prices"].items()}, **prices.given}  # DOCK_PRICES and /price count first
     trusted = Trusted(settings.state_dir / "trusted.json")
     if options.message == "acp":
         import logging
