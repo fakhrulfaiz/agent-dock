@@ -11,6 +11,7 @@ import base64
 import binascii
 import json
 import re
+import sqlite3
 import time
 from collections import deque
 from collections.abc import Callable
@@ -30,6 +31,7 @@ STORES = {
     "Milvus": r"pymilvus|langchain_milvus|MilvusClient", "Chroma": r"chromadb|langchain_chroma|\bChroma\b", "Qdrant": r"qdrant_client|langchain_qdrant",
     "FAISS": r"\bfaiss\b|\bFAISS\b", "LanceDB": r"lancedb", "Weaviate": r"\bweaviate\b", "Pinecone": r"\bpinecone\b|langchain_pinecone",
     "Neo4j": r"\bneo4j\b|Neo4jGraph|langchain_neo4j", "pgvector": r"pgvector|PGVector", "Elasticsearch": r"elasticsearch", "Memory": r"InMemoryVectorStore|DocArrayInMemorySearch",
+    "Memory store": r"\b(?:runtime\.store|BaseStore|AsyncSqliteStore|InMemoryStore)\b",
 }
 SOURCES = {
     "arXiv": r"\barxiv\b|ArxivLoader", "Wikipedia": r"\bwikipedia\b|WikipediaLoader", "Web pages": r"WebBaseLoader|RecursiveUrlLoader|FireCrawlLoader|trafilatura",
@@ -81,8 +83,57 @@ def found(agent) -> dict:
     return result
 
 
-def has(agent) -> bool:
-    return agent.data is not None or agent.kind.code and bool(found(agent)["stores"])
+def store_file(state_dir: Path, agent) -> Path:
+    """Where an agent's persistent key-value memory store lives (SQLite)."""
+    base = agent.walls.data / "data" if getattr(agent, "fenced", False) and getattr(agent, "walls", None) else state_dir
+    return base / f"{agent.id}.store.sqlite3"
+
+
+def memory(state_dir: Path, agent, limit: int = 200) -> list[dict]:
+    """Saved items from an agent's SQLite store, newest first."""
+    path = store_file(state_dir, agent)
+    if not path.is_file():
+        return []
+    try:
+        conn = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
+        try:
+            rows = conn.execute("SELECT prefix, key, value, updated_at FROM store ORDER BY updated_at DESC LIMIT ?", (limit,)).fetchall()
+        finally:
+            conn.close()
+    except sqlite3.Error:
+        return []
+    items = []
+    for prefix, key, raw, updated in rows:
+        text = raw.decode("utf-8", "replace") if isinstance(raw, bytes) else str(raw)
+        try:
+            value = json.loads(text)
+        except ValueError:
+            value = text
+        items.append({"namespace": prefix, "key": key, "value": value, "updated": updated})
+    return items
+
+
+def forget(state_dir: Path, agent, namespace: str | None = None, key: str | None = None) -> None:
+    """Deletes one item from the store, or all of them when neither namespace nor key is given."""
+    path = store_file(state_dir, agent)
+    if not path.is_file():
+        return
+    try:
+        conn = sqlite3.connect(path)
+        try:
+            if namespace is not None and key is not None:
+                conn.execute("DELETE FROM store WHERE prefix = ? AND key = ?", (namespace, key))
+            else:
+                conn.execute("DELETE FROM store")
+            conn.commit()
+        finally:
+            conn.close()
+    except sqlite3.Error as error:
+        raise FileProblem(f"Could not update the store: {error}") from None
+
+
+def has(agent, state_dir: Path | None = None) -> bool:
+    return agent.data is not None or (agent.kind.code and bool(found(agent)["stores"])) or (state_dir is not None and bool(memory(state_dir, agent, limit=1)))
 
 
 def kept(directory: Path) -> list[dict]:
@@ -132,6 +183,7 @@ class Loader:
             **found(agent), "about": said.about, "load": said.load, "takes_files": said.files, "kept": kept(agent.code), "last": last,
             "files": [{"name": one.name, "size": one.stat().st_size} for one in sorted(folder.iterdir()) if one.is_file()] if folder.is_dir() else [],
             "job": {"state": job.state, "problem": job.problem, "log": list(job.lines)} if job else None,
+            "memory": memory(self.state_dir, agent), "has_store": store_file(self.state_dir, agent).is_file(),
         }
 
     def busy(self, agent_id: str) -> bool:

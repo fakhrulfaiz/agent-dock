@@ -430,7 +430,21 @@ class Adapter:
         self._saver_context = AsyncSqliteSaver.from_conn_string(config["checkpoint"])
         saver = await self._saver_context.__aenter__()
         await saver.setup()
-        self.graph = compiled.copy({"checkpointer": saver})  # with all else that it was compiled with, such as its store
+        updates = {"checkpointer": saver}
+        if compiled.store is None:
+            try:
+                from langgraph.store.sqlite.aio import AsyncSqliteStore
+            except ImportError:
+                pass
+            else:
+                store_path = re.sub(r"checkpoints\.sqlite3$", "store.sqlite3", config["checkpoint"])
+                if store_path == config["checkpoint"]:
+                    store_path = f"{config['checkpoint']}.store"
+                self._store_context = AsyncSqliteStore.from_conn_string(store_path)
+                store = await self._store_context.__aenter__()
+                await store.setup()
+                updates["store"] = store
+        self.graph = compiled.copy(updates)  # with all else that it was compiled with, such as its own store
         abilities = ["steps", "ask", "models", "keeps", "shared", "picture", "usage", "again", "fork", "pause", "more", "only", *(["stream"] if self.final else [])]
         return {
             "input": self.input or ", ".join(takes), "output": self.output or ", ".join(returns), "inputs": list(inputs), "outputs": list(outputs), "abilities": abilities,

@@ -39,6 +39,13 @@ type Data = {
     has: { name: string; many: number }[]
   }[]
   pages: NeedPage[]
+  memory?: {
+    namespace: string
+    key: string
+    value: unknown
+    updated: string | null
+  }[]
+  has_store?: boolean
 }
 
 const WRITE =
@@ -56,6 +63,7 @@ export function DataTab({ agent }: { agent: Agent }) {
   const [data, setData] = useState<Data | null>(null)
   const [problem, setProblem] = useState("")
   const [busy, setBusy] = useState(false)
+  const [clearing, setClearing] = useState(false)
   const picker = useRef<HTMLInputElement>(null)
   const load = useCallback(
     () =>
@@ -113,152 +121,267 @@ export function DataTab({ agent }: { agent: Agent }) {
       </div>
     )
   const { job } = data
+  const memories = data.memory ?? []
+  const otherStores = data.stores.filter((s) => s !== "Memory store")
+  const hasKnowledge = Boolean(
+    data.about ||
+      data.sources.length ||
+      otherStores.length ||
+      data.inside.length ||
+      data.kept.length ||
+      data.last ||
+      data.load ||
+      data.pages.length
+  )
+  const hasMemory =
+    Boolean(data.has_store) ||
+    memories.length > 0 ||
+    data.stores.includes("Memory store")
   return (
     <div className="h-full overflow-y-auto">
       <div className="grid max-w-4xl gap-4 p-4">
         <Problem>{problem}</Problem>
-        <Card title="What it answers from">
-          {data.about && <p className="text-sm">{data.about}</p>}
-          <dl className="grid grid-cols-[auto_1fr] gap-x-6 gap-y-2 text-sm">
-            <Row name="From">{data.sources.join(", ")}</Row>
-            <Row name="Kept in">{data.stores.join(", ")}</Row>
-            {data.inside.map((one) => (
-              <Row key={one.name} name={`In ${one.title}`}>
-                {one.asleep ? (
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    disabled={busy}
-                    onClick={() => void act(wake)}
-                  >
-                    <PlayIcon /> {busy ? "Waking up…" : "Wake"}
-                  </Button>
-                ) : !one.answers ? (
-                  "It does not answer"
-                ) : (
-                  one.has
-                    .map((kind) => `${kind.many} ${kind.name}`)
-                    .join(", ") || "Nothing yet"
-                )}
-              </Row>
-            ))}
-            {data.kept.map((one) => (
-              <Row key={one.name} name="File">
-                {one.name}, {sizeOf(one.size)}, {day(one.at)}
-              </Row>
-            ))}
-            <Row name="Loaded">
-              {data.last && `${day(data.last.at)}. ${data.last.said}`}
-            </Row>
-          </dl>
-          <NeedPages id={id} pages={data.pages} />
-        </Card>
-
-        {data.load ? (
-          <Card title="Load data">
-            {data.takes_files && (
-              <>
-                {data.files.map((one) => (
-                  <p key={one.name} className="flex items-center gap-2 text-sm">
-                    <span className="min-w-0 truncate">{one.name}</span>
-                    <span className="text-xs text-muted-foreground">
-                      {sizeOf(one.size)}
-                    </span>
-                    {dock.canEdit && (
+        {hasKnowledge && (
+          <>
+            <Card title="What it answers from">
+              {data.about && <p className="text-sm">{data.about}</p>}
+              <dl className="grid grid-cols-[auto_1fr] gap-x-6 gap-y-2 text-sm">
+                <Row name="From">{data.sources.join(", ")}</Row>
+                <Row name="Kept in">{otherStores.join(", ")}</Row>
+                {data.inside.map((one) => (
+                  <Row key={one.name} name={`In ${one.title}`}>
+                    {one.asleep ? (
                       <Button
-                        variant="ghost"
-                        size="icon"
-                        className="ml-auto size-7"
-                        title="Remove"
-                        aria-label={`Remove ${one.name}`}
-                        disabled={busy || loading}
+                        variant="outline"
+                        size="sm"
+                        disabled={busy}
+                        onClick={() => void act(wake)}
+                      >
+                        <PlayIcon /> {busy ? "Waking up…" : "Wake"}
+                      </Button>
+                    ) : !one.answers ? (
+                      "It does not answer"
+                    ) : (
+                      one.has
+                        .map((kind) => `${kind.many} ${kind.name}`)
+                        .join(", ") || "Nothing yet"
+                    )}
+                  </Row>
+                ))}
+                {data.kept.map((one) => (
+                  <Row key={one.name} name="File">
+                    {one.name}, {sizeOf(one.size)}, {day(one.at)}
+                  </Row>
+                ))}
+                <Row name="Loaded">
+                  {data.last && `${day(data.last.at)}. ${data.last.said}`}
+                </Row>
+              </dl>
+              <NeedPages id={id} pages={data.pages} />
+            </Card>
+
+            {data.load ? (
+              <Card title="Load data">
+                {data.takes_files && (
+                  <>
+                    {data.files.map((one) => (
+                      <p key={one.name} className="flex items-center gap-2 text-sm">
+                        <span className="min-w-0 truncate">{one.name}</span>
+                        <span className="text-xs text-muted-foreground">
+                          {sizeOf(one.size)}
+                        </span>
+                        {dock.canEdit && (
+                          <Button
+                            variant="ghost"
+                            size="icon"
+                            className="ml-auto size-7"
+                            title="Remove"
+                            aria-label={`Remove ${one.name}`}
+                            disabled={busy || loading}
+                            onClick={() =>
+                              void act(() =>
+                                send<Data>("DELETE", of(id, "/data/files"), {
+                                  name: one.name,
+                                })
+                              )
+                            }
+                          >
+                            <XIcon />
+                          </Button>
+                        )}
+                      </p>
+                    ))}
+                    <input
+                      ref={picker}
+                      type="file"
+                      multiple
+                      hidden
+                      aria-label="Files to load"
+                      onChange={(e) => {
+                        if (e.target.files?.length) void add(e.target.files)
+                        e.target.value = ""
+                      }}
+                    />
+                  </>
+                )}
+                {job?.state === "failed" && <Problem>{job.problem}</Problem>}
+                {job && job.log.length > 0 && job.state !== "done" && (
+                  <pre className="max-h-48 overflow-auto rounded-md bg-field p-2 font-mono text-xs break-all whitespace-pre-wrap">
+                    {job.log.slice(-40).join("\n")}
+                  </pre>
+                )}
+                {dock.canEdit && (
+                  <div className="flex flex-wrap items-center gap-2">
+                    {loading ? (
+                      <Button
+                        variant="outline"
+                        disabled={busy}
                         onClick={() =>
-                          void act(() =>
-                            send<Data>("DELETE", of(id, "/data/files"), {
-                              name: one.name,
-                            })
-                          )
+                          void act(() => send<Data>("DELETE", of(id, "/data"), {}))
                         }
                       >
-                        <XIcon />
+                        <SquareIcon /> Stop
+                      </Button>
+                    ) : (
+                      <Button
+                        disabled={busy}
+                        title={data.load}
+                        onClick={() =>
+                          void act(() => send<Data>("POST", of(id, "/data"), {}))
+                        }
+                      >
+                        <DownloadIcon /> {data.last ? "Load again" : "Load data"}
                       </Button>
                     )}
+                    {data.takes_files && (
+                      <Button
+                        variant="outline"
+                        disabled={busy || loading}
+                        onClick={() => picker.current?.click()}
+                      >
+                        <FilePlusIcon /> Add files
+                      </Button>
+                    )}
+                    {loading && (
+                      <span role="status" className="text-sm text-muted-foreground">
+                        Loading…
+                      </span>
+                    )}
+                  </div>
+                )}
+              </Card>
+            ) : (
+              dock.canEdit && (
+                <Card title="Load data">
+                  <p className="text-sm text-muted-foreground">
+                    This agent has no way to load data by a button yet.
                   </p>
-                ))}
-                <input
-                  ref={picker}
-                  type="file"
-                  multiple
-                  hidden
-                  aria-label="Files to load"
-                  onChange={(e) => {
-                    if (e.target.files?.length) void add(e.target.files)
-                    e.target.value = ""
-                  }}
-                />
+                  <Button
+                    className="justify-self-start"
+                    variant="outline"
+                    onClick={() => dock.begin(id, WRITE)}
+                  >
+                    <WrenchIcon /> Let a coding agent add it
+                  </Button>
+                </Card>
+              )
+            )}
+          </>
+        )}
+
+        {hasMemory && (
+          <Card title="Memory">
+            {memories.length === 0 ? (
+              <p className="text-sm text-muted-foreground">Nothing yet</p>
+            ) : (
+              <>
+                <ul className="divide-y rounded-lg bg-well">
+                  {memories.map((item) => (
+                    <li
+                      key={`${item.namespace}\0${item.key}`}
+                      className="grid gap-1 px-3 py-2.5"
+                    >
+                      <div className="flex items-center gap-2">
+                        <span className="min-w-0 flex-1 font-mono text-xs font-medium wrap-anywhere">
+                          {item.namespace ? `${item.namespace} / ` : ""}
+                          {item.key}
+                        </span>
+                        {item.updated && (
+                          <span className="shrink-0 text-xs text-muted-foreground tabular-nums">
+                            {item.updated}
+                          </span>
+                        )}
+                        {dock.canEdit && (
+                          <Button
+                            variant="ghost"
+                            size="icon"
+                            className="size-7 shrink-0"
+                            title="Remove"
+                            aria-label={`Remove ${item.key}`}
+                            disabled={busy}
+                            onClick={() =>
+                              void act(() =>
+                                send<Data>("DELETE", of(id, "/data/memory"), {
+                                  namespace: item.namespace,
+                                  key: item.key,
+                                })
+                              )
+                            }
+                          >
+                            <XIcon />
+                          </Button>
+                        )}
+                      </div>
+                      <pre className="max-h-40 overflow-auto rounded bg-field px-2 py-1 font-mono text-xs break-all whitespace-pre-wrap">
+                        {typeof item.value === "string"
+                          ? item.value
+                          : JSON.stringify(item.value, null, 2)}
+                      </pre>
+                    </li>
+                  ))}
+                </ul>
+                {dock.canEdit &&
+                  (clearing ? (
+                    <div className="flex flex-wrap items-center gap-2 text-sm">
+                      <span className="min-w-0 flex-1">
+                        Delete all {memories.length} saved memories?
+                      </span>
+                      <Button
+                        variant="destructive"
+                        size="sm"
+                        disabled={busy}
+                        onClick={() => {
+                          setClearing(false)
+                          void act(() =>
+                            send<Data>("DELETE", of(id, "/data/memory"), {})
+                          )
+                        }}
+                      >
+                        Delete all
+                      </Button>
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        disabled={busy}
+                        onClick={() => setClearing(false)}
+                      >
+                        Keep
+                      </Button>
+                    </div>
+                  ) : (
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      className="justify-self-start"
+                      disabled={busy}
+                      onClick={() => setClearing(true)}
+                    >
+                      Clear all
+                    </Button>
+                  ))}
               </>
             )}
-            {job?.state === "failed" && <Problem>{job.problem}</Problem>}
-            {job && job.log.length > 0 && job.state !== "done" && (
-              <pre className="max-h-48 overflow-auto rounded-md bg-field p-2 font-mono text-xs break-all whitespace-pre-wrap">
-                {job.log.slice(-40).join("\n")}
-              </pre>
-            )}
-            {dock.canEdit && (
-              <div className="flex flex-wrap items-center gap-2">
-                {loading ? (
-                  <Button
-                    variant="outline"
-                    disabled={busy}
-                    onClick={() =>
-                      void act(() => send<Data>("DELETE", of(id, "/data"), {}))
-                    }
-                  >
-                    <SquareIcon /> Stop
-                  </Button>
-                ) : (
-                  <Button
-                    disabled={busy}
-                    title={data.load}
-                    onClick={() =>
-                      void act(() => send<Data>("POST", of(id, "/data"), {}))
-                    }
-                  >
-                    <DownloadIcon /> {data.last ? "Load again" : "Load data"}
-                  </Button>
-                )}
-                {data.takes_files && (
-                  <Button
-                    variant="outline"
-                    disabled={busy || loading}
-                    onClick={() => picker.current?.click()}
-                  >
-                    <FilePlusIcon /> Add files
-                  </Button>
-                )}
-                {loading && (
-                  <span role="status" className="text-sm text-muted-foreground">
-                    Loading…
-                  </span>
-                )}
-              </div>
-            )}
           </Card>
-        ) : (
-          dock.canEdit && (
-            <Card title="Load data">
-              <p className="text-sm text-muted-foreground">
-                This agent has no way to load data by a button yet.
-              </p>
-              <Button
-                className="justify-self-start"
-                variant="outline"
-                onClick={() => dock.begin(id, WRITE)}
-              >
-                <WrenchIcon /> Let a coding agent add it
-              </Button>
-            </Card>
-          )
         )}
       </div>
     </div>

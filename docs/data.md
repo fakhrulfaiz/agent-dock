@@ -1,7 +1,9 @@
 # What an agent answers from
 
 An agent that searches its own texts keeps them in a store, such as Milvus, Chroma, Qdrant, FAISS or Neo4j. **Data** shows what its code uses for that: where the texts come from, where they are kept,
-how large the files are, and how much is in a Neo4j or Postgres that agent-dock started. The tab is there only for an agent that has a store.
+how large the files are, and how much is in a Neo4j or Postgres that agent-dock started. The tab is there only for an agent that has a store or saved memories.
+
+LangGraph agents also get a persistent SQLite memory store (`runtime.store` / `BaseStore`) automatically when they do not bring their own. When it has saved items, **Data** shows them under **Memory**, where you can remove one or clear all.
 
 **Load data** fills the store. **Add files** adds your own first, when the agent can read them. A file can have 20 MB. The agent has to be idle, as some stores can be open only once.
 

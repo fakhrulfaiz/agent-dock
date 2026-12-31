@@ -3,7 +3,7 @@
 import base64
 import time
 
-from helpers import write_agent
+from helpers import reply_of, write_agent
 
 ECHO = """
 from langgraph.graph import END, START, MessagesState, StateGraph
@@ -58,3 +58,50 @@ def test_an_agent_without_data(server, tmp_path):
     write_agent(tmp_path / "agents", "talk", ECHO)
     http = server({"DOCK_EDIT": "1"}).http
     assert http.request("POST", "/agents/talk/data", json={}).status_code == 400
+
+
+MEMORY_GRAPH = """
+from langgraph.graph import END, START, MessagesState, StateGraph
+from langgraph.runtime import Runtime
+
+async def work(state: MessagesState, runtime: Runtime):
+    text = state["messages"][-1].content
+    if text.startswith("save "):
+        key, _, val = text[5:].partition("=")
+        await runtime.store.aput(("user", "notes"), key.strip(), {"text": val.strip()})
+        return {"messages": [("ai", f"saved {key.strip()}")]}
+    found = await runtime.store.asearch(("user", "notes"))
+    return {"messages": [("ai", ", ".join(f"{one.key}:{one.value['text']}" for one in sorted(found, key=lambda item: item.key)))]}
+
+builder = StateGraph(MessagesState)
+builder.add_node("work", work)
+builder.add_edge(START, "work")
+builder.add_edge("work", END)
+"""
+
+
+def test_langgraph_store_persists_and_shows_in_data(server, tmp_path):
+    write_agent(tmp_path / "agents", "mem", MEMORY_GRAPH)
+    dock = server({"DOCK_EDIT": "1"})
+    assert dock.http.get("/agents/mem/inside").json()["data"] is True
+
+    assert reply_of(dock.send("mem", "c1", "save drink=tea")) == "saved drink"
+    assert reply_of(dock.send("mem", "c1", "save food=cake")) == "saved food"
+    # A second conversation reads what the first stored.
+    assert reply_of(dock.send("mem", "c2", "list")) == "drink:tea, food:cake"
+
+    seen = dock.http.get("/agents/mem/data").json()
+    assert seen["has_store"] is True
+    assert {(one["namespace"], one["key"], one["value"]["text"]) for one in seen["memory"]} == {
+        ("user.notes", "drink", "tea"),
+        ("user.notes", "food", "cake"),
+    }
+
+    # Remove one item, then clear all.
+    after = dock.http.request("DELETE", "/agents/mem/data/memory", json={"namespace": "user.notes", "key": "drink"}).json()
+    assert [one["key"] for one in after["memory"]] == ["food"]
+    assert reply_of(dock.send("mem", "c3", "list")) == "food:cake"
+
+    cleared = dock.http.request("DELETE", "/agents/mem/data/memory", json={}).json()
+    assert cleared["memory"] == []
+    assert reply_of(dock.send("mem", "c4", "list")) == ""

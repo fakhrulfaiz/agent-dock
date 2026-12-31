@@ -231,7 +231,7 @@ class Studio:
             "check": agent.check.written() if agent.check else None, "judge": agent.judge.for_page() if agent.judge else None,
             **{name: {"fields": forms.fields(schema), "short": forms.is_short(schema)} for name, schema in (("takes", agent.takes), ("returns", agent.returns), ("page_state", agent.page_state))},
             "missing": agent.missing(), "runs_in": agent.runs_in, "network": agent.network,
-            "data": not agent.problem and await asyncio.to_thread(data.has, agent),
+            "data": not agent.problem and await asyncio.to_thread(data.has, agent, self.settings.state_dir),
             "shows": {"state": [one for one in agent.shows.state if one not in forms.names(agent.page_state)], "tools": list(agent.shows.tools), "reasoning": agent.shows.reasoning},
             "page_tools": [{"name": t.name, "about": t.description, "fields": forms.fields(t.schema), "schema": None if t.schema == pages.NOTHING or forms.is_short(t.schema) else t.schema} for t in agent.page_tools.values()],
             "limits": {**agent.limits.for_page(), "usual": {**limits.usual().for_page(), "at_once": None if agent.kind.shared else agent.kind.processes or self.settings.crew_processes}, "used": limits.book.used(agent.id), "paid": limits.book.paid(agent.id), "checked": None},
@@ -627,6 +627,14 @@ class Studio:
     async def remove_data(self, request: Request, body: dict) -> dict:
         agent = self.agent_of(request)
         await asyncio.to_thread(self.loader.remove, agent, body.get("name"))
+        return await self.list_data(request, agent)
+
+    async def remove_memory(self, request: Request, body: dict) -> dict:
+        agent = self.agent_of(request)
+        namespace, key = body.get("namespace"), body.get("key")
+        if (namespace is None) != (key is None):
+            raise FileProblem("Give both namespace and key, or neither")
+        await asyncio.to_thread(data.forget, self.settings.state_dir, agent, namespace, key)
         return await self.list_data(request, agent)
 
     # ---------- changing ----------
@@ -1637,6 +1645,7 @@ class Studio:
             Route(f"{one}/needs/sign-in", self.writes(self.sign_in_need), methods=["POST"]),
             Route(f"{one}/data/files", self.writes(self.add_data, most=2 * data.LARGEST), methods=["POST"]),
             Route(f"{one}/data/files", self.writes(self.remove_data), methods=["DELETE"]),
+            Route(f"{one}/data/memory", self.writes(self.remove_memory), methods=["DELETE"]),
             Route("/skills", self.list_skills, methods=["GET"]),
             Route(f"{one}/skills", self.reads(self.skills_for), methods=["GET"]),
             Route("/apps", self.list_apps, methods=["GET"]),
