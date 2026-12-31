@@ -304,7 +304,7 @@ class Worker:
     def alive(self) -> bool:
         return self.process is not None and self.process.returncode is None and not self._reader.done()
 
-    async def start(self, checkpoint: Path, state_dir: Path | None = None, extra_env: dict | None = None, load_seconds: float | None = None, light: heavy.Light | None = None) -> None:
+    async def start(self, checkpoint: Path, state_dir: Path | None = None, extra_env: dict | None = None, load_seconds: float | None = None, light: heavy.Light | None = None, allow_gone_servers: bool = False) -> None:
         """`load_seconds`: how long loading its code may take, once its packages are there. `light`: big packages and models have stand-ins."""
         foreign = self.agent.kind.command is not None  # not our worker
         if self.agent.requires and needs.book.wake is not None:
@@ -341,7 +341,7 @@ class Worker:
                 self.tools, self.gone = await self.servers.tools_for(self.agent.code, wanted)
                 self.tools, self.gone = self.tools | mates, self.gone + missing
             except ServerProblem as problem:
-                if extra_env is None:
+                if not allow_gone_servers:
                     raise AgentError(str(problem)) from problem
                 self.gone = [str(problem)]  # only a look: the rest can still be seen
         self.tools = {**self.tools, **self.agent.page_tools}
@@ -736,7 +736,7 @@ async def inspect(agent: Agent, state_dir: Path, servers: Servers | None = None,
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as scratch:
         worker = Worker(agent, servers)
         try:
-            await worker.start(Path(scratch) / "checkpoints.sqlite3", state_dir, missing | (OFFLINE if left else {}), seconds, left)
+            await worker.start(Path(scratch) / "checkpoints.sqlite3", state_dir, missing | (OFFLINE if left else {}), seconds, left, allow_gone_servers=True)
             info = worker.info
             return {
                 "ok": True, "input": info["input"], "output": info["output"], "inputs": info["inputs"],

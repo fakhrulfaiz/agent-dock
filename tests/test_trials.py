@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 from pathlib import Path
 
@@ -11,8 +12,11 @@ import yaml
 from dock import cases, kinds, trials
 from dock.agents import Agent, load_agent
 from dock.files import FileProblem
+from dock.process import AgentError, Worker
+from dock.servers import Server, ServerProblem
 from fake_provider import KEY, Provider
 from helpers import wait_until
+from samples import write_python
 from test_harness import FORM
 
 
@@ -67,6 +71,37 @@ def test_case_roundtrip_preserves_folder_and_allow_commands():
         cases.case({"message": "hi", "allow_commands": "yes"})
     with pytest.raises(FileProblem):
         cases.case({"message": "hi", "folder": 123})
+
+
+def test_worker_start_with_extra_env_does_not_swallow_server_problem(tmp_path):
+    folder = write_python(tmp_path / "agents")
+    (folder / "agent.py").write_text("def run(message, context):\n    return message\n", encoding="utf-8")
+    agent = load_agent(tmp_path / "agents", folder.name)
+    assert agent is not None
+    agent.mcp = [Server("shop", command=("missing-mcp",))]
+
+    class FailingServers:
+        load = staticmethod(lambda _id: None)
+
+        async def tools_for(self, code, servers):
+            raise ServerProblem("shop could not be started")
+
+    async def run():
+        worker = Worker(agent, FailingServers())
+        try:
+            with pytest.raises(AgentError, match="shop could not be started"):
+                await worker.start(tmp_path / "cp.sqlite3", extra_env={"DOCK_FOLDER": str(tmp_path)})
+        finally:
+            await worker.stop()
+
+        tolerant = Worker(agent, FailingServers())
+        await tolerant.start(tmp_path / "cp2.sqlite3", extra_env={"DOCK_FOLDER": str(tmp_path)}, allow_gone_servers=True)
+        try:
+            assert tolerant.gone == ["shop could not be started"]
+        finally:
+            await tolerant.stop()
+
+    asyncio.run(run())
 
 
 def test_harness_command_test_runs_in_isolated_folder_copy(server, tmp_path):
