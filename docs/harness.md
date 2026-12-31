@@ -78,10 +78,14 @@ If the command is not found, run `uv tool update-shell` and open a new terminal.
 | `reviewer -c` | Goes on with the last chat of this folder |
 | `reviewer -p "How many tests?"` | One answer, for scripts. What asks first is refused when nobody is there |
 | `reviewer acp` | For a program that starts it: [an editor or another host](#in-an-editor-or-another-host) |
+| `reviewer skills list\|add\|remove` | Manage runtime skills (`~/.config/<name>/skills/` and `.agents/skills/`) without rebuilding the CLI |
 | `reviewer update` | Installs the newest version from your Agent dock |
 | `reviewer uninstall` | Removes it, and asks whether to delete its data too |
-| `/undo` | Puts back the files that the last message changed |
+| `/undo` | Puts back the files that the last message changed (including shell commands) |
 | `/rewind [n]` | Lists earlier messages and restores files back to before message `n` |
+| `/compact [focus]` | Summarizes the chat into a fresh conversation (status bar shows `context <N>%`) |
+| `/plan [on\|off]` | Toggles read-only plan mode (blocks file edits and commands without prompting) |
+| `/skills` | Lists active skills with their source (`bundled`, `user`, `project`) |
 | `/limit 2` | Stops a chat at 2 US dollars. `/limit off` ends it |
 | `@file` | Suggests files in this folder and attaches text files or pictures (`.png`, `.jpg`, `.gif`, `.webp`) |
 | `/allow` | Lists commands always allowed in this folder; `/allow clear` resets them |
@@ -112,8 +116,8 @@ A harness can add its own `/` commands that run directly without calling the mod
       run: "ruff check {args}"
       about: Check code style
   ```
-- **Python commands in `commands.py`** (or `cli/commands.py` if you keep a `cli/` folder for a GitHub repo): each public function `def my_cmd(args: str, folder: Path) -> str:` becomes `/my-cmd`, with its first docstring line shown in the `/` menu.
-- Built-in commands (`/undo`, `/rewind`, `/limit`, `/jobs`, `/allow`, `/runs`, `/parts`, etc.) always take precedence. Shell commands run in the trusted project folder with secret environment variables stripped.
+- **Python commands in `commands.py`** (or `cli/commands.py` if you keep a `cli/` folder for a GitHub repo): each public function `def my_cmd(args: str, folder: Path) -> str:` becomes `/my-cmd`, with its first docstring line shown in the `/` menu. You can scaffold a full standalone `cli/` package (`cli/__init__.py`, `cli/main.py`, `cli/commands.py`, `cli/skills.py` + `[project.scripts]` in `pyproject.toml`) directly from the **Harness** tab.
+- Built-in commands (`/undo`, `/rewind`, `/compact`, `/plan`, `/skills`, `/limit`, `/jobs`, `/allow`, `/runs`, `/parts`, etc.) always take precedence. Messages typed while the CLI is starting up (`Getting ready`) or while the agent is busy are queued automatically and sent as soon as it is ready. Shell commands run in the trusted project folder with secret environment variables stripped, and can invoke bundled skill scripts via `$DOCK_SKILLS_DIR/<name>/scripts/...`.
 
 ### Hooks
 
@@ -131,7 +135,7 @@ Supported events: `after_edit` (receives `{path}` and `DOCK_HOOK_PATH`), `after_
 
 `/undo` shows the files and asks. Again takes back the message before that one. The harness hears of it with your next message.
 
-- It covers what its file tools wrote, changed and deleted. **What a command changed cannot be put back.**
+- It covers what its file tools wrote, changed and deleted, as well as workspace files changed by shell commands (up to 20 MB total / 2 MB per file).
 - A file that was changed again since stays as it is, and is named. So does one over 20 MB.
 - The copies are kept for 30 days, with its chats.
 
