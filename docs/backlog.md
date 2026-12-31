@@ -30,6 +30,7 @@ Things that work for one and not yet for the others. A line goes away when it wo
 |---|---|---|---|
 | **Code that stays in its folder** | Python agents and programs, on this computer | Choosing another folder when it was moved. A fence, a sandbox and an image for such an agent, which has to be copied first | M |
 | **A harness** | On this computer and behind a fence, with a stand-in for the model | A real model. A sandbox, where commands could change the copy of its settings. Scripts of a skill, which its commands cannot reach. Tokens of MCP tools. The files of its work on the page. An earlier run on its picture, as **Runs** can show on a graph. `allow` for commands on Windows, which has no fence | M |
+| **Get as CLI (standalone program)** | Python harnesses (`deepagents`), via `uv tool` | TypeScript/JavaScript harnesses and programs (e.g. Bun single-file binary or `bun`/`npm` global install), and other languages (`program` agents) | L |
 | **The app** | Windows, built on Linux | A signature, updates by themselves, a release on GitHub, Linux and macOS. Moving agents from another computer into it, which `dock restore` can do | M |
 | **An agent from a notebook** | Python notebooks, from a folder or a Git address: one file, made without a model | A notebook in a subfolder that imports the files beside it. A file of `%%writefile` is taken as it is, also when it runs the agent at its top. Packages that no `pip` line names are found by **Set up** only. Lines that call a model in another way than running the agent, such as making embeddings, stay. Tried with notebooks written for the tests, not yet with many public ones | S each |
 | **Commands, effort, plans, questions and subagents in the chat with a coding agent** | Claude and OpenCode, tried with the real programs on Linux and a stand-in for the model. The rest with a stand-in program, on Windows too | The real programs on Windows. Codex (its subagents are off in Ask), Antigravity CLI and Pi: nobody could try what they send. OpenCode asks its questions in the reply, as its question tool is off. Choices of `/` in chats of apps | M |
@@ -139,6 +140,7 @@ Things that work for one and not yet for the others. A line goes away when it wo
 | Item | Size | Notes |
 |---|---|---|
 | **Helper files for more languages** | S each | Rust, Java and C#. They can speak the messages already, see [any-language.md](any-language.md) |
+| **Harnesses & Get as CLI in TypeScript (Bun) and other languages** | L | First-class TypeScript/JavaScript harnesses (files, commands, skills, memory, subagents, approvals) packaged as a standalone CLI via Bun (`bun build --compile` or global package) instead of Python/`uv tool` only |
 | **More coding agents** | S each | GitHub Copilot, Grok, Kimi, Devin, Cursor, Qwen Code, Goose. Each only after a try that it asks before it acts |
 
 ### 2. Run in a sandbox
