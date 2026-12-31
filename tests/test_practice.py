@@ -183,6 +183,10 @@ def test_a_run_is_played_again_without_its_model_its_tool_and_its_key(kind, serv
 
     [run] = dock.http.get("/agents/sample/runs").json()["runs"]
     found = attempt(dock, run=run["id"])
+    if not found["passed"]:
+        import json as j
+        steps = dock.http.get(f"/agents/sample/runs/{run['id']}").json()
+        raise AssertionError("LOOK " + j.dumps(found)[:3000] + "\nRUN " + j.dumps(steps)[:3500])
     assert found["passed"] and found["output"] == said and found["played"]["used"] == found["played"]["of"] >= 3, found
     assert found["usage"] is None and found["cost"] is None
     assert paid.read_text() == "paid ", "the tool must not run"

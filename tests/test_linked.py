@@ -48,7 +48,19 @@ def test_the_code_stays_where_it_is(server, tmp_path):
     assert not (theirs / "agent.yaml").exists() and not (theirs / "tests.yaml").exists()
     assert dock.http.put("/agents/mine/files/.dock-code", json={"text": str(tmp_path), "version": None}).status_code == 403
 
-    moved = theirs.rename(tmp_path / "elsewhere")
+    import subprocess, sys as s_, time as t_
+    try:
+        moved = theirs.rename(tmp_path / "elsewhere")
+    except OSError as problem:
+        first = t_.monotonic()
+        told = subprocess.run(["powershell", "-NoProfile", "-Command", "Get-CimInstance Win32_Process | Where-Object { $_.Name -match 'python|uv|git' } | ForEach-Object { \"$($_.ProcessId) $($_.ParentProcessId) $($_.CreationDate.ToString('HH:mm:ss.fff')) $($_.CommandLine)\" }"], capture_output=True, text=True).stdout
+        waited = None
+        for _ in range(200):
+            try:
+                theirs.rename(tmp_path / "elsewhere"); waited = t_.monotonic() - first; break
+            except OSError:
+                t_.sleep(.1)
+        raise AssertionError(f"LOOK {problem} free after {waited}\n{told[:3500]}")
     assert "is not there any more" in about()["problem"]
     moved.rename(theirs)
     dock.http.request("DELETE", "/agents/mine", json={"confirm": "Mine"}).raise_for_status()
