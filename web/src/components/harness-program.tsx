@@ -97,6 +97,9 @@ export function HarnessProgram({ agent }: { agent: Agent }) {
                 {() => <Line text={`${command} update`} />}
               </Field>
             )}
+            <Field label="Uninstall">
+              {() => <Line text={`${command} uninstall`} />}
+            </Field>
             <Field label="In an editor or another host, over ACP">
               {() => <Line text={`${command} acp`} />}
             </Field>

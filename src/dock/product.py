@@ -207,6 +207,34 @@ def update(about: dict, home: Path) -> None:
     os.execv(uv, install)  # takes the place of this program, whose files it replaces
 
 
+def uninstall(about: dict, home: Path) -> None:
+    """Takes the command away, and its data when the person says so. Ends the program."""
+    import subprocess
+
+    command, there = about["command"], sys.stdin.isatty()
+    remove = ["uv", "tool", "uninstall", f"agent-dock-harness-{command}"]
+    line = subprocess.list2cmdline(remove)
+    if os.name != "nt" and (uv := shutil.which("uv")) is None:
+        raise SystemExit(f"uv is not found, so nothing was removed. {command} is removed with:\n{line}")
+    data = False
+    if home.is_dir() and there:
+        data = input(f"Delete its chats, memory, settings and keys too? They are in {home}. Your projects stay. (yes or no) > ").strip().lower() in ("y", "yes")
+    # The command first: when that fails, nothing is lost. Windows cannot remove a program that runs.
+    if os.name != "nt" and subprocess.run([uv, *remove[1:]]).returncode:
+        raise SystemExit(f"{command} could not be removed. Its data is still there")
+    if data:
+        try:
+            system.retry(shutil.rmtree, home)
+        except OSError as problem:
+            raise SystemExit(f"Not all of its data could be deleted: {problem}. Close {command} everywhere, then delete {home}") from None
+        print("Its data is deleted")
+    elif home.is_dir():
+        print(f"Its data stays in {home}")
+    if os.name == "nt":
+        print(f"Remove the command with:\n{line}")
+    raise SystemExit(0)
+
+
 async def once(about: dict, settings, folder: Path, message: str, model: str | None) -> int:
     """One answer on standard output, everything else beside it. In a terminal it asks, otherwise what asks is refused."""
     from dock.terminal import Session
@@ -258,7 +286,7 @@ def main(package: Path) -> None:
         if hasattr(stream, "reconfigure"):
             stream.reconfigure(encoding="utf-8", errors="backslashreplace")
     parser = argparse.ArgumentParser(prog=about["command"], description=about["name"])
-    parser.add_argument("message", nargs="?", default="", help="the first message. Or update, for the newest version. Or acp: an editor or another host starts it and talks to it")
+    parser.add_argument("message", nargs="?", default="", help="the first message. Or update, for the newest version. Or uninstall. Or acp: an editor or another host starts it and talks to it")
     parser.add_argument("-p", "--print", action="store_true", help="answer the message and leave, for scripts. What asks first is refused when nobody is there")
     parser.add_argument("-c", "--continue", dest="goes_on", action="store_true", help="go on with the last chat of this folder")
     parser.add_argument("--model")
@@ -272,6 +300,8 @@ def main(package: Path) -> None:
     folder, home = Path.cwd().resolve(), home_of(about["command"])
     if options.message == "update" and not options.print:
         update(about, home)
+    if options.message == "uninstall" and not options.print:
+        uninstall(about, home)
     if options.message != "acp" and (why := unfit(folder)):  # a host names the folder of each session
         raise SystemExit(why)
     home.mkdir(parents=True, exist_ok=True, mode=0o700)

@@ -79,6 +79,7 @@ If the command is not found, run `uv tool update-shell` and open a new terminal.
 | `reviewer -p "How many tests?"` | One answer, for scripts. What asks first is refused when nobody is there |
 | `reviewer acp` | For a program that starts it: [an editor or another host](#in-an-editor-or-another-host) |
 | `reviewer update` | Installs the newest version from your Agent dock |
+| `reviewer uninstall` | Removes it, and asks whether to delete its data too |
 | `/undo` | Puts back the files that the last message changed |
 | `/limit 2` | Stops a chat at 2 US dollars. `/limit off` ends it |
 | `/` | Commands and skills: `/new`, `/resume`, `/model`, `/parts` for the switches, `/key`, `/price`, `/help` |
@@ -89,7 +90,7 @@ If the command is not found, run `uv tool update-shell` and open a new terminal.
 - Its file tools do not open files that are named like secrets, such as `.env`. A command could, so commands ask each time.
 - Its settings, memory, chats and keys are in `~/.local/share/agent-dock-harness/<name>` (Windows: `%LOCALAPPDATA%\agent-dock-harness`). An update keeps them, also the switches you changed there.
 - What it remembers here goes along only when you tick it. Keys never do.
-- `uv tool uninstall agent-dock-harness-reviewer` removes it.
+- `reviewer uninstall` leaves your projects as they are. On Windows it shows the line that removes the command, as a program that runs cannot be removed there. One from before this has no `uninstall`: `uv tool uninstall agent-dock-harness-reviewer` removes it, and its data stays.
 - A name that another program has is up to your `PATH`: the first one found starts.
 - A harness that asks other agents or runs in a sandbox cannot become a program.
 

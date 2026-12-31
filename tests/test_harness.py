@@ -3,6 +3,7 @@
 import io
 import json
 import os
+import subprocess
 import zipfile
 from types import SimpleNamespace
 
@@ -160,6 +161,25 @@ def test_an_installed_cli_gets_updates(dock, tmp_path):
     assert inside(newer.content)["update"] == about["update"] and ask(mark=inside(newer.content)["mark"]).status_code == 204
     assert [one["command"] for one in dock.http.get("/agents/helper/program").json()["clis"]] == ["helper"]
     assert dock.http.request("DELETE", "/agents/helper/program", json={"command": "helper"}).json() == {"clis": []} and ask().status_code == 404
+
+
+@pytest.mark.parametrize("said, fails", [("yes", False), ("", False), ("yes", True)])
+def test_an_uninstalled_cli_keeps_its_data_unless_told(tmp_path, monkeypatch, said, fails):
+    from dock import product
+
+    if fails and os.name == "nt":
+        pytest.skip("Windows only shows the line")
+    home, other = tmp_path / "home/helper", tmp_path / "home/another"
+    for one in (home, other):
+        one.mkdir(parents=True)
+        (one / "token").write_text("x", encoding="utf-8")
+    monkeypatch.setattr("sys.stdin.isatty", lambda: True, raising=False)
+    monkeypatch.setattr("builtins.input", lambda question: said)
+    monkeypatch.setattr("shutil.which", lambda name: name)
+    monkeypatch.setattr("subprocess.run", lambda line: subprocess.CompletedProcess(line, int(fails)))
+    with pytest.raises(SystemExit):
+        product.uninstall({"command": "helper"}, home)
+    assert home.exists() == (said != "yes" or fails) and other.exists()
 
 
 def test_it_is_made_into_a_program(dock):
