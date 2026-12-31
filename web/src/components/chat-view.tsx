@@ -346,15 +346,10 @@ export function ChatView(props: { agent: Agent; onHide?: () => void }) {
                 type="submit"
                 variant="default"
                 size="icon-sm"
-                className={cn(
-                  "aria-disabled:opacity-50",
-                  !chat.busy && "ml-auto"
-                )}
+                className={cn(!chat.busy && "ml-auto")}
                 aria-label={chat.busy ? "Send when it is done" : "Send"}
-                aria-disabled={
-                  (!form && !chat.draft.trim() && !chat.files.length) ||
-                  chat.loading
-                }
+                disabled={!form && !chat.draft.trim() && !chat.files.length}
+                aria-disabled={chat.loading || undefined}
                 title={chat.busy ? "Send when it is done" : "Send"}
               >
                 <ArrowUpIcon />
@@ -680,25 +675,32 @@ function Spent(props: {
 }
 
 function CopyReply({ text }: { text: string }) {
-  const [copied, setCopied] = useState(false)
+  const [state, setState] = useState<"idle" | "copied" | "failed">("idle")
   return (
     <Button
       variant="ghost"
       size="icon-xs"
       className="text-muted-foreground"
-      aria-label={copied ? "Copied" : "Copy the reply"}
-      title="Copy the reply"
+      aria-label={
+        state === "copied"
+          ? "Copied"
+          : state === "failed"
+            ? "Could not copy"
+            : "Copy the reply"
+      }
+      title={state === "failed" ? "Could not copy" : "Copy the reply"}
       onClick={async () => {
         try {
           await navigator.clipboard.writeText(text)
-          setCopied(true)
-          setTimeout(() => setCopied(false), 1500)
+          setState("copied")
+          setTimeout(() => setState("idle"), 1500)
         } catch {
-          // The text can still be selected.
+          setState("failed")
+          setTimeout(() => setState("idle"), 2000)
         }
       }}
     >
-      {copied ? <CheckIcon /> : <CopyIcon />}
+      {state === "copied" ? <CheckIcon /> : <CopyIcon />}
     </Button>
   )
 }

@@ -185,7 +185,7 @@ function NewFile(props: {
 
 type Note =
   | { kind: "problem"; words: string }
-  | { kind: "conflict"; words: string; version?: string }
+  | { kind: "conflict"; words: string; version?: string; disk?: string }
   | { kind: "delete" }
   | { kind: "saved" }
 
@@ -265,9 +265,15 @@ function File(props: {
       await dock.refresh()
     } catch (error) {
       const words = messageOf(error)
-      if (error instanceof ApiError && error.status === 409)
-        setNote({ kind: "conflict", words, version: error.version })
-      else setNote({ kind: "problem", words })
+      if (error instanceof ApiError && error.status === 409) {
+        let disk: string | undefined
+        try {
+          disk = (await loadFile(id, path)).text
+        } catch {
+          // If fetching disk fails, still offer reload/overwrite.
+        }
+        setNote({ kind: "conflict", words, version: error.version, disk })
+      } else setNote({ kind: "problem", words })
     }
     setSaving(false)
   }
@@ -396,7 +402,7 @@ function File(props: {
                   void load()
                 }}
               >
-                Load new version
+                Load disk version
               </Button>
               {note.version && (
                 <Button
@@ -404,7 +410,7 @@ function File(props: {
                   size="sm"
                   onClick={() => void save(note.version)}
                 >
-                  Overwrite
+                  Keep mine (Overwrite)
                 </Button>
               )}
             </>
@@ -419,7 +425,13 @@ function File(props: {
           text={draft.text}
           line={props.line}
           readOnly={!canEdit}
-          against={comparing ? draft.saved : null}
+          against={
+            note?.kind === "conflict" && note.disk !== undefined
+              ? note.disk
+              : comparing
+                ? draft.saved
+                : null
+          }
           marks={marks}
           spots={spots}
           known={known}

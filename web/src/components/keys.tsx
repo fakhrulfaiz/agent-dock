@@ -231,59 +231,118 @@ function Choose(props: {
   )
 }
 
+type KeysTab = "keys" | "models" | "tools"
+
 export function KeysPage() {
   const { listed, problem, load } = useKeys("")
   const [adding, setAdding] = useState(false)
+  const [tab, setTab] = useState<KeysTab>("keys")
   if (!listed) return <Quiet>{problem || "Loading…"}</Quiet>
   const again = async () => {
     await load()
     await dock.refresh()
   }
   const given = listed.keys.filter((k) => k.from)
+  const tabs: { id: KeysTab; label: string }[] = [
+    { id: "keys", label: "Keys" },
+    { id: "models", label: "Models & providers" },
+    { id: "tools", label: "Programs & prices" },
+  ]
   return (
-    <div className="h-full overflow-y-auto">
-      <div className="grid max-w-4xl gap-6 p-6">
-        <div className="flex flex-wrap items-start gap-3">
-          <div className="min-w-0 flex-1 basis-72">
-            <h1 className="text-xl font-semibold tracking-tight">
-              Keys and accounts
-            </h1>
-          </div>
-          {dock.canEdit && !adding && (
+    <div className="flex h-full min-h-0 flex-col">
+      <div className="shrink-0 border-b px-6 pt-5 pb-3">
+        <div className="flex max-w-4xl flex-wrap items-center gap-3">
+          <h1 className="min-w-0 flex-1 text-xl font-semibold tracking-tight">
+            Keys &amp; models
+          </h1>
+          {dock.canEdit && tab === "keys" && !adding && (
             <Button onClick={() => setAdding(true)}>
               <PlusIcon /> Add key
             </Button>
           )}
         </div>
-        {adding && (
-          <AddKey
-            keys={listed.keys}
-            makers={listed.makers}
-            onAdded={async () => {
-              await again()
-              setAdding(false)
-            }}
-            onClose={() => setAdding(false)}
-          />
-        )}
-        <Card title="Keys" note={NOTE}>
-          <Problem>{problem || (listed.locked ? LOCKED : "")}</Problem>
-          {given.length > 0 && (
-            <section className="grid gap-2">
-              <h4 className="text-sm font-medium">For all agents</h4>
-              <Rows keys={given} onChange={again} />
-            </section>
+        <div
+          role="tablist"
+          aria-label="Keys and models sections"
+          className="mt-3 flex flex-wrap items-center gap-1"
+          onKeyDown={(e) => {
+            const i = tabs.findIndex((t) => t.id === tab)
+            if (i < 0) return
+            let next = -1
+            if (e.key === "ArrowRight") next = (i + 1) % tabs.length
+            else if (e.key === "ArrowLeft")
+              next = (i - 1 + tabs.length) % tabs.length
+            else if (e.key === "Home") next = 0
+            else if (e.key === "End") next = tabs.length - 1
+            if (next < 0) return
+            e.preventDefault()
+            setTab(tabs[next].id)
+            document.getElementById(`keys-tab-${tabs[next].id}`)?.focus()
+          }}
+        >
+          {tabs.map((t) => (
+            <Button
+              key={t.id}
+              id={`keys-tab-${t.id}`}
+              type="button"
+              role="tab"
+              tabIndex={tab === t.id ? 0 : -1}
+              aria-selected={tab === t.id}
+              aria-controls={`keys-panel-${t.id}`}
+              variant={tab === t.id ? "secondary" : "ghost"}
+              size="sm"
+              onClick={() => setTab(t.id)}
+            >
+              {t.label}
+            </Button>
+          ))}
+        </div>
+      </div>
+      <div
+        id={`keys-panel-${tab}`}
+        role="tabpanel"
+        aria-labelledby={`keys-tab-${tab}`}
+        className="min-h-0 flex-1 overflow-y-auto"
+      >
+        <div className="grid max-w-4xl gap-6 p-6">
+          {tab === "keys" && (
+            <>
+              {adding && (
+                <AddKey
+                  keys={listed.keys}
+                  makers={listed.makers}
+                  onAdded={async () => {
+                    await again()
+                    setAdding(false)
+                  }}
+                  onClose={() => setAdding(false)}
+                />
+              )}
+              <Card title="Keys" note={NOTE}>
+                <Problem>{problem || (listed.locked ? LOCKED : "")}</Problem>
+                {given.length > 0 && (
+                  <section className="grid gap-2">
+                    <h4 className="text-sm font-medium">For all agents</h4>
+                    <Rows keys={given} onChange={again} />
+                  </section>
+                )}
+                {listed.by_agent.length > 0 && (
+                  <ByAgent all={listed.by_agent} onChange={again} />
+                )}
+                {!listed.by_agent.length && !given.length && (
+                  <p className="text-sm text-muted-foreground">No keys yet</p>
+                )}
+              </Card>
+            </>
           )}
-          {listed.by_agent.length > 0 && (
-            <ByAgent all={listed.by_agent} onChange={again} />
+          {tab === "models" && <UsualModel />}
+          {tab === "tools" && (
+            <>
+              <Programs />
+              <Prices />
+            </>
           )}
-          {!listed.by_agent.length && !given.length && (
-            <p className="text-sm text-muted-foreground">No keys yet</p>
-          )}
-        </Card>
-        <UsualModel />
-        <Programs />
-        <Prices />
+        </div>
       </div>
     </div>
   )

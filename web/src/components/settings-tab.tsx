@@ -90,6 +90,7 @@ export function SettingsTab({ agent, part }: { agent: Agent; part?: string }) {
 }
 
 type Section = "general" | "tools" | "keys" | "manage"
+const SECTIONS: Section[] = ["general", "tools", "keys", "manage"]
 
 function SettingsSections({
   agent,
@@ -102,12 +103,19 @@ function SettingsSections({
 }) {
   const kind = dock.kindOf(agent)
   const hasTools = kind.here !== false || kind.code !== false
-  const [section, setSection] = useState<Section>(() =>
-    part === "app" && hasTools ? "tools" : "general"
+  const fromPart = (p?: string): Section | null => {
+    if (p === "variables") return "general"
+    if (p === "app" && hasTools) return "tools"
+    if (p && SECTIONS.includes(p as Section)) return p as Section
+    return null
+  }
+  const [section, setSection] = useState<Section>(
+    () => fromPart(part) ?? "general"
   )
   useEffect(() => {
-    if (part === "variables") setSection("general")
-    else if (part === "app" && hasTools) setSection("tools")
+    const next = fromPart(part)
+    if (next) setSection(next)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [part, hasTools])
 
   const generalDirty = dock.forms.has(agent.id)
@@ -121,6 +129,10 @@ function SettingsSections({
     ...(dock.canEdit ? [{ id: "manage" as const, label: "Manage" }] : []),
   ]
   const active = tabs.some((t) => t.id === section) ? section : "general"
+  const pick = (next: Section) => {
+    setSection(next)
+    go(linkTo(agent.id, "settings", next === "general" ? undefined : next), true)
+  }
 
   return (
     <div className="flex h-full min-h-0 flex-col">
@@ -129,16 +141,34 @@ function SettingsSections({
           role="tablist"
           aria-label="Settings sections"
           className="flex flex-wrap items-center gap-1"
+          onKeyDown={(e) => {
+            const i = tabs.findIndex((t) => t.id === active)
+            if (i < 0) return
+            let next = -1
+            if (e.key === "ArrowRight") next = (i + 1) % tabs.length
+            else if (e.key === "ArrowLeft")
+              next = (i - 1 + tabs.length) % tabs.length
+            else if (e.key === "Home") next = 0
+            else if (e.key === "End") next = tabs.length - 1
+            if (next < 0) return
+            e.preventDefault()
+            const target = tabs[next].id
+            pick(target)
+            document.getElementById(`settings-tab-${target}`)?.focus()
+          }}
         >
           {tabs.map((t) => (
             <Button
               key={t.id}
+              id={`settings-tab-${t.id}`}
               type="button"
               role="tab"
+              tabIndex={active === t.id ? 0 : -1}
               aria-selected={active === t.id}
+              aria-controls={`settings-panel-${t.id}`}
               variant={active === t.id ? "secondary" : "ghost"}
               size="sm"
-              onClick={() => setSection(t.id)}
+              onClick={() => pick(t.id)}
             >
               {t.label}
               {t.dirty && (
@@ -153,7 +183,12 @@ function SettingsSections({
           ))}
         </div>
       </div>
-      <div className="min-h-0 flex-1 overflow-y-auto">
+      <div
+        id={`settings-panel-${active}`}
+        role="tabpanel"
+        aria-labelledby={`settings-tab-${active}`}
+        className="min-h-0 flex-1 overflow-y-auto"
+      >
         <div className="grid max-w-4xl gap-4 p-4">
           {active === "general" && (
             <>
@@ -267,6 +302,7 @@ function Settings(loaded: Loaded) {
   const [problem, setProblem] = useState("")
   const [saving, setSaving] = useState(false)
   const [saved, setSaved] = useState(false)
+  const formRef = useRef<HTMLFormElement>(null)
   const problemRef = useRef<HTMLDivElement>(null)
   useEffect(() => {
     if (!saved) return
@@ -274,6 +310,17 @@ function Settings(loaded: Loaded) {
     return () => clearTimeout(t)
   }, [saved])
   const changed = Object.keys(values).filter((k) => values[k] !== before[k])
+  useEffect(() => {
+    if (!canEdit || !changed.length) return
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key.toLowerCase() !== "s" || e.shiftKey || e.altKey) return
+      if (!(e.metaKey || e.ctrlKey)) return
+      e.preventDefault()
+      if (!saving) formRef.current?.requestSubmit()
+    }
+    window.addEventListener("keydown", onKey)
+    return () => window.removeEventListener("keydown", onKey)
+  }, [canEdit, changed.length, saving])
   const set = (name: string, value: string) => change({ [name]: value })
   const change = (some: Record<string, string>) => {
     const next = { ...values, ...some }
@@ -353,6 +400,7 @@ function Settings(loaded: Loaded) {
   const fenceOff = dock.places.find((p) => p.id === "fence")?.off
   return (
     <form
+      ref={formRef}
       autoComplete="off"
       className="grid gap-4"
       onSubmit={async (e) => {
@@ -420,6 +468,9 @@ function Settings(loaded: Loaded) {
           }
         } catch (error) {
           setProblem(messageOf(error))
+          requestAnimationFrame(() =>
+            problemRef.current?.scrollIntoView({ block: "nearest" })
+          )
           return
         }
         setSaving(true)
@@ -649,14 +700,22 @@ function Settings(loaded: Loaded) {
               )}
             </Field>
           )}
-          {kind.connects && values.swap === '""' && (
-            <Field label="Connection">
-              {(id) => (
+          {kind.connects && (
+            <Field
+              label="Connection"
+              note={
+                values.swap !== '""'
+                  ? "Disabled while Model that answers is set above."
+                  : undefined
+              }
+            >
+              {(id, describedBy) => (
                 <NativeSelect
                   id={id}
+                  aria-describedby={describedBy}
                   className="w-full"
                   value={connected}
-                  disabled={!canEdit}
+                  disabled={!canEdit || values.swap !== '""'}
                   onChange={(e) => connect(e.target.value)}
                 >
                   <NativeSelectOption value="">None</NativeSelectOption>

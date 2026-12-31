@@ -498,9 +498,9 @@ export function DataTab({ agent }: { agent: Agent }) {
                                 variant="ghost"
                                 size="icon"
                                 className="size-7 shrink-0"
-                                title="Edit"
+                                title={editing ? "Finish or cancel the open edit first" : "Edit"}
                                 aria-label={`Edit ${item.key}`}
-                                disabled={busy}
+                                disabled={busy || !!editing}
                                 onClick={() =>
                                   setEditing({
                                     source: src,

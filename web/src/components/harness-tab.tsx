@@ -125,6 +125,18 @@ export function HarnessTab({ agent }: { agent: Agent }) {
     dock.keepTyping(key, null)
     setSaved(true)
   }
+  useEffect(() => {
+    if (!dock.canEdit || !changed.length) return
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key.toLowerCase() !== "s" || e.shiftKey || e.altKey) return
+      if (!(e.metaKey || e.ctrlKey)) return
+      e.preventDefault()
+      if (!busy) void save()
+    }
+    window.addEventListener("keydown", onKey)
+    return () => window.removeEventListener("keydown", onKey)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [changed.length, busy])
   /** From the picture to its place in the list. */
   const pick = (key: string) => {
     const part = found?.parts.find((p) => p.key === key)
@@ -497,7 +509,12 @@ function Adding(props: {
     ) : null
   if (!open)
     return (
-      <Button variant="outline" className="mt-2" onClick={() => setOpen(true)}>
+      <Button
+        variant="outline"
+        className="mt-2"
+        disabled={busy}
+        onClick={() => setOpen(true)}
+      >
         Add a {one}
       </Button>
     )

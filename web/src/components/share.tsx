@@ -49,13 +49,13 @@ type ShareDraft = {
   visitor?: string
   day?: string
   tokens?: string
-  base?: string | null
 }
 
 export function Share({ agent }: { agent: Agent }) {
   useWatched(dock)
   const { id, name, version } = agent
   const draftKey = `${id} share`
+  const baseKey = `${id} share-base`
   const draft = (dock.typing.get(draftKey) as ShareDraft | undefined) ?? {}
   const setDraft = (patch: Partial<ShareDraft>) => {
     const next = { ...draft, ...patch }
@@ -64,10 +64,11 @@ export function Share({ agent }: { agent: Agent }) {
       !next.chosen &&
       !next.visitor &&
       !next.day &&
-      (next.tokens === undefined || next.tokens === "200000") &&
-      (next.base === undefined || next.base === null)
+      (next.tokens === undefined || next.tokens === "200000")
     dock.keepTyping(draftKey, empty ? null : next)
   }
+  const base = (dock.typing.get(baseKey) as string | undefined) ?? null
+  const setBase = (next: string | null) => dock.keepTyping(baseKey, next)
   const [found, setFound] = useState<State | null>(null)
   const picked = draft.picked ?? null
   const chosen = draft.chosen ?? null
@@ -75,23 +76,42 @@ export function Share({ agent }: { agent: Agent }) {
   const visitor = draft.visitor ?? ""
   const day = draft.day ?? ""
   const tokens = draft.tokens ?? "200000"
-  const base = draft.base ?? null
   const [problem, setProblem] = useState("")
   const [busy, setBusy] = useState(false)
-  const [savedOk, setSavedOk] = useState(false)
+  const [savedWho, setSavedWho] = useState(false)
+  const [savedBase, setSavedBase] = useState(false)
   const [stopping, setStopping] = useState(false)
   useEffect(() => {
-    if (!savedOk) return
-    const t = setTimeout(() => setSavedOk(false), 2500)
+    if (!savedWho) return
+    const t = setTimeout(() => setSavedWho(false), 2500)
     return () => clearTimeout(t)
-  }, [savedOk])
+  }, [savedWho])
+  useEffect(() => {
+    if (!savedBase) return
+    const t = setTimeout(() => setSavedBase(false), 2500)
+    return () => clearTimeout(t)
+  }, [savedBase])
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") go(linkTo(id))
+      if (e.key !== "Escape" || e.defaultPrevented) return
+      const target = e.target as HTMLElement | null
+      if (
+        target &&
+        (target.tagName === "INPUT" ||
+          target.tagName === "TEXTAREA" ||
+          target.tagName === "SELECT" ||
+          target.isContentEditable)
+      )
+        return
+      if (stopping) {
+        setStopping(false)
+        return
+      }
+      go(linkTo(id))
     }
     window.addEventListener("keydown", onKey)
     return () => window.removeEventListener("keydown", onKey)
-  }, [id])
+  }, [id, stopping])
   const inside = dock.look(id)?.inside
   const load = useCallback(
     () =>
@@ -122,14 +142,22 @@ export function Share({ agent }: { agent: Agent }) {
     !!inside &&
     !(inside.limits.tokens ?? inside.limits.usual.tokens) &&
     !(inside.limits.money ?? inside.limits.usual.money)
-  const act = async (todo: () => Promise<unknown>) => {
+  const act = async (
+    todo: () => Promise<unknown>,
+    which: "who" | "base" | "other" = "other"
+  ) => {
     setBusy(true)
     setProblem("")
     try {
       await todo()
-      setPassword("")
-      dock.keepTyping(draftKey, null)
-      setSavedOk(true)
+      if (which === "who") {
+        setPassword("")
+        dock.keepTyping(draftKey, null)
+        setSavedWho(true)
+      } else if (which === "base") {
+        setBase(null)
+        setSavedBase(true)
+      }
     } catch (error) {
       setProblem(messageOf(error))
     }
@@ -296,7 +324,7 @@ export function Share({ agent }: { agent: Agent }) {
             className="grid gap-4"
             onSubmit={(event) => {
               event.preventDefault()
-              void act(save)
+              void act(save, "who")
             }}
           >
             <div
@@ -425,7 +453,7 @@ export function Share({ agent }: { agent: Agent }) {
                     ? "Save"
                     : "Share"}
               </Button>
-              {savedOk && !busy && (
+              {savedWho && !busy && (
                 <span
                   role="status"
                   className="inline-flex items-center gap-1 text-xs text-ok"
@@ -442,8 +470,10 @@ export function Share({ agent }: { agent: Agent }) {
             className="flex flex-wrap items-center gap-2"
             onSubmit={(event) => {
               event.preventDefault()
-              void act(() =>
-                send("PUT", "/share-address", { address: base ?? found.base })
+              void act(
+                () =>
+                  send("PUT", "/share-address", { address: base ?? found.base }),
+                "base"
               )
             }}
           >
@@ -454,7 +484,7 @@ export function Share({ agent }: { agent: Agent }) {
               value={base ?? found.base}
               disabled={found.fixed || !dock.canEdit}
               title={found.fixed ? "Set with DOCK_WEB_URL" : undefined}
-              onChange={(event) => setDraft({ base: event.target.value })}
+              onChange={(event) => setBase(event.target.value)}
             />
             {!found.fixed && dock.canEdit && (
               <Button
@@ -464,6 +494,15 @@ export function Share({ agent }: { agent: Agent }) {
               >
                 {busy ? "Saving…" : "Save"}
               </Button>
+            )}
+            {savedBase && !busy && (
+              <span
+                role="status"
+                className="inline-flex items-center gap-1 text-xs text-ok"
+              >
+                <CheckIcon aria-hidden className="size-3.5" />
+                Saved
+              </span>
             )}
           </form>
           {!found.base && <Ways port={found.port} />}

@@ -68,7 +68,7 @@ const TITLES = {
   new: "New agent",
   activity: "Activity",
   connect: "Connect other apps",
-  keys: "Keys and accounts",
+  keys: "Keys & models",
 }
 
 export function App() {
@@ -483,11 +483,13 @@ function Main(props: {
                     ? [...dock.typing.keys()].some((k) =>
                         k.startsWith(`${id} harness`)
                       )
-                    : name === "tests"
-                      ? dock.typing.has(`${id} tests`)
-                      : name === "settings" &&
-                        (dock.forms.has(id) ||
-                          dock.typing.has(`${id} mcp`))) && (
+                    : name === "data"
+                      ? dock.typing.has(`${id} memory`)
+                      : name === "tests"
+                        ? dock.typing.has(`${id} tests`)
+                        : name === "settings" &&
+                          (dock.forms.has(id) ||
+                            dock.typing.has(`${id} mcp`))) && (
                   <span
                     role="img"
                     aria-label="Unsaved"

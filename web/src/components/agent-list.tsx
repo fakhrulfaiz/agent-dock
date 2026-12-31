@@ -10,7 +10,7 @@ import {
   SearchIcon,
   type LucideIcon,
 } from "lucide-react"
-import { useId, useState } from "react"
+import { useEffect, useId, useRef, useState } from "react"
 
 import { BrandIcon } from "@/components/brand-icon"
 import { Glider } from "@/components/glider"
@@ -104,6 +104,18 @@ export function AgentList(props: { open?: string; page: string }) {
     () => kept.get("shut")?.split(" ").filter(Boolean) ?? []
   )
   const [leaving, setLeaving] = useState(false)
+  const searchRef = useRef<HTMLInputElement>(null)
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key.toLowerCase() !== "k" || e.shiftKey || e.altKey) return
+      if (!(e.metaKey || e.ctrlKey)) return
+      e.preventDefault()
+      searchRef.current?.focus()
+      searchRef.current?.select()
+    }
+    window.addEventListener("keydown", onKey)
+    return () => window.removeEventListener("keydown", onKey)
+  }, [])
   const wanted = words.trim().toLowerCase()
   const kinds = Object.entries(dock.kinds)
     .map(([id, k]) => ({
@@ -157,11 +169,18 @@ export function AgentList(props: { open?: string; page: string }) {
             <SearchIcon />
           </InputGroupAddon>
           <InputGroupInput
+            ref={searchRef}
             aria-label="Search agents"
             placeholder="Search agents"
             value={words}
             onChange={(e) => setWords(e.target.value)}
-            onKeyDown={(e) => e.key === "Escape" && setWords("")}
+            onKeyDown={(e) => {
+              if (e.key === "Escape" && words) {
+                e.preventDefault()
+                e.stopPropagation()
+                setWords("")
+              }
+            }}
           />
           <InputGroupAddon align="inline-end">
             <Choices
@@ -249,7 +268,7 @@ export function AgentList(props: { open?: string; page: string }) {
           </span>
         </div>
       ) : (
-        <div className="flex shrink-0 items-center gap-1 p-2 text-muted-foreground">
+        <div className="grid shrink-0 gap-0.5 border-t border-sidebar-border p-2 text-muted-foreground">
           <Place
             name="activity"
             page={page}
@@ -263,7 +282,7 @@ export function AgentList(props: { open?: string; page: string }) {
             name="keys"
             page={page}
             icon={KeyRoundIcon}
-            label="Keys and accounts"
+            label="Keys & models"
             count={keyless}
             counts={keyless === 1 ? "agent needs a key" : "agents need a key"}
           />
@@ -271,21 +290,22 @@ export function AgentList(props: { open?: string; page: string }) {
             name="connect"
             page={page}
             icon={PlugIcon}
-            label="Connect other apps"
+            label="Connect"
           />
-          <span className="flex-1" />
-          <ThemeButton />
-          <Button
-            title="Sign out"
-            aria-label="Sign out"
-            variant="ghost"
-            size="icon"
-            onClick={() =>
-              dock.anyUnsaved ? setLeaving(true) : dock.signOut()
-            }
-          >
-            <LogOutIcon />
-          </Button>
+          <div className="mt-1 flex items-center justify-between border-t border-sidebar-border/60 pt-1">
+            <ThemeButton />
+            <Button
+              title="Sign out"
+              aria-label="Sign out"
+              variant="ghost"
+              size="icon-sm"
+              onClick={() =>
+                dock.anyUnsaved ? setLeaving(true) : dock.signOut()
+              }
+            >
+              <LogOutIcon />
+            </Button>
+          </div>
         </div>
       )}
     </nav>
@@ -314,16 +334,16 @@ function Place(props: {
     <a
       href={`#/${props.name}`}
       aria-current={props.page === props.name ? "page" : undefined}
-      aria-label={words}
       title={words}
-      className="relative grid size-8 place-items-center rounded-lg transition-colors outline-none hover:bg-sidebar-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring aria-[current]:bg-sidebar-accent aria-[current]:text-foreground"
+      className="flex h-8 items-center gap-2.5 rounded-lg px-2 text-sm transition-colors outline-none hover:bg-sidebar-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring aria-[current]:bg-sidebar-accent aria-[current]:font-medium aria-[current]:text-foreground"
     >
       <Icon
         aria-hidden
-        className={cn("size-4", props.works && "text-primary")}
+        className={cn("size-4 shrink-0", props.works && "text-primary")}
       />
+      <span className="min-w-0 flex-1 truncate">{label}</span>
       {count > 0 && (
-        <span className="pops absolute -top-0.5 -right-0.5 min-w-4 rounded-full bg-warn px-1 text-center text-[10px] leading-4 font-semibold text-background tabular-nums">
+        <span className="pops min-w-5 rounded-full bg-warn px-1.5 text-center text-xs leading-5 font-semibold text-background tabular-nums">
           {count}
         </span>
       )}

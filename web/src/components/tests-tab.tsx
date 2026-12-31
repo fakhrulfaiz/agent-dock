@@ -142,6 +142,18 @@ export function TestsTab(props: { agent: Agent; chosen: string }) {
   const [saving, setSaving] = useState(false)
   const [saved, setSaved] = useState(false)
   const [confirmRemove, setConfirmRemove] = useState<number | null>(null)
+  const formRef = useRef<HTMLFormElement>(null)
+  useEffect(() => {
+    if (!dock.canEdit || !typed) return
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key.toLowerCase() !== "s" || e.shiftKey || e.altKey) return
+      if (!(e.metaKey || e.ctrlKey)) return
+      e.preventDefault()
+      if (!saving) formRef.current?.requestSubmit()
+    }
+    window.addEventListener("keydown", onKey)
+    return () => window.removeEventListener("keydown", onKey)
+  }, [typed, saving])
   useEffect(() => {
     if (!saved) return
     const t = setTimeout(() => setSaved(false), 2500)
@@ -272,6 +284,7 @@ export function TestsTab(props: { agent: Agent; chosen: string }) {
           </section>
         )}
         <form
+          ref={formRef}
           autoComplete="off"
           className="grid gap-3"
           onSubmit={async (e) => {

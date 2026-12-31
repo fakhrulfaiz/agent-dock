@@ -77,6 +77,19 @@ export function ToolServers({ agent }: { agent: Agent }) {
   }, [savedOk])
 
   useEffect(() => {
+    if (!dock.canEdit || !changed || adding) return
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key.toLowerCase() !== "s" || e.shiftKey || e.altKey) return
+      if (!(e.metaKey || e.ctrlKey)) return
+      e.preventDefault()
+      if (!busy) void save()
+    }
+    window.addEventListener("keydown", onKey)
+    return () => window.removeEventListener("keydown", onKey)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [changed, busy, adding])
+
+  useEffect(() => {
     let current = true
     get<{ version: string; screen: boolean; servers: Server[] }>(
       of(agent.id, "/mcp")
