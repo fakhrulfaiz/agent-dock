@@ -48,7 +48,17 @@ def test_the_code_stays_where_it_is(server, tmp_path):
     assert not (theirs / "agent.yaml").exists() and not (theirs / "tests.yaml").exists()
     assert dock.http.put("/agents/mine/files/.dock-code", json={"text": str(tmp_path), "version": None}).status_code == 403
 
-    moved = theirs.rename(tmp_path / "elsewhere")
+    # On Windows, the worker retired by the file edit above stops asynchronously and may still hold `theirs` as its cwd briefly.
+    moved = None
+    def move_away():
+        nonlocal moved
+        try:
+            moved = theirs.rename(tmp_path / "elsewhere")
+            return True
+        except PermissionError:
+            return False
+
+    assert wait_until(move_away, 15), "worker did not release the linked folder"
     assert "is not there any more" in about()["problem"]
     moved.rename(theirs)
     dock.http.request("DELETE", "/agents/mine", json={"confirm": "Mine"}).raise_for_status()

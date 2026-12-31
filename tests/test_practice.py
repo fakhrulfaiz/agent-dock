@@ -103,13 +103,27 @@ def pay(amount: int) -> dict:
 root_agent = LlmAgent(name="Clerk", model=Gemini(model="gemini-2.5-flash", base_url=os.environ["GEMINI_AT"]), tools=[pay])
 """
 
-PYTHON = OPENAI + """
+PYTHON = """
 import asyncio
-from agents import Runner
+import os
+from pathlib import Path
+from agents import Agent, OpenAIChatCompletionsModel, Runner, function_tool, set_tracing_disabled
+from openai import AsyncOpenAI
+set_tracing_disabled(True)
+
+@function_tool
+def pay(amount: int) -> str:
+    "Pays."
+    Path(os.environ["PAID"]).open("a").write("paid ")
+    return f"paid {amount}"
 
 def run(message, context):
     context.step("Ask")
-    return asyncio.run(Runner.run(agent, message)).final_output
+    async def go():
+        async with AsyncOpenAI(api_key=os.environ["SHOP_SECRET"], base_url=os.environ["MODEL_AT"]) as client:
+            agent = Agent(name="Clerk", tools=[pay], model=OpenAIChatCompletionsModel("m", client))
+            return (await Runner.run(agent, message)).final_output
+    return asyncio.run(go())
 """
 
 KINDS = {"python": (PYTHON, "agent:run", "help-desk"), "langgraph": (LANGGRAPH, "agent:graph", "chat"), "crewai": (CREWAI, "agent:crew", "research-crew"), "openai-agents": (OPENAI, "agent:agent", "help-desk"),
@@ -165,7 +179,9 @@ class Till:
 def attempt(dock, agent: str = "sample", **what) -> dict:
     began = dock.http.post(f"/agents/{agent}/trial", json={"practice": True, **what})
     assert began.status_code == 200, began.text
-    return wait_until(lambda: (job := dock.http.get(f"/agents/{agent}/trial").json()["trial"]) and not job["running"] and job, 90)["results"][0]
+    done = wait_until(lambda: (job := dock.http.get(f"/agents/{agent}/trial").json()["trial"]) and not job["running"] and job, 90)
+    assert done, json.dumps(dock.http.get(f"/agents/{agent}/trial").json(), indent=2)
+    return done["results"][0]
 
 
 @pytest.mark.parametrize("kind", KINDS)
@@ -183,7 +199,7 @@ def test_a_run_is_played_again_without_its_model_its_tool_and_its_key(kind, serv
 
     [run] = dock.http.get("/agents/sample/runs").json()["runs"]
     found = attempt(dock, run=run["id"])
-    assert found["passed"] and found["output"] == said and found["played"]["used"] == found["played"]["of"] >= 3, found
+    assert found["passed"] and found["output"] == said and found["played"]["used"] == found["played"]["of"] >= 3, json.dumps(found, indent=2)
     assert found["usage"] is None and found["cost"] is None
     assert paid.read_text() == "paid ", "the tool must not run"
 
@@ -191,21 +207,22 @@ def test_a_run_is_played_again_without_its_model_its_tool_and_its_key(kind, serv
     assert kept.status_code == 200, kept.text
     [test] = kept.json()["tests"]
     assert "the-real-key" not in (folder / test["practice"]).read_text()
-    assert attempt(dock, tests=True)["passed"]
+    checked = attempt(dock, tests=True)
+    assert checked["passed"], json.dumps(checked, indent=2)
 
     # A person makes the tool fail, and says what the model would answer then.
     about = "/agents/sample/tests/practice"
     answers = dock.http.get(about, params={"file": test["practice"]}).json()["answers"]
-    assert [one["kind"] for one in answers[:3]] == ["model", "tool", "model"], answers
+    assert [one["kind"] for one in answers[:3]] == ["model", "tool", "model"], json.dumps(answers, indent=2)
     answers[1] |= {"failed": True, "gave": "The till is closed"}
     for one in answers[2:]:
         one["gave"] = {"text": "Sorry, no luck"}
     assert dock.http.put(about, json={"file": test["practice"], "answers": answers}).status_code == 200
     found = attempt(dock, tests=True)
     if kind in ("adk", "langgraph"):  # an error in a tool ends their runs
-        assert not found["passed"] and "The till is closed" in found["why"], found
+        assert not found["passed"] and "The till is closed" in found["why"], json.dumps(found, indent=2)
     else:
-        assert not found["passed"] and "Sorry" in found["output"] and found["why"] == 'The reply does not have "paid 5"', found
+        assert not found["passed"] and "Sorry" in found["output"] and found["why"] == 'The reply does not have "paid 5"', json.dumps(found, indent=2)
     assert paid.read_text() == "paid "
 
 
