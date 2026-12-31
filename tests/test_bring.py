@@ -308,3 +308,56 @@ def test_repositories_see_max_files_returns_candidate_folders(tmp_path):
     assert result["agent"] is None
     assert result["folders"] == [{"path": "examples/research", "hint": "langgraph.json"}]
     assert str(files.MAX_FILES) in result["problem"]
+
+
+def test_settings_keys_finds_pydantic_base_settings_fields():
+    import ast
+
+    from dock import bring
+
+    code = """
+from pydantic_settings import BaseSettings
+class Config(BaseSettings):
+    OPENAI_API_KEY: str
+    search_token: str = Field(alias="TAVILY_API_KEY")
+    debug: bool = False
+"""
+    keys = bring.settings_keys(ast.parse(code))
+    assert "OPENAI_API_KEY" in keys and "TAVILY_API_KEY" in keys and "debug" not in keys
+
+
+def test_settings_keys_merged_into_recognised_env(tmp_path):
+    code = """
+from pydantic_settings import BaseSettings
+from pydantic import Field
+
+class Settings(BaseSettings):
+    OPENAI_API_KEY: str
+    search_token: str = Field(alias="TAVILY_API_KEY")
+    debug: bool = False
+
+def run(message, context):
+    return message
+"""
+    _, _, env, ok = recognise(put(tmp_path, {"agent.py": code}))
+    assert ok
+    assert "OPENAI_API_KEY" in env and "TAVILY_API_KEY" in env and "debug" not in env
+
+
+def test_stand_in_secret_is_48_chars():
+    from dock import process
+
+    assert len(process.STAND_IN_SECRET) == 48
+    assert process.STAND_IN_SECRET == "sk-dock-standin-" + "0" * 32
+
+
+def test_bring_handles_folder_with_spaces(tmp_path):
+    from dock import bring
+
+    src = tmp_path / "my agent folder"
+    src.mkdir()
+    (src / "agent.py").write_text("def run(message, context):\n    return message\n", encoding="utf-8")
+    dst = tmp_path / "agents" / "my-agent"
+    dst.mkdir(parents=True)
+    bring.bring(src, dst, "my-agent", "My Agent")
+    assert (dst / "agent.yaml").is_file()

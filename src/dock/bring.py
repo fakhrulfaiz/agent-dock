@@ -629,10 +629,35 @@ def entries_in(tree: ast.Module, made: tuple[str, ...]) -> list[tuple[int, str]]
     return [(1, "build")] if any(called(n) in made for one in rest for n in ast.walk(one)) else []
 
 
+def settings_keys(tree: ast.AST) -> list[str]:
+    """Uppercase secret-named attributes and Field(alias=...) strings on BaseSettings subclasses."""
+    found: dict[str, bool] = {}
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.ClassDef):
+            continue
+        if not any(ast.unparse(b).split("[")[0].split(".")[-1] == "BaseSettings" for b in node.bases):
+            continue
+        for stmt in node.body:
+            if not isinstance(stmt, ast.AnnAssign) or not isinstance(stmt.target, ast.Name):
+                continue
+            attr = stmt.target.id
+            if attr.isupper() and (SECRET.search(attr) or swaps.names_model(attr)) and allowed_variable(attr):
+                found[attr] = True
+            if stmt.value is not None and called(stmt.value) == "Field":
+                alias = text_in(option(stmt.value, "alias"))
+                if alias and alias.isupper() and (SECRET.search(alias) or swaps.names_model(alias)) and allowed_variable(alias):
+                    found[alias] = True
+    return list(found)
+
+
 def variables(trees) -> list[str]:
     """The keys the code cannot do without."""
     found, named, own = {}, {}, {}  # `own`: what the code sets itself. A key it only passes on
     usual = {about["class"]: starters.FIRST_MODELS[name][1] for name, about in starters.PROVIDERS.items() if about and starters.FIRST_MODELS[name][1]}
+    trees = list(trees)
+    for tree in trees:
+        for name in settings_keys(tree):
+            found[name] = True
     for node in (n for tree in trees for n in ast.walk(tree)):
         if isinstance(node, ast.Subscript) and ast.unparse(node.value).endswith("environ"):
             (found if isinstance(node.ctx, ast.Load) else own)[text_in(node.slice)] = True
