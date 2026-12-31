@@ -115,6 +115,7 @@ export function sourceOf(id: string, name: string | null) {
   const [kind, ...rest] = id.split(":")
   if (kind === "app") return `${name ?? rest.join(":")} (app)`
   if (kind === "agent") return `${name ?? rest.join(":")} (agent)`
+  if (kind === "cli") return `${name ?? rest.join(":")} (CLI)`
   return SOURCES[id] ?? id
 }
 

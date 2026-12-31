@@ -724,13 +724,17 @@ class Studio:
 
     async def make_program(self, request: Request, body: dict) -> dict:
         """A file that installs the harness as a command. Its address works for a while without a token, as the program that installs it has none."""
-        agent, command, memory, update = self.agent_of(request), str(body.get("command") or "").strip(), body.get("memory") is True, None
+        agent, command, memory = self.agent_of(request), str(body.get("command") or "").strip(), body.get("memory") is True
+        look, report_runs, update, runs = product.clean_look(body.get("look")), body.get("runs") is True, None, None
         if (address := body.get("updates")) is not None:
             if not isinstance(address, str) or not re.fullmatch(r"https?://[^\s/?#@]+(/[^\s?#@]*)?", address) or len(address) > 300:
                 raise FileProblem("updates is the address of agent-dock, such as https://dock.example")
-            await asyncio.to_thread(product.made, agent, command, memory)  # says what is wrong before a key is kept
-            update = {"address": f"{address.rstrip('/')}/programs/latest", "key": await self.change(self.clis.key, agent.id, command, memory)}
-        name, data, _ = await asyncio.to_thread(product.made, agent, command, memory, update)
+            await asyncio.to_thread(product.made, agent, command, memory, None, look)  # says what is wrong before a key is kept
+            key = await self.change(self.clis.key, agent.id, command, memory, look, report_runs)
+            base = address.rstrip("/")
+            update = {"address": f"{base}/programs/latest", "key": key}
+            runs = {"address": f"{base}/programs/runs", "key": key, "on": report_runs, "command": command}
+        name, data, _ = await asyncio.to_thread(product.made, agent, command, memory, update, look, runs)
         now = time.monotonic()
         self.made = {secret: one for secret, one in self.made.items() if one[2] > now}
         while len(self.made) >= 10:
@@ -756,12 +760,54 @@ class Studio:
         if agent is None:
             return JSONResponse({"error": "agent-dock gives no updates for it any more"}, 404)
         try:
-            name, data, mark = await asyncio.to_thread(product.made, agent, one["command"], one["memory"], {"address": str(request.query_params.get("from") or ""), "key": key})
+            src = str(request.query_params.get("from") or "")
+            runs_addr = src.removesuffix("/latest") + "/runs" if src.endswith("/latest") else ""
+            runs = {"address": runs_addr, "key": key, "on": bool(one.get("runs")), "command": one["command"]} if runs_addr else None
+            name, data, mark = await asyncio.to_thread(product.made, agent, one["command"], one["memory"], {"address": src, "key": key}, one.get("look"), runs)
         except FileProblem as problem:
             return JSONResponse({"error": str(problem)}, 409)
         if mark == request.query_params.get("mark"):
             return Response(status_code=204)
         return Response(data, media_type="application/octet-stream", headers={"X-Name": name, "Cache-Control": "no-store"})
+
+    async def take_cli_run(self, request: Request):
+        """Records one finished turn sent by an opt-in harness CLI."""
+        key = request.headers.get("authorization", "").removeprefix("Bearer ")
+        one = await self.change(self.clis.who, key) if key.startswith("cli_") else None
+        if one is None or load_agent(self.settings.agents_dir, one["agent"]) is None:
+            return JSONResponse({"error": "Not allowed"}, 401)
+        try:
+            body = await request.json()
+        except ValueError:
+            return JSONResponse({"error": "Send JSON"}, 400)
+        if not isinstance(body, dict):
+            return JSONResponse({"error": "Send a JSON object"}, 400)
+        status = str(body.get("status") or "completed")
+        if status not in ("completed", "failed", "canceled"):
+            status = "completed"
+        now = time.time()
+        started = float(body["started"]) if isinstance(body.get("started"), (int, float)) else now
+        ended = float(body["ended"]) if isinstance(body.get("ended"), (int, float)) else now
+        context = str(body.get("context") or "cli")[:100]
+        message, output = str(body.get("message") or ""), str(body.get("output") or "")
+        model = str(body["model"])[:200] if isinstance(body.get("model"), str) else None
+        usage = body.get("usage") if isinstance(body.get("usage"), dict) else None
+        spent = body.get("spent") if isinstance(body.get("spent"), dict) else None
+        entry = self.hosted.get(one["agent"])
+        if entry is not None:
+            run_id = await asyncio.to_thread(entry.ledger.record_cli, one["command"], context, message, output, status, model, usage, spent, started, ended)
+        else:
+            from dock.ledger import Ledger
+
+            def write() -> str:
+                ledger = Ledger(self.settings.state_dir / f"{one['agent']}.dock.sqlite3")
+                try:
+                    return ledger.record_cli(one["command"], context, message, output, status, model, usage, spent, started, ended)
+                finally:
+                    ledger.close()
+
+            run_id = await asyncio.to_thread(write)
+        return JSONResponse({"id": run_id})
 
     async def give_program(self, request: Request):
         name, data, until = self.made.get(request.path_params["secret"], ("", b"", 0))
@@ -1628,6 +1674,7 @@ class Studio:
             Route(f"{one}/program", self.reads(self.clis_of), methods=["GET"]),
             Route(f"{one}/program", self.writes(self.end_updates), methods=["DELETE"]),
             Route("/programs/latest", self.give_latest, methods=["GET"]),
+            Route("/programs/runs", self.take_cli_run, methods=["POST"]),
             Route("/programs/{secret}/{name}", self.give_program, methods=["GET"]),
             Route(f"{one}/harness", self.reads(self.harness), methods=["GET"]),
             Route(f"{one}/harness", self.writes(self.switch_parts), methods=["PUT"]),

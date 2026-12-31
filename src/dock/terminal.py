@@ -5,7 +5,10 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import json
+import logging
 import os
+import re
+import secrets
 import tempfile
 import time
 import uuid
@@ -13,10 +16,11 @@ from collections.abc import AsyncIterator, Awaitable, Callable
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 
-from dock import limits, spending, system
+from dock import attachments, limits, spending, system
 from dock.agents import Agent, load_agent
 from dock.cases import Case
 from dock.files import MAX_SIZE
+from dock.jobs import Jobs
 from dock.kinds.acp import check_folder
 from dock.process import AgentError, Worker
 from dock.servers import Servers
@@ -24,9 +28,159 @@ from dock.team import TEAM
 from dock.trials import Result, ask_agent
 from dock.undo import Turn, Undo
 
-WORDS = {"read_file": "Read", "write_file": "Write", "edit_file": "Edit", "delete": "Delete", "execute": "Run", "ls": "List", "glob": "Find", "grep": "Search", "write_todos": "Plan"}
+log = logging.getLogger("dock")
+
+WORDS = {"read_file": "Read", "write_file": "Write", "edit_file": "Edit", "delete": "Delete", "execute": "Run", "ls": "List", "glob": "Find", "grep": "Search", "write_todos": "Plan",
+         "start_background": "Run in background", "list_background": "Background jobs", "read_background": "Read job", "stop_background": "Stop job"}
 CHANGES = {"write_file", "edit_file"}  # that a person may allow for a whole chat
 REFUSED = "The person did not allow this. Do not try it again in another way"
+SKIP_DIRS = {".git", "node_modules", ".venv", "venv", "__pycache__", ".mypy_cache", ".pytest_cache", ".ruff_cache", ".tox", "dist", "build", ".next"}
+SECRET_FILE = re.compile(r"\.env(?!\.(example|sample|template)$)(\..+)?$|.*\.(pem|key|p12|pfx|jks|keystore|kdbx)$|id_(rsa|dsa|ecdsa|ed25519)$|credentials(\..*)?$|\.(netrc|npmrc|pypirc|git-credentials)$", re.IGNORECASE)
+MENTION = re.compile(r"(?:^|(?<=\s))@([^\s@]+)")
+MAX_ATTACH = 20 * 1024 * 1024
+
+
+def is_secret_path(rel: Path) -> bool:
+    return any(SECRET_FILE.match(part) for part in rel.parts)
+
+
+def project_files(folder: Path, query: str = "", limit: int = 30) -> list[str]:
+    """Relative file paths inside `folder` matching `query`, skipping build/vcs folders and secrets."""
+    needle, found = query.lower(), []
+    root = folder.resolve()
+    for base, dirs, names in os.walk(root):
+        dirs[:] = sorted(d for d in dirs if d not in SKIP_DIRS and not d.startswith("."))
+        rel_dir = Path(base).relative_to(root)
+        for name in sorted(names):
+            rel = rel_dir / name if rel_dir != Path(".") else Path(name)
+            if is_secret_path(rel):
+                continue
+            posix = rel.as_posix()
+            if not needle or needle in posix.lower():
+                found.append(posix)
+                if len(found) >= limit:
+                    return found
+    return found
+
+
+def _mime_of(path: Path, data: bytes) -> str:
+    for head, kind in attachments.BEGINNINGS.items():
+        if data.startswith(head):
+            return kind
+    guessed, _ = attachments.kinds.guess_type(path.name)
+    return guessed or attachments.UNKNOWN
+
+
+def attached_in(folder: Path, message: str) -> list[dict]:
+    """Resolves `@path` mentions in `message` to attachment dicts for `worker.run`."""
+    root, seen, found = folder.resolve(), set(), []
+    for match in MENTION.finditer(message):
+        raw = match.group(1).rstrip(".,;:!?)")
+        if not raw or raw in seen:
+            continue
+        candidate = (root / raw.lstrip("/")).resolve()
+        if not candidate.is_relative_to(root) or not candidate.is_file():
+            continue
+        rel = candidate.relative_to(root)
+        if is_secret_path(rel):
+            continue
+        try:
+            size = candidate.stat().st_size
+            if size > MAX_ATTACH:
+                continue
+            data = candidate.read_bytes()
+        except OSError:
+            continue
+        seen.add(raw)
+        kind = _mime_of(candidate, data)
+        entry = {"id": secrets.token_hex(6), "name": rel.as_posix(), "type": kind, "size": len(data)}
+        found.append(attachments.for_process(entry, str(candidate), data))
+        if len(found) >= attachments.MOST:
+            break
+    return found
+
+
+class AllowedCommands:
+    """Exact commands a person allowed to run without asking in each folder."""
+
+    def __init__(self, file: Path) -> None:
+        self.file = file
+
+    def _read(self) -> dict[str, list[str]]:
+        try:
+            data = json.loads(self.file.read_text(encoding="utf-8"))
+            return {k: [one for one in v if isinstance(one, str)] for k, v in data.items() if isinstance(k, str) and isinstance(v, list)} if isinstance(data, dict) else {}
+        except (OSError, ValueError):
+            return {}
+
+    def _write(self, data: dict[str, list[str]]) -> None:
+        self.file.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+        partial = self.file.with_suffix(f".{time.time_ns()}")
+        partial.write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
+        system.retry(os.replace, partial, self.file)
+
+    def has(self, folder: Path, command: str) -> bool:
+        cmd = command.strip()
+        return bool(cmd) and cmd in self._read().get(str(folder.resolve()), ())
+
+    def add(self, folder: Path, command: str) -> None:
+        cmd = command.strip()
+        if not cmd:
+            return
+        data, key = self._read(), str(folder.resolve())
+        items = data.get(key, [])
+        if cmd not in items:
+            data[key] = [*items, cmd]
+            self._write(data)
+
+    def list(self, folder: Path) -> list[str]:
+        return list(self._read().get(str(folder.resolve()), ()))
+
+    def clear(self, folder: Path) -> None:
+        data, key = self._read(), str(folder.resolve())
+        if key in data:
+            del data[key]
+            self._write(data)
+
+
+class RunsReport:
+    """Opt-in reporting of CLI turns (chat + cost) back to Agent dock's Runs tab."""
+
+    def __init__(self, file: Path, config: dict | None = None) -> None:
+        self.file = file
+        self.config = config or {}  # {"address": str, "key": str, "on": bool, "command": str}
+
+    @property
+    def configured(self) -> bool:
+        return bool(self.config.get("address") and self.config.get("key"))
+
+    @property
+    def enabled(self) -> bool:
+        if not self.configured:
+            return False
+        try:
+            return bool(json.loads(self.file.read_text(encoding="utf-8")).get("on"))
+        except (OSError, ValueError, AttributeError):
+            return bool(self.config.get("on", False))
+
+    def set(self, on: bool) -> None:
+        if on and not self.configured:
+            raise ValueError("This CLI has no Agent dock address. Make it again with Updates from this Agent dock on")
+        self.file.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+        partial = self.file.with_suffix(".new")
+        partial.write_text(json.dumps({"on": bool(on)}), encoding="utf-8")
+        system.retry(os.replace, partial, self.file)
+
+    async def send(self, payload: dict) -> None:
+        if not self.enabled:
+            return
+        import httpx
+
+        try:
+            async with httpx.AsyncClient(timeout=5) as client:
+                await client.post(self.config["address"], headers={"Authorization": f"Bearer {self.config['key']}"}, json=payload)
+        except Exception as error:
+            log.debug("Could not report run to Agent dock: %s", error)
 
 
 def hindrance(folder: Path) -> str | None:
@@ -117,7 +271,7 @@ class Chats:
 class Session:
     """`allowed(tool, arguments)` and `reach(host, port)` ask the person."""
 
-    def __init__(self, agents: Path, agent_id: str, folder: Path, state: Path, allowed: Callable[..., Awaitable[bool]], reach: Callable[..., Awaitable[bool]]) -> None:
+    def __init__(self, agents: Path, agent_id: str, folder: Path, state: Path, allowed: Callable[..., Awaitable[bool]], reach: Callable[..., Awaitable[bool]], runs: dict | None = None) -> None:
         self.agents, self.agent_id, self.folder, self.state = agents, agent_id, folder.resolve(), state
         self.allowed, self.reach = allowed, reach
         self.chats = Chats(state / "chats")
@@ -130,6 +284,9 @@ class Session:
         self.waits = False  # for an answer of the person
         self.purse = spending.Purse(state / "limit.json")
         self.undo = Undo(state / "undo")
+        self.allowed_commands = AllowedCommands(state / "allowed.json")
+        self.jobs = Jobs()
+        self.runs = RunsReport(state / "runs.json", runs)
         self.taken: list[str] = []  # files that were put back, of which the agent does not know yet
 
     def agent(self) -> Agent:
@@ -173,17 +330,21 @@ class Session:
             yield {"type": "error", "message": str(problem)}
             return
         resume, self.waits, self.stopped = self.waits, False, False
+        original_message = message
         if not resume:
             self.chats.add(self.chat, "you", message)
             self.undo.begin(self.chat.id)
         if self.taken:
             message, self.taken = f"{message}\n\n(I took back what you did last, so these files are as they were before: {', '.join(self.taken)})", []
+        files = [] if resume else attached_in(self.folder, message)
+        started = time.time()
         paid, month, tokens, full = 0.0, limits.book.paid(agent.id), 0, None  # of this run, and why it was ended
         run_id = self.run_id = str(uuid.uuid4())
         last: dict | None = None
         with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as scratch:
             try:
-                events = worker.run(run_id, context=self.chat.id, messages=[{"id": run_id, "text": message}], model=model, resume=resume, history=None, attended=True)
+                msg = {"id": run_id, "text": message, **({"files": files} if files else {})}
+                events = worker.run(run_id, context=self.chat.id, messages=[msg], model=model, resume=resume, history=None, attended=True)
                 given: list[dict] = []
                 while True:
                     event = await events.get()
@@ -226,6 +387,15 @@ class Session:
                     self.chats.pay(self.chat, paid)
                     limits.book.pay(agent.id, paid)
                 limits.book.add(agent.id, tokens)
+                if last and last["type"] in ("done", "error", "stopped") and self.runs.enabled:
+                    status = {"done": "completed", "error": "failed", "stopped": "canceled"}[last["type"]]
+                    output = last.get("reply") if last["type"] == "done" else last.get("message") or "Stopped"
+                    usage = last.get("usage")
+                    spent = {"cost": limits.in_dollars(paid)} if paid else None
+                    asyncio.create_task(self.runs.send({
+                        "context": self.chat.id, "message": original_message, "output": output or "", "status": status,
+                        "model": model, "usage": usage, "spent": spent, "started": started, "ended": time.time(),
+                    }))
         yield last  # when all is put away, as the next message can follow at once
 
     async def stop(self) -> None:
@@ -250,6 +420,7 @@ class Session:
         return Path(path).relative_to(self.folder).as_posix()
 
     async def close(self) -> None:
+        await self.jobs.stop_all()
         self.undo.close()
         if self.worker:
             await self.worker.stop()

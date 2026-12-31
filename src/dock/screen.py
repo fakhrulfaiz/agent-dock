@@ -25,15 +25,18 @@ from dock.keys import keys
 from dock.process import AgentError
 from dock.limits import dollars
 from dock.prices import AS_OF, prices
-from dock.terminal import CHANGES, WORDS, Chat, Session, Trusted, changed_text, told
+from dock.terminal import CHANGES, WORDS, Chat, Session, Trusted, changed_text, project_files, told
 
 MARKS = {"completed": "✓", "in_progress": "▸", "pending": "·"}
+ACCENTS = {"blue": "#3b82f6", "green": "#22c55e", "amber": "#f59e0b", "purple": "#a855f7", "coral": "#f97316", "teal": "#14b8a6"}
 COMMANDS = {
     "new": "Start a new chat", "resume": "Go on with an earlier chat of this folder", "undo": "Put back the files that the last message changed", "model": "Choose the model",
     "limit": "What a chat may cost: /limit 2, or /limit off", "price": "What the model costs: /price 0.3 0.5", "parts": "What is on, and what asks first",
+    "allow": "Commands always allowed in this folder: /allow, or /allow clear", "jobs": "Background commands: /jobs, /jobs start <cmd>, /jobs read <id>, /jobs stop <id>",
+    "runs": "Send chats and cost to Agent dock Runs: /runs on, or /runs off",
     "key": "Set a key again", "side": "Show or hide the plan", "help": "Keys and commands", "exit": "Leave",
 }
-HELP = """**Enter** sends, **Ctrl+J** makes a new line, **Up** brings back what you wrote.
+HELP = """**Enter** sends, **Ctrl+J** makes a new line, **Up** brings back what you wrote. Type **`@`** to attach a file or picture.
 
 **Esc** or **Ctrl+C** stops the work. **Ctrl+C** on an empty line leaves, **Ctrl+B** shows the plan.
 
@@ -75,8 +78,12 @@ class Prompt(TextArea):
         elif event.key in ("up", "down") and menu.display:
             menu.action_cursor_up() if event.key == "up" else menu.action_cursor_down()
         elif event.key == "tab" and menu.display and menu.highlighted is not None:
-            self.text = f"/{menu.get_option_at_index(menu.highlighted).id} "
-            self.move_cursor(self.document.end)
+            picked = menu.get_option_at_index(menu.highlighted).id
+            if picked.startswith("@"):
+                self.app.take(picked)
+            else:
+                self.text = f"/{picked} "
+                self.move_cursor(self.document.end)
         elif event.key == "up" and self.cursor_location[0] == 0 and self.back < len(self.before) and (not self.text or self.back):
             self.back += 1
             self.text = self.before[-self.back]
@@ -227,10 +234,15 @@ class Program(App):
         Binding("ctrl+c", "interrupt", "Stop", priority=True, show=False), Binding("escape", "halt", "Stop", show=False), Binding("ctrl+b", "side", "Plan", priority=True, show=False),
     ]
 
-    def __init__(self, name: str, agents: Path, agent_id: str, folder: Path, state: Path, message: str = "", model: str | None = None, goes_on: bool = False) -> None:
+    def __init__(self, name: str, agents: Path, agent_id: str, folder: Path, state: Path, message: str = "", model: str | None = None, goes_on: bool = False, look: dict | None = None, runs: dict | None = None) -> None:
         super().__init__()
-        self.title = name
-        self.session = Session(agents, agent_id, folder, state, self.allowed, self.reach)
+        self.look = look or {}
+        self.title = str(self.look.get("title") or name)
+        self.accent = ACCENTS.get(str(self.look.get("color") or ""), str(self.look.get("color") or ""))
+        if self.accent and not re.fullmatch(r"#[0-9a-fA-F]{6}", self.accent):
+            self.accent = ""
+        self.greeting = str(self.look.get("greeting") or "").strip()
+        self.session = Session(agents, agent_id, folder, state, self.allowed, self.reach, runs=runs)
         self.session.model, self.first, self.goes_on = model, message, goes_on
         self.trusted = Trusted(state / "trusted.json")
         self.steps: dict[str, Static] = {}
@@ -260,6 +272,8 @@ class Program(App):
     async def on_mount(self) -> None:
         self.query_one("#talk").anchor()
         self.query_one("#menu").can_focus = False
+        if self.accent:
+            self.query_one("#bottom").styles.border = ("round", self.accent)
         self.set_interval(1, self.show_status)
         self.show_top()
         self.show_status()
@@ -273,7 +287,7 @@ class Program(App):
         except (AgentError, ValueError):
             model, may = "", {}
         home, folder = str(Path.home()), str(self.session.folder)
-        text = Text(f"{self.title}", style="bold").append(f"  {model}", style="dim").append(f"  {folder.replace(home, '~', 1)}", style="dim")
+        text = Text(f"{self.title}", style=f"bold {self.accent}" if self.accent else "bold").append(f"  {model}", style="dim").append(f"  {folder.replace(home, '~', 1)}", style="dim")
         if may.get("change") == "allow":
             text.append("  changes files without asking", style="yellow")
         self.query_one("#top", Static).update(text)
@@ -283,6 +297,8 @@ class Program(App):
         limit, paid = self.session.purse.limit, self.session.chat.paid + self.running
         if paid or limit:
             used += f" · {'<$0.01' if 0 < paid < 0.01 else f'${paid:.2f}'}{f' of ${dollars(limit)}' if limit else ''}"
+        if running := self.session.jobs.running_count():
+            used += f" · {running} running"
         if self.asking:
             words = "Waits for your answer"
         elif self.since is not None:
@@ -315,6 +331,8 @@ class Program(App):
         self.show_side()
         for one in chat.said:
             await self.put(Static(Text(one["text"]), classes="you") if one["who"] == "you" else Markdown(one["text"]))
+        if not chat.said and self.greeting:
+            await self.note(self.greeting)
 
     # ---------- the start ----------
 
@@ -348,6 +366,8 @@ class Program(App):
         if self.goes_on and (earlier := self.session.chats.of(folder)):
             self.session.begin(earlier[0])
             await self.redraw(earlier[0])
+        elif self.greeting:
+            await self.note(self.greeting)
         if self.first:
             self.send(self.first)
 
@@ -470,7 +490,14 @@ class Program(App):
     async def answer(self, event: dict) -> str:
         """What the person says to a question of the agent."""
         actions = event.get("actions") or []
-        if actions and all(one["name"] in self.free for one in actions):
+        def auto(one: dict) -> bool:
+            if one["name"] in self.free:
+                return True
+            if one["name"] in ("execute", "start_background"):
+                return self.session.allowed_commands.has(self.session.folder, str((one.get("args") or {}).get("command") or ""))
+            return False
+
+        if actions and all(auto(one) for one in actions):
             return "yes"
         if not actions:
             choices = [one["name"] for one in (event.get("ask") or {}).get("choices", ())]
@@ -487,17 +514,23 @@ class Program(App):
             shown.append(Label(f"{WORDS.get(name, name)} {str(args.get('file_path') or '').lstrip('/')}".strip(), markup=False))
             if (lines := changed_lines(self.session.folder, name, args)) is not None:
                 shown.append(VerticalScroll(Static(Syntax(lines, "diff", theme="ansi_dark", background_color="default", word_wrap=True)), classes="change"))
-            elif name == "execute":
+            elif name in ("execute", "start_background"):
                 shown.append(VerticalScroll(Static(Text(f"$ {args.get('command', '')}")), classes="change"))
             elif rest := {k: v for k, v in args.items() if k != "file_path"}:
                 shown.append(VerticalScroll(Static(Text("\n".join(f"{k}: {v}" for k, v in rest.items()))), classes="change"))
         choices = [("yes", "Yes")]
         if all(one["name"] in CHANGES for one in actions):
             choices.append(("all", "Yes, and do not ask for file changes in this chat"))
+        elif all(one["name"] in ("execute", "start_background") and (one.get("args") or {}).get("command") for one in actions):
+            choices.append(("here", "Yes, always allow this command here"))
         choices.append(("no", "No"))
         said = await self.ask(Ask("Allow this? Or write what to do instead", choices, *shown))
         if said == "all":
             self.free |= CHANGES
+            return "yes"
+        if said == "here":
+            for one in actions:
+                self.session.allowed_commands.add(self.session.folder, str(one["args"]["command"]))
             return "yes"
         return said
 
@@ -525,6 +558,9 @@ class Program(App):
             for name, about in {**COMMANDS, **self.skills()}.items():
                 if name.startswith(match[1]):
                     menu.add_option(Option(Text(f"/{name}", style="bold").append(f"  {about[:70]}", style="dim"), id=name))
+        elif match := re.search(r"(?:^|\s)@([^\s@]*)$", typed):
+            for path in project_files(self.session.folder, match[1]):
+                menu.add_option(Option(Text(f"@{path}", style="bold"), id=f"@{path}"))
         menu.display = menu.option_count > 0
         if menu.display:
             menu.highlighted = 0
@@ -535,7 +571,10 @@ class Program(App):
 
     def take(self, name: str) -> None:
         prompt = self.query_one(Prompt)
-        if name in COMMANDS:
+        if name.startswith("@"):
+            prompt.text = re.sub(r"(^|\s)@[^\s@]*$", rf"\1{name} ", prompt.text)
+            prompt.move_cursor(prompt.document.end)
+        elif name in COMMANDS:
             prompt.post_message(Prompt.Sent(f"/{name}"))
         else:  # a skill: the person may say more
             prompt.text = f"/{name} "
@@ -617,6 +656,51 @@ class Program(App):
             else:
                 about = "not known. /price sets it"
             await self.note(f"Limit of each chat: {f'${dollars(limit)}' if limit else 'none'}. Price of {model}: {about}", bool(limit and not known))
+        elif name == "allow":
+            if rest.lower() == "clear":
+                self.session.allowed_commands.clear(self.session.folder)
+                await self.note("Cleared allowed commands for this folder")
+            else:
+                kept = self.session.allowed_commands.list(self.session.folder)
+                await self.note("Always allowed in this folder:\n" + "\n".join(f"  $ {one}" for one in kept) if kept else "No commands are always allowed in this folder")
+        elif name == "jobs":
+            sub, _, arg = rest.partition(" ")
+            sub, arg = sub.lower(), arg.strip()
+            try:
+                if sub == "start" and arg:
+                    job = await self.session.jobs.start(arg, self.session.folder)
+                    await self.note(f"Started #{job.id}: $ {job.command}")
+                elif sub == "read" and arg:
+                    await self.note(self.session.jobs.read(arg))
+                elif sub == "stop" and arg:
+                    if arg.lower() == "all":
+                        n = await self.session.jobs.stop_all()
+                        await self.note(f"Stopped {n} background command(s)")
+                    else:
+                        ok = await self.session.jobs.stop(arg)
+                        await self.note(f"Stopped #{arg}" if ok else f"No background command #{arg}", not ok)
+                else:
+                    listed = self.session.jobs.list()
+                    if not listed:
+                        await self.note("No background commands. Start one with /jobs start <command>")
+                    else:
+                        lines = [f"#{one['id']} [{'running' if one['running'] else f'exited {one['code']}'}] $ {one['command']}" for one in listed]
+                        await self.note("\n".join(lines))
+            except ValueError as problem:
+                await self.note(str(problem), True)
+        elif name == "runs":
+            try:
+                if rest.lower() in ("on", "yes", "true"):
+                    self.session.runs.set(True)
+                elif rest.lower() in ("off", "no", "false"):
+                    self.session.runs.set(False)
+                elif rest:
+                    raise ValueError("Use /runs on or /runs off")
+            except ValueError as problem:
+                await self.note(str(problem), True)
+                return
+            state = "on" if self.session.runs.enabled else "off"
+            await self.note(f"Send chats and cost to Agent dock Runs: {state}" + ("" if self.session.runs.configured else " (not connected to an Agent dock)"))
         elif name == "key":
             for one in agent.variables:
                 if await self.key(one) and self.session.worker:

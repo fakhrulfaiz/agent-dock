@@ -64,9 +64,26 @@ def requirements() -> list[str]:
     return found
 
 
-def made(agent: Agent, command: str, memory: bool = False, update: dict | None = None) -> tuple[str, bytes, str]:
+COLORS = {"", "blue", "green", "amber", "purple", "coral", "teal"}
+
+
+def clean_look(look: dict | None) -> dict:
+    """Validates optional CLI look settings: title, color, greeting."""
+    if not look:
+        return {}
+    if not isinstance(look, dict):
+        raise FileProblem("look must be an object with title, color and greeting")
+    title = " ".join(str(look.get("title") or "").split())[:60]
+    color = str(look.get("color") or "").strip().lower()
+    if color and color not in COLORS and not re.fullmatch(r"#[0-9a-f]{6}", color):
+        raise FileProblem("color must be one of blue, green, amber, purple, coral, teal, or #rrggbb")
+    greeting = " ".join(str(look.get("greeting") or "").split())[:200]
+    return {k: v for k, v in (("title", title), ("color", color), ("greeting", greeting)) if v}
+
+
+def made(agent: Agent, command: str, memory: bool = False, update: dict | None = None, look: dict | None = None, runs: dict | None = None) -> tuple[str, bytes, str]:
     """The name and the content of the file, and a mark that is the same as long as nothing in it changes. `memory`: with what it remembers, which may be private.
-    `update`: the `address` where `<command> update` asks for a newer one, and its `key`."""
+    `update`: the `address` where `<command> update` asks for a newer one, and its `key`. `look`: optional title, color, greeting. `runs`: opt-in reporting to Agent dock."""
     if why := hindrance(agent):
         raise FileProblem(why)
     from dock.helper import of_tests
@@ -74,6 +91,7 @@ def made(agent: Agent, command: str, memory: bool = False, update: dict | None =
 
     if not COMMAND.fullmatch(command) or len(command) > 40:
         raise FileProblem("The command must be small letters, digits and single hyphens, and begin with a letter")
+    style = clean_look(look)
     module, project = f"harness_{command.replace('-', '_')}", f"agent-dock-harness-{command}"
     now = time.gmtime()
     version = f"{now.tm_year}.{now.tm_mon}.{now.tm_mday}.{now.tm_hour * 3600 + now.tm_min * 60 + now.tm_sec}"
@@ -97,9 +115,9 @@ def made(agent: Agent, command: str, memory: bool = False, update: dict | None =
         if file.is_file() and inside.parts[0] not in LEFT_OUT and "__pycache__" not in inside.parts:
             contents[f"dock/{inside.as_posix()}"] = file.read_bytes()
     costs = {name: asdict(price) for name in filter(None, (agent.model, *agent.models)) if (price := prices.custom(name))}
-    about = {"id": agent.id, "command": command, "name": agent.name, "prices": costs}
+    about = {"id": agent.id, "command": command, "name": agent.name, "prices": costs, **({"look": style} if style else {})}
     mark = hashlib.sha256(json.dumps([about, requirements(), sorted((path, hashlib.sha256(data).hexdigest()) for path, data in contents.items())]).encode()).hexdigest()
-    contents[f"{module}/about.json"] = json.dumps({**about, "version": version, "mark": mark, "update": update}, ensure_ascii=False).encode()
+    contents[f"{module}/about.json"] = json.dumps({**about, "version": version, "mark": mark, "update": update, **({"runs": runs} if runs else {})}, ensure_ascii=False).encode()
     info = f"{project.replace('-', '_')}-{version}.dist-info"
     summary = " ".join((agent.description or agent.name).split())
     contents[f"{info}/METADATA"] = "\n".join([
@@ -245,7 +263,8 @@ async def once(about: dict, settings, folder: Path, message: str, model: str | N
         return there and (await asyncio.to_thread(input, f"\n{question} (yes or no) > ")).strip().lower() in ("y", "yes")
 
     session = Session(settings.agents_dir, about["id"], folder, settings.state_dir,
-                      lambda tool, arguments: yes(f"Use {tool.original} of {tool.server.name}: {json.dumps(arguments, ensure_ascii=False)}?"), lambda host, port: yes(f"Reach {host}:{port}?"))
+                      lambda tool, arguments: yes(f"Use {tool.original} of {tool.server.name}: {json.dumps(arguments, ensure_ascii=False)}?"), lambda host, port: yes(f"Reach {host}:{port}?"),
+                      runs=about.get("runs"))
     session.model = model
     try:
         if model and not session.agent().offers(model):
@@ -336,4 +355,4 @@ def main(package: Path) -> None:
     logging.basicConfig(filename=home / "log.txt", level=logging.WARNING)
     from dock.screen import Program
 
-    Program(about["name"], settings.agents_dir, about["id"], folder, settings.state_dir, options.message, options.model, options.goes_on).run()
+    Program(about["name"], settings.agents_dir, about["id"], folder, settings.state_dir, options.message, options.model, options.goes_on, look=about.get("look"), runs=about.get("runs")).run()

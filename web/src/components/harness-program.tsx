@@ -21,10 +21,24 @@ type Installed = { command: string; made: number; asked: number | null }
 
 type Made = { path: string; name: string; size: number; minutes: number }
 
+const COLORS = [
+  { id: "", label: "Default", hex: "" },
+  { id: "blue", label: "Blue", hex: "#3b82f6" },
+  { id: "green", label: "Green", hex: "#22c55e" },
+  { id: "amber", label: "Amber", hex: "#f59e0b" },
+  { id: "purple", label: "Purple", hex: "#a855f7" },
+  { id: "coral", label: "Coral", hex: "#f97316" },
+  { id: "teal", label: "Teal", hex: "#14b8a6" },
+] as const
+
 export function HarnessProgram({ agent }: { agent: Agent }) {
   const [command, setCommand] = useState(agent.id)
+  const [title, setTitle] = useState(agent.name)
+  const [color, setColor] = useState("")
+  const [greeting, setGreeting] = useState("")
   const [memory, setMemory] = useState(false)
   const [updates, setUpdates] = useState(true)
+  const [runs, setRuns] = useState(false)
   const [installed, setInstalled] = useState<Installed[]>([])
   const [made, setMade] = useState<Made | null>(null)
   const [problem, setProblem] = useState("")
@@ -50,11 +64,17 @@ export function HarnessProgram({ agent }: { agent: Agent }) {
     setBusy(true)
     setProblem("")
     try {
+      const look = {
+        ...(title.trim() && title.trim() !== agent.name && { title: title.trim() }),
+        ...(color && { color }),
+        ...(greeting.trim() && { greeting: greeting.trim() }),
+      }
       setMade(
         await send<Made>("POST", url, {
           command,
           memory,
-          ...(updates && { updates: base }),
+          ...(Object.keys(look).length > 0 && { look }),
+          ...(updates && { updates: base, runs }),
         })
       )
     } catch (error) {
@@ -162,6 +182,63 @@ export function HarnessProgram({ agent }: { agent: Agent }) {
                 </span>
               </span>
             </Check>
+            {updates && (
+              <Check checked={runs} onChange={setRuns}>
+                Send chats and cost to Runs
+              </Check>
+            )}
+            <div className="grid gap-3 border-t pt-3">
+              <Field label="Name">
+                {(id) => (
+                  <Input
+                    id={id}
+                    value={title}
+                    maxLength={60}
+                    placeholder={agent.name}
+                    onChange={(e) => setTitle(e.target.value)}
+                  />
+                )}
+              </Field>
+              <Field label="Colour">
+                {() => (
+                  <div className="flex flex-wrap gap-1.5">
+                    {COLORS.map((c) => (
+                      <button
+                        key={c.id || "default"}
+                        type="button"
+                        aria-pressed={color === c.id}
+                        title={c.label}
+                        onClick={() => setColor(c.id)}
+                        className={`flex h-7 items-center gap-1.5 rounded-md border px-2 text-xs ${
+                          color === c.id
+                            ? "border-primary bg-accent font-medium"
+                            : "border-transparent bg-well hover:bg-muted"
+                        }`}
+                      >
+                        {c.hex && (
+                          <span
+                            className="size-2.5 rounded-full"
+                            style={{ backgroundColor: c.hex }}
+                          />
+                        )}
+                        {c.label}
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </Field>
+              <Field label="Opening words">
+                {(id) => (
+                  <Input
+                    id={id}
+                    value={greeting}
+                    maxLength={200}
+                    placeholder="Optional greeting"
+                    onChange={(e) => setGreeting(e.target.value)}
+                  />
+                )}
+              </Field>
+            </div>
             <Problem>{problem}</Problem>
             <Button type="submit" className="justify-self-end" disabled={busy}>
               {busy ? "Making…" : "Make"}

@@ -1,15 +1,20 @@
 """Puts the parts in this folder together: instructions.md, memory, skills, subagents and tools.py. harness.yaml says what is on and what asks first."""
 
+import atexit
 import importlib
 import os
 import re
+import signal
+import subprocess
+import threading
+from collections import deque
 from pathlib import Path
 
 import yaml
 from deepagents import FilesystemPermission, GeneralPurposeSubagentProfile, HarnessProfile, create_deep_agent, register_harness_profile
 from deepagents.backends import CompositeBackend, FilesystemBackend, LocalShellBackend, StateBackend
 from langchain.agents.middleware import AgentMiddleware
-from langchain_core.tools import BaseTool
+from langchain_core.tools import BaseTool, tool
 from langgraph.config import get_config
 #IMPORT#
 
@@ -23,7 +28,7 @@ ABOUT = yaml.safe_load((HERE / "agent.yaml").read_text(encoding="utf-8"))
 SETTINGS = yaml.safe_load((HERE / "harness.yaml").read_text(encoding="utf-8")) or {}
 OFF = set(SETTINGS.get("without") or [])  # parts, such as skills/invoice
 MODEL = ABOUT.get("model") or #MODEL#
-GROUPS = {"read": ["ls", "read_file", "glob", "grep"], "change": ["write_file", "edit_file", "delete"], "commands": ["execute"]}
+GROUPS = {"read": ["ls", "read_file", "glob", "grep"], "change": ["write_file", "edit_file", "delete"], "commands": ["execute", "start_background"]}
 WORK = (HERE / Path(os.environ.get("DOCK_FOLDER") or ABOUT.get("folder") or "work").expanduser()).resolve()  # DOCK_FOLDER: where its program was started
 SECRET = re.compile(r"\.env(?!\.(example|sample|template)$)(\..+)?$|.*\.(pem|key|p12|pfx|jks|keystore|kdbx)$|id_(rsa|dsa|ecdsa|ed25519)$|credentials(\..*)?$|\.(netrc|npmrc|pypirc|git-credentials)$", re.IGNORECASE)
 WORK.mkdir(exist_ok=True)
@@ -122,6 +127,65 @@ def own_tools() -> dict[str, BaseTool]:
 
 
 TOOLS = own_tools()
+_BG: dict[str, tuple[subprocess.Popen, deque[str], str]] = {}
+
+
+def _kill_bg(proc: subprocess.Popen) -> None:
+    if proc.poll() is not None:
+        return
+    try:
+        if os.name == "nt":
+            proc.terminate()
+        else:
+            os.killpg(proc.pid, signal.SIGTERM)
+    except OSError:
+        pass
+
+
+atexit.register(lambda: [_kill_bg(proc) for proc, _, _ in list(_BG.values())])
+
+
+def _bg_tools() -> list[BaseTool]:
+    if LEVELS["commands"] == "off":
+        return []
+
+    @tool
+    def start_background(command: str) -> str:
+        """Start a long-running command in the background (such as a dev server) and return its job id."""
+        shell = ["cmd.exe", "/c", command] if os.name == "nt" else ["/bin/sh", "-c", command]
+        extra = {"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP} if os.name == "nt" else {"start_new_session": True}
+        proc = subprocess.Popen(shell, cwd=WORK, env=without_keys(), stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace", **extra)
+        lines: deque[str] = deque(maxlen=500)
+        threading.Thread(target=lambda: [lines.append(line.rstrip("\r\n")) for line in iter(proc.stdout.readline, "")], daemon=True).start()
+        job_id = str(len(_BG) + 1)
+        _BG[job_id] = (proc, lines, command)
+        return f"Started background job #{job_id}: {command}"
+
+    @tool
+    def list_background() -> str:
+        """List background jobs started in this session."""
+        if not _BG:
+            return "No background jobs"
+        return "\n".join(f"#{jid} [{'running' if p.poll() is None else f'exited {p.returncode}'}] {cmd}" for jid, (p, _, cmd) in _BG.items())
+
+    @tool
+    def read_background(job_id: str, lines: int = 80) -> str:
+        """Read recent output from a background job by its id."""
+        if (item := _BG.get(str(job_id))) is None:
+            return f"No background job #{job_id}"
+        proc, buf, cmd = item
+        status = "running" if proc.poll() is None else f"exited {proc.returncode}"
+        return f"#{job_id} [{status}] $ {cmd}\n" + ("\n".join(list(buf)[-lines:]) or "(no output yet)")
+
+    @tool
+    def stop_background(job_id: str) -> str:
+        """Stop a running background job by its id."""
+        if (item := _BG.get(str(job_id))) is None:
+            return f"No background job #{job_id}"
+        _kill_bg(item[0])
+        return f"Stopped background job #{job_id}"
+
+    return [start_background, list_background, read_background, stop_background]
 
 
 def subagents() -> list[dict]:
@@ -151,7 +215,7 @@ def memories() -> list[str] | None:
 ASKS = [tool for group, tools in GROUPS.items() if LEVELS[group] == "ask" for tool in tools] + [name for name in TOOLS if may(name, "tools", "allow") == "ask"]
 agent = create_deep_agent(
     limited(chat_model(MODEL)),
-    [*TOOLS.values(), *mcp_tools()],
+    [*TOOLS.values(), *_bg_tools(), *mcp_tools()],
     system_prompt=(HERE / "instructions.md").read_text(encoding="utf-8").strip(),
     middleware=[ChosenModel()],
     subagents=subagents(),

@@ -222,6 +222,29 @@ class Ledger:
             (run_id, context_id, task_id, problem, now, now, message[:MAX_MESSAGE], json.dumps(where) if where else None, now, sender, name),
         )
 
+    def record_cli(self, command: str, context_id: str, message: str, output: str, status: str, model: str | None,
+                   usage: dict | None, spent: dict | None, started: float, ended: float) -> str:
+        """Records a finished turn reported by an opt-in harness CLI."""
+        run_id = secrets.token_hex(16)
+        took = max(SHORTEST, ended - started) if ended >= started else SHORTEST
+        t_in = usage.get("input_tokens") if isinstance(usage, dict) else None
+        t_out = usage.get("output_tokens") if isinstance(usage, dict) else None
+        t_cached = usage.get("cached_tokens") if isinstance(usage, dict) else None
+        cost_obj = spent.get("cost") if isinstance(spent, dict) and isinstance(spent.get("cost"), dict) else None
+        amount = cost_obj.get("amount") if cost_obj else None
+        currency = cost_obj.get("currency") if cost_obj else None
+        with self.db:
+            self.db.execute("BEGIN")
+            self.db.execute("INSERT OR IGNORE INTO contexts (id) VALUES (?)", (context_id,))
+            self.db.execute(
+                "INSERT INTO runs (id, context, task, status, output, started, ended, message, model, usage, spent, at, took, tokens_in, tokens_out, tokens_cached, cost, currency, source, source_name) "
+                "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                (run_id, context_id, run_id, status, output[:MAX_MESSAGE], started, ended, message[:MAX_MESSAGE], model,
+                 json.dumps(usage) if usage else None, json.dumps(spent) if spent else None, started, took,
+                 t_in, t_out, t_cached, amount, currency, f"cli:{command}", command),
+            )
+        return run_id
+
     def history(self, most: int = HISTORY) -> list[dict]:
         """The latest runs, newest first, without their steps and full reply."""
         rows = self.db.execute(

@@ -41,10 +41,10 @@ class Clis:
                 known["asked"] = max(filter(None, (known["asked"], one["asked"])), default=None)
         return list(found.values())
 
-    def key(self, agent_id: str, command: str, memory: bool) -> str:
+    def key(self, agent_id: str, command: str, memory: bool, look: dict | None = None, runs: bool = False) -> str:
         """A new one, which is seen only here and in the file that is made."""
         key = f"cli_{secrets.token_urlsafe(32)}"
-        self._write([*self._read(), {"agent": agent_id, "command": command, "hash": hashed(key), "memory": memory, "made": time.time(), "asked": None}])
+        self._write([*self._read(), {"agent": agent_id, "command": command, "hash": hashed(key), "memory": memory, "look": look or {}, "runs": bool(runs), "made": time.time(), "asked": None}])
         return key
 
     def who(self, key: str) -> dict | None:

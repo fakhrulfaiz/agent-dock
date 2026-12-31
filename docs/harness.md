@@ -82,12 +82,18 @@ If the command is not found, run `uv tool update-shell` and open a new terminal.
 | `reviewer uninstall` | Removes it, and asks whether to delete its data too |
 | `/undo` | Puts back the files that the last message changed |
 | `/limit 2` | Stops a chat at 2 US dollars. `/limit off` ends it |
+| `@file` | Suggests files in this folder and attaches text files or pictures (`.png`, `.jpg`, `.gif`, `.webp`) |
+| `/allow` | Lists commands always allowed in this folder; `/allow clear` resets them |
+| `/jobs` | Background commands: `/jobs`, `/jobs start <cmd>`, `/jobs read <id>`, `/jobs stop <id>` |
+| `/runs` | Turns sending chats and cost to **Runs** in Agent dock `on` or `off` |
 | `/` | Commands and skills: `/new`, `/resume`, `/model`, `/parts` for the switches, `/key`, `/price`, `/help` |
 | **Esc** | Stops the work. **Ctrl+C** on an empty line leaves |
 
 - **It works on your files.** It shows each change as a difference and asks, unless `change` is `allow`. You can answer with a choice, or write what to do instead.
 - It asks once whether you trust a folder, and reads `AGENTS.md` there as instructions. It does not start in your home folder.
-- Its file tools do not open files that are named like secrets, such as `.env`. A command could, so commands ask each time.
+- Its file tools do not open files that are named like secrets, such as `.env`. `@file` skips them too. A command could, so commands ask each time unless you choose **Yes, always allow this command here** (remembered per folder for that exact command; any change asks again).
+- Background commands started with `/jobs` or the harness's background tools end automatically when you exit the CLI.
+- In **Get as CLI**, you can give the CLI a name, accent colour, and opening words, and optionally turn on **Send chats and cost to Runs** (off by default; toggle anytime with `/runs on` or `/runs off`).
 - Its settings, memory, chats and keys are in `~/.local/share/agent-dock-harness/<name>` (Windows: `%LOCALAPPDATA%\agent-dock-harness`). An update keeps them, also the switches you changed there.
 - What it remembers here goes along only when you tick it. Keys never do.
 - `reviewer uninstall` leaves your projects as they are. On Windows it shows the line that removes the command, as a program that runs cannot be removed there. One from before this has no `uninstall`: `uv tool uninstall agent-dock-harness-reviewer` removes it, and its data stays.

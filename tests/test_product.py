@@ -342,3 +342,83 @@ def test_it_installs_a_command(made, tmp_path):
     assert "is not trusted" in ran("-p", "hi").stderr
     found = ran("--trust", "-p", 'use read_file {"file_path": "/list.txt"}')
     assert found.returncode == 0 and found.stdout.count("Hello there") == 1 and "coffee" in made.told(), found.stderr
+
+
+def test_file_mentions_allowed_commands_jobs_look_and_runs(server, made, tmp_path):
+    """@file mentions & pictures, per-folder always-allow commands, background jobs, custom look, and opt-in Runs."""
+    from dock.jobs import Jobs
+
+    project = tmp_path / "project"
+    other = tmp_path / "other"
+    other.mkdir()
+    png = b"\x89PNG\r\n\x1a\n" + b"\x00" * 16
+    (project / "pic.png").write_bytes(png)
+
+    # 1. @file suggestions skip secrets; attached_in resolves text + images and refuses secrets/escape.
+    files = terminal.project_files(project)
+    assert "list.txt" in files and "pic.png" in files and ".env" not in files
+    attached = terminal.attached_in(project, "Check @list.txt and @pic.png and @.env and @../secret.txt")
+    assert [(one["name"], one["type"], one["text"]) for one in attached] == [
+        ("list.txt", "text/plain", True),
+        ("pic.png", "image/png", False),
+    ]
+
+    # 2. Per-folder always-allow commands: exact match only; changed command or different folder asks again.
+    allowed = terminal.AllowedCommands(tmp_path / "state/allowed.json")
+    assert not allowed.has(project, "pytest")
+    allowed.add(project, "pytest")
+    assert allowed.has(project, "pytest")
+    assert not allowed.has(project, "pytest -k foo")
+    assert not allowed.has(other, "pytest")
+    assert allowed.list(project) == ["pytest"]
+    allowed.clear(project)
+    assert not allowed.has(project, "pytest")
+
+    # 3. Background jobs: start, list, read, stop, and stop_all.
+    async def run_jobs() -> None:
+        jobs = Jobs()
+        job = await jobs.start(f'"{sys.executable}" -c "import time, sys; print(\'ready\', flush=True); time.sleep(30)"', project)
+        end = time.monotonic() + 5
+        while "ready" not in jobs.read(job.id) and time.monotonic() < end:
+            await asyncio.sleep(0.05)
+        assert "ready" in jobs.read(job.id) and jobs.running_count() == 1 and jobs.list()[0]["running"] is True
+        assert await jobs.stop(job.id) is True and jobs.running_count() == 0
+        job2 = await jobs.start(f'"{sys.executable}" -c "import time; time.sleep(30)"', project)
+        assert await jobs.stop_all() == 1 and not job2.running
+
+    asyncio.run(run_jobs())
+
+    # 4. Custom look bundled into wheel about.json and validated.
+    look = {"title": "Code Buddy", "color": "teal", "greeting": "Ask me anything."}
+    name, data, _ = product.made(made.agent(), "buddy", look=look)
+    wheel = zipfile.ZipFile(tmp_path / "buddy.whl", "w")
+    wheel.close()
+    (tmp_path / name).write_bytes(data)
+    with zipfile.ZipFile(tmp_path / name) as zf:
+        about = json.loads(zf.read("harness_buddy/about.json"))
+    assert about["look"] == look
+    with pytest.raises(FileProblem, match="color"):
+        product.made(made.agent(), "buddy", look={"color": "sparkle"})
+
+    # 5. Opt-in Runs reporting via POST /programs/runs records under agent's Runs with source cli:<command>.
+    dock = server({"DOCK_EDIT": "1"})
+    made_resp = dock.http.post("/agents/helper/program", json={"command": "buddy", "updates": dock.url, "runs": True, "look": look})
+    assert made_resp.status_code == 200
+    whl_bytes = dock.http.get(made_resp.json()["path"]).content
+    (tmp_path / "srv.whl").write_bytes(whl_bytes)
+    with zipfile.ZipFile(tmp_path / "srv.whl") as zf:
+        srv_about = json.loads(zf.read("harness_buddy/about.json"))
+    assert srv_about["runs"]["on"] is True and srv_about["look"] == look
+
+    report = terminal.RunsReport(tmp_path / "state/runs.json", srv_about["runs"])
+    assert report.enabled is True
+    report.set(False)
+    assert report.enabled is False
+    report.set(True)
+    asyncio.run(report.send({
+        "context": "chat-1", "message": "hi from cli", "output": "hello back", "status": "completed",
+        "model": "deepseek-flash", "usage": {"input_tokens": 10, "output_tokens": 5},
+        "spent": {"cost": {"amount": 0.01, "currency": "USD"}}, "started": time.time() - 1, "ended": time.time(),
+    }))
+    runs = dock.http.get("/agents/helper/runs").json()["runs"]
+    assert len(runs) == 1 and runs[0]["message"] == "hi from cli" and runs[0]["source"] == "cli:buddy"

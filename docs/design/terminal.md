@@ -20,8 +20,12 @@ Agent dock is where a harness is made. What comes out is a command with its name
 - **Money is counted in the program** (`spending.py`): the worker tells the tokens after each answer of a model (`tally`, only with `DOCK_TALLY`), so a run can be ended in the middle.
 - **Updates come from the agent-dock that made it** (`clis.py`): the file is made anew when asked, and a mark over its content says whether anything changed. The key is kept there as a hash. A place
   such as PyPI would make private harnesses public.
+- **`@file` mentions and pictures** (`terminal.py`, `screen.py`): typing `@` lists non-secret files in the project folder; before sending, existing mentions resolve to `attachments.for_process` entries on the message (text files and PNG/JPEG/GIF/WEBP images).
+- **Per-folder exact command allow-list** (`AllowedCommands` in `terminal.py`): stored in `state/allowed.json` keyed by resolved folder path and exact command string, so any changed flag or argument asks again.
+- **Background commands** (`jobs.py`, `starters/harness.py`): long-running commands run in their own process group / Windows job object with a 500-line output buffer and are terminated on `Session.close()` and `atexit`.
+- **Custom look & opt-in Runs reporting** (`product.py`, `clis.py`, `studio.py`, `ledger.py`): `look` (`title`, `color`, `greeting`) and `runs` live in `about.json` (preserved on `update`). Reporting is off by default, uses the CLI's `cli_` key against `POST /programs/runs` (best-effort, non-blocking), and records runs with `source = "cli:<command>"`.
 - `HARNESS_HOME` is for tests.
 
 ## Later
 
-See [the backlog](../backlog.md): these chats under **Runs**, webhooks and a gateway.
+See [the backlog](../backlog.md): hooks, going back to any earlier message, webhooks and a gateway.
