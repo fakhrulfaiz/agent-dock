@@ -161,6 +161,8 @@ async def uv(agent: Agent, *options: str, blocked: list[str] | None = None, said
 
 async def interpreter(agent: Agent, light: heavy.Light | None = None) -> str:
     """The Python of the agent's own uv environment (ours when it has no pyproject.toml). With `light`, big packages are not installed; it gets which."""
+    if os.environ.get("DOCK_OWN_PYTHON") == "1" and not light:
+        return sys.executable
     if agent.packages:
         agent = replace(agent, directory=agent.packages, packages=None)
     if agent.kind.code and agent.linked:

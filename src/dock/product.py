@@ -582,6 +582,7 @@ def main(package: Path) -> None:
         settle(package / "files", about, home)
         os.environ["DOCK_AGENTS_DIR"], os.environ["DOCK_STATE_DIR"] = str(home / "agents"), str(home / "state")
         os.environ["DOCK_COMMAND"] = about["command"]
+        os.environ["DOCK_OWN_PYTHON"] = "1"
         settings = Settings.from_env()
         settings.prepare_state()
         raise SystemExit(skills_cli(sys.argv[2:], about, home / "agents" / about["id"], settings.state_dir, folder))
@@ -608,6 +609,7 @@ def main(package: Path) -> None:
     settle(package / "files", about, home)
     os.environ["DOCK_AGENTS_DIR"], os.environ["DOCK_STATE_DIR"] = str(home / "agents"), str(home / "state")
     os.environ["DOCK_COMMAND"] = about["command"]
+    os.environ["DOCK_OWN_PYTHON"] = "1"
     settings = Settings.from_env()
     settings.prepare_state()
     unlock(home)

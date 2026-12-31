@@ -1335,3 +1335,24 @@ def test_skills_cli_symlink_and_config_remove(tmp_path, monkeypatch):
     src_link.parent.mkdir()
     src_link.symlink_to(outside_md)
     assert product.skills_cli(["add", str(src_link)], about, agent_dir, state_dir, project) == 1
+
+
+def test_standalone_cli_skips_uv_sync_with_own_python(tmp_path, monkeypatch):
+    """DOCK_OWN_PYTHON=1 makes interpreter() return sys.executable directly without running uv."""
+    import sys
+    from dock import agents, process
+
+    agent_dir = tmp_path / "agents/helper"
+    agent_dir.mkdir(parents=True)
+    (agent_dir / "agent.yaml").write_text("name: Helper\nframework: deepagents\n", encoding="utf-8")
+    (agent_dir / "pyproject.toml").write_text('[project]\nname = "helper"\nversion = "0.1.0"\n', encoding="utf-8")
+    agent = agents.load_agent(tmp_path / "agents", "helper")
+    assert agent is not None
+
+    async def boom(*a, **kw):
+        raise AssertionError("uv should not be called when DOCK_OWN_PYTHON=1")
+
+    monkeypatch.setattr(process, "uv", boom)
+    monkeypatch.setenv("DOCK_OWN_PYTHON", "1")
+    chosen = asyncio.run(process.interpreter(agent))
+    assert chosen == sys.executable
