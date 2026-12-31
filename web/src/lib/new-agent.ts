@@ -21,13 +21,18 @@ export type Job = {
   check: string // what must be right; empty when nothing checks it
   member: string // the key of who does it, so it follows a member that is moved or renamed
 }
+export type CandidateFolder = {
+  path: string
+  hint: string
+}
+
 /** Code at a Git address, before anything of it is installed or run. */
 export type Looked = {
   looked: string // names it for the service
   address: string
   commit: string
   folder: string
-  folders: string[] // those that look like an agent
+  folders: (string | CandidateFolder)[] // those that look like an agent
   pages: string[] // folders with pages that are not brought
   files: { path: string; size: number }[]
   agent: {

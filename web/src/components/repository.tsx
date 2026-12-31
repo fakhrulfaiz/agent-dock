@@ -86,8 +86,42 @@ export function Repository(props: {
       <Problem>{problem}</Problem>
       {looked && (
         <>
+          {looked.folders.length > 0 &&
+            typeof looked.folders[0] !== "string" && (
+              <Field label="Choose a subfolder with the agent">
+                {() => (
+                  <div className="flex flex-wrap gap-2">
+                    {looked.folders.map((folder) =>
+                      typeof folder === "string" ? null : (
+                        <Button
+                          key={folder.path}
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          disabled={busy}
+                          onClick={() =>
+                            void look({
+                              looked: looked.looked,
+                              folder: folder.path,
+                            })
+                          }
+                        >
+                          <span className="font-mono text-xs">
+                            {folder.path}
+                          </span>
+                          <span className="text-xs text-muted-foreground">
+                            ({folder.hint})
+                          </span>
+                        </Button>
+                      ),
+                    )}
+                  </div>
+                )}
+              </Field>
+            )}
           {(looked.folders.length > 1 || !looked.agent) &&
-            looked.folders.length > 0 && (
+            looked.folders.length > 0 &&
+            typeof looked.folders[0] === "string" && (
               <Field label="Folder with the agent">
                 {(id) => (
                   <NativeSelect
@@ -110,11 +144,13 @@ export function Repository(props: {
                     <NativeSelectOption value={CHOOSE} disabled>
                       Choose
                     </NativeSelectOption>
-                    {looked.folders.map((folder) => (
-                      <NativeSelectOption key={folder} value={folder}>
-                        {folder || "The whole repository"}
-                      </NativeSelectOption>
-                    ))}
+                    {looked.folders.map((folder) =>
+                      typeof folder !== "string" ? null : (
+                        <NativeSelectOption key={folder} value={folder}>
+                          {folder || "The whole repository"}
+                        </NativeSelectOption>
+                      ),
+                    )}
                   </NativeSelect>
                 )}
               </Field>

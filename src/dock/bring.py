@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import ast
 import json
+import os
 import re
 import shutil
 import sys
@@ -52,11 +53,46 @@ def found_folder(path: str, settings: Settings) -> Path:
     return place
 
 
+CANDIDATE_MARKERS = ("agent.yaml", "langgraph.json", "pyproject.toml", "requirements.txt", "go.mod", "Cargo.toml", "package.json")
+SKIP_DIRS = {"__pycache__", "node_modules", "dist", "build", "target", "venv"}
+
+
+def candidate_folders(root: Path, limit: int = 20) -> list[dict]:
+    """Subfolders of `root` that look like an agent of their own, skipping symlinks and build dirs."""
+    if not root.is_dir() or limit <= 0:
+        return []
+    found: list[dict] = []
+    for here, dirs, names in os.walk(root):
+        relative = Path(here).relative_to(root)
+        dirs[:] = sorted(
+            d for d in dirs
+            if not d.startswith(".")
+            and d not in SKIP_DIRS
+            and files.allowed(d)
+            and len(relative.parts) < 5
+            and not os.path.islink(os.path.join(here, d))
+            and not files.leads_out(os.path.join(here, d))
+            and not files.made_by_tool(os.path.join(here, d))
+        )
+        if not relative.parts:
+            continue
+        regular = {n for n in names if not os.path.islink(os.path.join(here, n)) and not files.leads_out(os.path.join(here, n))}
+        hint = next((m for m in CANDIDATE_MARKERS if m in regular), None)
+        if hint is None:
+            hint = next((n for n in sorted(regular) if n.lower().endswith(".ipynb") and files.allowed(n)), None)
+        if hint is not None:
+            found.append({"path": relative.as_posix(), "hint": hint})
+    return sorted(found, key=lambda item: item["path"])[:limit]
+
+
 def bring(source: Path, target: Path, agent_id: str, name: str, notebook: str | None = None) -> None:
     """`notebook`: the one of the folder that becomes the agent, also when there is other code."""
     listed = files.listing(source)
     if len(listed) >= files.MAX_FILES:
-        raise FileProblem(f"The folder has {files.MAX_FILES} files or more. Choose the folder with only the agent")
+        raise FileProblem(
+            f"The folder has {files.MAX_FILES} files or more. Choose the folder with only the agent",
+            folders=candidate_folders(source),
+        )
     for one in listed:
         copy_file(source, target, one["path"])
     if (source / LOCK).is_file() and not (source / LOCK).is_symlink():

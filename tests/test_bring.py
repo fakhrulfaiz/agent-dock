@@ -256,3 +256,55 @@ builder = StateGraph(State, context_schema=Context).add_node("answer", answer).a
     code = "from typing import TypedDict\n\nclass State(TypedDict):\n    text: str\n\n" + code
     write_agent(tmp_path / "agents", "settled", code)
     assert reply_of(server({}).send("settled", "c1", "hi")) == "by itself"
+
+
+def test_candidate_folders_finds_agents_and_skips_symlinks(tmp_path):
+    from dock import bring
+
+    root = tmp_path / "repo"
+    (root / "examples" / "bot").mkdir(parents=True)
+    (root / "examples" / "bot" / "langgraph.json").write_text("{}", encoding="utf-8")
+    (root / "node_modules" / "pkg").mkdir(parents=True)
+    (root / "node_modules" / "pkg" / "package.json").write_text("{}", encoding="utf-8")
+    (root / "dist" / "out").mkdir(parents=True)
+    (root / "dist" / "out" / "pyproject.toml").write_text("", encoding="utf-8")
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    (outside / "agent.yaml").write_text("name: bad\n", encoding="utf-8")
+    (root / "link").symlink_to(outside)
+    found = bring.candidate_folders(root)
+    assert [f["path"] for f in found] == ["examples/bot"]
+    assert found[0]["hint"] == "langgraph.json"
+
+
+def test_bring_max_files_raises_with_candidate_folders(tmp_path):
+    from dock import bring
+    from dock.files import FileProblem
+
+    (tmp_path / "examples" / "bot").mkdir(parents=True)
+    (tmp_path / "examples" / "bot" / "langgraph.json").write_text("{}", encoding="utf-8")
+    for i in range(files.MAX_FILES):
+        (tmp_path / f"f{i}.txt").write_text("x", encoding="utf-8")
+    target = tmp_path / "out"
+    target.mkdir()
+    with pytest.raises(FileProblem) as exc:
+        bring.bring(tmp_path, target, "bot", "Bot")
+    assert exc.value.more["folders"] == [{"path": "examples/bot", "hint": "langgraph.json"}]
+
+
+def test_repositories_see_max_files_returns_candidate_folders(tmp_path):
+    from dock.repositories import Address, Looked, Repositories
+
+    repos = Repositories(tmp_path / "repos")
+    place = repos.place / "tok"
+    code = place / "code"
+    (code / "examples" / "research").mkdir(parents=True)
+    (code / "examples" / "research" / "langgraph.json").write_text("{}", encoding="utf-8")
+    (code / "pyproject.toml").write_text('[project]\nname = "big"\nversion = "0.1.0"\n', encoding="utf-8")
+    for i in range(files.MAX_FILES):
+        (code / f"f{i}.txt").write_text("x", encoding="utf-8")
+    one = Looked(Address("https://example.com/org/big"), place, "abc1234")
+    result = repos._see(one, None)
+    assert result["agent"] is None
+    assert result["folders"] == [{"path": "examples/research", "hint": "langgraph.json"}]
+    assert str(files.MAX_FILES) in result["problem"]

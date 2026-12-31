@@ -252,6 +252,10 @@ class Repositories:
             bring(source, seen / TRY, TRY, TRY, notebook)
         except FileProblem as problem:
             shutil.rmtree(seen, ignore_errors=True)
+            if problem.more.get("folders"):
+                prefix = f"{folder}/" if folder else ""
+                candidates = [{"path": f"{prefix}{c['path']}", "hint": c["hint"]} for c in problem.more["folders"]]
+                return found | {"folders": candidates, "problem": str(problem)}
             return found | {"problem": str(problem)}
         one.folder = folder
         agent = load_agent(seen, TRY)
