@@ -13,6 +13,7 @@ import logging
 import math
 import secrets
 import shutil
+import tempfile
 import time
 import uuid
 from collections.abc import Callable
@@ -43,10 +44,21 @@ SHOWN = 50 * 1024 * 1024  # bytes of files that the tries of one job keep, so th
 SKIPPED = shutil.ignore_patterns(".*", "__pycache__", "node_modules")
 
 
-def only_in_copy(agent: Agent, event: dict) -> bool:
-    """Whether a question is about files of a harness in the copied folder, which is thrown away. Then a try needs nobody to say yes."""
+def only_in_copy(agent: Agent, event: dict, allow_commands: bool = False) -> bool:
+    """Whether a question is about files or commands of a harness in the copied folder, which is thrown away. Then a try needs nobody to say yes."""
     asked = event.get("actions")
-    return bool(asked) and agent.framework == "deepagents" and folder_of(agent).resolve().is_relative_to(agent.directory.resolve()) and all(one["name"] in ("write_file", "edit_file") for one in asked)
+    allowed = ("write_file", "edit_file", "delete", "execute") if allow_commands else ("write_file", "edit_file")
+    return bool(asked) and agent.framework == "deepagents" and folder_of(agent).resolve().is_relative_to(agent.directory.resolve()) and all(one["name"] in allowed for one in asked)
+
+
+def copy_case_folder(base: Path, case_folder: str, target_root: Path) -> Path:
+    """Copies a test's folder into a fresh temporary directory inside the trial copy without touching the original."""
+    source = (base / Path(case_folder).expanduser()).resolve()
+    if not source.is_dir():
+        raise FileProblem(f"There is no folder {source}")
+    copy = Path(tempfile.mkdtemp(dir=target_root, prefix=".case-")) / "work"
+    shutil.copytree(source, copy, ignore=SKIPPED, symlinks=False)
+    return copy
 
 
 @dataclass(frozen=True)
@@ -161,7 +173,7 @@ def as_tried(agent: Agent, folder: Path, side: Side) -> Agent:
     return replace(copy, check=None if side.unchecked else copy.check, limits=agent.limits, counted_as=agent.counted_as or agent.id, network=agent.network, packages=side.packages if side.own_packages else agent.packages or agent.directory)
 
 
-async def attempt(agent: Agent, result: Result, place: Path, servers: Servers | None) -> None:
+async def attempt(agent: Agent, result: Result, place: Path, servers: Servers | None, work_copy: Path | None = None) -> None:
     """One message to the agent, in a process of its own that ends afterwards."""
     result.state, began = "running", time.time()
     most = agent.limits.effective()
@@ -187,7 +199,7 @@ async def attempt(agent: Agent, result: Result, place: Path, servers: Servers | 
     agent = agent.choosing(model)
     worker = Worker(agent, servers, result.answers if result.practice else None)
     try:
-        await worker.start(place / "checkpoints.sqlite3")
+        await worker.start(place / "checkpoints.sqlite3", extra_env={"DOCK_FOLDER": str(work_copy)} if work_copy is not None else None)
         sent = []
         for entry, file in zip(await asyncio.to_thread(attachments.save, worker.files / run.id, result.sent, "person"), result.sent):
             sent.append(attachments.for_process(entry, await worker.place(worker.files / run.id / entry["stored"]), file["data"]))
@@ -219,7 +231,7 @@ async def attempt(agent: Agent, result: Result, place: Path, servers: Servers | 
                         run.close(None, None)
                     else:
                         count(worker, run, event, model)
-                    if only_in_copy(agent, event):
+                    if only_in_copy(agent, event, allow_commands=case.allow_commands):
                         asked_before += len(worker.access.asked) if worker.access else 0
                         run.closed = False
                         worker.forget(answering)
@@ -375,7 +387,12 @@ async def attempt_one(agent: Agent, result: Result, place: Path, servers: Server
         if owner is not agent:  # the files of a test are in the folder of the agent that has it
             result.sent = await asyncio.to_thread(cases.opened, owner.directory, result.case, file_bytes())
         await asyncio.to_thread(copied, agent.directory, folder, result.side.changes)
-        await attempt(as_tried(agent, folder, result.side), result, place, servers)
+        tried = as_tried(agent, folder, result.side)
+        work_copy: Path | None = None
+        if result.case.folder:
+            work_copy = await asyncio.to_thread(copy_case_folder, owner.directory, result.case.folder, folder)
+            tried = replace(tried, folder=str(work_copy))
+        await attempt(tried, result, place, servers, work_copy=work_copy)
     except AgentError as problem:
         result.end("failed", str(problem), problem.where)
     except (Refused, FileProblem) as problem:

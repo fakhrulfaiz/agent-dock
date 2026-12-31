@@ -21,7 +21,7 @@ MOST = 100
 MOST_TIMES = 20  # that one test is sent
 
 
-KNOWN = ("message", "files", "practice", "has", "lacks", "uses", "avoids", "returns", "within", "judge", "times", "passes", "kept_back", "before")
+KNOWN = ("message", "files", "practice", "has", "lacks", "uses", "avoids", "returns", "within", "judge", "times", "passes", "kept_back", "before", "folder", "allow_commands")
 
 
 @dataclass
@@ -58,6 +58,8 @@ class Case:
     times: int = 1  # it is sent, each time in a new conversation
     passes: int | None = None  # how many of them must pass; None: all
     kept_back: bool = False  # no coding agent hears of it, so that it shows whether a change helps for other messages too
+    folder: str | None = None  # optional folder copied for the test, with DOCK_FOLDER pointed at the copy
+    allow_commands: bool = False  # auto-approve commands and file changes inside the throwaway copy
 
     @property
     def needed(self) -> int:
@@ -186,10 +188,16 @@ def case(value) -> Case:
         raise FileProblem("passes of a test is a whole number from 1 to its times")
     if not isinstance(value.get("kept_back"), bool | None):
         raise FileProblem("kept_back of a test is true or false")
+    if not isinstance(value.get("allow_commands"), bool | None):
+        raise FileProblem("allow_commands of a test is true or false")
+    if not isinstance(folder := value.get("folder"), str | None):
+        raise FileProblem("folder of a test is text")
+    if isinstance(folder, str) and not folder.strip():
+        folder = None
     if not isinstance(practice := value.get("practice") or "", str) or practice and (len(parts := files.parts_of(practice)) < 2 or parts[0] != FOLDER or not practice.endswith(".json")):
         raise FileProblem(f"practice of a test is a .json file in {FOLDER}")
     return Case(value["message"], practice=practice, before=value.get("before") or "", files=tuple(paths), **lists, returns=fields_of(value.get("returns")), within=limits_of(value.get("within")),
-                judge=(value.get("judge") or "").strip(), times=times or 1, passes=passes, kept_back=bool(value.get("kept_back")))
+                judge=(value.get("judge") or "").strip(), times=times or 1, passes=passes, kept_back=bool(value.get("kept_back")), folder=folder, allow_commands=bool(value.get("allow_commands")))
 
 
 def fields_of(value) -> dict | None:
