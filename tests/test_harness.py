@@ -189,3 +189,34 @@ def test_it_is_made_into_a_program(dock):
     given = httpx.get(f"{dock.http.base_url}{made['path']}")
     assert given.status_code == 200 and len(given.content) == made["size"] and made["name"].endswith(".whl")
     assert httpx.get(f"{dock.http.base_url}/programs/wrong/{made['name']}").status_code == 404
+
+
+def test_work_files_and_mcp_tool_tokens(dock, tmp_path):
+    from types import SimpleNamespace
+    from dock import harness
+    from dock.agents import load_agent
+
+    work = tmp_path / "agents/helper/work"
+    work.mkdir(parents=True, exist_ok=True)
+    (work / "report.md").write_text("# Hello\nworld", encoding="utf-8")
+    (work / ".env").write_text("SECRET=1", encoding="utf-8")
+
+    listed = dock.http.get("/agents/helper/harness/work").json()
+    assert [one["path"] for one in listed["files"]] == ["report.md"]
+    preview = dock.http.get("/agents/helper/harness/work/report.md").json()
+    assert preview["text"] == "# Hello\nworld" and preview["binary"] is False
+    assert dock.http.get("/agents/helper/harness/work/.env").status_code == 403
+    assert dock.http.get("/agents/helper/harness/work/../agent.yaml").status_code == 404
+
+    agent = load_agent(tmp_path / "agents", "helper")
+    base = harness.parts(agent)
+    fake_mcp = {
+        "search_docs": SimpleNamespace(
+            description="Search documentation pages",
+            schema={"type": "object", "properties": {"query": {"type": "string"}}},
+            server=SimpleNamespace(name="docs"),
+        )
+    }
+    with_mcp = harness.parts(agent, fake_mcp)
+    mcp_part = next(p for p in with_mcp["parts"] if p["key"] == "mcp/search_docs")
+    assert mcp_part["server"] == "docs" and mcp_part["tokens"] > 0 and with_mcp["tokens"] == base["tokens"] + mcp_part["tokens"]

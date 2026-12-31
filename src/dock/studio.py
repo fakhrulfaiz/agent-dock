@@ -707,7 +707,23 @@ class Studio:
     async def harness(self, request: Request, agent: Agent) -> dict:
         if not agent.kind.harness:
             raise FileProblem("This agent is no harness", 404)
-        return await asyncio.to_thread(harness.parts, agent)
+        mcp_tools = None
+        if agent.servers and getattr(self.pool, "servers", None) is not None:
+            try:
+                mcp_tools, _ = await self.pool.servers.tools_for(agent.code, agent.servers)
+            except Exception:
+                mcp_tools = None
+        return await asyncio.to_thread(harness.parts, agent, mcp_tools)
+
+    async def harness_work(self, request: Request, agent: Agent) -> dict:
+        if not agent.kind.harness:
+            raise FileProblem("This agent is no harness", 404)
+        return {"folder": str(harness.work_dir(agent)), "files": await asyncio.to_thread(harness.work_files, agent)}
+
+    async def harness_work_file(self, request: Request, agent: Agent) -> dict:
+        if not agent.kind.harness:
+            raise FileProblem("This agent is no harness", 404)
+        return await asyncio.to_thread(harness.read_work_file, agent, request.path_params["path"])
 
     async def switch_parts(self, request: Request, body: dict) -> dict:
         """Turns parts on or off, or says whether they ask first. All of them are one version."""
@@ -1707,6 +1723,8 @@ class Studio:
             Route(f"{one}/harness", self.writes(self.switch_parts), methods=["PUT"]),
             Route(f"{one}/harness", self.writes(self.add_to_harness), methods=["POST"]),
             Route(f"{one}/harness", self.writes(self.take_from_harness), methods=["DELETE"]),
+            Route(f"{one}/harness/work", self.reads(self.harness_work), methods=["GET"]),
+            Route(f"{one}/harness/work/{{path:path}}", self.reads(self.harness_work_file), methods=["GET"]),
             Route(f"{one}/parts", self.reads(self.list_parts), methods=["GET"]),
             Route(f"{one}/parts", self.writes(self.choose_part), methods=["PUT"]),
             Route(f"{one}/needs", self.reads(self.list_needs), methods=["GET"]),

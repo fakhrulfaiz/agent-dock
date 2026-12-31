@@ -1,5 +1,5 @@
 // The parts of a harness: what each adds to every message, whether it is on, and its text.
-import { CheckIcon, PencilIcon, Trash2 } from "lucide-react"
+import { CheckIcon, ChevronDownIcon, ChevronRightIcon, FileTextIcon, FolderOpenIcon, PencilIcon, Trash2 } from "lucide-react"
 import { useEffect, useState } from "react"
 
 import { Check, Field, Problem } from "@/components/form"
@@ -10,6 +10,7 @@ import { Input } from "@/components/ui/input"
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select"
 import { Textarea } from "@/components/ui/textarea"
 import { filePath, get, messageOf, of, send } from "@/lib/api"
+import { sizeOf } from "@/lib/attachments"
 import { dock } from "@/lib/dock"
 import { switched, type Level, type Part, type Switches } from "@/lib/harness"
 import { linkTo } from "@/lib/route"
@@ -189,6 +190,7 @@ export function HarnessTab({ agent }: { agent: Agent }) {
               </section>
             )
           })}
+        {found && <WorkFiles agent={agent} folder={found.folder} />}
       </div>
       <div role="status" className="sticky bottom-0 z-10">
         {changed.length > 0 ? (
@@ -248,6 +250,11 @@ function PartRow(props: {
           <div className={cn("min-w-0 flex-1", !part.on && "opacity-60")}>
             <h4 className="text-sm font-medium break-words">
               {part.name}
+              {part.server && (
+                <span className="ml-1.5 rounded bg-muted px-1.5 py-0.5 font-mono text-[10px] font-normal text-muted-foreground">
+                  MCP · {part.server}
+                </span>
+              )}
               {props.changed && (
                 <span className="ml-2 text-xs font-normal text-warn">
                   Not saved
@@ -290,7 +297,7 @@ function PartRow(props: {
             ))}
           </NativeSelect>
         ) : (
-          part.group !== "instructions" && (
+          part.group !== "instructions" && !part.server && (
             <Check checked={part.on} disabled={locked} onChange={props.onFlip}>
               <span className="sr-only">{part.name}</span>
               On
@@ -309,7 +316,7 @@ function PartRow(props: {
             <PencilIcon />
           </Button>
         )}
-        {part.group === "tools" && (
+        {part.group === "tools" && part.path && (
           <a
             className="text-sm text-primary hover:underline"
             href={linkTo(agent.id, "code", `${part.path}:${part.line}`)}
@@ -534,5 +541,112 @@ function Adding(props: {
         </Button>
       </div>
     </form>
+  )
+}
+
+type WorkEntry = { path: string; size: number; at: number }
+type WorkPreview = {
+  path: string
+  text: string | null
+  binary: boolean
+  size: number
+  truncated: boolean
+}
+
+function WorkFiles({ agent, folder }: { agent: Agent; folder: string }) {
+  const [open, setOpen] = useState(false)
+  const [files, setFiles] = useState<WorkEntry[] | null>(null)
+  const [picked, setPicked] = useState<WorkPreview | null>(null)
+  const [problem, setProblem] = useState("")
+
+  useEffect(() => {
+    if (!open) return
+    let current = true
+    get<{ files: WorkEntry[] }>(of(agent.id, "/harness/work")).then(
+      (res) => {
+        if (!current) return
+        setFiles(res.files)
+        setProblem("")
+      },
+      (error) => current && setProblem(messageOf(error))
+    )
+    return () => {
+      current = false
+    }
+  }, [agent.id, open])
+
+  const preview = (rel: string) => {
+    if (picked?.path === rel) {
+      setPicked(null)
+      return
+    }
+    const encoded = rel.split("/").map(encodeURIComponent).join("/")
+    get<WorkPreview>(of(agent.id, `/harness/work/${encoded}`)).then(
+      (res) => {
+        setPicked(res)
+        setProblem("")
+      },
+      (error) => setProblem(messageOf(error))
+    )
+  }
+
+  return (
+    <section aria-label="Work files">
+      <button
+        type="button"
+        className="mb-2 flex items-center gap-1.5 text-sm font-semibold hover:text-primary"
+        onClick={() => setOpen(!open)}
+      >
+        {open ? (
+          <ChevronDownIcon className="size-4" />
+        ) : (
+          <ChevronRightIcon className="size-4" />
+        )}
+        <FolderOpenIcon className="size-4 text-muted-foreground" />
+        <span>Work files</span>
+        <span className="font-mono text-xs font-normal text-muted-foreground">
+          {folder}
+        </span>
+      </button>
+      {open && (
+        <div className="grid gap-2">
+          <Problem>{problem}</Problem>
+          {files === null ? (
+            <p className="text-sm text-muted-foreground">Loading…</p>
+          ) : files.length === 0 ? (
+            <p className="rounded-lg border p-3 text-sm text-muted-foreground">
+              Empty
+            </p>
+          ) : (
+            <ul className="divide-y rounded-lg border">
+              {files.map((one) => (
+                <li key={one.path} className="grid gap-2 p-2.5">
+                  <button
+                    type="button"
+                    className="flex w-full items-center gap-2 text-left text-sm hover:text-primary"
+                    onClick={() => preview(one.path)}
+                  >
+                    <FileTextIcon className="size-3.5 shrink-0 text-muted-foreground" />
+                    <span className="min-w-0 flex-1 truncate font-mono text-xs">
+                      {one.path}
+                    </span>
+                    <span className="shrink-0 text-xs text-muted-foreground tabular-nums">
+                      {sizeOf(one.size)}
+                    </span>
+                  </button>
+                  {picked?.path === one.path && (
+                    <pre className="max-h-64 overflow-auto rounded bg-well p-2.5 font-mono text-xs whitespace-pre-wrap">
+                      {picked.binary
+                        ? "(binary file)"
+                        : `${picked.text ?? ""}${picked.truncated ? "\n… (truncated)" : ""}`}
+                    </pre>
+                  )}
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      )}
+    </section>
   )
 }

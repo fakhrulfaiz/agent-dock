@@ -15,7 +15,7 @@ import { wholeTurns } from "@/lib/chat"
 import { dock } from "@/lib/dock"
 import { STATES } from "@/lib/format"
 import { lightsOf, type Part } from "@/lib/harness"
-import type { Agent, StepState } from "@/lib/types"
+import type { Agent, Step, StepState } from "@/lib/types"
 import { cn } from "@/lib/utils"
 import { useWatched } from "@/lib/watched"
 
@@ -54,14 +54,15 @@ export function HarnessPicture(props: {
   agent: Agent
   parts: Part[]
   onPick: (key: string) => void
+  steps?: Step[]
 }) {
-  const { agent, parts, onPick } = props
+  const { agent, parts, onPick, steps: givenSteps } = props
   const { runs } = useWatched(dock)
   const chat = useWatched(dock.chat(agent.id))
   const mine = wholeTurns(chat.turns).at(-1)
   const other = runs.find((r) => r.agent === agent.id && r.task !== chat.task)
   const lights = lightsOf(
-    (mine?.state !== "running" && other ? other : mine)?.steps ?? [],
+    givenSteps ?? ((mine?.state !== "running" && other ? other : mine)?.steps ?? []),
     parts
   )
   const side = (groups: Part["group"][]) =>

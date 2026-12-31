@@ -27,7 +27,7 @@ folder: /home/me/papers   # leave it out for the folder work beside its files
 The tab **Harness** begins with a picture: the model, what it knows on the left and what it can do on the right. The parts light up while it works, and a press on one leads to it
 in the list. There is no **Graph**, as the model finds its way itself. Below, the tab shows each part with a switch, its text, and about how many tokens it adds to every message. A new one with nothing in it sends about 4,000.
 Switches wait for **Save**, so that a few of them are one [version](admin-page.md#versions), which you can go back to. The agent works with what is saved.
-MCP servers from **Settings** work too; their tools are not counted there.
+MCP servers from **Settings** work too; their tools and estimated token counts appear under **Tools** on the **Harness** tab. A collapsible **Work files** section lets you browse and preview files inside the harness's work folder, and opening a past run under **Runs** highlights which parts lit up on the harness picture.
 
 An agent of yours that calls `create_deep_agent` itself runs as a [LangGraph agent](langgraph-agents.md), without this page.
 
@@ -81,6 +81,7 @@ If the command is not found, run `uv tool update-shell` and open a new terminal.
 | `reviewer update` | Installs the newest version from your Agent dock |
 | `reviewer uninstall` | Removes it, and asks whether to delete its data too |
 | `/undo` | Puts back the files that the last message changed |
+| `/rewind [n]` | Lists earlier messages and restores files back to before message `n` |
 | `/limit 2` | Stops a chat at 2 US dollars. `/limit off` ends it |
 | `@file` | Suggests files in this folder and attaches text files or pictures (`.png`, `.jpg`, `.gif`, `.webp`) |
 | `/allow` | Lists commands always allowed in this folder; `/allow clear` resets them |
@@ -112,7 +113,19 @@ A harness can add its own `/` commands that run directly without calling the mod
       about: Check code style
   ```
 - **Python commands in `commands.py`** (or `cli/commands.py` if you keep a `cli/` folder for a GitHub repo): each public function `def my_cmd(args: str, folder: Path) -> str:` becomes `/my-cmd`, with its first docstring line shown in the `/` menu.
-- Built-in commands (`/undo`, `/limit`, `/jobs`, `/allow`, `/runs`, `/parts`, etc.) always take precedence. Shell commands run in the trusted project folder with secret environment variables stripped.
+- Built-in commands (`/undo`, `/rewind`, `/limit`, `/jobs`, `/allow`, `/runs`, `/parts`, etc.) always take precedence. Shell commands run in the trusted project folder with secret environment variables stripped.
+
+### Hooks
+
+Add `hooks:` in `harness.yaml` to run shell commands automatically in the project folder (secret env vars stripped, 30s timeout):
+
+```yaml
+hooks:
+  after_edit: "ruff check --fix {path}"
+  after_turn: "pytest -q"
+```
+
+Supported events: `after_edit` (receives `{path}` and `DOCK_HOOK_PATH`), `after_turn`, and `before_tool`.
 
 ### Undo
 

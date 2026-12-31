@@ -455,3 +455,47 @@ def test_custom_cli_commands_run_without_the_model(tmp_path):
     assert not failed and out == "n:1"
     out, failed = asyncio.run(terminal.run_custom_command(found["hello-cli"], project, "dock"))
     assert not failed and out == "hi dock"
+
+
+def test_hooks_and_multi_turn_rewind(tmp_path):
+    import hashlib
+    from dock.undo import Undo
+
+    agent_dir = tmp_path / "agent"
+    project = tmp_path / "project"
+    agent_dir.mkdir()
+    project.mkdir()
+    (agent_dir / "harness.yaml").write_text(
+        'hooks:\n'
+        '  after_edit: \'python3 -c "import os; print(os.environ.get(chr(68)+chr(79)+chr(67)+chr(75)+chr(95)+chr(72)+chr(79)+chr(79)+chr(75)+chr(95)+chr(69)+chr(86)+chr(69)+chr(78)+chr(84)), os.environ.get(chr(68)+chr(79)+chr(67)+chr(75)+chr(95)+chr(72)+chr(79)+chr(79)+chr(75)+chr(95)+chr(80)+chr(65)+chr(84)+chr(72)))"\'\n'
+        '  after_turn:\n'
+        '    - "echo turned"\n',
+        encoding="utf-8",
+    )
+    res_edit = asyncio.run(terminal.run_hooks(agent_dir, "after_edit", project, path="a.py"))
+    assert len(res_edit) == 1 and res_edit[0][2] is False and "after_edit a.py" in res_edit[0][1]
+    res_turn = asyncio.run(terminal.run_hooks(agent_dir, "after_turn", project))
+    assert len(res_turn) == 1 and res_turn[0][2] is False and "turned" in res_turn[0][1]
+
+    # Multi-turn rewind restores files across several turns.
+    undo = Undo(tmp_path / "undo")
+    target = project / "note.txt"
+    target.write_text("v0", encoding="utf-8")
+    chat_dir = tmp_path / "undo" / "c1"
+    undo.begin("c1", "First edit")
+    (chat_dir / "copy0").write_text("v0", encoding="utf-8")
+    target.write_text("v1", encoding="utf-8")
+    with (chat_dir / "changes.jsonl").open("a", encoding="utf-8") as out:
+        out.write(json.dumps({"path": str(target), "copy": "copy0", "after": hashlib.sha256(b"v1").hexdigest()}) + "\n")
+    undo.begin("c1", "Second edit")
+    (chat_dir / "copy1").write_text("v1", encoding="utf-8")
+    target.write_text("v2", encoding="utf-8")
+    with (chat_dir / "changes.jsonl").open("a", encoding="utf-8") as out:
+        out.write(json.dumps({"path": str(target), "copy": "copy1", "after": hashlib.sha256(b"v2").hexdigest()}) + "\n")
+
+    turns = undo.turns("c1")
+    assert [t.message for t in turns] == ["First edit", "Second edit"]
+    done, left = undo.rewind("c1", 0)
+    assert done == [str(target)] and left == [] and target.read_text(encoding="utf-8") == "v0"
+    assert undo.turns("c1") == []
+    undo.close()

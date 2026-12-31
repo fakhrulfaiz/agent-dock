@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import ast
+import json
+import os
 import re
 from pathlib import Path
 
@@ -25,6 +27,7 @@ MEMORY = "# What to remember\n"
 GENERAL = "subagents/general-purpose"  # the one that Deep Agents brings
 # What Deep Agents 0.7.58 itself sends with every message, measured in characters. Four are about one token.
 BUILT_IN = {"read": 6330, "change": 2450, "commands": 1020, "skills": 1850, "memory": 5030, "subagents": 1560, GENERAL: 370}
+HOOK_EVENTS = ("after_edit", "after_turn", "before_tool")
 NAME = re.compile(r"[a-z0-9]+(-[a-z0-9]+)*")
 NEW = {
     "skills": ("skills/{name}/SKILL.md", "---\nname: {name}\ndescription: {about}\n---\n\n# {title}\n"),
@@ -71,7 +74,18 @@ def settings(root: Path) -> dict:
             commands[key] = {"run": spec["run"].strip(), "about": str(spec.get("about") or spec["run"]).strip()[:70]}
         else:
             raise ValueError(f"command '{key}' in {FILE} needs a shell command string or {{run: ..., about: ...}}")
-    return {"may": USUAL | levels["may"], "tools": levels["tools"], "without": without, "commands": commands}
+    raw_hooks = found.get("hooks") or {}
+    if not isinstance(raw_hooks, dict):
+        raise ValueError(f"hooks in {FILE} must map event names to commands")
+    hooks: dict[str, list[str]] = {}
+    for event, spec in raw_hooks.items():
+        if event not in HOOK_EVENTS:
+            raise ValueError(f"hook '{event}' in {FILE} must be one of {', '.join(HOOK_EVENTS)}")
+        items = [spec] if isinstance(spec, str) else spec
+        if not isinstance(items, list) or not all(isinstance(one, str) and one.strip() for one in items):
+            raise ValueError(f"hook '{event}' in {FILE} must be a command or list of commands")
+        hooks[event] = [one.strip() for one in items]
+    return {"may": USUAL | levels["may"], "tools": levels["tools"], "without": without, "commands": commands, "hooks": hooks}
 
 
 def head(text: str) -> tuple[dict, str]:
@@ -97,7 +111,7 @@ def own_tools(text: str) -> list[dict]:
     return [{"name": node.name, "about": ast.get_docstring(node) or "", "line": node.lineno, "size": 120 + len(ast.get_docstring(node) or "") + len(ast.unparse(node.args))} for node in found]
 
 
-def parts(agent) -> dict:
+def parts(agent, mcp_tools: dict | None = None) -> dict:
     """For the page. A problem with the settings is told, and the parts are there all the same."""
     root = agent.directory
     there = [one["path"] for one in files.listing(root) if one["path"].split("/")[0] in ("skills", "subagents", "memory") or "/" not in one["path"]]
@@ -129,6 +143,11 @@ def parts(agent) -> dict:
     add(GENERAL, "subagents", "general-purpose", "A copy of the agent itself, for a side task", None, BUILT_IN[GENERAL])
     for one in own_tools(texts("tools.py")):
         add(f"tools/{one['name']}", "tools", one["name"], one["about"].split("\n\n")[0], "tools.py", one["size"], now["tools"].get(one["name"], "allow"), line=one["line"])
+    for name, tool in (mcp_tools or {}).items():
+        about = str(getattr(tool, "description", "") or "").split("\n\n")[0]
+        schema = json.dumps(getattr(tool, "schema", None) or {}, ensure_ascii=False)
+        server = getattr(getattr(tool, "server", None), "name", None) or "mcp"
+        add(f"mcp/{name}", "tools", name, about, None, len(name) + len(about) + len(schema) + 80, None, server=server)
     on = [one for one in found if one["on"]]
     # What comes with the first of a group.
     shared = sum(BUILT_IN[group] for group in ("skills", "subagents") if any(one["group"] == group for one in on))
@@ -178,6 +197,66 @@ def new(agent, group: str, name, about) -> tuple[str, str]:
     about = starters.text_field({"about": about}, "about", "When to use it", one_line=True)
     path, text = NEW[group]
     return path.format(name=name), text.format(name=name, title=name.replace("-", " ").capitalize(), about=starters.setting("d", about)[3:].strip())
+
+
+WORK_SKIP = {".git", "node_modules", ".venv", "venv", "__pycache__", ".mypy_cache", ".pytest_cache", ".ruff_cache", "dist", "build", ".next"}
+WORK_SECRET = re.compile(r"\.env(?!\.(example|sample|template)$)(\..+)?$|.*\.(pem|key|p12|pfx|jks|keystore|kdbx)$|id_(rsa|dsa|ecdsa|ed25519)$|credentials(\..*)?$", re.IGNORECASE)
+WORK_PREVIEW_MAX = 200_000
+
+
+def work_dir(agent) -> Path:
+    return Path(agent.folder).expanduser().resolve() if agent.folder else (agent.code / "work").resolve()
+
+
+def _is_secret_work_path(rel: Path) -> bool:
+    return any(WORK_SECRET.match(part) for part in rel.parts)
+
+
+def work_files(agent, limit: int = 200) -> list[dict]:
+    """Files inside the harness's work folder, skipping build/vcs folders and secrets."""
+    root = work_dir(agent)
+    if not root.is_dir():
+        return []
+    found: list[dict] = []
+    for base, dirs, names in os.walk(root):
+        dirs[:] = sorted(d for d in dirs if d not in WORK_SKIP and not d.startswith("."))
+        rel_dir = Path(base).relative_to(root)
+        for name in sorted(names):
+            rel = rel_dir / name if rel_dir != Path(".") else Path(name)
+            if _is_secret_work_path(rel):
+                continue
+            path = Path(base) / name
+            if path.is_symlink() or not path.is_file():
+                continue
+            try:
+                stat = path.stat()
+            except OSError:
+                continue
+            found.append({"path": rel.as_posix(), "size": stat.st_size, "at": stat.st_mtime})
+            if len(found) >= limit:
+                return found
+    return found
+
+
+def read_work_file(agent, rel_path: str) -> dict:
+    """Read-only preview of a file inside the harness's work folder."""
+    root = work_dir(agent)
+    if not rel_path or rel_path.startswith("/") or "\\" in rel_path:
+        raise FileProblem("Invalid work file path", 400)
+    target = (root / rel_path).resolve()
+    if not target.is_relative_to(root) or not target.is_file() or target.is_symlink():
+        raise FileProblem("File not found", 404)
+    rel = target.relative_to(root)
+    if _is_secret_work_path(rel):
+        raise FileProblem("Cannot read secret file", 403)
+    size = target.stat().st_size
+    raw = target.read_bytes()[: WORK_PREVIEW_MAX + 1]
+    truncated = len(raw) > WORK_PREVIEW_MAX
+    if truncated:
+        raw = raw[:WORK_PREVIEW_MAX]
+    if b"\x00" in raw:
+        return {"path": rel.as_posix(), "text": None, "binary": True, "size": size, "truncated": truncated}
+    return {"path": rel.as_posix(), "text": raw.decode("utf-8", "replace"), "binary": False, "size": size, "truncated": truncated}
 
 
 def without(agent, key: str) -> list[dict]:

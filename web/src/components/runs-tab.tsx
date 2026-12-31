@@ -8,6 +8,7 @@ import {
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 
 import { Problem, Quiet } from "@/components/form"
+import { HarnessPicture } from "@/components/harness-picture"
 import { useRunActions } from "@/components/run-actions"
 import { RunFilters } from "@/components/run-filters"
 import { RunTotals } from "@/components/run-totals"
@@ -38,6 +39,7 @@ import {
   type FoundWhole,
 } from "@/lib/runs"
 import { lineOf } from "@/lib/objects"
+import type { Part } from "@/lib/harness"
 import type { Agent, Step } from "@/lib/types"
 import { cn } from "@/lib/utils"
 import { useWatched } from "@/lib/watched"
@@ -273,6 +275,18 @@ function Run(props: {
   const chat = useWatched(dock.chat(agent.id))
   const [found, setFound] = useState<FoundWhole | null>(null)
   const [problem, setProblem] = useState("")
+  const [harnessParts, setHarnessParts] = useState<Part[] | null>(null)
+  useEffect(() => {
+    if (agent.framework !== "deepagents") return
+    let current = true
+    get<{ parts: Part[] }>(of(agent.id, "/harness")).then(
+      (res) => current && setHarnessParts(res.parts),
+      () => current && setHarnessParts(null)
+    )
+    return () => {
+      current = false
+    }
+  }, [agent.id, agent.framework])
   // Asked again only while it goes on.
   const turn = found && found.status !== "running" ? -1 : props.tick
   useEffect(() => {
@@ -438,6 +452,16 @@ function Run(props: {
               )}
             </p>
           )}
+        </div>
+      )}
+      {found && harnessParts && steps.length > 0 && (
+        <div className="px-3 pb-2">
+          <HarnessPicture
+            agent={agent}
+            parts={harnessParts}
+            steps={steps}
+            onPick={() => go(linkTo(agent.id, "harness"))}
+          />
         </div>
       )}
       {found && (

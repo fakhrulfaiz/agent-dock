@@ -30,7 +30,8 @@ from dock.terminal import CHANGES, WORDS, Chat, Session, Trusted, changed_text, 
 MARKS = {"completed": "✓", "in_progress": "▸", "pending": "·"}
 ACCENTS = {"blue": "#3b82f6", "green": "#22c55e", "amber": "#f59e0b", "purple": "#a855f7", "coral": "#f97316", "teal": "#14b8a6"}
 COMMANDS = {
-    "new": "Start a new chat", "resume": "Go on with an earlier chat of this folder", "undo": "Put back the files that the last message changed", "model": "Choose the model",
+    "new": "Start a new chat", "resume": "Go on with an earlier chat of this folder", "undo": "Put back the files that the last message changed",
+    "rewind": "Go back to any earlier message and restore files: /rewind [n]", "model": "Choose the model",
     "limit": "What a chat may cost: /limit 2, or /limit off", "price": "What the model costs: /price 0.3 0.5", "parts": "What is on, and what asks first",
     "allow": "Commands always allowed in this folder: /allow, or /allow clear", "jobs": "Background commands: /jobs, /jobs start <cmd>, /jobs read <id>, /jobs stop <id>",
     "runs": "Send chats and cost to Agent dock Runs: /runs on, or /runs off",
@@ -423,6 +424,11 @@ class Program(App):
                 await self.stream.write(event["text"])
             elif kind == "tally":
                 self.running = event["paid"] - self.session.chat.paid
+            elif kind == "hook":
+                label = f"hook {event['event']}: {event['command']}"
+                out = event.get("output") or ""
+                if event.get("failed") or out:
+                    await self.note(f"{label}\n{out}".strip(), bool(event.get("failed")))
                 self.show_status()
             elif kind in ("step", "node"):
                 await self.step(event)
@@ -662,6 +668,34 @@ class Program(App):
                 self.changed = [one for one in self.changed if one not in done]
                 self.show_side()
                 await self.note(told(done, left), bool(left))
+        elif name == "rewind":
+            all_turns = self.session.turns()
+            if not all_turns:
+                self.notify("No earlier messages in this chat")
+            else:
+                pick_idx: int | None = None
+                if rest.strip().isdigit():
+                    num = int(rest.strip())
+                    if 1 <= num <= len(all_turns):
+                        pick_idx = num - 1
+                    else:
+                        await self.note(f"Choose a turn between 1 and {len(all_turns)}", True)
+                else:
+                    choices = [
+                        (str(i), f"{i + 1}. {t.message or '(message)'}  ({len(t.files)} file{'s' if len(t.files) != 1 else ''})")
+                        for i, t in enumerate(all_turns)
+                    ]
+                    if picked := await self.push_screen_wait(Pick("Rewind to before which message?", choices)):
+                        pick_idx = int(picked)
+                if pick_idx is not None:
+                    affected = list(dict.fromkeys(self.session.shown(p) for t in all_turns[pick_idx:] for p in t.files))
+                    summary = "\n".join(affected) if affected else "(no files changed; chat view will rewind)"
+                    if await self.ask(Ask(f"Rewind to before message #{pick_idx + 1}?", [("yes", "Yes"), ("no", "No")], Label(summary, markup=False))) == "yes":
+                        done, left = self.session.rewind(pick_idx)
+                        self.changed = [one for one in self.changed if one not in done]
+                        self.show_side()
+                        await self.redraw(self.session.chat)
+                        await self.note(told(done, left) or f"Rewound to before message #{pick_idx + 1}", bool(left))
         elif name in ("limit", "price"):
             model = self.session.model or agent.model
             try:

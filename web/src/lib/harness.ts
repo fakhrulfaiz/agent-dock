@@ -13,6 +13,7 @@ export type Part = {
   level: Level | null // null: it is only on or off
   files?: number // of a skill
   line?: number // of a tool in tools.py
+  server?: string // MCP server name, when from an MCP server
 }
 
 const TOOLS: Record<string, string> = {

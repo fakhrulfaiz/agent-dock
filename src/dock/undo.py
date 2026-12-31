@@ -22,6 +22,8 @@ class Turn:
 
     at: int  # its line
     files: dict[str, dict] = field(default_factory=dict)
+    message: str = ""
+    at_time: float = 0.0
 
 
 class Undo:
@@ -39,25 +41,31 @@ class Undo:
         except FileNotFoundError:
             return []
 
-    def begin(self, chat: str) -> None:
+    def begin(self, chat: str, message: str = "") -> None:
         """A new message in this chat."""
         folder = self.place / chat
         folder.mkdir(exist_ok=True, mode=0o700)
+        entry = {"turn": True, "message": " ".join(message.split())[:120], "time": time.time()}
         with (folder / "changes.jsonl").open("a", encoding="utf-8", newline="\n") as out:
-            out.write('{"turn": true}\n')
+            out.write(json.dumps(entry, ensure_ascii=False) + "\n")
         self.pointer.write_text(str(folder), encoding="utf-8")
+
+    def turns(self, chat: str) -> list[Turn]:
+        """All turns in this chat, oldest first."""
+        found: list[Turn] = []
+        current: Turn | None = None
+        for at, line in enumerate(self._lines(chat)):
+            if "turn" in line:
+                current = Turn(at, message=str(line.get("message") or ""), at_time=float(line.get("time") or 0))
+                found.append(current)
+            elif current is not None:
+                known = current.files.setdefault(line["path"], line)
+                known["after"], known["lost"] = line["after"], line.get("lost", False)
+        return found
 
     def last(self, chat: str) -> Turn | None:
         """The latest message that changed files."""
-        found = None
-        for at, line in enumerate(self._lines(chat)):
-            if "turn" in line:
-                turn = Turn(at)
-            else:
-                known = turn.files.setdefault(line["path"], line)
-                known["after"], known["lost"] = line["after"], known.get("lost", False)
-                found = turn
-        return found
+        return next((turn for turn in reversed(self.turns(chat)) if turn.files), None)
 
     def back(self, chat: str, turn: Turn) -> tuple[list[str], list[str]]:
         """Puts its files back. Returns those, and those that stay because they were changed again since, or could not be kept."""
@@ -80,6 +88,26 @@ class Undo:
             except OSError:
                 left.append(path)
         kept = self._lines(chat)[:turn.at]
+        (self.place / chat / "changes.jsonl").write_text("".join(json.dumps(line) + "\n" for line in kept), encoding="utf-8", newline="\n")
+        return done, left
+
+    def rewind(self, chat: str, index: int) -> tuple[list[str], list[str]]:
+        """Restores every turn from the newest down to `index` (0-based into `turns(chat)`)."""
+        all_turns = self.turns(chat)
+        if index < 0 or index >= len(all_turns):
+            return [], []
+        done: list[str] = []
+        left: list[str] = []
+        for turn in reversed(all_turns[index:]):
+            if turn.files:
+                d, l = self.back(chat, turn)
+                for p in d:
+                    if p not in done:
+                        done.append(p)
+                for p in l:
+                    if p not in left:
+                        left.append(p)
+        kept = self._lines(chat)[:all_turns[index].at]
         (self.place / chat / "changes.jsonl").write_text("".join(json.dumps(line) + "\n" for line in kept), encoding="utf-8", newline="\n")
         return done, left
 

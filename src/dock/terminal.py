@@ -156,6 +156,33 @@ async def run_custom_command(spec: dict, folder: Path, rest: str) -> tuple[str, 
         return "Command timed out after 5 minutes", True
 
 
+async def run_hooks(agent_dir: Path, event: str, folder: Path, path: str = "", tool: str = "", timeout: float = 30.0) -> list[tuple[str, str, bool]]:
+    """Runs configured harness.yaml hooks for `event` in `folder`. Returns [(command, output, failed), ...]."""
+    try:
+        commands = harness.settings(agent_dir).get("hooks", {}).get(event, [])
+    except ValueError:
+        return []
+    if not commands:
+        return []
+    env = clean_env() | {"DOCK_HOOK_EVENT": event, "DOCK_HOOK_PATH": path, "DOCK_HOOK_TOOL": tool}
+    results: list[tuple[str, str, bool]] = []
+    for raw in commands:
+        cmd = raw.replace("{path}", path).replace("{tool}", tool)
+        shell = ["cmd.exe", "/c", cmd] if os.name == "nt" else ["/bin/sh", "-c", cmd]
+        process, group = await system.start(*shell, cwd=folder, env=env, merged=True, stdin=asyncio.subprocess.DEVNULL, stdout=asyncio.subprocess.PIPE)
+        try:
+            out, _ = await asyncio.wait_for(process.communicate(), timeout=timeout)
+            text = out.decode("utf-8", "replace").strip()
+            if len(text) > 4000:
+                text = "…\n" + text[-4000:]
+            results.append((cmd, text, process.returncode != 0))
+        except TimeoutError:
+            group.kill()
+            await group.gone()
+            results.append((cmd, f"Hook timed out after {int(timeout)}s", True))
+    return results
+
+
 class AllowedCommands:
     """Exact commands a person allowed to run without asking in each folder."""
 
@@ -389,7 +416,7 @@ class Session:
         original_message = message
         if not resume:
             self.chats.add(self.chat, "you", message)
-            self.undo.begin(self.chat.id)
+            self.undo.begin(self.chat.id, original_message)
         if self.taken:
             message, self.taken = f"{message}\n\n(I took back what you did last, so these files are as they were before: {', '.join(self.taken)})", []
         files = [] if resume else attached_in(self.folder, message)
@@ -427,6 +454,12 @@ class Session:
                         self.waits = True
                     elif event["type"] == "done":
                         self.chats.add(self.chat, "agent", event["reply"])
+                        for cmd, out, failed in await run_hooks(agent.code, "after_turn", self.folder):
+                            yield {"type": "hook", "event": "after_turn", "command": cmd, "output": out, "failed": failed}
+                    elif event["type"] == "node" and event.get("state") == "done" and event.get("name") in CHANGES:
+                        edited = str((event.get("arguments") or {}).get("file_path") or "")
+                        for cmd, out, failed in await run_hooks(agent.code, "after_edit", self.folder, path=edited, tool=event.get("name") or ""):
+                            yield {"type": "hook", "event": "after_edit", "command": cmd, "output": out, "failed": failed}
                     if event["type"] in ("done", "interrupt", "error", "stopped"):
                         last = event
                         break
@@ -466,10 +499,29 @@ class Session:
     def last_changes(self) -> Turn | None:
         return self.undo.last(self.chat.id)
 
+    def turns(self) -> list[Turn]:
+        return self.undo.turns(self.chat.id)
+
     def put_back(self, turn: Turn) -> tuple[list[str], list[str]]:
         """Takes back what a message changed. Returns the files that are as before, and those that had to stay."""
         done, left = ([self.shown(one) for one in some] for some in self.undo.back(self.chat.id, turn))
         self.taken += done
+        return done, left
+
+    def rewind(self, index: int) -> tuple[list[str], list[str]]:
+        """Rewinds files and visible chat history back to before turn `index` (0-based)."""
+        done, left = ([self.shown(one) for one in some] for some in self.undo.rewind(self.chat.id, index))
+        self.taken += done
+        # Trim chat.said to the messages before the `index`-th user message.
+        seen_you = 0
+        cut = len(self.chat.said)
+        for i, entry in enumerate(self.chat.said):
+            if entry.get("who") == "you":
+                if seen_you == index:
+                    cut = i
+                    break
+                seen_you += 1
+        self.chat.said = self.chat.said[:cut]
         return done, left
 
     def shown(self, path: str) -> str:
