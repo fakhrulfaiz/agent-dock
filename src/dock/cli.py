@@ -309,6 +309,25 @@ def improve(agent_id: str, rounds: int = 1, money: float = 2.0, apply: bool = Fa
     headers = {"Authorization": f"Bearer {token}", "A2A-Version": "1.0", WAY: "terminal"}
     try:
         with httpx.Client(base_url=address, headers=headers, timeout=httpx.Timeout(30, connect=10)) as client:
+            if apply:
+                existing = client.get(f"{base}/improve")
+                if existing.status_code >= 400:
+                    return fail(_error_text(existing, agent_id))
+                existing_job = existing.json().get("job")
+                if existing_job and not existing_job.get("running") and existing_job.get("best"):
+                    found = client.get(f"{base}/ask/changes")
+                    if found.status_code >= 400:
+                        return fail(_error_text(found, agent_id))
+                    body = found.json()
+                    changes = body.get("changes") or []
+                    if body.get("clash"):
+                        return fail(f"{body['clash']} was changed in the agent meanwhile. Start over, so the coding agent sees it")
+                    if changes:
+                        saved = client.post(f"{base}/ask/save", json={"shown": {c["path"]: [c["version"], c["becomes"]] for c in changes}})
+                        if saved.status_code >= 400:
+                            return fail(_error_text(saved, agent_id))
+                        print(f"Applied {len(changes)} file(s).")
+                        return 0
             started = client.post(f"{base}/improve", json={"rounds": rounds, "money": money})
             if started.status_code >= 400:
                 return fail(_error_text(started, agent_id))
@@ -355,17 +374,18 @@ def improve(agent_id: str, rounds: int = 1, money: float = 2.0, apply: bool = Fa
                 print("Changed files:")
                 for change in changes:
                     print(f"  {change['path']}")
+            has_win = bool(job.get("best")) or any(c["path"] != "lessons.md" for c in changes)
             if apply:
                 if body.get("clash"):
                     return fail(f"{body['clash']} was changed in the agent meanwhile. Start over, so the coding agent sees it")
-                if not changes:
-                    print("No changes to apply.")
+                if not changes or not has_win:
+                    print("No winning improvement is waiting to apply.")
                     return 0
                 saved = client.post(f"{base}/ask/save", json={"shown": {c["path"]: [c["version"], c["becomes"]] for c in changes}})
                 if saved.status_code >= 400:
                     return fail(_error_text(saved, agent_id))
                 print(f"Applied {len(changes)} file(s).")
-            elif changes:
+            elif changes and has_win:
                 print("Changes remain in the copy. Re-run with --apply to save them.")
             return 0
     except httpx.HTTPError:

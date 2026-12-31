@@ -198,8 +198,10 @@ def _clash(project: Project, problem: str) -> str | None:
     """Versions that do not go together: those the message names may be newer than the project says."""
     if CLASHES not in problem:
         return None
+    if done := _relax_freeze(project, problem):
+        return done
     if project.read("pyproject.toml") is None:
-        return _relax_freeze(project, problem)
+        return None
     have = listed(project)
     if not have:
         return None
@@ -251,8 +253,21 @@ def _imported_packages(project: Project, existing: set[str]) -> list[str]:
 
 
 def _relax_freeze(project: Project, problem: str) -> str | None:
-    """An old pip-freeze requirements.txt (>60% == pins) is replaced by unpinned top-level imports."""
-    if CLASHES not in problem or (req := project.read("requirements.txt")) is None:
+    """An old pip-freeze (>60% == pins) is replaced by unpinned top-level imports."""
+    if CLASHES not in problem:
+        return None
+    if project.read("pyproject.toml") is not None:
+        have = listed(project)
+        if not have:
+            return None
+        pinned = sum(1 for line in have if "==" in line.split(";", 1)[0])
+        if pinned / len(have) <= 0.6:
+            return None
+        packages = _imported_packages(project, {package_of(line) for line in have})
+        if not packages or packages == have:
+            return None
+        return f"Unpinned {', '.join(packages[:6])}{f' and {len(packages) - 6} more' if len(packages) > 6 else ''} in pyproject.toml" if _set(project, packages) else None
+    if (req := project.read("requirements.txt")) is None:
         return None
     req_lines = [s for line in req.splitlines() if (s := line.split("#", 1)[0].strip()) and not s.startswith("-")]
     if not req_lines:
@@ -282,7 +297,11 @@ def loosened(line: str) -> str:
 
 # ---------- entry ----------
 
-_ENTRY_PROBLEM = re.compile(r"\b(not a runnable|not runnable|is a class|is a function|is a factory|not callable|cannot be run)\b", re.IGNORECASE)
+_ENTRY_PROBLEM = re.compile(
+    r"\b(not a runnable|not runnable|is a class|is a function|is a factory|not callable|cannot be run)\b"
+    r"|\bentry\b.*\bmust be (?:a|an) (?:StateGraph|Crew|Pydantic AI Agent|Agent\b|function)\b",
+    re.IGNORECASE,
+)
 
 
 def _takes_zero_args(args: ast.arguments, *, is_method: bool = False) -> bool:
@@ -321,10 +340,14 @@ def _wrap_entry(project: Project, problem: str) -> str | None:
         cfg = yaml.safe_load(yaml_text)
     except (yaml.YAMLError, AttributeError):
         return None
-    entry = cfg.get("entry") if isinstance(cfg, dict) else None
+    if not isinstance(cfg, dict) or cfg.get("framework") == "python":
+        return None
+    entry = cfg.get("entry")
     if not isinstance(entry, str) or ":" not in entry or entry == "dock_entry:agent":
         return None
     module_name, _, target_name = entry.partition(":")
+    if not module_name or not all(part.isidentifier() for part in module_name.split(".")) or not target_name.isidentifier():
+        return None
     if not (module_file := project.module(module_name)) or (src := project.read(module_file)) is None:
         return None
     try:
@@ -334,9 +357,16 @@ def _wrap_entry(project: Project, problem: str) -> str | None:
     node = next((s for s in tree.body if isinstance(s, (ast.ClassDef, ast.FunctionDef)) and s.name == target_name), None)
     if node is None or not _can_instantiate(node):
         return None
-    project.write("dock_entry.py", f"from {module_name} import {target_name}\n\nagent = {target_name}()\n")
-    project.write("agent.yaml", starters.with_setting(yaml_text, "entry", "dock_entry:agent"))
-    return f"Wrapped {entry} in dock_entry.py"
+    wrapper = "dock_entry"
+    n = 1
+    while project.read(f"{wrapper}.py") is not None:
+        wrapper = f"dock_entry_{n}"
+        n += 1
+    if entry == f"{wrapper}:agent":
+        return None
+    project.write(f"{wrapper}.py", f"from {module_name} import {target_name}\n\nagent = {target_name}()\n")
+    project.write("agent.yaml", starters.with_setting(yaml_text, "entry", f"{wrapper}:agent"))
+    return f"Wrapped {entry} in {wrapper}.py"
 
 
 # ---------- variables ----------

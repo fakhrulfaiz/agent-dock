@@ -240,3 +240,120 @@ def test_inside_surfaces_answering_model(agent):
     dock = agent("swap: deepseek/deepseek-chat")
     inside = dock.http.get("/agents/sample/inside").json()
     assert inside["answering_model"] == "deepseek/deepseek-chat"
+
+
+def test_passthrough_chat_preserves_gemini3_thought_signature(monkeypatch, tmp_path):
+    import asyncio
+    import json
+    from http.server import BaseHTTPRequestHandler, HTTPServer
+    from threading import Thread
+    from types import SimpleNamespace
+
+    import httpx
+
+    seen_requests: list[dict] = []
+
+    class GeminiUpstream(BaseHTTPRequestHandler):
+        def log_message(self, *args):
+            pass
+
+        def do_POST(self):
+            length = int(self.headers.get("content-length", "0"))
+            body = json.loads(self.rfile.read(length))
+            seen_requests.append(body)
+            if body.get("stream"):
+                chunks = [
+                    {"choices": [{"delta": {"role": "assistant", "tool_calls": [{"index": 0, "id": "call_stream", "type": "function", "function": {"name": "lookup", "arguments": '{"q":'}, "extra_content": {"google": {"thought_signature": "sig-stream-999"}}}]}}]},
+                    {"choices": [{"delta": {"tool_calls": [{"index": 0, "function": {"arguments": '"x"}'}}]}}]},
+                    {"choices": [], "usage": {"prompt_tokens": 5, "completion_tokens": 3}},
+                ]
+                payload = b"".join(f"data: {json.dumps(c)}\n\n".encode() for c in chunks) + b"data: [DONE]\n\n"
+                self.send_response(200)
+                self.send_header("content-type", "text/event-stream")
+                self.end_headers()
+                self.wfile.write(payload)
+            else:
+                resp = {
+                    "choices": [{
+                        "message": {
+                            "role": "assistant",
+                            "content": None,
+                            "tool_calls": [{
+                                "id": "call_sync",
+                                "type": "function",
+                                "function": {"name": "search", "arguments": '{"q":"y"}'},
+                                "extra_content": {"google": {"thought_signature": "sig-sync-123"}},
+                            }],
+                        }
+                    }],
+                    "usage": {"prompt_tokens": 5, "completion_tokens": 3},
+                }
+                payload = json.dumps(resp).encode()
+                self.send_response(200)
+                self.send_header("content-type", "application/json")
+                self.send_header("content-length", str(len(payload)))
+                self.end_headers()
+                self.wfile.write(payload)
+
+    server = HTTPServer(("127.0.0.1", 0), GeminiUpstream)
+    thread = Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    monkeypatch.setenv("DOCK_GEMINI_URL", f"http://127.0.0.1:{server.server_port}")
+
+    async def exercise():
+        pt = connections.PassThrough()
+        agent = SimpleNamespace(
+            id="g3",
+            directory=tmp_path,
+            budget=None,
+            swap=swaps.read("gemini/gemini-3-flash-preview"),
+            value_of=lambda name: "fake-google-key" if name == "GOOGLE_API_KEY" else None,
+        )
+        access = await pt.swapped(agent)
+        try:
+            async with httpx.AsyncClient(base_url=f"http://127.0.0.1:{pt.port}") as client:
+                headers = {"authorization": f"Bearer {access.token}"}
+                # 1. Non-streaming response captures extra_content.google.thought_signature
+                r1 = await client.post("/as/openai/v1/chat/completions", headers=headers, json={
+                    "model": "gpt-4o",
+                    "messages": [{"role": "user", "content": "hi"}],
+                })
+                assert r1.status_code == 200
+                # 2. Next turn omits extra_content; PassThrough reattaches it
+                r2 = await client.post("/as/openai/v1/chat/completions", headers=headers, json={
+                    "model": "gpt-4o",
+                    "messages": [
+                        {"role": "user", "content": "hi"},
+                        {"role": "assistant", "content": None, "tool_calls": [{"id": "call_sync", "type": "function", "function": {"name": "search", "arguments": '{"q":"y"}'}}]},
+                        {"role": "tool", "tool_call_id": "call_sync", "content": "ok"},
+                    ],
+                })
+                assert r2.status_code == 200
+                assert seen_requests[1]["messages"][1]["tool_calls"][0]["extra_content"] == {"google": {"thought_signature": "sig-sync-123"}}
+
+                # 3. Streaming SSE response captures extra_content.google.thought_signature
+                r3 = await client.post("/as/openai/v1/chat/completions", headers=headers, json={
+                    "model": "gpt-4o",
+                    "stream": True,
+                    "messages": [{"role": "user", "content": "stream"}],
+                })
+                assert r3.status_code == 200
+                # 4. Next turn with rewritten id matches by (name, canonical args) and reattaches signature
+                r4 = await client.post("/as/openai/v1/chat/completions", headers=headers, json={
+                    "model": "gpt-4o",
+                    "messages": [
+                        {"role": "user", "content": "stream"},
+                        {"role": "assistant", "content": None, "tool_calls": [{"id": "rewritten", "type": "function", "function": {"name": "lookup", "arguments": '{"q": "x"}'}}]},
+                        {"role": "tool", "tool_call_id": "rewritten", "content": "ok"},
+                    ],
+                })
+                assert r4.status_code == 200
+                assert seen_requests[3]["messages"][1]["tool_calls"][0]["extra_content"] == {"google": {"thought_signature": "sig-stream-999"}}
+        finally:
+            await pt.close()
+
+    try:
+        asyncio.run(exercise())
+    finally:
+        server.shutdown()
+        server.server_close()

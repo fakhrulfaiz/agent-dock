@@ -345,10 +345,15 @@ def run(message, context):
 
 
 def test_stand_in_secret_is_48_chars():
-    from dock import process
+    from dock import process, variables
 
     assert len(process.STAND_IN_SECRET) == 48
     assert process.STAND_IN_SECRET == "sk-dock-standin-" + "0" * 32
+    assert variables.stand_in("TOKEN_TIMEOUT") == "1"
+    assert variables.stand_in("KEY_SIZE") == "1"
+    assert variables.stand_in("SECRET_PORT") == "1"
+    assert variables.stand_in("AUTH_URL") == "http://127.0.0.1:1"
+    assert variables.stand_in("MY_API_KEY") == process.STAND_IN_SECRET
 
 
 def test_bring_handles_folder_with_spaces(tmp_path):

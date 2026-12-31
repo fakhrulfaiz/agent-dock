@@ -160,6 +160,14 @@ def test_quick_relaxes_unresolvable_pip_freeze(tmp_path):
         "requirements.txt": "httpx\nrich\nold-broken-transitive==9.9.9\n",
     })
     assert quick.fix(proj2, quick.CLASHES + ": old-broken-transitive==9.9.9", lambda _: False) is None
+    # pyproject.toml generated from pip freeze (>60% == pins) is relaxed to unpinned AST imports
+    proj3 = make_project(tmp_path / "c", {
+        "agent.py": "import httpx\n",
+        "pyproject.toml": '[project]\nname = "c"\nversion = "0.1"\ndependencies = [\n  "httpx==0.1.0",\n  "old-broken-transitive==9.9.9",\n  "another-pin==1.2.3",\n]\n',
+    })
+    done3 = quick.fix(proj3, quick.CLASHES + ": old-broken-transitive==9.9.9", lambda _: False)
+    assert done3 and "pyproject.toml" in done3
+    assert quick.listed(proj3) == ["httpx"]
 
 
 def test_quick_wraps_class_entry_without_llm(tmp_path):
@@ -193,3 +201,47 @@ def test_quick_wraps_class_entry_without_llm(tmp_path):
         "app.py": "class NeedArg:\n    def __init__(self, key):\n        self.key = key\n",
     })
     assert quick.fix(proj_req, "app:NeedArg is a class, not a runnable agent", lambda _: False) is None
+
+
+@pytest.mark.parametrize("framework, err", [
+    ("langgraph", "entry 'app:MyAgent' must be a StateGraph, or a function that gives one"),
+    ("crewai", "entry must be a Crew, a function that returns one, or a class with a crew method"),
+    ("pydantic-ai", "entry 'app:MyAgent' must be a Pydantic AI Agent, or a function that returns one"),
+    ("openai-agents", "entry 'app:MyAgent' must be an Agent of the OpenAI Agents SDK, or a function that returns one"),
+])
+def test_quick_wraps_real_worker_entry_errors(tmp_path, framework, err):
+    proj = make_project(tmp_path, {
+        "agent.yaml": f"name: a\nframework: {framework}\nentry: app:MyAgent\n",
+        "app.py": "class MyAgent:\n    pass\n",
+    })
+    done = quick.fix(proj, err, lambda _: False)
+    assert done and "dock_entry:agent" in proj.read("agent.yaml")
+    assert "MyAgent()" in (proj.read("dock_entry.py") or "")
+
+
+def test_quick_wrap_entry_guards_and_python_skip(tmp_path):
+    # python framework is skipped
+    proj_py = make_project(tmp_path / "py", {
+        "agent.yaml": "name: a\nframework: python\nentry: app:MyAgent\n",
+        "app.py": "class MyAgent:\n    pass\n",
+    })
+    assert quick.fix(proj_py, "entry 'app:MyAgent' must be a function", lambda _: False) is None
+
+    # invalid identifier is rejected
+    proj_bad = make_project(tmp_path / "bad", {
+        "agent.yaml": "name: a\nframework: langgraph\nentry: app:bad-name\n",
+        "app.py": "class MyAgent:\n    pass\n",
+    })
+    assert quick.fix(proj_bad, "entry 'app:bad-name' must be a StateGraph, or a function that gives one", lambda _: False) is None
+
+    # existing dock_entry.py is not overwritten
+    proj_exist = make_project(tmp_path / "exist", {
+        "agent.yaml": "name: a\nframework: langgraph\nentry: app:MyAgent\n",
+        "app.py": "class MyAgent:\n    pass\n",
+        "dock_entry.py": "# keep me\n",
+    })
+    done = quick.fix(proj_exist, "entry 'app:MyAgent' must be a StateGraph, or a function that gives one", lambda _: False)
+    assert done and "dock_entry_1.py" in done
+    assert proj_exist.read("dock_entry.py") == "# keep me\n"
+    assert "MyAgent()" in (proj_exist.read("dock_entry_1.py") or "")
+    assert "dock_entry_1:agent" in proj_exist.read("agent.yaml")

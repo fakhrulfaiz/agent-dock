@@ -314,8 +314,8 @@ class Connection:
         if found["clash"]:
             raise ToolError(f"{found['clash']} was changed in the agent meanwhile. Start over, so the coding agent sees it")
         changes = found["changes"]
-        if not changes:
-            raise ToolError("No improvement changes are waiting to be applied")
+        if not changes or (not (job and job.get("best")) and all(c["path"] == "lessons.md" for c in changes)):
+            raise ToolError("No winning improvement is waiting to be applied")
         saved = await self.ask("POST", self.of(agent, "/ask/save"), {"shown": {c["path"]: [c["version"], c["becomes"]] for c in changes}})
         return {"applied": True, "files": [c["path"] for c in saved["changes"]], "changes": shown(saved["changes"])}
 

@@ -51,14 +51,21 @@ def plain_name(name: str) -> str:
     return next((name[len(one):] for one in PUBLIC if name.startswith(one)), name)
 
 
+STAND_IN_SECRET = "sk-dock-standin-" + "0" * 32  # 48-char realistic dummy value for length validators during inspection
+
+
 def stand_in(name: str) -> str:
     """For looking into an agent before the value is there. Code that reads a number at import needs one."""
     upper = name.upper()
     if upper.endswith(("PORT", "TIMEOUT", "SIZE", "_NUM")):
         return "1"
+    if upper.endswith(("URL", "URI", "ENDPOINT")):
+        return "http://127.0.0.1:1"
     if upper.endswith(("SECRET", "SECRET_KEY")):  # code that signs something with it often looks at its length
         return "not-set-" * 8
-    return "http://127.0.0.1:1" if upper.endswith(("URL", "URI", "ENDPOINT")) else "not-set"
+    if is_secret(name):
+        return STAND_IN_SECRET
+    return "not-set"
 
 
 def read_values(given: object) -> dict[str, str]:

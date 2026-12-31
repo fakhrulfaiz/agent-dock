@@ -414,3 +414,36 @@ def test_cli_improve_requires_token(monkeypatch, capsys):
     assert cli.improve("helper") == 1
     assert "DOCK_TOKEN" in capsys.readouterr().err
 
+
+def test_cli_improve_apply_uses_waiting_changes_without_new_run(new, monkeypatch, capsys):
+    dock = new([with_lookup, FRENCH])
+    monkeypatch.setenv("DOCK_URL", str(dock.http.base_url))
+    monkeypatch.setenv("DOCK_TOKEN", TOKEN)
+
+    assert cli.improve("helper", rounds=1, money=1.0, apply=False, poll_interval=0.05) == 0
+    assert "Re-run with --apply" in capsys.readouterr().out
+    asked_before = len(dock.asked())
+
+    # Re-running with --apply saves the waiting changes without starting a new improve run.
+    assert cli.improve("helper", rounds=1, money=1.0, apply=True, poll_interval=0.05) == 0
+    assert "Applied" in capsys.readouterr().out
+    assert len(dock.asked()) == asked_before
+    assert "Speak French." in (dock.folder / "instructions.md").read_text(encoding="utf-8")
+
+
+def test_improve_apply_refuses_lessons_only_when_no_winner(new, monkeypatch, capsys):
+    dock = new(["write harness.yaml may: {commands: ask}\n", "write tools.py nonsense("])
+    job = dock.improve()
+    assert job["best"] is None
+    assert set(dock.changes()) == {"lessons.md"}
+
+    mcp = Client(dock)
+    with pytest.raises(Exception, match="No winning improvement"):
+        mcp.call("improve_agent", agent="helper", action="apply")
+
+    monkeypatch.setenv("DOCK_URL", str(dock.http.base_url))
+    monkeypatch.setenv("DOCK_TOKEN", TOKEN)
+    assert cli.improve("helper", rounds=1, money=1.0, apply=True, poll_interval=0.05) == 0
+    assert "No winning improvement" in capsys.readouterr().out
+    assert not (dock.folder / "lessons.md").exists()
+

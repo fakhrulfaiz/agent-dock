@@ -38,7 +38,7 @@ INSTALL_TIMEOUT = 3600  # packages with models in them can be gigabytes
 INSPECT_TIMEOUT = 300  # for the code to be imported, when somebody only looks
 BUILT = ".dock-build"  # in the agent's folder: what its last build was made from
 PACKAGES_TIMEOUT = 60  # for running work to end, where its packages cannot be replaced
-STAND_IN_SECRET = "sk-dock-standin-" + "0" * 32  # 48-char realistic dummy value for length validators during inspection
+STAND_IN_SECRET = variables.STAND_IN_SECRET
 
 
 class AgentError(Exception):
@@ -733,10 +733,7 @@ async def inspect(agent: Agent, state_dir: Path, servers: Servers | None = None,
     """Loads the agent in a process of its own, takes no message, and says what is in it. `light`: without what is big to download; `waits` says what that is."""
     left = heavy.Light(await asyncio.to_thread(heavy.local_models, agent.code)) if light and agent.kind.code and agent.kind.command is None and not agent.in_sandbox else None
     # Code that wants a key while loading gets a stand-in, so an agent can be seen before its keys are set.
-    missing = {
-        name: STAND_IN_SECRET if variables.is_secret(name) and not name.upper().endswith(("URL", "URI", "ENDPOINT")) else variables.stand_in(name)
-        for name in agent.unfilled()
-    }
+    missing = {name: variables.stand_in(name) for name in agent.unfilled()}
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as scratch:
         worker = Worker(agent, servers)
         try:

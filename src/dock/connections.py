@@ -135,10 +135,11 @@ def _thought_keys(tool_calls: list) -> list[tuple]:
 
 
 class Thoughts:
-    """DeepSeek's reasoning_content before tool calls, kept in memory for the conversation and never saved or logged."""
+    """DeepSeek's reasoning_content and Gemini 3's tool-call extra_content kept in memory for the conversation."""
 
     def __init__(self) -> None:
         self._items: dict[tuple, str] = {}
+        self._extras: dict[tuple, dict] = {}
 
     def remember(self, tool_calls: list, reasoning: str) -> None:
         if not tool_calls or not reasoning:
@@ -149,22 +150,56 @@ class Thoughts:
         while len(self._items) > THOUGHTS_CAP:
             self._items.pop(next(iter(self._items)))
 
+    def remember_extra(self, tool_call: dict, extra: dict) -> None:
+        if not tool_call or not extra:
+            return
+        for key in _thought_keys([tool_call]):
+            self._extras.pop(key, None)
+            self._extras[key] = extra
+        while len(self._extras) > THOUGHTS_CAP:
+            self._extras.pop(next(iter(self._extras)))
+
     def put_back(self, body: dict) -> dict:
         messages = body.get("messages")
-        if not isinstance(messages, list) or not self._items:
+        if not isinstance(messages, list) or (not self._items and not self._extras):
             return body
         changed, out = False, []
         for one in messages:
-            if isinstance(one, dict) and one.get("role") == "assistant" and one.get("tool_calls") and "reasoning_content" not in one:
-                if found := next((self._items[key] for key in _thought_keys(one["tool_calls"]) if key in self._items), None):
-                    one = {**one, "reasoning_content": found}
-                    changed = True
+            if isinstance(one, dict) and one.get("role") == "assistant" and isinstance(tool_calls := one.get("tool_calls"), list) and tool_calls:
+                if self._items and "reasoning_content" not in one:
+                    if found := next((self._items[key] for key in _thought_keys(tool_calls) if key in self._items), None):
+                        one = {**one, "reasoning_content": found}
+                        changed = True
+                if self._extras:
+                    new_calls, calls_changed = [], False
+                    for tc in tool_calls:
+                        if isinstance(tc, dict) and "extra_content" not in tc:
+                            if found := next((self._extras[key] for key in _thought_keys([tc]) if key in self._extras), None):
+                                tc = {**tc, "extra_content": found}
+                                calls_changed = True
+                        new_calls.append(tc)
+                    if calls_changed:
+                        one = {**one, "tool_calls": new_calls}
+                        changed = True
             out.append(one)
         return {**body, "messages": out} if changed else body
 
 
+def _tool_call_extra(tc: dict) -> dict | None:
+    """Provider-specific tool-call metadata such as Gemini 3's `extra_content.google.thought_signature`."""
+    if not isinstance(tc, dict):
+        return None
+    if isinstance(extra := tc.get("extra_content"), dict) and extra:
+        out = dict(extra)
+        if isinstance(google := out.get("google"), dict):
+            out["google"] = dict(google)
+        return out
+    sig = tc.get("thought_signature") or (tc.get("provider_specific_fields") or {}).get("thought_signature")
+    return {"google": {"thought_signature": sig}} if isinstance(sig, str) and sig else None
+
+
 class ThoughtCollector:
-    """Collects reasoning_content and tool_calls from one DeepSeek answer (whole or streamed)."""
+    """Collects reasoning_content and tool-call extra_content from one answer (whole or streamed)."""
 
     def __init__(self, thoughts: Thoughts) -> None:
         self.thoughts = thoughts
@@ -175,8 +210,12 @@ class ThoughtCollector:
         if not isinstance(value, dict) or not (choices := value.get("choices")) or not isinstance(choices[0], dict):
             return
         msg = choices[0].get("message")
-        if isinstance(msg, dict) and isinstance(msg.get("reasoning_content"), str) and isinstance(msg.get("tool_calls"), list):
-            self.thoughts.remember(msg["tool_calls"], msg["reasoning_content"])
+        if isinstance(msg, dict) and isinstance(tool_calls := msg.get("tool_calls"), list):
+            if isinstance(msg.get("reasoning_content"), str):
+                self.thoughts.remember(tool_calls, msg["reasoning_content"])
+            for tc in tool_calls:
+                if extra := _tool_call_extra(tc):
+                    self.thoughts.remember_extra(tc, extra)
 
     def take_chunk(self, value) -> None:
         if not isinstance(value, dict) or not (choices := value.get("choices")) or not isinstance(choices[0], dict):
@@ -198,10 +237,17 @@ class ThoughtCollector:
                     entry["function"]["name"] += fn["name"]
                 if isinstance(fn.get("arguments"), str) and fn["arguments"]:
                     entry["function"]["arguments"] += fn["arguments"]
+            if extra := _tool_call_extra(tc):
+                entry["extra_content"] = extra
 
     def finish(self) -> None:
-        if self._parts and self._calls:
-            self.thoughts.remember([self._calls[i] for i in sorted(self._calls)], "".join(self._parts))
+        if self._calls:
+            ordered = [self._calls[i] for i in sorted(self._calls)]
+            if self._parts:
+                self.thoughts.remember(ordered, "".join(self._parts))
+            for tc in ordered:
+                if isinstance(extra := tc.get("extra_content"), dict):
+                    self.thoughts.remember_extra(tc, extra)
 
 
 class Access:
@@ -446,9 +492,9 @@ class PassThrough:
         key = access.value_of(answers.variable) if answers.variable else "none"
         if not key:
             return await refuse(send, 403, f"{to} needs {answers.variable}")
-        if to.provider == "deepseek":
+        if to.provider in ("deepseek", "gemini"):
             value = access.thoughts.put_back(value)
-        collect = ThoughtCollector(access.thoughts) if to.provider == "deepseek" else None
+        collect = ThoughtCollector(access.thoughts) if to.provider in ("deepseek", "gemini") else None
         scope = {"method": "POST", "headers": [(b"content-type", b"application/json")], "query_string": b""}
         await self._pass_on(access, scope, "/chat/completions", json.dumps(swaps.fitted(value, to)).encode(), send, Way(answers.name, answers.address(to.provider), key), collect)
 
@@ -539,7 +585,7 @@ class PassThrough:
                 pieces = events(answer.aiter_bytes()) if "event-stream" in kind else answer.aiter_bytes()
                 async for piece in pieces:
                     received += len(piece)
-                    if "event-stream" in kind and (b"sage" in piece or (collect is not None and (b"reasoning_content" in piece or b"tool_calls" in piece))):
+                    if "event-stream" in kind and (b"sage" in piece or (collect is not None and (b"reasoning_content" in piece or b"tool_calls" in piece or b"extra_content" in piece))):
                         value = parsed(b"".join(line[5:].strip() for line in piece.splitlines() if line.startswith(b"data:")))
                         if collect is not None:
                             collect.take_chunk(value)
