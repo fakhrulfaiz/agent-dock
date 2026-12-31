@@ -3,7 +3,7 @@
 
 FROM ghcr.io/astral-sh/uv:0.12.15 AS uv
 
-FROM python:3.12.16-slim-trixie AS plain
+FROM python:3.14-slim-trixie AS plain
 COPY --from=uv /uv /usr/local/bin/uv
 
 # tini ends processes that lost their parent. Packages from Git need git.

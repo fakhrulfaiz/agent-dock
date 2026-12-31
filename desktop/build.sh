@@ -4,7 +4,7 @@ set -euo pipefail
 cd "$(dirname "$0")"
 HERE=$PWD ROOT=$(dirname "$PWD")
 export DOCK_BUILD_DIR=${DOCK_BUILD_DIR:-$HOME/agent-dock-build}
-PYTHON=3.12.12 UV=0.12.15 GIT=2.56.1.2 GIT_TAG=v2.56.1.windows.2
+PYTHON=3.14.7 UV=0.12.15 GIT=2.56.1.2 GIT_TAG=v2.56.1.windows.2
 UV_SHA=477bd99a84e34891f2bd4c9152ddeb74e971accccbc59c0f0301f11f08a32d46
 GIT_SHA=e9a9cad9be796c049d2bf709aadb728d85615011675b8e0c67548bda66f30d28
 CACHE=$DOCK_BUILD_DIR/cache OUT=$DOCK_BUILD_DIR/resources
@@ -28,7 +28,7 @@ python3 -I -m zipfile -e "$CACHE/mingit.zip" "$OUT/git"
 
 # The service and its packages, of the versions in uv.lock.
 SITE=$OUT/python/Lib/site-packages
-WINDOWS=(--quiet --python-platform x86_64-pc-windows-msvc --python-version 3.12 --target "$SITE")
+WINDOWS=(--quiet --python-platform x86_64-pc-windows-msvc --python-version 3.14 --target "$SITE")
 uv export --quiet --project "$ROOT" --no-dev --no-emit-project --frozen -o "$DOCK_BUILD_DIR/requirements.txt"
 uv pip install "${WINDOWS[@]}" --only-binary :all: --require-hashes -r "$DOCK_BUILD_DIR/requirements.txt"
 uv build --quiet --wheel --project "$ROOT" -o "$DOCK_BUILD_DIR/wheel" "$ROOT"
