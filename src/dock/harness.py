@@ -6,6 +6,7 @@ import ast
 import json
 import os
 import re
+import tomllib
 from pathlib import Path
 
 import yaml
@@ -120,7 +121,7 @@ def parts(agent, mcp_tools: dict | None = None) -> dict:
     try:
         now = settings(agent.code)
     except ValueError as wrong:
-        now, problem = {"may": USUAL, "tools": {}, "without": []}, str(wrong)
+        now, problem = {"may": USUAL, "tools": {}, "without": [], "commands": {}}, str(wrong)
     boxed, off, found = bool(agent.runs_in), set(now["without"]), []
 
     def add(key: str, group: str, name: str, about: str, path: str | None, size: int, level: str | None = None, **more) -> None:
@@ -152,7 +153,20 @@ def parts(agent, mcp_tools: dict | None = None) -> dict:
     # What comes with the first of a group.
     shared = sum(BUILT_IN[group] for group in ("skills", "subagents") if any(one["group"] == group for one in on))
     ready = [{"id": key, "name": name} for key, name in starters.TOOL_NAMES.items() if f"tools/{key}" not in {one["key"] for one in found}]
-    return {"parts": found, "tokens": sum(one["tokens"] for one in on) + tokens(shared), "shared": {group: tokens(BUILT_IN[group]) for group in ("skills", "subagents")}, "boxed": boxed, "folder": agent.folder or "work", "ready": ready, "problem": problem}
+    return {
+        "parts": found,
+        "tokens": sum(one["tokens"] for one in on) + tokens(shared),
+        "shared": {group: tokens(BUILT_IN[group]) for group in ("skills", "subagents")},
+        "boxed": boxed,
+        "folder": agent.folder or "work",
+        "ready": ready,
+        "cli": {
+            "has": (root / "cli" / "main.py").is_file(),
+            "has_commands": (root / "cli" / "commands.py").is_file(),
+            "commands": now.get("commands", {}),
+        },
+        "problem": problem,
+    }
 
 
 def changed(agent, changes) -> tuple[str, str]:
@@ -332,3 +346,180 @@ def list_runtime_skills(agent_dir: Path, state_dir: Path | None, folder: Path | 
     if folder is not None:
         scan(Path(folder) / ".agents" / "skills", "project")
     return sorted(by_name.values(), key=lambda one: one["name"])
+
+
+def _validate_command_name(name) -> str:
+    cmd = name.strip() if isinstance(name, str) else ""
+    if not cmd or not NAME.fullmatch(cmd) or len(cmd) > 40:
+        raise FileProblem("The command name must use small letters, digits and hyphens (up to 40 characters)")
+    return cmd
+
+
+def _raw_commands(commands: dict[str, dict[str, str]]) -> dict[str, str | dict[str, str]]:
+    out: dict[str, str | dict[str, str]] = {}
+    for key, spec in commands.items():
+        if spec["about"] == spec["run"][:70]:
+            out[key] = spec["run"]
+        else:
+            out[key] = {"run": spec["run"], "about": spec["about"]}
+    return out
+
+
+def set_command(agent, name, run, about=None) -> tuple[str, str]:
+    """Add or update a slash command in harness.yaml."""
+    cmd = _validate_command_name(name)
+    shell = run.strip() if isinstance(run, str) else ""
+    if not shell:
+        raise FileProblem("Send a shell command to run")
+    try:
+        now, file = settings(agent.code), files.read(agent.directory, FILE)
+    except ValueError as problem:
+        raise FileProblem(str(problem)) from None
+    desc = " ".join(str(about or "").split())[:70]
+    updated = dict(now["commands"])
+    updated[cmd] = {"run": shell, "about": desc or shell[:70]}
+    return starters.with_setting(file["text"], "commands", _raw_commands(updated)), file["version"]
+
+
+def remove_command(agent, name) -> tuple[str, str]:
+    """Remove a slash command from harness.yaml."""
+    cmd = _validate_command_name(name)
+    try:
+        now, file = settings(agent.code), files.read(agent.directory, FILE)
+    except ValueError as problem:
+        raise FileProblem(str(problem)) from None
+    if cmd not in now["commands"]:
+        raise FileProblem(f"There is no command {cmd}", 404)
+    remaining = {k: v for k, v in now["commands"].items() if k != cmd}
+    return starters.with_setting(file["text"], "commands", _raw_commands(remaining)), file["version"]
+
+
+def add_cli_scaffold(root: Path, command: str) -> list[str]:
+    """Create a standalone multi-file cli/ package and [project.scripts] entry without overwriting user files."""
+    cmd = _validate_command_name(command)
+    root = Path(root)
+    cli_dir = root / "cli"
+    cli_dir.mkdir(parents=True, exist_ok=True)
+    written: list[str] = []
+
+    templates = {
+        "cli/__init__.py": f'"""Standalone CLI package for {cmd}."""\n',
+        "cli/main.py": f'''"""Standalone CLI entrypoint for `{cmd}`."""
+
+from __future__ import annotations
+
+import argparse
+import sys
+from pathlib import Path
+
+
+def main(argv: list[str] | None = None) -> int:
+    """Run `{cmd}` interactively, `-p` (one-shot), `acp`, or `skills`."""
+    args = list(sys.argv[1:] if argv is None else argv)
+    root = Path(__file__).resolve().parent.parent
+    try:
+        from dock import product
+    except ImportError:
+        parser = argparse.ArgumentParser(prog="{cmd}", description="Standalone CLI for {cmd}")
+        parser.add_argument("message", nargs="?", default="", help="Prompt, or subcommand: skills | acp")
+        parser.add_argument("-p", "--print", action="store_true", help="Answer one prompt and exit")
+        opts, _ = parser.parse_known_args(args)
+        print(
+            "Install agent-dock (or build the CLI wheel from Agent dock -> Harness -> Get as CLI) "
+            f"to run '{{opts.message or "{cmd}"}}' with {{root}}.",
+            file=sys.stderr,
+        )
+        return 1
+    package = Path(__file__).resolve().parent
+    if (package / "about.json").is_file() and (package / "files").is_dir():
+        product.main(package)
+        return 0
+    print(
+        "agent-dock is installed, but this repo needs a packaged wheel (Get as CLI) "
+        f"or `dock` to run {{root}}.",
+        file=sys.stderr,
+    )
+    return 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
+''',
+        "cli/commands.py": f'''"""Custom `/` slash commands for `{cmd}`."""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+
+def status(args: str, folder: Path) -> str:
+    """Show working folder status."""
+    note = f" ({{args}})" if args else ""
+    return f"Working folder: {{folder}}{{note}}"
+''',
+        "cli/skills.py": f'''"""Runtime skill directory resolution for `{cmd}`."""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+COMMAND = "{cmd}"
+
+
+def skill_dirs(folder: Path | None = None, command: str = COMMAND) -> list[Path]:
+    """Return existing user (`~/.config/<command>/skills`) and project (`.agents/skills`) skill directories."""
+    try:
+        from dock import harness
+
+        return harness.extra_skill_dirs(None, folder, command)
+    except ImportError:
+        dirs: list[Path] = []
+        user_dir = Path.home() / ".config" / command / "skills"
+        if user_dir.is_dir():
+            dirs.append(user_dir)
+        if folder is not None:
+            proj_dir = Path(folder) / ".agents" / "skills"
+            if proj_dir.is_dir():
+                dirs.append(proj_dir)
+        return dirs
+''',
+    }
+
+    for rel, content in templates.items():
+        target = root / rel
+        if not target.exists():
+            target.write_text(content, encoding="utf-8")
+            written.append(rel)
+
+    pyproject = root / "pyproject.toml"
+    script_line = f'{cmd} = "cli.main:main"\n'
+    if not pyproject.exists():
+        pyproject.write_text(
+            f'[project]\nname = "{cmd}"\nversion = "0.1.0"\nrequires-python = ">=3.12,<3.15"\ndependencies = []\n\n[project.scripts]\n{script_line}',
+            encoding="utf-8",
+        )
+        written.append("pyproject.toml")
+    else:
+        raw = pyproject.read_text(encoding="utf-8")
+        try:
+            parsed = tomllib.loads(raw)
+        except tomllib.TOMLDecodeError as err:
+            raise FileProblem(f"pyproject.toml cannot be read: {err}") from None
+        scripts = parsed.get("project", {}).get("scripts")
+        already = isinstance(scripts, dict) and cmd in scripts
+        if not already:
+            match = re.search(r"(?m)^\[project\.scripts\]\s*$", raw)
+            if match:
+                pos = match.end()
+                if pos < len(raw) and raw[pos : pos + 1] == "\n":
+                    pos += 1
+                else:
+                    script_line = "\n" + script_line
+                updated_toml = raw[:pos] + script_line + raw[pos:]
+            else:
+                sep = "" if not raw or raw.endswith("\n\n") else ("\n" if raw.endswith("\n") else "\n\n")
+                updated_toml = f"{raw}{sep}[project.scripts]\n{script_line}"
+            pyproject.write_text(updated_toml, encoding="utf-8")
+            written.append("pyproject.toml")
+
+    return written

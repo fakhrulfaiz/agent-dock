@@ -220,3 +220,69 @@ def test_work_files_and_mcp_tool_tokens(dock, tmp_path):
     with_mcp = harness.parts(agent, fake_mcp)
     mcp_part = next(p for p in with_mcp["parts"] if p["key"] == "mcp/search_docs")
     assert mcp_part["server"] == "docs" and mcp_part["tokens"] > 0 and with_mcp["tokens"] == base["tokens"] + mcp_part["tokens"]
+
+
+def test_add_cli_scaffold(tmp_path):
+    import tomllib
+
+    for bad in ("", "Bad Name", "bad_name", "-start", "x" * 41):
+        with pytest.raises(FileProblem):
+            harness.add_cli_scaffold(tmp_path, bad)
+
+    root = tmp_path / "repo"
+    root.mkdir()
+    (root / "pyproject.toml").write_text('[project]\nname = "my-cli"\nversion = "0.1.0"\n', encoding="utf-8")
+
+    created = harness.add_cli_scaffold(root, "my-cli")
+    assert {"cli/__init__.py", "cli/main.py", "cli/commands.py", "cli/skills.py", "pyproject.toml"} <= set(created)
+    assert "def main(" in (root / "cli/main.py").read_text(encoding="utf-8")
+    assert "def status(args: str, folder: Path) -> str:" in (root / "cli/commands.py").read_text(encoding="utf-8")
+    skills_src = (root / "cli/skills.py").read_text(encoding="utf-8")
+    assert ".config" in skills_src and ".agents" in skills_src
+    parsed = tomllib.loads((root / "pyproject.toml").read_text(encoding="utf-8"))
+    assert parsed["project"]["scripts"]["my-cli"] == "cli.main:main"
+
+    # Idempotent: does not overwrite existing user files or duplicate scripts entry
+    custom = "def status(args: str, folder: Path) -> str:\n    \"\"\"Custom.\"\"\"\n    return 'ok'\n"
+    (root / "cli/commands.py").write_text(custom, encoding="utf-8")
+    again = harness.add_cli_scaffold(root, "my-cli")
+    assert again == []
+    assert (root / "cli/commands.py").read_text(encoding="utf-8") == custom
+
+    # Creates minimal pyproject.toml when missing
+    fresh = tmp_path / "fresh"
+    fresh.mkdir()
+    harness.add_cli_scaffold(fresh, "fresh-cli")
+    fresh_toml = tomllib.loads((fresh / "pyproject.toml").read_text(encoding="utf-8"))
+    assert fresh_toml["project"]["scripts"]["fresh-cli"] == "cli.main:main"
+
+
+def test_cli_scaffold_and_commands_endpoints(dock, tmp_path):
+    before = dock.http.get("/agents/helper/harness").json()
+    assert before["cli"]["has"] is False and before["cli"]["commands"] == {}
+
+    assert dock.http.post("/agents/helper/harness/cli", json={"command": "Bad Name"}).status_code == 400
+    made = dock.http.post("/agents/helper/harness/cli", json={"command": "helper-cli"}).json()
+    assert made["cli"]["has"] is True
+    assert (tmp_path / "agents/helper/cli/main.py").is_file()
+    assert (tmp_path / "agents/helper/cli/commands.py").is_file()
+
+    # Version snapshot was committed
+    versions = dock.http.get("/agents/helper/versions").json()["versions"]
+    assert len(versions) >= 1
+
+    # Add and remove a shell command in harness.yaml
+    added = dock.http.post(
+        "/agents/helper/harness",
+        json={"group": "commands", "name": "test", "run": "pytest -q", "about": "Run tests"},
+    )
+    assert added.status_code == 200, added.text
+    assert added.json()["cli"]["commands"] == {"test": {"run": "pytest -q", "about": "Run tests"}}
+
+    removed = dock.http.request(
+        "DELETE",
+        "/agents/helper/harness",
+        json={"group": "commands", "name": "test"},
+    )
+    assert removed.status_code == 200, removed.text
+    assert removed.json()["cli"]["commands"] == {}

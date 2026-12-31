@@ -743,9 +743,21 @@ class Studio:
             now = await self.change(files.read, agent.directory, "tools.py") if there else None
             text = starters.more_tools(now["text"], names, TOOL) if now else starters.tools_file(names, TOOL)
             await self.rewrite(agent, ON_PAGE, files.write, agent.directory, "tools.py", text, now and now["version"])
+        elif body.get("group") == "commands":
+            text, version = await self.change(harness.set_command, agent, body.get("name"), body.get("run"), body.get("about"))
+            await self.rewrite(agent, ON_PAGE, files.write, agent.directory, harness.FILE, text, version)
         else:
             path, text = await self.change(harness.new, agent, body.get("group"), body.get("name"), body.get("about"))
             await self.rewrite(agent, ON_PAGE, files.write, agent.directory, path, text, None)
+        return await self.harness(request, agent)
+
+    async def scaffold_cli(self, request: Request, body: dict) -> dict:
+        """Creates an optional standalone cli/ package in the harness folder."""
+        agent = self.agent_of(request)
+        if not agent.kind.harness:
+            raise FileProblem("This agent is no harness", 404)
+        command = str(body.get("command") or agent.id).strip()
+        await self.rewrite(agent, ON_PAGE, harness.add_cli_scaffold, agent.directory, command)
         return await self.harness(request, agent)
 
     async def make_program(self, request: Request, body: dict) -> dict:
@@ -842,9 +854,15 @@ class Studio:
         return attachments.download(name, "application/octet-stream", data)
 
     async def take_from_harness(self, request: Request, body: dict) -> dict:
-        """A skill with all its files, or a subagent, goes to the trash."""
+        """A skill with all its files, a subagent, or a slash command goes away."""
         agent = self.agent_of(request)
-        changes = await self.change(harness.without, agent, str(body.get("part")))
+        part = str(body.get("part") or "")
+        if body.get("group") == "commands" or part.startswith("commands/"):
+            name = body.get("name") or part.removeprefix("commands/")
+            text, version = await self.change(harness.remove_command, agent, name)
+            await self.rewrite(agent, ON_PAGE, files.write, agent.directory, harness.FILE, text, version)
+            return await self.harness(request, agent)
+        changes = await self.change(harness.without, agent, part)
         await self.rewrite(agent, ON_PAGE, files.apply, agent.directory, changes, self.trash(agent.id))
         return await self.harness(request, agent)
 
@@ -1726,6 +1744,7 @@ class Studio:
             Route(f"{one}/harness", self.writes(self.switch_parts), methods=["PUT"]),
             Route(f"{one}/harness", self.writes(self.add_to_harness), methods=["POST"]),
             Route(f"{one}/harness", self.writes(self.take_from_harness), methods=["DELETE"]),
+            Route(f"{one}/harness/cli", self.writes(self.scaffold_cli), methods=["POST"]),
             Route(f"{one}/harness/work", self.reads(self.harness_work), methods=["GET"]),
             Route(f"{one}/harness/work/{{path:path}}", self.reads(self.harness_work_file), methods=["GET"]),
             Route(f"{one}/parts", self.reads(self.list_parts), methods=["GET"]),

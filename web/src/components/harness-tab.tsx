@@ -25,6 +25,11 @@ type Found = {
   boxed: boolean // it runs in a fence or a sandbox
   folder: string
   ready: { id: string; name: string }[]
+  cli?: {
+    has: boolean
+    has_commands?: boolean
+    commands: Record<string, { run: string; about: string }>
+  }
   problem: string | null
 }
 type Change = (
@@ -214,6 +219,29 @@ export function HarnessTab({ agent }: { agent: Agent }) {
               </section>
             )
           })}
+        {found && (
+          <CliCommands
+            agent={agent}
+            cli={found.cli}
+            busy={busy || changed.length > 0}
+            change={change}
+            onScaffold={async () => {
+              setBusy(true)
+              try {
+                setFound(
+                  await send<Found>("POST", of(id, "/harness/cli"), {
+                    command: id,
+                  })
+                )
+                setProblem("")
+                await dock.refresh()
+              } catch (error) {
+                setProblem(messageOf(error))
+              }
+              setBusy(false)
+            }}
+          />
+        )}
         {found && <WorkFiles agent={agent} folder={found.folder} />}
       </div>
       <div role="status" className="sticky bottom-0 z-10">
@@ -561,6 +589,202 @@ function Adding(props: {
         </Button>
       </div>
     </form>
+  )
+}
+
+function CliCommands(props: {
+  agent: Agent
+  cli?: Found["cli"]
+  busy: boolean
+  change: Change
+  onScaffold: () => Promise<void>
+}) {
+  const { agent, cli, busy, change, onScaffold } = props
+  const [addingCli, setAddingCli] = useState(false)
+  const [open, setOpen] = useState(false)
+  const [name, setName] = useState("")
+  const [run, setRun] = useState("")
+  const [about, setAbout] = useState("")
+  const [removing, setRemoving] = useState("")
+  const entries = Object.entries(cli?.commands ?? {})
+
+  return (
+    <section aria-label="CLI & slash commands">
+      <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+        <h3 className="text-sm font-semibold">CLI &amp; slash commands</h3>
+        {cli?.has ? (
+          <div className="flex flex-wrap items-center gap-3 text-sm">
+            <a
+              className="text-primary hover:underline"
+              href={linkTo(agent.id, "code", "cli/main.py")}
+            >
+              cli/main.py
+            </a>
+            <a
+              className="text-primary hover:underline"
+              href={linkTo(agent.id, "code", "cli/commands.py")}
+            >
+              cli/commands.py
+            </a>
+          </div>
+        ) : (
+          dock.canEdit && (
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={busy || addingCli}
+              onClick={async () => {
+                setAddingCli(true)
+                await onScaffold()
+                setAddingCli(false)
+              }}
+            >
+              {addingCli ? (
+                "Adding…"
+              ) : (
+                <>
+                  Add <code className="font-mono text-xs">cli/</code> package
+                </>
+              )}
+            </Button>
+          )
+        )}
+      </div>
+      <ul className="divide-y rounded-lg border">
+        {entries.map(([cmdName, spec]) => (
+          <li key={cmdName} className="grid gap-2 p-3">
+            <div className="flex items-center gap-x-3">
+              <div className="min-w-0 flex-1">
+                <h4 className="font-mono text-sm font-medium">/{cmdName}</h4>
+                <p className="truncate font-mono text-xs text-muted-foreground">
+                  {spec.run}
+                </p>
+                {spec.about && spec.about !== spec.run && (
+                  <p className="text-xs text-muted-foreground">{spec.about}</p>
+                )}
+              </div>
+              {dock.canEdit && (
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  aria-label={`Remove /${cmdName}`}
+                  title="Remove"
+                  disabled={busy}
+                  onClick={() => setRemoving(cmdName)}
+                >
+                  <Trash2 />
+                </Button>
+              )}
+            </div>
+            {removing === cmdName && (
+              <ConfirmInline
+                label={`Remove /${cmdName}?`}
+                verb="Remove"
+                busy={busy}
+                onConfirm={async () => {
+                  if (await change("DELETE", { group: "commands", name: cmdName }))
+                    setRemoving("")
+                }}
+                onCancel={() => setRemoving("")}
+              />
+            )}
+          </li>
+        ))}
+        {!entries.length && (
+          <li className="flex flex-wrap items-center justify-between gap-2 p-3 text-sm text-muted-foreground">
+            <span>None</span>
+            {cli?.has_commands && !cli?.has && (
+              <a
+                className="text-primary hover:underline"
+                href={linkTo(agent.id, "code", "cli/commands.py")}
+              >
+                cli/commands.py
+              </a>
+            )}
+          </li>
+        )}
+      </ul>
+      {dock.canEdit &&
+        (!open ? (
+          <Button
+            variant="outline"
+            className="mt-2"
+            disabled={busy}
+            onClick={() => setOpen(true)}
+          >
+            Add a command
+          </Button>
+        ) : (
+          <form
+            className="mt-2 grid gap-3 rounded-lg bg-well p-3"
+            onSubmit={async (e) => {
+              e.preventDefault()
+              if (
+                !(await change("POST", {
+                  group: "commands",
+                  name,
+                  run,
+                  ...(about.trim() && { about: about.trim() }),
+                }))
+              )
+                return
+              setOpen(false)
+              setName("")
+              setRun("")
+              setAbout("")
+            }}
+          >
+            <Field label="Name" note="Small letters, digits and hyphens">
+              {(id) => (
+                <Input
+                  id={id}
+                  required
+                  autoFocus
+                  maxLength={40}
+                  pattern="[a-z0-9]+(-[a-z0-9]+)*"
+                  placeholder="test"
+                  value={name}
+                  onChange={(e) => setName(e.target.value)}
+                />
+              )}
+            </Field>
+            <Field label="Shell command">
+              {(id) => (
+                <Input
+                  id={id}
+                  required
+                  placeholder="pytest -q"
+                  value={run}
+                  onChange={(e) => setRun(e.target.value)}
+                />
+              )}
+            </Field>
+            <Field label="Description" note="Optional">
+              {(id) => (
+                <Input
+                  id={id}
+                  maxLength={70}
+                  placeholder="Run tests"
+                  value={about}
+                  onChange={(e) => setAbout(e.target.value)}
+                />
+              )}
+            </Field>
+            <div className="flex justify-end gap-2">
+              <Button
+                type="button"
+                variant="ghost"
+                onClick={() => setOpen(false)}
+              >
+                Cancel
+              </Button>
+              <Button type="submit" disabled={busy}>
+                Add
+              </Button>
+            </div>
+          </form>
+        ))}
+    </section>
   )
 }
 
