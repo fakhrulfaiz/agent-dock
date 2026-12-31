@@ -30,7 +30,7 @@ from dock.terminal import CHANGES, WORDS, Chat, Session, Trusted, changed_text, 
 MARKS = {"completed": "✓", "in_progress": "▸", "pending": "·"}
 ACCENTS = {"blue": "#3b82f6", "green": "#22c55e", "amber": "#f59e0b", "purple": "#a855f7", "coral": "#f97316", "teal": "#14b8a6"}
 COMMANDS = {
-    "new": "Start a new chat", "resume": "Go on with an earlier chat of this folder", "undo": "Put back the files that the last message changed",
+    "new": "Start a new chat", "compact": "Summarize this chat into a fresh conversation", "resume": "Go on with an earlier chat of this folder", "undo": "Put back the files that the last message changed",
     "rewind": "Go back to any earlier message and restore files: /rewind [n]", "model": "Choose the model",
     "limit": "What a chat may cost: /limit 2, or /limit off", "price": "What the model costs: /price 0.3 0.5", "parts": "What is on, and what asks first",
     "allow": "Commands always allowed in this folder: /allow, or /allow clear", "jobs": "Background commands: /jobs, /jobs start <cmd>, /jobs read <id>, /jobs stop <id>",
@@ -254,6 +254,7 @@ class Program(App):
         self.asking: Ask | None = None
         self.since: float | None = None
         self.doing, self.used = "", {"input_tokens": 0, "output_tokens": 0}
+        self.context_pct: int | None = None
         self.queued: list[tuple[str, list[dict]]] = []
         self.running = 0.0  # US dollars of the run that goes on
         self.changed: list[str] = []
@@ -310,7 +311,11 @@ class Program(App):
             words = f"{self.doing or 'Thinking'}… {int(time.monotonic() - self.since)}s, Esc stops"
         else:
             words = ""
-        self.query_one("#status", Static).update(Text(" · ".join(filter(None, (words, used)))))
+        status_text = Text(" · ".join(filter(None, (words, used))))
+        if self.context_pct is not None:
+            status_text.append(" · ")
+            status_text.append(f"context {self.context_pct}%", style="yellow" if self.context_pct >= 80 else "")
+        self.query_one("#status", Static).update(status_text)
 
     def show_side(self) -> None:
         text = Text()
@@ -453,6 +458,9 @@ class Program(App):
                 await self.stream.write(event["text"])
             elif kind == "tally":
                 self.running = event["paid"] - self.session.chat.paid
+            elif kind == "spent":
+                self._update_context(event.get("context"))
+                self.show_status()
             elif kind == "hook":
                 label = f"hook {event['event']}: {event['command']}"
                 out = event.get("output") or ""
@@ -467,6 +475,8 @@ class Program(App):
                 await self.end_reply()
                 self.running = 0.0
                 self.count(event.get("usage"))
+                spent_ctx = event["spent"].get("context") if isinstance(event.get("spent"), dict) else None
+                self._update_context(event.get("context") or spent_ctx)
                 if kind == "done" and self.reply is None and event["reply"]:
                     await self.put(Markdown(event["reply"]))
                 elif kind == "error":
@@ -486,6 +496,12 @@ class Program(App):
     def count(self, usage: dict | None) -> None:
         for name in self.used:
             self.used[name] += (usage or {}).get(name) or 0
+
+    def _update_context(self, context: dict | None) -> None:
+        if isinstance(context, dict):
+            used, size = context.get("used"), context.get("size")
+            if isinstance(used, int) and not isinstance(used, bool) and isinstance(size, int) and not isinstance(size, bool) and used >= 0 and size > 0:
+                self.context_pct = min(100, round(100 * used / size))
 
     async def step(self, event: dict) -> None:
         key = event["id"]
@@ -655,7 +671,10 @@ class Program(App):
         elif name == "side":
             self.action_side()
         elif self.since is not None:
-            self.notify("It still works. Esc stops it")
+            if name == "compact":
+                await self.note("Wait for the current reply to finish before compacting")
+            else:
+                self.notify("It still works. Esc stops it")
         else:
             self.change(name, rest.strip())
         return True
@@ -683,14 +702,56 @@ class Program(App):
         if name == "new":
             self.queued.clear()
             self.session.begin()
-            self.free, self.used = set(), dict.fromkeys(self.used, 0)
+            self.free, self.used, self.context_pct = set(), dict.fromkeys(self.used, 0), None
             await self.redraw(self.session.chat)
+        elif name == "compact":
+            if not self.session.chat.said:
+                await self.note("Nothing to compact yet")
+                return
+            focus = f"\nFocus especially on: {rest}" if rest else ""
+            prompt = (
+                "Summarize this conversation concisely for a fresh thread handoff. "
+                "Include: goals, key decisions, files changed, and open tasks. "
+                "Do not call any tools; reply with only the structured summary."
+                f"{focus}"
+            )
+            self.since, self.doing = time.monotonic(), "Compacting"
+            self.show_status()
+            summary, failed = "", False
+            try:
+                async for event in self.session.say(prompt):
+                    kind = event["type"]
+                    if kind == "done":
+                        summary = (event.get("reply") or "").strip()
+                    elif kind == "error":
+                        await self.note(event["message"], True)
+                        failed = True
+                    elif kind == "stopped":
+                        await self.note("Stopped")
+                        failed = True
+                    elif kind == "interrupt":
+                        await self.note("Could not compact conversation", True)
+                        failed = True
+            finally:
+                self.since, self.doing = None, ""
+                self.show_status()
+            if failed:
+                return
+            if not summary:
+                await self.note("Could not compact conversation", True)
+                return
+            self.queued.clear()
+            self.session.new_chat(handoff=summary)
+            self.free, self.used, self.context_pct = set(), dict.fromkeys(self.used, 0), None
+            await self.redraw(self.session.chat)
+            preview = summary if len(summary) <= 400 else summary[:397] + "…"
+            await self.note(f"Compacted conversation\n{preview}")
         elif name == "resume":
             earlier = {one.id: one for one in self.session.chats.of(self.session.folder)[:50]}
             if not earlier:
                 self.notify("There are no earlier chats in this folder")
             elif found := await self.push_screen_wait(Pick("Chats of this folder", [(one.id, f"{time.strftime('%d %b %H:%M', time.localtime(one.at))}  {one.title}") for one in earlier.values()])):
-                self.free = set()
+                self.free, self.context_pct = set(), None
                 self.session.begin(earlier[found])
                 await self.redraw(earlier[found])
         elif name == "model":

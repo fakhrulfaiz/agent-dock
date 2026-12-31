@@ -440,6 +440,7 @@ class Session:
         self.jobs = Jobs()
         self.runs = RunsReport(state / "runs.json", runs)
         self.taken: list[str] = []  # files that were put back, of which the agent does not know yet
+        self.handoff: str | None = None  # compacted summary carried into the next turn
 
     def agent(self) -> Agent:
         """As its files are now, working in the folder of the person."""
@@ -487,7 +488,13 @@ class Session:
         return self.worker
 
     def begin(self, chat: Chat | None = None) -> None:
-        self.chat, self.waits = chat or Chat(str(uuid.uuid4()), str(self.folder)), False
+        self.chat, self.waits, self.handoff = chat or Chat(str(uuid.uuid4()), str(self.folder)), False, None
+
+    def new_chat(self, handoff: str | None = None) -> Chat:
+        """Starts a fresh conversation, optionally seeded with a handoff note for the next turn."""
+        self.begin()
+        self.handoff = handoff.strip() if handoff and handoff.strip() else None
+        return self.chat
 
     async def say(self, message: str, files: list[dict] | None = None) -> AsyncIterator[dict]:
         """The events of a run, the last of which is done, interrupt, error or stopped. After an interrupt the next message is the answer."""
@@ -507,6 +514,8 @@ class Session:
             self.undo.begin(self.chat.id, original_message)
         if self.taken:
             message, self.taken = f"{message}\n\n(I took back what you did last, so these files are as they were before: {', '.join(self.taken)})", []
+        if not resume and self.handoff:
+            message, self.handoff = f"[Compacted conversation summary]\n{self.handoff}\n\n[User message]\n{message}", None
         run_id = self.run_id = str(uuid.uuid4())
         attached_files = [] if resume else await _prepare_files(worker, run_id, self.folder, message, files)
         started = time.time()

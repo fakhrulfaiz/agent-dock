@@ -849,3 +849,169 @@ def test_session_passes_extra_skills_to_worker(made, tmp_path):
             await session.close()
 
     asyncio.run(play())
+
+
+def test_context_window_meter_in_status_bar(made, tmp_path):
+    """Context-window % meter updates from turn context usage, warns at >= 80%, and resets on /new."""
+    from textual.widgets import Static
+
+    project = tmp_path / "project"
+    state = tmp_path / "state"
+    terminal.Trusted(state / "trusted.json").add(project)
+
+    async def until(pilot, found, seconds=10):
+        end = time.monotonic() + seconds
+        while not (value := found()):
+            assert time.monotonic() < end
+            await pilot.pause(0.02)
+        return value
+
+    async def play() -> None:
+        app = Program("Reviewer", tmp_path / "agents", "helper", project, state)
+        assert app.context_pct is None
+
+        turn_contexts = iter([
+            ("spent", {"used": 500, "size": 1000}),
+            ("done", {"used": 850, "size": 1000}),
+        ])
+
+        async def fake_ready():
+            return None
+
+        async def fake_say(message: str, files=None):
+            app.session.chats.add(app.session.chat, "you", message)
+            kind, ctx = next(turn_contexts)
+            if kind == "spent":
+                yield {"type": "spent", "cost": None, "context": ctx}
+                yield {"type": "done", "reply": "ok", "usage": {"input_tokens": 500, "output_tokens": 10}}
+            else:
+                yield {"type": "done", "reply": "ok", "usage": {"input_tokens": 850, "output_tokens": 20}, "context": ctx}
+            app.session.chats.add(app.session.chat, "agent", "ok")
+
+        app.session.ready = fake_ready
+        app.session.say = fake_say
+
+        async with app.run_test(size=(100, 30)) as pilot:
+            async def say(text: str) -> None:
+                app.query_one(Prompt).text = text
+                app.query_one(Prompt).focus()
+                await pilot.press("enter")
+
+            idle = lambda: app.since is None and app.asking is None
+            await until(pilot, idle)
+
+            # 1. 50% from spent["context"] — normal style
+            await say("first")
+            await until(pilot, lambda: idle() and app.context_pct == 50)
+            status_50 = app.query_one("#status", Static).render()
+            assert "context 50%" in str(status_50)
+            assert not any("yellow" in str(span.style) for span in status_50.spans)
+
+            # 2. 85% from done["context"] — warn style (>= 80%)
+            await say("second")
+            await until(pilot, lambda: idle() and app.context_pct == 85)
+            status_85 = app.query_one("#status", Static).render()
+            assert "context 85%" in str(status_85)
+            assert any("yellow" in str(span.style) for span in status_85.spans)
+
+            # 3. /new resets context_pct to None
+            await say("/new")
+            await until(pilot, lambda: idle() and app.context_pct is None)
+            assert "context " not in str(app.query_one("#status", Static).render())
+
+    asyncio.run(play())
+
+
+def test_compact_command_and_handoff(made, tmp_path):
+    """/compact rejects on empty or busy chats, summarizes into a new chat, resets context_pct, and carries handoff."""
+    project = tmp_path / "project"
+    state = tmp_path / "state"
+    terminal.Trusted(state / "trusted.json").add(project)
+
+    async def until(pilot, found, seconds=10):
+        end = time.monotonic() + seconds
+        while not (value := found()):
+            assert time.monotonic() < end
+            await pilot.pause(0.02)
+        return value
+
+    async def play() -> None:
+        app = Program("Reviewer", tmp_path / "agents", "helper", project, state)
+        seen_prompts: list[str] = []
+        busy_started = asyncio.Event()
+        busy_gate = asyncio.Event()
+
+        async def fake_ready():
+            return None
+
+        async def fake_say(message: str, files=None):
+            seen_prompts.append(message)
+            app.session.chats.add(app.session.chat, "you", message)
+            if message == "slow turn":
+                busy_started.set()
+                await busy_gate.wait()
+                yield {"type": "spent", "cost": None, "context": {"used": 400, "size": 1000}}
+                reply = "done slow"
+            elif "Summarize this conversation" in message:
+                reply = "Goals: ship auth.\nDecisions: use JWT."
+            else:
+                reply = f"ok: {message}"
+            app.session.chats.add(app.session.chat, "agent", reply)
+            yield {"type": "done", "reply": reply}
+
+        app.session.ready = fake_ready
+        app.session.say = fake_say
+
+        async with app.run_test(size=(100, 30)) as pilot:
+            async def say(text: str) -> None:
+                app.query_one(Prompt).text = text
+                app.query_one(Prompt).focus()
+                await pilot.press("enter")
+
+            idle = lambda: app.since is None and app.asking is None
+            await until(pilot, idle)
+
+            # 1. Empty chat -> "Nothing to compact yet"
+            first_chat_id = app.session.chat.id
+            await say("/compact")
+            await until(pilot, lambda: any("Nothing to compact yet" in str(one.render()) for one in app.query("#talk Label")))
+            assert app.session.chat.id == first_chat_id
+
+            # 2. Busy chat -> "Wait for the current reply to finish before compacting"
+            await say("slow turn")
+            await until(pilot, busy_started.is_set)
+            await say("/compact")
+            await until(pilot, lambda: any("Wait for the current reply to finish before compacting" in str(one.render()) for one in app.query("#talk Label")))
+            busy_gate.set()
+            await until(pilot, lambda: idle() and app.context_pct == 40)
+
+            # 3. /compact [focus] summarizes, starts new chat ID, resets context_pct, prints preview
+            await say("/compact focus on auth")
+            await until(pilot, lambda: idle() and app.session.chat.id != first_chat_id)
+            assert app.context_pct is None
+            assert app.session.chat.said == []
+            assert app.session.handoff == "Goals: ship auth.\nDecisions: use JWT."
+            assert any("focus on auth" in p for p in seen_prompts)
+            labels = "\n".join(str(one.render()) for one in app.query("#talk Label"))
+            assert "Compacted conversation" in labels
+            assert "Goals: ship auth." in labels
+
+        # 4. Real Session.new_chat + Session.say carries the handoff summary into the next turn
+        async def yes(*_) -> bool:
+            return True
+
+        session = terminal.Session(tmp_path / "agents", "helper", project, state, yes, yes)
+        try:
+            old_id = session.chat.id
+            session.new_chat("Goals: ship auth.\nDecisions: use JWT.")
+            assert session.chat.id != old_id
+            last = [event async for event in session.say("continue")][-1]
+            assert last["type"] == "done"
+            assert "Goals: ship auth." in made.told()
+            assert "continue" in made.told()
+            assert session.handoff is None
+            assert session.chat.said[0] == {"who": "you", "text": "continue"}
+        finally:
+            await session.close()
+
+    asyncio.run(play())
