@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import asyncio
+import base64
+import binascii
 import contextlib
 import importlib.util
 import inspect
@@ -27,7 +29,7 @@ from dock.files import MAX_SIZE
 from dock.jobs import Jobs, clean_env
 from dock.kinds.acp import check_folder
 from dock.process import AgentError, Worker
-from dock.servers import Servers
+from dock.servers import Server, Servers
 from dock.team import TEAM
 from dock.trials import Result, ask_agent
 from dock.undo import Turn, Undo
@@ -353,12 +355,75 @@ class Chats:
         return sorted(found, key=lambda one: -one.at)
 
 
+def _host_mcp_servers(raw: list[dict], fenced_walls=None) -> list[Server]:
+    """Converts parsed host-provided MCP server dicts into transient `Server` entries without mutating agent.yaml."""
+    built: list[Server] = []
+    for item in raw:
+        name = item["name"]
+        if cmd := item.get("command"):
+            env_pairs = tuple(sorted((item.get("env") or {}).items()))
+            built.append(Server(name=name, command=tuple(cmd), env_values=env_pairs, fenced=fenced_walls, all_tools=True))
+        elif url := item.get("url"):
+            headers = tuple(sorted((item.get("headers") or {}).items()))
+            built.append(Server(name=name, url=url, headers=headers, transport=str(item.get("type") or ""), all_tools=True))
+    return built
+
+
+async def _prepare_files(worker: Worker, run_id: str, folder: Path, message: str, extra_files: list[dict] | None) -> list[dict]:
+    """Combines `@path` mentions and caller-supplied attachments (e.g. ACP images), saving raw ones into `worker.files`."""
+    attached = attached_in(folder, message)
+    if not extra_files:
+        return attached
+    ready: list[dict] = []
+    to_save: list[dict] = []
+    for item in extra_files:
+        if not isinstance(item, dict):
+            continue
+        if "path" in item and "id" in item and "type" in item:
+            ready.append(item)
+            continue
+        raw = item.get("data")
+        if isinstance(raw, str):
+            try:
+                raw_bytes = base64.b64decode(raw, validate=True)
+            except (binascii.Error, ValueError):
+                continue
+        elif isinstance(raw, (bytes, bytearray)):
+            raw_bytes = bytes(raw)
+        else:
+            continue
+        if not raw_bytes or len(raw_bytes) > MAX_ATTACH:
+            continue
+        mime = str(item.get("mime") or item.get("type") or "").split(";")[0].strip().lower()
+        default_name = f"image{attachments.ending('image', mime) or '.png'}" if mime.startswith("image/") else "attachment"
+        name = str(item.get("name") or default_name)
+        to_save.append(attachments.made(name, mime, raw_bytes))
+    saved_entries: list[dict] = []
+    if to_save:
+        entries = await asyncio.to_thread(attachments.save, worker.files / run_id, to_save, "person")
+        for entry, raw in zip(entries, to_save):
+            placed = await worker.place(worker.files / run_id / entry["stored"])
+            saved_entries.append(attachments.for_process(entry, placed, raw["data"]))
+    return (attached + ready + saved_entries)[:attachments.MOST]
+
+
 class Session:
     """`allowed(tool, arguments)` and `reach(host, port)` ask the person."""
 
-    def __init__(self, agents: Path, agent_id: str, folder: Path, state: Path, allowed: Callable[..., Awaitable[bool]], reach: Callable[..., Awaitable[bool]], runs: dict | None = None) -> None:
+    def __init__(
+        self,
+        agents: Path,
+        agent_id: str,
+        folder: Path,
+        state: Path,
+        allowed: Callable[..., Awaitable[bool]],
+        reach: Callable[..., Awaitable[bool]],
+        runs: dict | None = None,
+        extra_mcp: list[dict] | None = None,
+    ) -> None:
         self.agents, self.agent_id, self.folder, self.state = agents, agent_id, folder.resolve(), state
         self.allowed, self.reach = allowed, reach
+        self.extra_mcp: list[dict] = list(extra_mcp or [])
         self.chats = Chats(state / "chats")
         self.chat = Chat(str(uuid.uuid4()), str(self.folder))
         self.model: str | None = None
@@ -382,6 +447,11 @@ class Session:
         if found.problem:
             raise AgentError(found.problem)
         found = replace(found, folder=str(self.folder))
+        if self.extra_mcp:
+            taken = {s.name for s in found.mcp} | ({TEAM.name} if found.agents else set())
+            extras = [s for s in _host_mcp_servers(self.extra_mcp, found.walls if found.fenced else None) if s.name not in taken]
+            if extras:
+                found = replace(found, mcp=[*found.mcp, *extras])
         try:
             check_folder(found)
         except ValueError as problem:
@@ -411,7 +481,7 @@ class Session:
     def begin(self, chat: Chat | None = None) -> None:
         self.chat, self.waits = chat or Chat(str(uuid.uuid4()), str(self.folder)), False
 
-    async def say(self, message: str) -> AsyncIterator[dict]:
+    async def say(self, message: str, files: list[dict] | None = None) -> AsyncIterator[dict]:
         """The events of a run, the last of which is done, interrupt, error or stopped. After an interrupt the next message is the answer."""
         try:
             agent = self.agent()
@@ -429,14 +499,14 @@ class Session:
             self.undo.begin(self.chat.id, original_message)
         if self.taken:
             message, self.taken = f"{message}\n\n(I took back what you did last, so these files are as they were before: {', '.join(self.taken)})", []
-        files = [] if resume else attached_in(self.folder, message)
+        run_id = self.run_id = str(uuid.uuid4())
+        attached_files = [] if resume else await _prepare_files(worker, run_id, self.folder, message, files)
         started = time.time()
         paid, month, tokens, full = 0.0, limits.book.paid(agent.id), 0, None  # of this run, and why it was ended
-        run_id = self.run_id = str(uuid.uuid4())
         last: dict | None = None
         with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as scratch:
             try:
-                msg = {"id": run_id, "text": message, **({"files": files} if files else {})}
+                msg = {"id": run_id, "text": message, **({"files": attached_files} if attached_files else {})}
                 events = worker.run(run_id, context=self.chat.id, messages=[msg], model=model, resume=resume, history=None, attended=True)
                 given: list[dict] = []
                 while True:

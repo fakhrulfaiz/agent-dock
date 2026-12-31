@@ -25,6 +25,7 @@ from urllib.parse import urlsplit
 import anyio
 import httpx2
 from mcp import Client, MCPError, StdioServerParameters
+from mcp.client.sse import sse_client
 from mcp.client.streamable_http import streamable_http_client
 from mcp.shared.message import SessionMessage
 from mcp.types import CONNECTION_CLOSED, jsonrpc_message_adapter
@@ -67,6 +68,10 @@ class Server:
     ask: tuple[str, ...] = ()  # those a person is asked about each time
     there: str = ""  # the sandbox its command runs in; only for OWN_SCREEN
     fenced: fence.Walls | None = None  # its command runs behind the fence of the agent; never from agent.yaml
+    env_values: tuple[tuple[str, str], ...] = ()  # literal env pairs (e.g. from host mcpServers)
+    headers: tuple[tuple[str, str], ...] = ()  # literal HTTP headers (e.g. from host mcpServers)
+    transport: str = ""  # "" / "http" (streamable HTTP) or "sse"
+    all_tools: bool = False  # expose every tool advertised by the server (host-provided mcpServers)
 
     @property
     def variables(self) -> tuple[str, ...]:
@@ -76,7 +81,7 @@ class Server:
         return next((v for v in self.variables if not keys.value(v)), None)
 
     def same_place(self) -> tuple:
-        return self.name, self.url, self.token, self.command, self.env, self.there, self.fenced
+        return self.name, self.url, self.token, self.command, self.env, self.there, self.fenced, self.env_values, self.headers, self.transport
 
 
 # The screen of a sandbox (`runs_in: desktop`). The program is part of its image. It touches nothing outside, so nobody is asked.
@@ -261,7 +266,7 @@ class Connection:
             return
         if self.server.command:
             command, *rest = self.server.command
-            env = base_env() | {name: os.environ[name] for name in SCREEN if name in os.environ} | QUIET | {name: found for name in self.server.env if (found := keys.value(name))}
+            env = base_env() | {name: os.environ[name] for name in SCREEN if name in os.environ} | QUIET | {name: found for name in self.server.env if (found := keys.value(name))} | dict(self.server.env_values)
             if self.server.fenced is None:
                 yield StdioServerParameters(command=command, args=rest, env=env, cwd=self.folder)
                 return
@@ -281,7 +286,10 @@ class Connection:
         async def look(response) -> None:
             self.refused = self.refused or response.status_code in (401, 403)
 
-        headers = {"Authorization": f"Bearer {keys.value(self.server.token)}"} if self.server.token else {}
+        headers = ({"Authorization": f"Bearer {keys.value(self.server.token)}"} if self.server.token else {}) | dict(self.server.headers)
+        if self.server.transport == "sse":
+            yield sse_client(self.server.url, headers=headers, sse_read_timeout=CALL_TIMEOUT)
+            return
         async with httpx2.AsyncClient(headers=headers, timeout=httpx2.Timeout(30, read=CALL_TIMEOUT), event_hooks={"response": [look]}) as http:
             yield streamable_http_client(self.server.url, http_client=http)
 
@@ -320,8 +328,13 @@ class Connection:
         if isinstance(error, httpx2.TransportError):
             return ServerProblem(f"{name} could not be reached")
         text = (str(error).strip().splitlines() or [type(error).__name__])[0][:300]
-        for variable in self.server.variables:
-            if len(value := keys.value(variable) or "") >= 6:
+        secrets_to_hide = [
+            *(keys.value(variable) or "" for variable in self.server.variables),
+            *(value for _, value in self.server.env_values),
+            *(value for _, value in self.server.headers),
+        ]
+        for value in secrets_to_hide:
+            if len(value) >= 6:
                 text = text.replace(value, "***")
         return ServerProblem(f"{name}: {text}")
 
@@ -388,12 +401,21 @@ class Servers:
 
     async def tools_for(self, folder: Path, servers: list[Server]) -> tuple[dict[str, Tool], list[str]]:
         """What an agent may use, by the name it has there, and what is in agent.yaml but no longer at the server."""
-        wanted = [s for s in servers if s.tools or s.ask]
+        wanted = [s for s in servers if s.tools or s.ask or s.all_tools]
         lists = await asyncio.gather(*(self._list(folder, s) for s in wanted), return_exceptions=True)
         found, gone = {}, []
         for server, listed in zip(wanted, lists):
             if isinstance(listed, BaseException):
+                if server.all_tools:
+                    log.warning("Ignoring unreachable host MCP server %s: %s", server.name, listed)
+                    gone.append(str(listed))
+                    continue
                 raise listed
+            if server.all_tools:
+                for about in listed:
+                    name = name_for(server.name, about.name)
+                    found[name] = Tool(name, server, about.name, about.description or about.title or about.name, about.input_schema, False)
+                continue
             there = {t.name: t for t in listed}
             for original in (*server.tools, *server.ask):
                 if original not in there:

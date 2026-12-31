@@ -6,12 +6,15 @@ JSON-RPC lines over standard input and output, version 1 of https://agentclientp
 from __future__ import annotations
 
 import asyncio
+import base64
+import binascii
 import contextlib
 import json
 import logging
 import sys
 import threading
 from pathlib import Path
+from urllib.parse import urlsplit
 
 from dock import harness
 from dock.process import AgentError
@@ -22,6 +25,8 @@ log = logging.getLogger("dock")
 KINDS = {"read_file": "read", "ls": "search", "glob": "search", "grep": "search", "write_file": "edit", "edit_file": "edit", "delete": "delete", "execute": "execute", "write_todos": "think"}
 YES_OR_NO = [{"optionId": "yes", "name": "Allow", "kind": "allow_once"}, {"optionId": "no", "name": "Do not allow", "kind": "reject_once"}]
 SIGN_IN = -32000  # what the protocol has for it
+MAX_HOST_MCP = 20
+MAX_IMAGE_BYTES = 20 * 1024 * 1024
 
 
 class Wrong(Exception):
@@ -54,9 +59,9 @@ class Host:
 class Talk:
     """One session of the host."""
 
-    def __init__(self, host: Host, agents: Path, agent_id: str, folder: Path, state: Path) -> None:
+    def __init__(self, host: Host, agents: Path, agent_id: str, folder: Path, state: Path, extra_mcp: list[dict] | None = None) -> None:
         self.host, self.free = host, False  # changes files without asking, as the person said
-        self.session = Session(agents, agent_id, folder, state, self.allowed, self.reach)
+        self.session = Session(agents, agent_id, folder, state, self.allowed, self.reach, extra_mcp=extra_mcp)
         self.titles: dict[str, str] = {}
 
     @property
@@ -92,7 +97,7 @@ class Talk:
         asyncio.get_running_loop().call_soon(self.skills)  # after the answer, so that the host knows the session
         return {"configOptions": found} if (found := self.options()) else {}
 
-    async def prompt(self, text: str) -> str:
+    async def prompt(self, text: str, files: list[dict] | None = None) -> str:
         """Why it ended."""
         if text.strip() == "/undo":
             self.say(self.take_back())
@@ -104,8 +109,10 @@ class Talk:
         if self.session.waits:  # it goes along as the answer to its last question, and the chat has to show it
             self.session.chats.add(self.session.chat, "you", text)
         message: str | None = text
+        attachments = files
         while message is not None:
-            message, reason = await self.turn(message)
+            message, reason = await self.turn(message, files=attachments)
+            attachments = None
         return reason
 
     def take_back(self) -> str:
@@ -113,10 +120,10 @@ class Talk:
             return "No message in this chat changed a file"
         return told(*self.session.put_back(turn))
 
-    async def turn(self, message: str) -> tuple[str | None, str]:
+    async def turn(self, message: str, files: list[dict] | None = None) -> tuple[str | None, str]:
         """One run: the answer to its question, when it has one, and why it ended."""
         streamed = False
-        events = self.session.say(message)
+        events = self.session.say(message, files=files)
         async with contextlib.aclosing(events):
             async for event in events:
                 kind = event["type"]
@@ -182,17 +189,147 @@ class Talk:
         return None, "end_turn"
 
 
+def _kv_pairs(raw, label: str, name: str) -> dict[str, str] | None:
+    """Parses ACP [{name, value}] lists or {name: value} dicts into a str->str dict. Returns None when malformed."""
+    if raw is None:
+        return {}
+    if isinstance(raw, dict):
+        if not all(isinstance(k, str) and k and isinstance(v, str) for k, v in raw.items()):
+            log.warning("Ignoring mcpServers entry %r: %s must map non-empty strings to strings", name, label)
+            return None
+        return dict(raw)
+    if not isinstance(raw, list):
+        log.warning("Ignoring mcpServers entry %r: %s must be a list", name, label)
+        return None
+    pairs: dict[str, str] = {}
+    for item in raw:
+        if not isinstance(item, dict) or not isinstance(item.get("name"), str) or not item["name"] or not isinstance(item.get("value"), str):
+            log.warning("Ignoring mcpServers entry %r: malformed %s item %r", name, label, item)
+            return None
+        pairs[item["name"]] = item["value"]
+    return pairs
+
+
+def parse_host_mcp(raw: list[dict] | None) -> list[dict]:
+    """Validates ACP `mcpServers` entries (stdio or HTTP/SSE) and drops malformed items with warnings."""
+    if raw is None:
+        return []
+    if not isinstance(raw, list):
+        log.warning("Ignoring malformed mcpServers: expected a list")
+        return []
+    parsed: list[dict] = []
+    seen: set[str] = set()
+    for entry in raw:
+        if len(parsed) >= MAX_HOST_MCP:
+            log.warning("Ignoring extra mcpServers entries beyond %d", MAX_HOST_MCP)
+            break
+        if not isinstance(entry, dict):
+            log.warning("Ignoring malformed mcpServers entry: %r", entry)
+            continue
+        raw_name = entry.get("name")
+        if not isinstance(raw_name, str) or not raw_name.strip():
+            log.warning("Ignoring malformed mcpServers entry without name: %r", entry)
+            continue
+        name = raw_name.strip()
+        if name in seen:
+            log.warning("Ignoring duplicate mcpServers entry %r", name)
+            continue
+        kind = entry.get("type")
+        if kind is not None and (not isinstance(kind, str) or kind not in ("stdio", "http", "sse")):
+            log.warning("Ignoring mcpServers entry %r: unsupported type %r", name, kind)
+            continue
+        raw_cmd, raw_url = entry.get("command"), entry.get("url")
+        if (kind == "stdio" and raw_url) or (kind in ("http", "sse") and raw_cmd) or (bool(raw_cmd) == bool(raw_url)):
+            log.warning("Ignoring malformed mcpServers entry %r: needs command or url", name)
+            continue
+        if raw_cmd:
+            raw_args = entry.get("args")
+            if isinstance(raw_cmd, str):
+                cmd = raw_cmd.strip()
+                if not cmd:
+                    log.warning("Ignoring malformed mcpServers entry %r: empty command", name)
+                    continue
+                if raw_args is not None and (not isinstance(raw_args, list) or not all(isinstance(a, str) for a in raw_args)):
+                    log.warning("Ignoring malformed mcpServers entry %r: invalid args", name)
+                    continue
+                command = [cmd, *(raw_args or ())]
+            elif isinstance(raw_cmd, list) and raw_args is None and all(isinstance(a, str) and a for a in raw_cmd):
+                command = list(raw_cmd)
+            else:
+                log.warning("Ignoring malformed mcpServers entry %r: invalid command", name)
+                continue
+            if (env := _kv_pairs(entry.get("env"), "env", name)) is None:
+                continue
+            parsed.append({"name": name, "command": command, "env": env})
+            seen.add(name)
+            continue
+        if not isinstance(raw_url, str) or not raw_url.strip():
+            log.warning("Ignoring malformed mcpServers entry %r: invalid url", name)
+            continue
+        url = raw_url.strip()
+        try:
+            place = urlsplit(url)
+        except ValueError:
+            place = None
+        if not place or place.scheme not in ("http", "https") or not place.hostname or place.username or place.password:
+            log.warning("Ignoring malformed mcpServers entry %r: invalid url %r", name, url)
+            continue
+        if (headers := _kv_pairs(entry.get("headers"), "headers", name)) is None:
+            continue
+        parsed.append({"name": name, "url": url, "headers": headers, **({"type": kind} if kind else {})})
+        seen.add(name)
+    return parsed
+
+
 def text_of(blocks) -> str:
     """The words of a message, with what the host put beside them."""
     found = []
     for one in blocks if isinstance(blocks, list) else []:
-        if one.get("type") == "text":
+        if not isinstance(one, dict):
+            continue
+        if one.get("type") == "text" and isinstance(one.get("text"), str):
             found.append(one["text"])
         elif one.get("type") == "resource_link":
             found.append(f"[{one.get('name') or 'file'}]({one.get('uri')})")
-        elif one.get("type") == "resource" and "text" in (inside := one.get("resource") or {}):
+        elif one.get("type") == "resource" and isinstance(inside := one.get("resource"), dict) and isinstance(inside.get("text"), str):
             found.append(f"{inside.get('uri')}:\n<<<\n{inside['text']}\n>>>")
     return "\n\n".join(found).strip()
+
+
+def extract_acp_attachments(prompt: list[dict] | None) -> tuple[str, list[dict]]:
+    """Extracts text and validated `image` blocks from an ACP `session/prompt` payload."""
+    text = text_of(prompt)
+    files: list[dict] = []
+    for one in prompt if isinstance(prompt, list) else []:
+        if not isinstance(one, dict) or one.get("type") != "image":
+            continue
+        raw_data = one.get("data")
+        mime = one.get("mimeType") or one.get("mime") or ""
+        if not isinstance(raw_data, str) or not raw_data.strip():
+            log.warning("Ignoring ACP image block without data")
+            continue
+        data = raw_data.strip()
+        if data.startswith("data:") and ";base64," in data:
+            header, _, b64 = data.partition(";base64,")
+            mime = mime or header.removeprefix("data:")
+            data = b64.strip()
+        if not isinstance(mime, str):
+            log.warning("Ignoring ACP image block with invalid mimeType %r", mime)
+            continue
+        mime = mime.split(";")[0].strip().lower()
+        if not mime.startswith("image/"):
+            log.warning("Ignoring ACP image block with non-image mimeType %r", mime)
+            continue
+        try:
+            decoded = base64.b64decode(data, validate=True)
+        except (binascii.Error, ValueError):
+            log.warning("Ignoring ACP image block with invalid base64 data")
+            continue
+        if not decoded or len(decoded) > MAX_IMAGE_BYTES:
+            log.warning("Ignoring ACP image block with invalid size (%d bytes)", len(decoded))
+            continue
+        files.append({"mime": mime, "data": data})
+    return text, files
 
 
 class Server:
@@ -212,7 +349,8 @@ class Server:
             raise Wrong(-32602, "cwd has to be a folder of this computer")
         if why := hindrance(folder):
             raise Wrong(-32602, why)
-        talk = Talk(self.host, self.agents, self.about["id"], folder.resolve(), self.state)
+        extra_mcp = parse_host_mcp(params.get("mcpServers"))
+        talk = Talk(self.host, self.agents, self.about["id"], folder.resolve(), self.state, extra_mcp=extra_mcp)
         if needs := talk.session.agent().needs():
             raise Wrong(SIGN_IN, f"{needs}. Run {self.about['command']} once in a terminal, where it asks for it")
         return talk
@@ -221,7 +359,7 @@ class Server:
         if method == "initialize":
             return {
                 "protocolVersion": 1, "agentInfo": {"name": self.about["command"], "title": self.about["name"], "version": self.about["version"]}, "authMethods": [],
-                "agentCapabilities": {"loadSession": True, "promptCapabilities": {"image": False, "audio": False, "embeddedContext": True}},
+                "agentCapabilities": {"loadSession": True, "promptCapabilities": {"image": True, "audio": False, "embeddedContext": True}},
             }
         if method == "session/new":
             talk = self.open(params)
@@ -249,9 +387,10 @@ class Server:
             talk = self.talk(params)
             if talk.session.run_id is not None:
                 raise Wrong(-32600, "It still works on the message before")
-            if not (text := text_of(params.get("prompt"))):
+            text, files = extract_acp_attachments(params.get("prompt"))
+            if not text and not files:
                 raise Wrong(-32602, "The message has no text")
-            return {"stopReason": await talk.prompt(text)}
+            return {"stopReason": await talk.prompt(text, files=files)}
         raise Wrong(-32601, f"There is no method {method}")
 
     async def respond(self, message: dict) -> None:
