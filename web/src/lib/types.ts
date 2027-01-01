@@ -291,7 +291,10 @@ export type Inside = {
   packages: string[] | null
   limits: Limits
   record: boolean
-  memory?: boolean
+  memory?:
+    | boolean
+    | string
+    | { backend?: string; url?: string; namespace?: string; token?: string }
   check: AnswerCheck | null // of each answer before the person gets it
   judge: Judge | null
   accepts: string[] // types of files, such as image/*

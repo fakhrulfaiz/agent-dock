@@ -17,13 +17,14 @@ from dock import files as agent_files
 from dock.files import TEST_FILES, TESTS, leads_out, made_by_tool
 from dock.kinds import DEFAULT, KINDS, Kind
 from dock.prices import prices
-from dock.servers import OWN_SCREEN, Server, Tool
+from dock.servers import OWN_SCREEN, Server, Tool, check_address as check_server_address
 from dock.servers import read as read_servers
 from dock.web import Serve
 from dock.web import read as read_serve
 
 ID_PATTERN = re.compile(r"[a-z0-9][a-z0-9-]{0,62}")
 SKIPPED = {"__pycache__", "node_modules"}  # and those with a dot in front, and what a tool marks as its own
+DEFAULT_MEMDOCK_URL = "http://127.0.0.1:8765"
 
 
 @dataclass
@@ -65,6 +66,10 @@ class Agent:
     accepts: list[str] = field(default_factory=list)  # types of files, see dock.attachments
     record: bool = False  # what goes in and out of its steps, models and tools is kept with its runs, unless agent.yaml says no
     memory: bool = False  # persistent cross-conversation memory store (Data -> Memory)
+    memory_backend: str = ""  # "" | "sqlite" | "memdock"
+    memory_url: str = ""  # memdock server URL when memory_backend == "memdock"
+    memory_namespace: str = ""  # memdock namespace (defaults to agent.id)
+    memory_token: str = ""  # optional env variable name holding memdock Bearer token
     shows: pages.Shows = pages.Shows()  # what a page may see beside the reply
     page_state: dict | None = None  # the fields of the state that a page may change, as a JSON Schema
     page_tools: dict[str, Tool] = field(default_factory=dict)  # tools that a page carries out
@@ -131,9 +136,33 @@ class Agent:
         return said
 
     @property
+    def memory_setting(self) -> bool | str | dict[str, str]:
+        """The `memory` value as written in agent.yaml and returned to Settings."""
+        if not self.memory:
+            return False
+        if self.memory_backend != "memdock":
+            return True
+        url = self.memory_url or DEFAULT_MEMDOCK_URL
+        ns = self.memory_namespace or self.id
+        if url == DEFAULT_MEMDOCK_URL and ns == self.id and not self.memory_token:
+            return "memdock"
+        out: dict[str, str] = {"backend": "memdock", "url": url}
+        if ns != self.id:
+            out["namespace"] = ns
+        if self.memory_token:
+            out["token"] = self.memory_token
+        return out
+
+    @property
     def servers(self) -> list[Server]:
-        """Its MCP servers, and its screen when it has one. A server of that name in agent.yaml takes its place."""
-        return [*self.mcp, *([OWN_SCREEN] if self.runs_in == "desktop" and all(s.name != OWN_SCREEN.name for s in self.mcp) else [])]
+        """Its MCP servers, plus screen and memdock when enabled. A server of that name in agent.yaml takes its place."""
+        extra: list[Server] = []
+        if self.runs_in == "desktop" and all(s.name != OWN_SCREEN.name for s in self.mcp):
+            extra.append(OWN_SCREEN)
+        if self.memory_backend == "memdock" and all(s.name != "memdock" for s in self.mcp):
+            base = (self.memory_url or DEFAULT_MEMDOCK_URL).rstrip("/")
+            extra.append(Server("memdock", url=f"{base}/mcp", token=self.memory_token, all_tools=True))
+        return [*self.mcp, *extra]
 
     def value_of(self, key: str) -> str | None:
         """What it gets for a variable of env: the value that is for it only, else the shared one."""
@@ -158,6 +187,8 @@ class Agent:
     def missing(self) -> list[str]:
         """The keys it needs and does not have, by their names in dock.keys."""
         theirs = {name for server in self.mcp for name in server.variables}  # MCP servers get shared values only
+        if self.memory_token:
+            theirs.add(self.memory_token)
         own, wanted = set(map(self.key_for, self.env)) - theirs, set(map(self.key_for, self.unfilled()))
         return [v for v in self.variables if (v in wanted if v in own else not (self.value_of(v) if self.swap and v in self.swap.keys else keys.value(v)))]
 
@@ -276,9 +307,40 @@ def load_agent(agents_dir: Path, agent_id: str) -> Agent | None:
         if not isinstance(data.get("record"), bool | None):
             raise ValueError("record in agent.yaml must be true or false")
         agent.record = agent.kind.code and data.get("record") is not False
-        if not isinstance(data.get("memory"), bool | None):
-            raise ValueError("memory in agent.yaml must be true or false")
-        agent.memory = bool(data.get("memory"))
+        mem_raw = data.get("memory")
+        if mem_raw is None or mem_raw is False:
+            agent.memory = False
+            agent.memory_backend = ""
+        elif mem_raw is True or mem_raw == "sqlite":
+            agent.memory = True
+            agent.memory_backend = "sqlite"
+        elif mem_raw == "memdock":
+            agent.memory = True
+            agent.memory_backend = "memdock"
+            agent.memory_url = DEFAULT_MEMDOCK_URL
+            agent.memory_namespace = agent_id
+        elif isinstance(mem_raw, dict):
+            backend = str(mem_raw.get("backend") or "memdock").strip().lower()
+            if backend == "sqlite":
+                agent.memory = True
+                agent.memory_backend = "sqlite"
+            elif backend == "memdock":
+                unknown = set(map(str, mem_raw)) - {"backend", "url", "namespace", "token"}
+                if unknown:
+                    raise ValueError(f"memory in agent.yaml has the unknown setting '{sorted(unknown)[0][:50]}'")
+                url = str(mem_raw.get("url") or DEFAULT_MEMDOCK_URL).strip()
+                token = str(mem_raw.get("token") or "").strip()
+                ns = str(mem_raw.get("namespace") or agent_id).strip() or agent_id
+                check_server_address("memory (memdock)", url, token)
+                agent.memory = True
+                agent.memory_backend = "memdock"
+                agent.memory_url = url.rstrip("/")
+                agent.memory_namespace = ns
+                agent.memory_token = token
+            else:
+                raise ValueError("memory backend in agent.yaml must be sqlite or memdock")
+        else:
+            raise ValueError("memory in agent.yaml must be true, false, 'memdock', or a memdock config")
         if data.get("record") and not agent.kind.code:
             raise ValueError("What this kind of agent tells of its steps is always kept. Remove record")
         agent.shows, agent.page_tools = pages.read(data.get("shows")), pages.read_tools(data.get("page_tools"))

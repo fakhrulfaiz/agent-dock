@@ -284,7 +284,27 @@ function Settings(loaded: Loaded) {
     at_once: String(inside.limits.at_once ?? ""),
     waiting: String(inside.limits.waiting ?? ""),
     record: inside.record ? "yes" : "",
-    memory: inside.memory ? "yes" : "",
+    memory:
+      inside.memory === "memdock" ||
+      (typeof inside.memory === "object" &&
+        inside.memory !== null &&
+        inside.memory.backend === "memdock")
+        ? "memdock"
+        : inside.memory
+          ? "yes"
+          : "",
+    memdock_url:
+      typeof inside.memory === "object" && inside.memory !== null
+        ? (inside.memory.url ?? "")
+        : "",
+    memdock_namespace:
+      typeof inside.memory === "object" && inside.memory !== null
+        ? (inside.memory.namespace ?? "")
+        : "",
+    memdock_token:
+      typeof inside.memory === "object" && inside.memory !== null
+        ? (inside.memory.token ?? "")
+        : "",
     check_on: inside.check ? "yes" : "",
     check_judge: inside.check?.judge ?? "",
     check_rounds: String(inside.check?.rounds ?? 3),
@@ -473,19 +493,54 @@ function Settings(loaded: Loaded) {
           )
           return
         }
+        const MEMORY_KEYS = [
+          "memory",
+          "memdock_url",
+          "memdock_namespace",
+          "memdock_token",
+        ]
+        if (changed.some((k) => MEMORY_KEYS.includes(k))) {
+          if (values.memory === "memdock") {
+            const url = values.memdock_url.trim()
+            const ns = values.memdock_namespace.trim()
+            const tok = values.memdock_token.trim()
+            if (
+              (!url || url === "http://127.0.0.1:8765") &&
+              (!ns || ns === agent.id) &&
+              !tok
+            ) {
+              wanted.memory = "memdock"
+            } else {
+              const cfg: Record<string, string> = {
+                backend: "memdock",
+                url: url || "http://127.0.0.1:8765",
+              }
+              if (ns) cfg.namespace = ns
+              if (tok) cfg.token = tok
+              wanted.memory = cfg
+            }
+          } else {
+            wanted.memory = values.memory === "yes"
+          }
+        }
         setSaving(true)
         const rest: Record<string, unknown> = Object.fromEntries(
           changed
             .filter(
               (k) =>
-                ![...LIMITS, ...NETWORK, ...SHOWS, ...CHECK].includes(k) &&
-                !(k in wanted)
+                ![
+                  ...LIMITS,
+                  ...NETWORK,
+                  ...SHOWS,
+                  ...CHECK,
+                  ...MEMORY_KEYS,
+                ].includes(k) && !(k in wanted)
             )
             .map((k) => [
               k,
               LISTS.includes(k)
                 ? listOf(values[k])
-                : k === "record" || k === "memory"
+                : k === "record"
                   ? !!values[k]
                   : values[k],
             ])
@@ -951,9 +1006,25 @@ function Settings(loaded: Loaded) {
                 <NativeSelectOption value="yes">
                   On (SQLite store)
                 </NativeSelectOption>
+                <NativeSelectOption value="memdock">
+                  On (Memdock)
+                </NativeSelectOption>
               </NativeSelect>
             )}
           </Field>
+          {values.memory === "memdock" && (
+            <>
+              {text("memdock_url", "Memdock URL", {
+                placeholder: "http://127.0.0.1:8765",
+              })}
+              {text("memdock_namespace", "Memdock namespace", {
+                placeholder: agent.id,
+              })}
+              {text("memdock_token", "Memdock API key variable", {
+                placeholder: "MEMDOCK_API_KEY (optional)",
+              })}
+            </>
+          )}
           {canEdit && <Forget id={agent.id} />}
         </Group>
       )}

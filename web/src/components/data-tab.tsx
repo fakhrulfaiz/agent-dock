@@ -46,7 +46,7 @@ type Data = {
   }[]
   pages: NeedPage[]
   memory?: {
-    source?: "store" | "crewai" | "harness"
+    source?: "store" | "crewai" | "harness" | "memdock"
     namespace: string
     key: string
     value: unknown
@@ -56,6 +56,9 @@ type Data = {
   }[]
   has_store?: boolean
   memory_enabled?: boolean
+  memory_backend?: string
+  memory_url?: string
+  memory_namespace?: string
   framework?: string
 }
 
@@ -70,7 +73,7 @@ const day = (at: number) =>
   })
 
 type MemoryDraft = {
-  source: "store" | "harness"
+  source: "store" | "harness" | "memdock"
   namespace: string
   key: string
   value: string
@@ -360,9 +363,24 @@ export function DataTab({ agent }: { agent: Agent }) {
                   disabled={busy}
                   onClick={() =>
                     setEditing({
-                      source: data.framework === "deepagents" ? "harness" : "store",
-                      namespace: data.framework === "deepagents" ? "harness" : "default",
-                      key: data.framework === "deepagents" ? "MEMORY.md" : "",
+                      source:
+                        data.memory_backend === "memdock"
+                          ? "memdock"
+                          : data.framework === "deepagents"
+                            ? "harness"
+                            : "store",
+                      namespace:
+                        data.memory_backend === "memdock"
+                          ? (data.memory_namespace || id)
+                          : data.framework === "deepagents"
+                            ? "harness"
+                            : "default",
+                      key:
+                        data.memory_backend === "memdock"
+                          ? ""
+                          : data.framework === "deepagents"
+                            ? "MEMORY.md"
+                            : "",
                       value: "",
                       isNew: true,
                     })
@@ -493,7 +511,7 @@ export function DataTab({ agent }: { agent: Agent }) {
                                 {item.updated}
                               </span>
                             )}
-                            {dock.canEdit && item.editable !== false && (src === "store" || src === "harness") && (
+                            {dock.canEdit && item.editable !== false && (src === "store" || src === "harness" || src === "memdock") && (
                               <Button
                                 variant="ghost"
                                 size="icon"

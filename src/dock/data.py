@@ -13,12 +13,15 @@ import json
 import re
 import sqlite3
 import time
+import urllib.error
+import urllib.parse
+import urllib.request
 from collections import deque
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from dock import files
+from dock import files, keys
 from dock.config import words
 from dock.files import FileProblem
 
@@ -146,8 +149,59 @@ def _crewai_memories(state_dir: Path, agent, limit: int) -> list[dict]:
     return items
 
 
+def _memdock_req(agent, method: str, path: str, *, params: dict | None = None, body: dict | None = None) -> dict:
+    base = (getattr(agent, "memory_url", "") or "http://127.0.0.1:8765").rstrip("/")
+    url = base + path
+    if params:
+        clean = {k: str(v) for k, v in params.items() if v is not None and v != ""}
+        if clean:
+            url += "?" + urllib.parse.urlencode(clean)
+    headers = {"Content-Type": "application/json"}
+    if token_var := getattr(agent, "memory_token", ""):
+        if secret := keys.value(token_var):
+            headers["Authorization"] = f"Bearer {secret}"
+    raw_body = json.dumps(body).encode("utf-8") if body is not None else None
+    req = urllib.request.Request(url, data=raw_body, method=method, headers=headers)
+    try:
+        with urllib.request.urlopen(req, timeout=8) as resp:
+            text = resp.read().decode("utf-8", "replace")
+            return json.loads(text) if text else {}
+    except urllib.error.HTTPError as error:
+        raw = error.read().decode("utf-8", "replace")
+        try:
+            msg = json.loads(raw).get("error", raw)
+        except ValueError:
+            msg = raw or error.reason
+        raise FileProblem(f"Memdock error ({error.code}): {msg}") from None
+    except OSError as error:
+        raise FileProblem(f"Could not reach Memdock at {base}: {error}") from None
+
+
+def _memdock_memories(agent, limit: int = 200) -> list[dict]:
+    ns = getattr(agent, "memory_namespace", "") or getattr(agent, "id", "") or "default"
+    try:
+        res = _memdock_req(agent, "GET", "/v1/memories", params={"namespace": ns, "limit": limit})
+    except FileProblem:
+        return []
+    out: list[dict] = []
+    for m in res.get("memories") or []:
+        imm = bool(m.get("immutable"))
+        out.append({
+            "source": "memdock",
+            "namespace": (m.get("scope") or {}).get("namespace") or ns,
+            "key": str(m.get("id") or ""),
+            "value": str(m.get("content") or ""),
+            "updated": m.get("created_at") or None,
+            "editable": not imm,
+            "deletable": not imm,
+        })
+    return out
+
+
 def memory(state_dir: Path, agent, limit: int = 200) -> list[dict]:
-    """Saved items from an agent's memory (SQLite store, CrewAI storage, and harness MEMORY.md), newest first."""
+    """Saved items from an agent's memory (Memdock, SQLite store, CrewAI storage, and harness MEMORY.md), newest first."""
+    if getattr(agent, "memory_backend", "") == "memdock":
+        return _memdock_memories(agent, limit)
     items: list[dict] = []
     if (md := harness_memory_file(agent)) is not None and md.is_file():
         text = md.read_text(encoding="utf-8", errors="replace").strip()
@@ -184,6 +238,18 @@ def memory(state_dir: Path, agent, limit: int = 200) -> list[dict]:
 
 def put_memory(state_dir: Path, agent, namespace: str, key: str, value, source: str = "store") -> None:
     """Adds or updates one memory entry (plain text or JSON)."""
+    if source == "memdock" or (getattr(agent, "memory_backend", "") == "memdock" and source == "store"):
+        ns = (namespace or getattr(agent, "memory_namespace", "") or getattr(agent, "id", "") or "default").strip()
+        content = value if isinstance(value, str) else json.dumps(value, ensure_ascii=False)
+        content = content.strip()
+        if not content:
+            raise FileProblem("Memory content is required")
+        k = (key or "").strip()
+        if k.startswith("mem_"):
+            _memdock_req(agent, "PATCH", f"/v1/memories/{urllib.parse.quote(k, safe='')}", body={"content": content, "actor": "agent-dock"})
+        else:
+            _memdock_req(agent, "POST", "/v1/memories", body={"content": content, "type": "semantic", "scope": {"namespace": ns}})
+        return
     if source == "harness":
         md = harness_memory_file(agent)
         if md is None:
@@ -227,6 +293,13 @@ def put_memory(state_dir: Path, agent, namespace: str, key: str, value, source: 
 
 def forget(state_dir: Path, agent, namespace: str | None = None, key: str | None = None, source: str | None = None) -> None:
     """Deletes one item from memory, or clears all memory when neither namespace nor key is given."""
+    if source == "memdock" or getattr(agent, "memory_backend", "") == "memdock":
+        ns = (namespace or getattr(agent, "memory_namespace", "") or getattr(agent, "id", "") or "default").strip()
+        if key:
+            _memdock_req(agent, "DELETE", f"/v1/memories/{urllib.parse.quote(key.strip(), safe='')}", params={"actor": "agent-dock"})
+        else:
+            _memdock_req(agent, "DELETE", "/v1/memories", params={"namespace": ns, "confirm": "all", "actor": "agent-dock"})
+        return
     if namespace is not None and key is not None:
         if source == "harness":
             if (md := harness_memory_file(agent)) is not None and md.is_file():
@@ -351,7 +424,11 @@ class Loader:
             "files": [{"name": one.name, "size": one.stat().st_size} for one in sorted(folder.iterdir()) if one.is_file()] if folder.is_dir() else [],
             "job": {"state": job.state, "problem": job.problem, "log": list(job.lines)} if job else None,
             "memory": memory(self.state_dir, agent), "has_store": bool(getattr(agent, "memory", False) or getattr(agent, "framework", "") == "deepagents" or store_file(self.state_dir, agent).is_file()),
-            "memory_enabled": bool(getattr(agent, "memory", False)), "framework": getattr(agent, "framework", ""),
+            "memory_enabled": bool(getattr(agent, "memory", False)),
+            "memory_backend": getattr(agent, "memory_backend", ""),
+            "memory_url": getattr(agent, "memory_url", ""),
+            "memory_namespace": getattr(agent, "memory_namespace", "") or getattr(agent, "id", ""),
+            "framework": getattr(agent, "framework", ""),
         }
 
     def busy(self, agent_id: str) -> bool:

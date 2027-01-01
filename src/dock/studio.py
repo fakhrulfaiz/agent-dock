@@ -56,7 +56,7 @@ MAX_BODY = 4 * 1024 * 1024
 ON_PAGE = "Changed on the page"
 RECENT = 50  # runs of all agents together
 SETTINGS = {"name": str, "description": str, "model": str, "models": list, "env": list, "input": str, "output": str,
-            "program": str, "folder": str, "account": str, "asks": str, "command": str, "build": str, "url": str, "token": str, "connection": str, "swap": str | dict, "runs_in": str, "network": str | list, "shows": dict, "page_state": dict, "page_tools": dict, "limits": dict, "record": bool, "memory": bool, "serve": dict, "needs": dict, "setup": str, "values": dict, "optional": list, "accepts": list, "takes": dict, "returns": dict, "judge": dict, "check": dict}
+            "program": str, "folder": str, "account": str, "asks": str, "command": str, "build": str, "url": str, "token": str, "connection": str, "swap": str | dict, "runs_in": str, "network": str | list, "shows": dict, "page_state": dict, "page_tools": dict, "limits": dict, "record": bool, "memory": bool | str | dict, "serve": dict, "needs": dict, "setup": str, "values": dict, "optional": list, "accepts": list, "takes": dict, "returns": dict, "judge": dict, "check": dict}
 CHECKS = {"limits": limits.read, "takes": lambda value: forms.read(value, "takes"), "returns": lambda value: forms.read(value, "returns"),
           "network": sandbox.read_network, "swap": swaps.read, "serve": web.read, "needs": needs.read, "values": variables.read_values, "shows": pages.read, "page_state": lambda value: forms.read(value, "page_state"), "page_tools": pages.read_tools, "check": checks.read}
 HIDDEN = shutil.ignore_patterns(".*", "__pycache__", "node_modules")
@@ -227,7 +227,7 @@ class Studio:
             "env": [{"name": name, "key": agent.key_for(name), "set": bool(agent.value_of(agent.key_for(name)))} for name in agent.env],
             "connection": {"id": agent.connection.id, "variable": agent.connection.variable, "key": agent.connection.key} if agent.connection else None,
             "swap": {"to": agent.swap.written(), "held": [name if agent.key_for(name) == name else f"{name}={agent.key_for(name)}" for name in agent.swap.held], "seen": swaps.seen(self.settings.state_dir, agent.id)} if agent.swap else None, "code_model": agent.code_model if agent.swap else agent.model, "answering_model": agent.model,
-            "record": agent.record, "memory": agent.memory, "accepts": agent.accepts,
+            "record": agent.record, "memory": agent.memory_setting, "accepts": agent.accepts,
             "check": agent.check.written() if agent.check else None, "judge": agent.judge.for_page() if agent.judge else None,
             **{name: {"fields": forms.fields(schema), "short": forms.is_short(schema)} for name, schema in (("takes", agent.takes), ("returns", agent.returns), ("page_state", agent.page_state))},
             "missing": agent.missing(), "runs_in": agent.runs_in, "network": agent.network,
